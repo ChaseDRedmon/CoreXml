@@ -109,6 +109,380 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
+    private enum GenIgnoreWriteMode : byte
+    {
+        Inherit = 0,
+        NeverIgnore = 1,
+        WhenWritingNull = 2,
+        WhenWritingDefault = 3,
+        AlwaysOmit = 4,
+    }
+
+    private readonly struct FastMember
+    {
+        public ISymbol Symbol { get; }
+        public IPropertySymbol? Property => Symbol as IPropertySymbol;
+        public IFieldSymbol? Field => Symbol as IFieldSymbol;
+        public bool IsField => Symbol is IFieldSymbol;
+        public ITypeSymbol Type { get; }
+        public string Name => Symbol.Name;
+        public INamedTypeSymbol ContainingType => Symbol.ContainingType;
+        public string Kind { get; }
+        public string XmlName { get; }
+        public string Namespace { get; }
+        public int Order { get; }
+        public int? EffectiveIgnoreCondition { get; }
+        public GenIgnoreWriteMode WriteIgnoreMode { get; }
+        public bool IsRequired { get; }
+        public bool IsUnwrapped { get; }
+        public bool HasArrayItem { get; }
+        public string? ArrayItemElementName { get; }
+        public string? ArrayItemNamespace { get; }
+        public bool IsXmlLanguage { get; }
+        public string FastAttrName => IsXmlLanguage ? "xml:lang" : XmlName;
+        public string? NamespaceOrNull => Namespace.Length == 0 ? null : Namespace;
+        public bool IsIgnoredWhenReading => EffectiveIgnoreCondition == 5;
+
+        public FastMember(
+            ISymbol symbol,
+            ITypeSymbol type,
+            string kind,
+            string xmlName,
+            string ns,
+            int order,
+            int? effectiveIgnoreCondition,
+            GenIgnoreWriteMode writeIgnoreMode,
+            bool isRequired,
+            bool isUnwrapped,
+            bool hasArrayItem,
+            string? arrayItemElementName,
+            string? arrayItemNamespace,
+            bool isXmlLanguage)
+        {
+            Symbol = symbol;
+            Type = type;
+            Kind = kind;
+            XmlName = xmlName;
+            Namespace = ns;
+            Order = order;
+            EffectiveIgnoreCondition = effectiveIgnoreCondition;
+            WriteIgnoreMode = writeIgnoreMode;
+            IsRequired = isRequired;
+            IsUnwrapped = isUnwrapped;
+            HasArrayItem = hasArrayItem;
+            ArrayItemElementName = arrayItemElementName;
+            ArrayItemNamespace = arrayItemNamespace;
+            IsXmlLanguage = isXmlLanguage;
+        }
+    }
+
+    private static GenIgnoreWriteMode ComputeGenIgnoreWriteMode(bool isRequired, int? effCond)
+    {
+        if (isRequired || effCond is 0 or 5)
+            return GenIgnoreWriteMode.NeverIgnore;
+        return effCond switch
+        {
+            4 => GenIgnoreWriteMode.AlwaysOmit,
+            3 => GenIgnoreWriteMode.WhenWritingNull,
+            2 => GenIgnoreWriteMode.WhenWritingDefault,
+            _ => GenIgnoreWriteMode.Inherit,
+        };
+    }
+
+    private static FastMember BuildFastPropertyMember(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        IPropertySymbol property,
+        string kind,
+        int? typeIgnoreCondition,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        bool isText = string.Equals(kind, "Text", StringComparison.Ordinal);
+        bool isRequired = IsEffectivelyRequired(coreAssembly, module, model, property, contextPreserveInitOnly);
+        string xmlName = ResolveGeneratedPropertyName(coreAssembly, model, property, contextPropertyNamingPolicy);
+        string ns = GetNamespace(coreAssembly, property);
+        int order = Find(coreAssembly, property, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0;
+        int? effCond = GetEffectivePropertyIgnoreCondition(coreAssembly, model, property, isText, isRequired, typeIgnoreCondition);
+        var writeMode = ComputeGenIgnoreWriteMode(isRequired, effCond);
+        bool isUnwrapped = string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnwrappedElement(coreAssembly, property);
+        bool hasArrayItem = GetArrayItem(coreAssembly, property, out string? itemName, out string? itemNs);
+        bool isXmlLang = string.Equals(kind, "Attribute", StringComparison.Ordinal) &&
+            property.Type.SpecialType == SpecialType.System_String &&
+            string.Equals(xmlName, "lang", StringComparison.Ordinal) &&
+            string.Equals(ns, ReservedXmlNamespace, StringComparison.Ordinal);
+        return new FastMember(
+            property, property.Type, kind, xmlName, ns, order, effCond, writeMode,
+            isRequired, isUnwrapped, hasArrayItem, itemName, itemNs, isXmlLang);
+    }
+
+    private static FastMember BuildFastFieldMember(
+        IAssemblySymbol coreAssembly,
+        INamedTypeSymbol model,
+        IFieldSymbol field,
+        int? typeIgnoreCondition,
+        int contextPropertyNamingPolicy)
+    {
+        string xmlName = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded: false, contextPropertyNamingPolicy);
+        string ns = FieldNamespace(coreAssembly, field);
+        int? effCond = GetFieldIgnoreCondition(coreAssembly, field, typeIgnoreCondition, out _);
+        var writeMode = ComputeGenIgnoreWriteMode(isRequired: false, effCond);
+        bool hasArrayItem = GetFieldArrayItem(coreAssembly, field, out string? itemName, out string? itemNs);
+        return new FastMember(
+            field, field.Type, "Element", xmlName, ns, 0, effCond, writeMode,
+            isRequired: false, isUnwrapped: false, hasArrayItem, itemName, itemNs, isXmlLanguage: false);
+    }
+
+    private static FastMember[] GetFastAttributeMembers(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
+        var props = Properties(model);
+        var list = new List<FastMember>();
+        for (int i = 0; i < props.Length; i++)
+        {
+            var p = props[i];
+            if (string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal))
+                list.Add(BuildFastPropertyMember(coreAssembly, module, model, p, "Attribute", typeIgnore, contextPreserveInitOnly, contextPropertyNamingPolicy));
+        }
+        return list.Count <= 1 ? list.ToArray() : list.OrderBy(static m => m.Order).ToArray();
+    }
+
+    private static FastMember[] GetFastElementMembers(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
+        var props = Properties(model);
+        var fields = MappedFields(coreAssembly, model);
+        var list = new List<FastMember>(props.Length + fields.Length);
+        for (int i = 0; i < props.Length; i++)
+        {
+            var p = props[i];
+            if (string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                list.Add(BuildFastPropertyMember(coreAssembly, module, model, p, "Element", typeIgnore, contextPreserveInitOnly, contextPropertyNamingPolicy));
+        }
+        if (fields.Length > 0)
+        {
+            var sortedFields = fields.Length == 1 ? fields : fields.OrderBy(static f => f.Name, StringComparer.Ordinal).ToArray();
+            for (int i = 0; i < sortedFields.Length; i++)
+            {
+                var f = sortedFields[i];
+                if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1)
+                    continue;
+                list.Add(BuildFastFieldMember(coreAssembly, model, f, typeIgnore, contextPropertyNamingPolicy));
+            }
+        }
+        return list.Count <= 1 ? list.ToArray() : list.OrderBy(static m => m.Order).ToArray();
+    }
+
+    private static FastMember? GetFastTextMember(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var textProp = GetTextMember(coreAssembly, model);
+        if (textProp is null) return null;
+        int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
+        return BuildFastPropertyMember(coreAssembly, module, model, textProp, "Text", typeIgnore, contextPreserveInitOnly, contextPropertyNamingPolicy);
+    }
+
+    private static bool IsShadowedByDerivedField(INamedTypeSymbol model, IFieldSymbol field)
+    {
+        if (SymbolEqualityComparer.Default.Equals(field.ContainingType, model))
+            return false;
+        for (INamedTypeSymbol? cur = model;
+             cur is not null && !SymbolEqualityComparer.Default.Equals(cur, field.ContainingType);
+             cur = cur.BaseType)
+        {
+            if (cur.GetMembers(field.Name).Length > 0)
+                return true;
+        }
+        return false;
+    }
+
+    private static string FormatFastMemberAccess(INamedTypeSymbol model, in FastMember member, string receiverExpr)
+    {
+        if (member.Property is { } prop)
+            return FormatFastPropertyAccess(model, prop, receiverExpr);
+        var field = member.Field!;
+        string escaped = Escape(field.Name);
+        if (!IsShadowedByDerivedField(model, field))
+            return receiverExpr + "." + escaped;
+        string declaring = field.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        return "((" + declaring + ")" + receiverExpr + ")." + escaped;
+    }
+
+    private static int? GetModelUnmappedHandling(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
+    {
+        var attr = UnmappedAttribute(model, coreAssembly);
+        if (attr is { ConstructorArguments.Length: 1 } && attr.ConstructorArguments[0].Value is int policy && policy is 0 or 1)
+            return policy;
+        return null;
+    }
+
+    private static bool IsAccessibleTypeTree(ITypeSymbol type, INamedTypeSymbol? contextType)
+    {
+        if (contextType is null || contextType.DeclaredAccessibility == Accessibility.Public)
+            return IsPubliclyVisibleTypeTree(type);
+        return IsPubliclyAccessibleOrSameAssemblyTypeTree(type, contextType.ContainingAssembly);
+    }
+
+    private static bool IsPubliclyAccessibleOrSameAssemblyTypeTree(ITypeSymbol type, IAssemblySymbol consumerAssembly)
+    {
+        if (type is IArrayTypeSymbol array)
+            return IsPubliclyAccessibleOrSameAssemblyTypeTree(array.ElementType, consumerAssembly);
+        if (type is not INamedTypeSymbol named)
+            return false;
+        for (INamedTypeSymbol? cur = named; cur is not null; cur = cur.ContainingType)
+        {
+            if (cur.IsFileLocal)
+                return false;
+            bool accessible = cur.DeclaredAccessibility == Accessibility.Public ||
+                (cur.DeclaredAccessibility is Accessibility.Internal or Accessibility.ProtectedOrInternal &&
+                 SymbolEqualityComparer.Default.Equals(cur.ContainingAssembly, consumerAssembly));
+            if (!accessible)
+                return false;
+            var args = cur.TypeArguments;
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (!IsPubliclyAccessibleOrSameAssemblyTypeTree(args[i], consumerAssembly))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    private static string GetRootScalarOrCollectionWireName(IAssemblySymbol coreAssembly, ITypeSymbol rootType)
+    {
+        ITypeSymbol unwrapped = UnwrapNullable(coreAssembly, rootType);
+        if (unwrapped is IArrayTypeSymbol)
+            return "Array";
+        return CoreXml.Internal.XmlNameCharacters.EncodeLocalName(unwrapped.Name);
+    }
+
+    private static string FastTypeMethodName(ITypeSymbol type)
+    {
+        if (type is INamedTypeSymbol named)
+            return FastMethodName(named);
+        string fqn = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var sb = new StringBuilder(fqn.Length + 16);
+        for (int i = 0; i < fqn.Length; i++)
+        {
+            char c = fqn[i];
+            if (char.IsLetterOrDigit(c))
+                sb.Append(c);
+            else
+                sb.Append('_').Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+        }
+        if (sb.Length == 0 || char.IsDigit(sb[0]))
+            sb.Insert(0, '_');
+        return sb.ToString();
+    }
+
+    private static bool IsSupportedRootScalar(IAssemblySymbol coreAssembly, ITypeSymbol rootType, INamedTypeSymbol? contextType)
+    {
+        if (rootType is IArrayTypeSymbol arr)
+            return IsByteArray(arr);
+        if (!IsAccessibleTypeTree(rootType, contextType))
+            return false;
+        ITypeSymbol unwrapped = UnwrapNullable(coreAssembly, rootType);
+        if (unwrapped is not INamedTypeSymbol named)
+            return false;
+        if (FindDirectAttributeOrSubclass(coreAssembly, named, ConverterAttr) is not null)
+            return false;
+        if (named.TypeKind == TypeKind.Enum)
+            return !named.IsGenericType && IsAccessibleTypeTree(named, contextType);
+        return IsReadSupportedScalar(coreAssembly, named) &&
+            IsWriteSupportedScalar(coreAssembly, named, CanEmitExtendedWriteScalars(coreAssembly));
+    }
+
+    private static bool IsSupportedRootCollection(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        INamedTypeSymbol? contextType,
+        out FastCollectionKind colKind,
+        out ITypeSymbol itemType)
+    {
+        colKind = FastCollectionKind.None;
+        itemType = null!;
+        if (!IsAccessibleTypeTree(rootType, contextType))
+            return false;
+        if (!TryClassifyFastCollection(coreAssembly, module, rootType, out colKind, out itemType))
+            return false;
+        ITypeSymbol itemUnwrapped = UnwrapNullable(coreAssembly, itemType);
+        if (IsByteArray(itemUnwrapped))
+            return true;
+        if (itemUnwrapped is not INamedTypeSymbol itemNamed)
+            return false;
+        if (!IsAccessibleTypeTree(itemType, contextType))
+            return false;
+        if (FindDirectAttributeOrSubclass(coreAssembly, itemNamed, ConverterAttr) is not null)
+            return true;
+        if (itemNamed.TypeKind == TypeKind.Enum)
+            return !itemNamed.IsGenericType;
+        if (IsReadSupportedScalar(coreAssembly, itemNamed) &&
+            IsWriteSupportedScalar(coreAssembly, itemNamed, CanEmitExtendedWriteScalars(coreAssembly)))
+            return true;
+        if (itemNamed.TypeKind == TypeKind.Class &&
+            itemNamed.SpecialType != SpecialType.System_Object &&
+            !IsScalar(coreAssembly, itemNamed) &&
+            !TryCollection(module, itemNamed, out _, out _) &&
+            !TryAsyncEnumerable(module, itemNamed, out _) &&
+            !IsOpenGeneric(itemNamed))
+            return true;
+        return false;
+    }
+
+    private static string SynthesizeAutoRootPropertyName(ITypeSymbol rootType, HashSet<string> occupied)
+    {
+        if (rootType is INamedTypeSymbol named)
+            return named.IsGenericType ? SynthesizeAutoPropertyName(named, occupied) : named.Name;
+
+        var sb = new StringBuilder();
+        AppendRootTypeToken(sb, rootType);
+        string candidate = sb.ToString();
+        if (!occupied.Contains(candidate) && !occupied.Contains("get_" + candidate))
+            return candidate;
+        int suffix = 2;
+        while (occupied.Contains(string.Create(CultureInfo.InvariantCulture, $"{candidate}_{suffix}")) ||
+               occupied.Contains(string.Create(CultureInfo.InvariantCulture, $"get_{candidate}_{suffix}")))
+        {
+            suffix++;
+        }
+        return string.Create(CultureInfo.InvariantCulture, $"{candidate}_{suffix}");
+
+        static void AppendRootTypeToken(StringBuilder builder, ITypeSymbol type)
+        {
+            if (type is IArrayTypeSymbol arr)
+            {
+                AppendRootTypeToken(builder, arr.ElementType);
+                builder.Append("Array");
+                return;
+            }
+            builder.Append(type.Name);
+            if (type is INamedTypeSymbol nt && nt.IsGenericType)
+            {
+                for (int i = 0; i < nt.TypeArguments.Length; i++)
+                {
+                    builder.Append('_');
+                    AppendRootTypeToken(builder, nt.TypeArguments[i]);
+                }
+            }
+        }
+    }
+
     private static string GetFastRoot(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
         GetPolymorphicOrGenericRoot(coreAssembly, model);
 
@@ -557,10 +931,10 @@ public sealed partial class XmlSerializerGenerator
     private static string FormatInt64Literal(long rawValue) =>
         rawValue == long.MinValue ? "long.MinValue" : rawValue.ToString(CultureInfo.InvariantCulture) + "L";
 
-    private static bool TryAnalyzeFastEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol enumType, out FastEnumPlan? plan)
+    private static bool TryAnalyzeFastEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol enumType, out FastEnumPlan? plan, INamedTypeSymbol? contextType = null)
     {
         plan = null;
-        if (enumType.TypeKind != TypeKind.Enum || enumType.IsGenericType || !IsPubliclyVisibleTypeTree(enumType))
+        if (enumType.TypeKind != TypeKind.Enum || enumType.IsGenericType || !IsAccessibleTypeTree(enumType, contextType))
             return false;
         if (FindDirectAttributeOrSubclass(coreAssembly, enumType, ConverterAttr) is not null)
             return false;
@@ -765,7 +1139,12 @@ public sealed partial class XmlSerializerGenerator
         return "(" + full + ")(" + num + ")";
     }
 
-    private static List<FastEnumPlan> CollectFastEnums(IAssemblySymbol coreAssembly, IModuleSymbol module, IEnumerable<INamedTypeSymbol> models)
+    private static List<FastEnumPlan> CollectFastEnums(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        IEnumerable<INamedTypeSymbol> models,
+        INamedTypeSymbol? contextType = null,
+        IEnumerable<ITypeSymbol>? rootEntries = null)
     {
         var seen = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var result = new List<FastEnumPlan>();
@@ -777,7 +1156,7 @@ public sealed partial class XmlSerializerGenerator
                 t = UnwrapNullable(coreAssembly, itemType);
 
             if (t is INamedTypeSymbol named && named.TypeKind == TypeKind.Enum && seen.Add(named) &&
-                TryAnalyzeFastEnum(coreAssembly, named, out var plan) && plan is not null)
+                TryAnalyzeFastEnum(coreAssembly, named, out var plan, contextType) && plan is not null)
             {
                 result.Add(plan);
             }
@@ -791,6 +1170,18 @@ public sealed partial class XmlSerializerGenerator
                     continue;
                 TryAdd(p.Type);
             }
+            int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
+            foreach (var f in MappedFields(coreAssembly, m))
+            {
+                if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1)
+                    continue;
+                TryAdd(f.Type);
+            }
+        }
+        if (rootEntries is not null)
+        {
+            foreach (var root in rootEntries)
+                TryAdd(root);
         }
         return result;
     }
@@ -1219,12 +1610,12 @@ public sealed partial class XmlSerializerGenerator
     private static string EscapeForDoubleQuotedString(string s) =>
         s.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal);
 
-    private static bool IsFastEligibleEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named) =>
-        named.TypeKind == TypeKind.Enum && TryAnalyzeFastEnum(coreAssembly, named, out _);
+    private static bool IsFastEligibleEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named, INamedTypeSymbol? contextType = null) =>
+        named.TypeKind == TypeKind.Enum && TryAnalyzeFastEnum(coreAssembly, named, out _, contextType);
 
-    private static bool IsWriteSupportedScalarOrEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named, bool extendedWriteScalars) =>
-        IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars) || IsFastEligibleEnum(coreAssembly, named);
+    private static bool IsWriteSupportedScalarOrEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named, bool extendedWriteScalars, INamedTypeSymbol? contextType = null) =>
+        IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars) || IsFastEligibleEnum(coreAssembly, named, contextType);
 
-    private static bool IsReadSupportedScalarOrEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named) =>
-        IsReadSupportedScalar(coreAssembly, named) || IsFastEligibleEnum(coreAssembly, named);
+    private static bool IsReadSupportedScalarOrEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named, INamedTypeSymbol? contextType = null) =>
+        IsReadSupportedScalar(coreAssembly, named) || IsFastEligibleEnum(coreAssembly, named, contextType);
 }

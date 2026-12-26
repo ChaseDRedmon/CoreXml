@@ -685,12 +685,27 @@ public sealed class SourceGenFastPathEligibilityTests
         Assert.Equal("<SgUnsafeEnumHolder><Value>a&amp;b</Value></SgUnsafeEnumHolder>", unsafeXml);
         Assert.Equal(SgUnsafeCharEnum.Amp, unsafeCopy.Value);
 
-        // Remaining unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
-
+        // [XmlUnmappedMemberHandling(Disallow)] now engages full SourceGen fast paths (#1350)
         var strict = new SgStrictUnmappedModel { Value = 5 };
-        Assert.False(ctx.TrySerialize(typeof(SgStrictUnmappedModel), strict, out _));
+        var (strictXml, strictCopy) = VerifyFullFastPathRoundTrip(ctx, strict);
+        Assert.Equal("<SgStrictUnmappedModel><Value>5</Value></SgStrictUnmappedModel>", strictXml);
+        Assert.Equal(5, strictCopy.Value);
         Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>", ctx));
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>", ctx));
+        using (var crStream = new MemoryStream(Encoding.UTF8.GetBytes("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>")))
+        using (var cr = ctx.Options.CreateCandidateReader(crStream))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
+            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
+        }
+        using (var crStream = new MemoryStream(Encoding.UTF8.GetBytes("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>")))
+        using (var cr = ctx.Options.CreateCandidateReader(crStream))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
+            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
+        }
 
+        // Remaining unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
         var cb = new SgCallbackModel { Value = 9 };
         Assert.False(ctx.TrySerialize(typeof(SgCallbackModel), cb, out _));
         _ = XmlSerializer.Serialize(cb, ctx);

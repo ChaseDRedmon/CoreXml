@@ -1595,8 +1595,8 @@ public class GeneratorCollectionIdentityTests
         Generate(model + "namespace System.Collections.Generic { public class List<T> {} }", false);
         Generate("extern alias core; public class Model { [core::CoreXml.Serialization.XmlAttribute(\"value\")] public global::System.Collections.Immutable.ImmutableArray<int>? Value {get;set;} }", false);
         Generate("extern alias core; public class Model { [core::CoreXml.Serialization.XmlText] public global::System.Collections.Immutable.ImmutableArray<int> Value {get;set;} }", false);
-        Generate("public class Model {}", false, root: "global::System.Collections.Immutable.ImmutableArray<int>");
-        Generate("public class Model {}", false, root: "global::System.Collections.Immutable.ImmutableArray<int>?");
+        Generate("public class Model {}", true, root: "global::System.Collections.Immutable.ImmutableArray<int>");
+        Generate("public class Model {}", true, root: "global::System.Collections.Immutable.ImmutableArray<int>?");
         var aliasOnly = References.Select(r => r is PortableExecutableReference p && string.Equals(p.FilePath, typeof(ImmutableArray<>).Assembly.Location, StringComparison.Ordinal) ? p.WithAliases(["framework"]) : r).ToArray();
         Generate("extern alias framework;" + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
 
@@ -2097,7 +2097,7 @@ public class GeneratorCollectionIdentityTests
             }
             var duplicate = Foreign("namespace System.Collections.Generic { public interface " + family + "<T> {} }", "UnusedSet");
             Generate(Payload + "public class Model { public global::System.Collections.Generic." + family + "<Payload> Value {get;set;} = null!; }", false, References.Append(duplicate.Reference));
-            Generate("", false, root: "global::System.Collections.Generic." + family + "<int>");
+            Generate("", true, root: "global::System.Collections.Generic." + family + "<int>");
         }
         Generate("extern alias framework; namespace System.Collections.Generic { public class HashSet<T> {} } public class Model { public framework::System.Collections.Generic.ISet<int> Value {get;set;} = null!; }", false);
         Generate("public class Derived : global::System.Collections.Generic.HashSet<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
@@ -3811,7 +3811,7 @@ public class GeneratorCollectionIdentityTests
         // Observable members are supported by the integrated generator; readonly observables remain excluded.
         Generate("public class Model { public global::System.Collections.ObjectModel.ObservableCollection<int> Value {get;set;} = null!; }", true);
         Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int> Value {get;set;} = null!; }", false);
-        Generate("", false, root: "global::System.Collections.ObjectModel.Collection<int>");
+        Generate("", true, root: "global::System.Collections.ObjectModel.Collection<int>");
 
         static INamedTypeSymbol Framework(CSharpCompilation compilation)
         {

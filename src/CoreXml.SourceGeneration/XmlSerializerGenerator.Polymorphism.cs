@@ -990,7 +990,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed,
         List<INamedTypeSymbol> models,
         Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
-        HashSet<INamedTypeSymbol> closedGenericAllowed)
+        HashSet<INamedTypeSymbol> closedGenericAllowed,
+        INamedTypeSymbol? contextType = null)
     {
         if (!TryAnalyzePolymorphism(coreAssembly, module, compilation, model, contextInferClosed, out PolymorphicPlan? plan, out _, out _) || plan is null)
             return;
@@ -999,7 +1000,7 @@ public sealed partial class XmlSerializerGenerator
         {
             if (entry.DerivedType.IsGenericType)
                 closedGenericAllowed.Add(entry.DerivedType);
-            AddModel(coreAssembly, module, compilation, entry.DerivedType, contextInferClosed, models, collections, closedGenericAllowed);
+            AddModel(coreAssembly, module, compilation, entry.DerivedType, contextInferClosed, models, collections, closedGenericAllowed, contextType);
         }
     }
 
@@ -1077,7 +1078,7 @@ public sealed partial class XmlSerializerGenerator
                     ITypeSymbol arg = nt.TypeArguments[i];
                     if (arg is IArrayTypeSymbol arr)
                     {
-                        builder.Append(arr.ElementType.Name).Append("Array");
+                        AppendArrayToken(builder, arr);
                     }
                     else
                     {
@@ -1086,6 +1087,19 @@ public sealed partial class XmlSerializerGenerator
                             AppendTypeArgSuffix(builder, nestedNamed);
                     }
                 }
+            }
+
+            static void AppendArrayToken(StringBuilder builder, IArrayTypeSymbol arr)
+            {
+                if (arr.ElementType is IArrayTypeSymbol inner)
+                    AppendArrayToken(builder, inner);
+                else
+                {
+                    builder.Append(arr.ElementType.Name);
+                    if (arr.ElementType is INamedTypeSymbol nestedNamed && nestedNamed.IsGenericType)
+                        AppendTypeArgSuffix(builder, nestedNamed);
+                }
+                builder.Append("Array");
             }
         }
     }

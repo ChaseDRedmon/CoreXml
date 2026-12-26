@@ -27,18 +27,21 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
+        List<ITypeSymbol> fastWriteRoots,
         HashSet<INamedTypeSymbol> modelsWithNonNullableImmutableArray,
         string editionCheck,
         string writeInteropCheck,
-        bool contextPreserveInitOnly)
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType)
     {
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
-        var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels);
+        var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels, contextType, fastWriteRoots);
         EmitCoreWriteEnumHelpers(b, coreWriteEnums);
-        EmitCoreWriteScalarFormatHelpers(b, coreAssembly, module, writeModels);
+        EmitCoreWriteScalarFormatHelpers(b, coreAssembly, module, writeModels, fastWriteRoots);
         foreach (var m in writeModels)
         {
-            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet, contextPreserveInitOnly);
+            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
 
         var w = new SourceWriter(b);
@@ -70,8 +73,103 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
 
+            foreach (var rootType in fastWriteRoots)
+            {
+                EmitCoreWriteRootDispatch(b, coreAssembly, module, rootType, writeSet, modelsWithNonNullableImmutableArray, contextType);
+            }
+
             w.WriteReturn("false");
         }
+    }
+
+    private static void EmitCoreWriteRootDispatch(
+        StringBuilder b,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> modelsWithNonNullableImmutableArray,
+        INamedTypeSymbol? contextType)
+    {
+        string full = rootType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        string rootName = GetRootScalarOrCollectionWireName(coreAssembly, rootType);
+        string rootLit = Literal(rootName);
+        bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
+        b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
+
+        if (TryClassifyFastCollection(coreAssembly, module, rootType, out var colKind, out var itemType))
+        {
+            var itemUnwrapped = UnwrapNullable(coreAssembly, itemType);
+            if (itemUnwrapped is INamedTypeSymbol itemModel && modelsWithNonNullableImmutableArray.Contains(itemModel))
+                b.AppendLine("if (__ignoreDefault) return false;");
+
+            b.AppendLine("if (value is null) {");
+            if (canBeNull)
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, ").Append(rootLit).AppendLine(", string.Empty); return true;");
+            else
+                b.AppendLine("return false;");
+            b.AppendLine("}");
+
+            var unwrappedCol = UnwrapNullable(coreAssembly, rootType);
+            string colFull = unwrappedCol.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(s_fullyQualifiedNullableFormat);
+            b.Append("if (value is not ").Append(colFull).AppendLine(" __vc) return false;");
+            if (colKind == FastCollectionKind.ImmutableArray)
+                b.AppendLine("if (__vc.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+            b.Append("writer.WriteStartElement(").Append(rootLit).AppendLine(", string.Empty);");
+
+            if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+            {
+                b.AppendLine("for (int __i = 0; __i < __vc.Length; __i++) {");
+                b.AppendLine("var __it = __vc[__i];");
+            }
+            else if (colKind == FastCollectionKind.ExactList)
+            {
+                b.AppendLine("for (int __i = 0; __i < __vc.Count; __i++) {");
+                b.AppendLine("var __it = __vc[__i];");
+            }
+            else
+            {
+                b.AppendLine("foreach (var __it in __vc) {");
+            }
+
+            EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it", "\"Item\"", "string.Empty", writeSet, "r",
+                writerVar: "writer", ignoreNullVar: "__ignoreNull", ignoreDefaultVar: "__ignoreDefault", contextType: contextType);
+            b.AppendLine("}");
+            b.AppendLine("writer.WriteEndElement();");
+            b.AppendLine("return true;");
+        }
+        else
+        {
+            var unwrapped = UnwrapNullable(coreAssembly, rootType);
+            string unwrappedFull = unwrapped.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            b.AppendLine("if (value is null) {");
+            if (canBeNull)
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, ").Append(rootLit).AppendLine(", string.Empty); return true;");
+            else
+                b.AppendLine("return false;");
+            b.AppendLine("}");
+            b.Append("if (value.GetType() != typeof(").Append(unwrappedFull).AppendLine(")) return false;");
+            b.Append("var __sv = (").Append(unwrappedFull).AppendLine(")value;");
+
+            if (unwrapped.SpecialType == SpecialType.System_String)
+            {
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(writer, ").Append(rootLit).AppendLine(", string.Empty, __sv, ignoreNull: false);");
+            }
+            else if (unwrapped is INamedTypeSymbol uriRoot && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriRoot))
+            {
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(writer, ").Append(rootLit).AppendLine(", string.Empty, __sv.OriginalString, ignoreNull: false);");
+            }
+            else if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
+            {
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(writer, ").Append(rootLit).AppendLine(", string.Empty, __sv, ignoreNull: false);");
+            }
+            else if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
+            {
+                EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, "__sv", rootLit, "string.Empty", unwrappedFull, writerVar: "writer");
+            }
+            b.AppendLine("return true;");
+        }
+        b.AppendLine("}");
     }
 
     private static void EmitCoreWriteModelMethod(
@@ -80,41 +178,45 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         INamedTypeSymbol m,
         HashSet<INamedTypeSymbol> writeSet,
-        bool contextPreserveInitOnly)
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType)
     {
         var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         b.Append("private static void __WriteCore_").Append(FastMethodName(m))
             .Append("(global::CoreXml.CoreXmlWriter w, ").Append(full).AppendLine(" v, bool ignoreNull, bool ignoreDefault) {");
 
         // 1. Attributes first (ordered by [XmlPropertyOrder], preserving declaration order on ties)
-        var attrProps = Properties(m)
-            .Where(p => string.Equals(PropertyFactsCache.Get(p, coreAssembly).Kind, "Attribute", StringComparison.Ordinal))
-            .OrderBy(p => PropertyFactsCache.Get(p, coreAssembly).Order);
-        foreach (var p in attrProps)
+        var attrMembers = GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        for (int attrIdx = 0; attrIdx < attrMembers.Length; attrIdx++)
         {
-            var pf = PropertyFactsCache.Get(p, coreAssembly);
-            var propExpr = FormatFastPropertyAccess(m, p, "v");
-            var xmlName = pf.MemberName;
-            var attrName = Literal(xmlName);
-            var t = UnwrapNullable(coreAssembly, p.Type);
-            bool nullableVal = IsNullableValueType(p.Type);
-            bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
-            bool neverIgnore = isRequired || pf.IgnoreCondition == 0;
+            var attr = attrMembers[attrIdx];
+            var propExpr = FormatFastMemberAccess(m, attr, "v");
+            if (attr.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
+            {
+                b.Append("_ = ").Append(propExpr).AppendLine(";");
+                continue;
+            }
+            var attrName = Literal(attr.XmlName);
+            var t = UnwrapNullable(coreAssembly, attr.Type);
+            bool canBeNull = attr.Type.IsReferenceType || IsNullableValueType(attr.Type);
+            bool isRequired = attr.IsRequired;
+            string attrLocal = "__a" + attrIdx.ToString(CultureInfo.InvariantCulture);
 
             var coreCache = CoreAssemblyCache.Get(coreAssembly);
             if (t.SpecialType == SpecialType.System_String)
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
-                if (IsXmlLanguage(coreAssembly, p))
+                b.Append("if (").Append(propExpr).Append(" is { } ").Append(attrLocal).Append(") ");
+                if (attr.IsXmlLanguage)
                 {
-                    b.Append("{ global::CoreXml.Internal.FastWriteValidation.Validate(__a_").Append(p.Name).Append("); ");
+                    b.Append("{ global::CoreXml.Internal.FastWriteValidation.Validate(").Append(attrLocal).Append("); ");
                     b.Append("w.WriteAttributeString(\"xml\", \"lang\", ").Append(Literal(ReservedXmlNamespace))
-                        .Append(", __a_").Append(p.Name).AppendLine("); }");
+                        .Append(", ").Append(attrLocal).AppendLine("); }");
                 }
                 else
                 {
                     b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, ")
-                        .Append(attrName).Append(", __a_").Append(p.Name).AppendLine(");");
+                        .Append(attrName).Append(", ").Append(attrLocal).AppendLine(");");
                 }
                 if (isRequired)
                 {
@@ -123,18 +225,18 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (t is INamedTypeSymbol uriAttr && coreCache.IsUriType(uriAttr))
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name)
+                b.Append("if (").Append(propExpr).Append(" is { } ").Append(attrLocal)
                     .Append(") global::CoreXml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, ")
-                    .Append(attrName).Append(", __a_").Append(p.Name).AppendLine(".OriginalString);");
+                    .Append(attrName).Append(", ").Append(attrLocal).AppendLine(".OriginalString);");
                 if (isRequired)
                 {
                     b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
                 }
             }
-            else if (nullableVal || !t.IsValueType)
+            else if (canBeNull)
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
-                EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, "__a_" + p.Name);
+                b.Append("if (").Append(propExpr).Append(" is { } ").Append(attrLocal).Append(") ");
+                EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, attrLocal);
                 b.AppendLine();
                 if (isRequired)
                 {
@@ -143,14 +245,20 @@ public sealed partial class XmlSerializerGenerator
             }
             else
             {
-                if (neverIgnore)
+                if (attr.WriteIgnoreMode is GenIgnoreWriteMode.NeverIgnore or GenIgnoreWriteMode.WhenWritingNull)
                 {
                     EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, propExpr);
                     b.AppendLine();
                 }
+                else if (attr.WriteIgnoreMode == GenIgnoreWriteMode.WhenWritingDefault)
+                {
+                    b.Append("var ").Append(attrLocal).Append(" = ").Append(propExpr).AppendLine(";");
+                    b.Append("if (").Append(NonDefaultCondition(attrLocal, (INamedTypeSymbol)t)).Append(") ");
+                    EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, attrLocal);
+                    b.AppendLine();
+                }
                 else
                 {
-                    string attrLocal = "__a_" + p.Name;
                     b.Append("var ").Append(attrLocal).Append(" = ").Append(propExpr).AppendLine(";");
                     b.Append("if (!ignoreDefault || ").Append(NonDefaultCondition(attrLocal, (INamedTypeSymbol)t)).Append(") ");
                     EmitCoreWriteFormattedAttribute(b, coreAssembly, t, attrName, attrLocal);
@@ -160,14 +268,14 @@ public sealed partial class XmlSerializerGenerator
         }
 
         // 2. [XmlText] member (mutually exclusive with elements)
-        var textMember = GetTextMember(coreAssembly, m);
-        if (textMember is not null)
+        var textMember = GetFastTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        if (textMember is { } tm)
         {
-            var propExpr = FormatFastPropertyAccess(m, textMember, "v");
-            var tt = UnwrapNullable(coreAssembly, textMember.Type);
-            bool nullableVal = IsNullableValueType(textMember.Type);
+            var propExpr = FormatFastMemberAccess(m, tm, "v");
+            var tt = UnwrapNullable(coreAssembly, tm.Type);
+            bool nullableVal = IsNullableValueType(tm.Type);
             var textCache = CoreAssemblyCache.Get(coreAssembly);
-            string textMemberName = GetMemberName(coreAssembly, textMember);
+            string textMemberName = tm.XmlName;
             if (tt.SpecialType == SpecialType.System_String)
             {
                 b.Append("if (").Append(propExpr).AppendLine(" is { } __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextString(w, __tx);");
@@ -186,7 +294,7 @@ public sealed partial class XmlSerializerGenerator
             else if (nullableVal)
             {
                 if (tt is INamedTypeSymbol nullableEnumText && nullableEnumText.TypeKind == TypeKind.Enum &&
-                    TryAnalyzeFastEnum(coreAssembly, nullableEnumText, out var enumTextPlan) &&
+                    TryAnalyzeFastEnum(coreAssembly, nullableEnumText, out var enumTextPlan, contextType) &&
                     enumTextPlan is not null && enumTextPlan.CanFormatEmpty)
                 {
                     string emptyMsg = Literal($"Empty nullable text '{textMemberName}' would read as null; use an element member.");
@@ -212,7 +320,7 @@ public sealed partial class XmlSerializerGenerator
                         b.AppendLine();
                     }
                 }
-                if (IsEffectivelyRequired(coreAssembly, module, m, textMember, contextPreserveInitOnly))
+                if (tm.IsRequired)
                     b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(textMemberName)).AppendLine(");");
             }
             else if (!tt.IsValueType)
@@ -235,24 +343,14 @@ public sealed partial class XmlSerializerGenerator
             return;
         }
 
-        // 3. Elements (ordered by [XmlPropertyOrder], preserving declaration order on ties)
-        int idx = 0;
-        var elemProps = Properties(m)
-            .Where(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
-            .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0);
-        foreach (var p in elemProps)
+        // 3. Elements (ordered by [XmlPropertyOrder], preserving declaration order on ties; mapped fields follow properties)
+        var elemMembers = GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        for (int i = 0; i < elemMembers.Length; i++)
         {
-            idx++;
-            string propExpr = FormatFastPropertyAccess(m, p, "v");
-            string xmlName = GetMemberName(coreAssembly, p);
-            string elemName = Literal(xmlName);
-            string elemNs = Literal(GetNamespace(coreAssembly, p));
-            bool isUnwrapped = IsUnwrappedElement(coreAssembly, p);
-            bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
-            bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
-            string suffix = idx.ToString(CultureInfo.InvariantCulture);
-
-            EmitCoreWriteElementProperty(b, coreAssembly, module, p, propExpr, xmlName, elemName, elemNs, isUnwrapped, isRequired, neverIgnore, writeSet, suffix);
+            var elem = elemMembers[i];
+            string propExpr = FormatFastMemberAccess(m, elem, "v");
+            string suffix = (i + 1).ToString(CultureInfo.InvariantCulture);
+            EmitCoreWriteElementProperty(b, coreAssembly, module, elem, propExpr, writeSet, suffix, contextType);
         }
 
         b.AppendLine("}");
@@ -262,21 +360,28 @@ public sealed partial class XmlSerializerGenerator
         StringBuilder b,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
-        IPropertySymbol p,
+        in FastMember member,
         string propExpr,
-        string xmlName,
-        string elemName,
-        string elemNs,
-        bool isUnwrapped,
-        bool isRequired,
-        bool neverIgnore,
         HashSet<INamedTypeSymbol> writeSet,
-        string suffix)
+        string suffix,
+        INamedTypeSymbol? contextType)
     {
-        var type = p.Type;
+        var writeMode = member.WriteIgnoreMode;
+        if (writeMode == GenIgnoreWriteMode.AlwaysOmit)
+        {
+            b.Append("_ = ").Append(propExpr).AppendLine(";");
+            return;
+        }
+        var type = member.Type;
         var unwrapped = UnwrapNullable(coreAssembly, type);
         bool nullableVal = IsNullableValueType(type);
-        bool omitNull = GetIgnoreCondition(coreAssembly, p) == 3 && !isRequired;
+        bool isUnwrapped = member.IsUnwrapped;
+        bool isRequired = member.IsRequired;
+        bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
+        bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
+        string xmlName = member.XmlName;
+        string elemName = Literal(xmlName);
+        string elemNs = Literal(member.Namespace);
         string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
 
         // Scalar element
@@ -295,9 +400,9 @@ public sealed partial class XmlSerializerGenerator
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append(", ").Append(ignoreNullArg).AppendLine(");");
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
+        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
         {
-            EmitCoreWriteScalarValue(b, coreAssembly, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, emitNilWhenNull: !omitNull, checkIgnoreDefault: !neverIgnore && !nullableVal && namedScalar.IsValueType, alwaysEmitNil: neverIgnore);
+            EmitCoreWriteScalarValue(b, coreAssembly, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, writeMode);
             return;
         }
 
@@ -332,9 +437,8 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
-            GetArrayItem(coreAssembly, p, out string? customItemName, out string? customItemNs);
-            itemName = Literal(customItemName ?? "Item");
-            itemNs = Literal(customItemNs ?? string.Empty);
+            itemName = Literal(member.ArrayItemElementName ?? "Item");
+            itemNs = Literal(member.ArrayItemNamespace ?? string.Empty);
         }
 
         if (colKind == FastCollectionKind.ImmutableArray && !nullableVal)
@@ -345,7 +449,7 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
             b.Append("for (int __i").Append(suffix).Append(" = 0; __i").Append(suffix).Append(" < __c").Append(suffix).Append(".Length; __i").Append(suffix).AppendLine("++) {");
             b.Append("var __it").Append(suffix).Append(" = __c").Append(suffix).Append("[__i").Append(suffix).AppendLine("];");
-            EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix);
+            EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix, contextType: contextType);
             b.AppendLine("}");
             if (!isUnwrapped)
                 b.AppendLine("w.WriteEndElement();");
@@ -376,7 +480,7 @@ public sealed partial class XmlSerializerGenerator
             b.Append("foreach (var __it").Append(suffix).Append(" in __c").Append(suffix).AppendLine(") {");
         }
 
-        EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix);
+        EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix, contextType: contextType);
         b.AppendLine("}");
 
         if (!isUnwrapped)
@@ -414,40 +518,44 @@ public sealed partial class XmlSerializerGenerator
         string itemName,
         string itemNs,
         HashSet<INamedTypeSymbol> writeSet,
-        string suffix)
+        string suffix,
+        string writerVar = "w",
+        string ignoreNullVar = "ignoreNull",
+        string ignoreDefaultVar = "ignoreDefault",
+        INamedTypeSymbol? contextType = null)
     {
         var unwrapped = UnwrapNullable(coreAssembly, itemType);
         bool nullableVal = IsNullableValueType(itemType);
 
         if (unwrapped.SpecialType == SpecialType.System_String)
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
+            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(").Append(writerVar).Append(", ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
             return;
         }
         if (unwrapped is INamedTypeSymbol uriItem && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriItem))
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine("?.OriginalString, ignoreNull: false);");
+            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(").Append(writerVar).Append(", ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine("?.OriginalString, ignoreNull: false);");
             return;
         }
         if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
+            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(").Append(writerVar).Append(", ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
+        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
         {
-            EmitCoreWriteScalarValue(b, coreAssembly, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", emitNilWhenNull: true, checkIgnoreDefault: false, alwaysEmitNil: true);
+            EmitCoreWriteScalarValue(b, coreAssembly, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", GenIgnoreWriteMode.NeverIgnore, writerVar);
             return;
         }
         if (unwrapped is INamedTypeSymbol namedModel && writeSet.Contains(namedModel))
         {
             var full = namedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("if (").Append(itemExpr).Append(" is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");
+            b.Append("if (").Append(itemExpr).Append(" is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(").Append(writerVar).Append(", ").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");
             b.AppendLine("else {");
             b.Append("if (((global::System.Object)").Append(itemExpr).Append(").GetType() != typeof(").Append(full).AppendLine(")) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-            b.Append("w.WriteStartElement(").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");
-            b.Append("__WriteCore_").Append(FastMethodName(namedModel)).Append("(w, ").Append(itemExpr).AppendLine(", ignoreNull, ignoreDefault);");
-            b.AppendLine("w.WriteEndElement();");
+            b.Append(writerVar).Append(".WriteStartElement(").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");
+            b.Append("__WriteCore_").Append(FastMethodName(namedModel)).Append('(').Append(writerVar).Append(", ").Append(itemExpr).Append(", ").Append(ignoreNullVar).Append(", ").Append(ignoreDefaultVar).AppendLine(");");
+            b.Append(writerVar).AppendLine(".WriteEndElement();");
             b.AppendLine("}");
         }
     }
@@ -461,20 +569,21 @@ public sealed partial class XmlSerializerGenerator
         string elemName,
         string elemNs,
         string suffix,
-        bool emitNilWhenNull,
-        bool checkIgnoreDefault,
-        bool alwaysEmitNil = false)
+        GenIgnoreWriteMode writeMode,
+        string writerVar = "w")
     {
         var full = namedScalar.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        string nilGuard = alwaysEmitNil ? "else " : "else if (!ignoreNull) ";
+        bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
+        bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
+        string nilGuard = neverIgnore ? "else " : "else if (!ignoreNull) ";
 
         if (nullableVal || !namedScalar.IsValueType)
         {
             b.Append("if (").Append(expr).Append(" is { } __s").Append(suffix).AppendLine(") {");
-            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, "__s" + suffix, elemName, elemNs, full);
-            if (emitNilWhenNull)
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, "__s" + suffix, elemName, elemNs, full, writerVar);
+            if (!omitNull)
             {
-                b.Append("} ").Append(nilGuard).Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
+                b.Append("} ").Append(nilGuard).Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(").Append(writerVar).Append(", ").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
             }
             else
             {
@@ -483,17 +592,25 @@ public sealed partial class XmlSerializerGenerator
             return;
         }
 
-        if (checkIgnoreDefault)
+        if (writeMode == GenIgnoreWriteMode.WhenWritingDefault)
+        {
+            string local = "__s" + suffix;
+            b.Append("var ").Append(local).Append(" = ").Append(expr).AppendLine(";");
+            b.Append("if (").Append(NonDefaultCondition(local, namedScalar)).AppendLine(") {");
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, local, elemName, elemNs, full, writerVar);
+            b.AppendLine("}");
+        }
+        else if (writeMode == GenIgnoreWriteMode.Inherit)
         {
             string local = "__s" + suffix;
             b.Append("var ").Append(local).Append(" = ").Append(expr).AppendLine(";");
             b.Append("if (!ignoreDefault || ").Append(NonDefaultCondition(local, namedScalar)).AppendLine(") {");
-            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, local, elemName, elemNs, full);
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, local, elemName, elemNs, full, writerVar);
             b.AppendLine("}");
         }
         else
         {
-            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, expr, elemName, elemNs, full);
+            EmitCoreWriteDirectScalar(b, coreAssembly, namedScalar, expr, elemName, elemNs, full, writerVar);
         }
     }
 
@@ -501,7 +618,8 @@ public sealed partial class XmlSerializerGenerator
         StringBuilder b,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
-        List<INamedTypeSymbol> writeModels)
+        List<INamedTypeSymbol> writeModels,
+        List<ITypeSymbol>? fastWriteRoots = null)
     {
         var cache = CoreAssemblyCache.Get(coreAssembly);
         bool needSingle = false, needDouble = false, needDateTime = false, needDateTimeOffset = false,
@@ -539,6 +657,17 @@ public sealed partial class XmlSerializerGenerator
                 if (GetKind(coreAssembly, p) is not null)
                     ScanType(p.Type);
             }
+            int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
+            foreach (var f in MappedFields(coreAssembly, m))
+            {
+                if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) != 1)
+                    ScanType(f.Type);
+            }
+        }
+        if (fastWriteRoots is not null)
+        {
+            foreach (var root in fastWriteRoots)
+                ScanType(root);
         }
 
         static void EmitBufHelper(StringBuilder sb, string helperName, string paramType)
@@ -584,50 +713,50 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitCoreWriteDirectScalar(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full)
+    private static void EmitCoreWriteDirectScalar(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full, string writerVar = "w")
     {
         if (namedScalar.TypeKind == TypeKind.Enum)
         {
             b.Append("{ string __es = __FormatEnum_").Append(FastMethodName(namedScalar)).Append('(').Append(valExpr)
-                .Append("); w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
-                .AppendLine("); if (__es.Length > 0) w.WriteString(__es); w.WriteEndElement(); }");
+                .Append("); ").Append(writerVar).Append(".WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .Append("); if (__es.Length > 0) ").Append(writerVar).Append(".WriteString(__es); ").Append(writerVar).AppendLine(".WriteEndElement(); }");
             return;
         }
         switch (namedScalar.SpecialType)
         {
             case SpecialType.System_Int32:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt32Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt32Element(").Append(writerVar).Append(", ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
                 return;
             case SpecialType.System_Int64:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt64Element(").Append(writerVar).Append(", ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
                 return;
             case SpecialType.System_Boolean:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBooleanElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBooleanElement(").Append(writerVar).Append(", ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
                 return;
             case SpecialType.System_Decimal:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteDecimalElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
+                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteDecimalElement(").Append(writerVar).Append(", ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
                 return;
         }
         var cache = CoreAssemblyCache.Get(coreAssembly);
         if (cache.IsXmlHexBinaryType(namedScalar))
         {
-            b.Append("{ var __hx = ").Append(valExpr).Append("; w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
-                .AppendLine("); if (!__hx.Bytes.IsEmpty) w.WriteString(__FormatCore_HexBinary(__hx)); w.WriteEndElement(); }");
+            b.Append("{ var __hx = ").Append(valExpr).Append("; ").Append(writerVar).Append(".WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .Append("); if (!__hx.Bytes.IsEmpty) ").Append(writerVar).Append(".WriteString(__FormatCore_HexBinary(__hx)); ").Append(writerVar).AppendLine(".WriteEndElement(); }");
             return;
         }
         if (cache.IsMemoryByteType(namedScalar) || cache.IsReadOnlyMemoryByteType(namedScalar))
         {
-            b.Append("{ var __bm = ").Append(valExpr).Append("; w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
-                .AppendLine("); if (!__bm.IsEmpty) w.WriteString(__FormatCore_Base64Memory(__bm)); w.WriteEndElement(); }");
+            b.Append("{ var __bm = ").Append(valExpr).Append("; ").Append(writerVar).Append(".WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .Append("); if (!__bm.IsEmpty) ").Append(writerVar).Append(".WriteString(__FormatCore_Base64Memory(__bm)); ").Append(writerVar).AppendLine(".WriteEndElement(); }");
             return;
         }
         if (TryDirectFormattedExpr(coreAssembly, namedScalar, valExpr) is { } directExpr)
         {
-            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
-                .Append("); w.WriteString(").Append(directExpr).AppendLine("); w.WriteEndElement();");
+            b.Append(writerVar).Append(".WriteStartElement(").Append(elemName).Append(", ").Append(elemNs)
+                .Append("); ").Append(writerVar).Append(".WriteString(").Append(directExpr).Append("); ").Append(writerVar).AppendLine(".WriteEndElement();");
             return;
         }
-        b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).Append(", typeof(").Append(full).AppendLine("));");
+        b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedElement(").Append(writerVar).Append(", ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).Append(", typeof(").Append(full).AppendLine("));");
     }
 
     private static string? TryDirectFormattedExpr(IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr)
