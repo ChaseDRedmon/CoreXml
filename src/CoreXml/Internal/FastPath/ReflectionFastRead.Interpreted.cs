@@ -102,6 +102,8 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ReadObjectDispatch(FastReadPlan plan, ref FastXmlReader r, out object? result)
     {
+        if (plan.UnionTable is not null)
+            return ReadUnionInterpreted(plan, ref r, out result);
         if (plan.PolymorphicTable is not null)
         {
             if (!TryResolvePolymorphicReadPlan(plan, ref r, out FastReadPlan? selected))
@@ -111,7 +113,7 @@ internal static partial class ReflectionFastRead
             }
             plan = selected!;
         }
-        else if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())
+        else if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && !r.IsConsumedXsiTypeAtCurrentDepth && r.HasXsiTypeAttribute())
         {
             result = null;
             return false;
@@ -191,7 +193,8 @@ internal static partial class ReflectionFastRead
         else if (!r.IsSelfClosing)
         {
             FastReadProp[] elems = plan.Elements;
-            object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            object?[]? unwrappedBuilders = plan.UnwrappedSlotCount > 0 ? new object?[plan.UnwrappedSlotCount] : null;
+            List<object>?[]? choiceIdBuilders = plan.HasChoiceIdentifierCollections ? new List<object>?[plan.UnwrappedSlotCount] : null;
             int nextElem = 0;
             while (true)
             {
@@ -215,10 +218,24 @@ internal static partial class ReflectionFastRead
                     seenMask |= bit;
                     if (!r.TrySkipElement(tagName)) return false;
                 }
+                else if (matched.Kind == FastPropKind.ChoiceCollection)
+                {
+                    seenMask |= bit;
+                    int slot = matched.UnwrappedSlot;
+                    if (choiceIdBuilders is not null)
+                    {
+                        if (!TryReadChoiceCollectionItemInterpreted(matched, ref unwrappedBuilders![slot], ref choiceIdBuilders[slot], ref r)) return false;
+                    }
+                    else
+                    {
+                        List<object>? unusedIds = null;
+                        if (!TryReadChoiceCollectionItemInterpreted(matched, ref unwrappedBuilders![slot], ref unusedIds, ref r)) return false;
+                    }
+                }
                 else if (matched.IsUnwrapped)
                 {
                     seenMask |= bit;
-                    if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![matchedIndex], ref r)) return false;
+                    if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![matched.UnwrappedSlot], ref r)) return false;
                 }
                 else
                 {
@@ -230,12 +247,19 @@ internal static partial class ReflectionFastRead
 
             if (unwrappedBuilders is not null)
             {
-                for (int i = 0; i < unwrappedBuilders.Length; i++)
+                FastReadProp[] slotProps = plan.UnwrappedSlotProps;
+                for (int slot = 0; slot < unwrappedBuilders.Length; slot++)
                 {
-                    if (unwrappedBuilders[i] is { } builder)
+                    if (unwrappedBuilders[slot] is { } builder)
                     {
-                        FastReadProp p = elems[i];
+                        FastReadProp p = slotProps[slot];
                         p.Setter!(obj, CompleteCollectionBuilder(p.CollectionShape!, builder));
+                        if (choiceIdBuilders is not null &&
+                            choiceIdBuilders[slot] is { } idList &&
+                            p.ChoiceBranch?.Identifier is { Set: not null, CompleteCollection: not null } idInfo)
+                        {
+                            idInfo.Set(obj, idInfo.CompleteCollection(idList));
+                        }
                     }
                 }
             }
@@ -313,7 +337,7 @@ internal static partial class ReflectionFastRead
         else if (!r.IsSelfClosing)
         {
             FastReadProp[] elems = plan.Elements;
-            object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            object?[]? unwrappedBuilders = plan.UnwrappedSlotCount > 0 ? new object?[plan.UnwrappedSlotCount] : null;
             List<int>? unwrappedOrder = null;
             int nextElem = 0;
             while (true)
@@ -339,12 +363,23 @@ internal static partial class ReflectionFastRead
                     if (!r.TrySkipElement(tagName)) return false;
                     continue;
                 }
+                if (matched.Kind == FastPropKind.ChoiceCollection)
+                {
+                    seenMask |= bit;
+                    int slot = matched.UnwrappedSlot;
+                    bool firstTime = unwrappedBuilders![slot] is null;
+                    List<object>? unusedIds = null;
+                    if (!TryReadChoiceCollectionItemInterpreted(matched, ref unwrappedBuilders![slot], ref unusedIds, ref r)) return false;
+                    if (firstTime) (unwrappedOrder ??= []).Add(slot);
+                    continue;
+                }
                 if (matched.IsUnwrapped)
                 {
                     seenMask |= bit;
-                    bool firstTime = unwrappedBuilders![matchedIndex] is null;
-                    if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![matchedIndex], ref r)) return false;
-                    if (firstTime) (unwrappedOrder ??= []).Add(matchedIndex);
+                    int slot = matched.UnwrappedSlot;
+                    bool firstTime = unwrappedBuilders![slot] is null;
+                    if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![slot], ref r)) return false;
+                    if (firstTime) (unwrappedOrder ??= []).Add(slot);
                     continue;
                 }
 
@@ -362,11 +397,12 @@ internal static partial class ReflectionFastRead
 
             if (unwrappedOrder is not null)
             {
+                FastReadProp[] slotProps = plan.UnwrappedSlotProps;
                 for (int u = 0; u < unwrappedOrder.Count; u++)
                 {
-                    int idx = unwrappedOrder[u];
-                    FastReadProp p = elems[idx];
-                    object completed = CompleteCollectionBuilder(p.CollectionShape!, unwrappedBuilders![idx]!);
+                    int slot = unwrappedOrder[u];
+                    FastReadProp p = slotProps[slot];
+                    object completed = CompleteCollectionBuilder(p.CollectionShape!, unwrappedBuilders![slot]!);
                     if (p.ParamSlot >= 0)
                         args[p.ParamSlot] = completed;
                     else
@@ -412,6 +448,15 @@ internal static partial class ReflectionFastRead
     private static bool TryReadPropertyValueInterpreted(FastReadProp p, ref FastXmlReader r, out object? value)
     {
         value = null;
+        if (p.Kind == FastPropKind.ChoiceElement)
+        {
+            FastReadChoiceBranch branch = p.ChoiceBranch!;
+            if (!TryReadValuePropImmediate(branch.ValueProp, branch.IsNullable, ref r, out value))
+                return false;
+            if (value is null && r.RespectNullableAnnotations && !p.IsSetNullable)
+                return false;
+            return true;
+        }
         if (p.Kind == FastPropKind.LeafConverter)
             return false;
 
@@ -420,6 +465,16 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (!p.IsCollectionNullable && p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.NestedArray or FastPropKind.NestedList or FastPropKind.ArrayItemRulesCollection)
+                return false;
+            if (p.Kind == FastPropKind.NestedElement && p.ChildPlan?.UnionTable is not null)
+            {
+                if (!TryResolveNilForChildPlan(p.ChildPlan, p.MemberType, p.IsNullableValueType, out value))
+                    return false;
+                if (value is null && r.RespectNullableAnnotations && !p.IsSetNullable)
+                    return false;
+                return r.TryConsumeNilElementBody();
+            }
             if (p.MemberType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (r.RespectNullableAnnotations && !p.IsSetNullable)
@@ -434,6 +489,8 @@ internal static partial class ReflectionFastRead
             return TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out value);
         if (p.Kind == FastPropKind.NestedElement)
             return ReadObjectDispatch(p.ChildPlan!, ref r, out value);
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+            return TryReadArrayItemLevelInterpreted(p.ArrayItemLevel!, ref r, out value);
         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             return TryReadScalarCollectionWithShape(p, ref r, out value);
         if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
@@ -453,6 +510,9 @@ internal static partial class ReflectionFastRead
         LeafConverter = 3,
         PendingDictionary = 4,
         UnwrappedNestedItem = 5,
+        ChoiceElement = 6,
+        ChoiceCollectionItem = 7,
+        PendingArrayItemCollection = 8,
     }
 
     private readonly struct PendingAssignment
@@ -523,16 +583,38 @@ internal static partial class ReflectionFastRead
 
         internal static PendingAssignment UnwrappedNestedItem(FastReadProp prop, PendingObject? child, int elemIndex) =>
             new(PendingAssignmentKind.UnwrappedNestedItem, setter: prop.Setter, child: child, prop: prop, paramSlot: prop.ParamSlot, elemIndex: elemIndex);
+
+        internal static PendingAssignment ChoiceElement(PendingChoiceElementBox box) =>
+            new(PendingAssignmentKind.ChoiceElement, value: box);
+
+        internal static PendingAssignment ChoiceCollectionItem(PendingChoiceCollectionItemBox box) =>
+            new(PendingAssignmentKind.ChoiceCollectionItem, value: box);
+
+        internal static PendingAssignment ArrayItemCollection(Action<object, object?>? setter, PendingArrayItemCollection col, int paramSlot = -1) =>
+            new(PendingAssignmentKind.PendingArrayItemCollection, setter: setter, value: col, paramSlot: paramSlot);
     }
 
-    private sealed class PendingObject(FastReadPlan plan, object?[]? args)
+    private sealed class PendingObject
     {
-        internal readonly FastReadPlan Plan = plan;
-        internal readonly object?[]? Args = args;
+        internal readonly FastReadPlan Plan;
+        internal readonly object?[]? Args;
+        internal readonly PendingUnion? Union;
         internal List<PendingAssignment>? Assignments;
         internal List<int>? UnwrappedOrder;
         internal object?[]? UnwrappedCompletedScalars;
         internal ulong SeenMask;
+
+        internal PendingObject(FastReadPlan plan, object?[]? args)
+        {
+            Plan = plan;
+            Args = args;
+        }
+
+        internal PendingObject(FastReadPlan plan, PendingUnion union)
+        {
+            Plan = plan;
+            Union = union;
+        }
 
         internal void Add(in PendingAssignment assignment) =>
             (Assignments ??= []).Add(assignment);
@@ -541,13 +623,15 @@ internal static partial class ReflectionFastRead
     private static bool ReadPendingObject(FastReadPlan plan, ref FastXmlReader r, out PendingObject? pending)
     {
         pending = null;
+        if (plan.UnionTable is not null)
+            return ReadPendingUnion(plan, ref r, out pending);
         if (plan.PolymorphicTable is not null)
         {
             if (!TryResolvePolymorphicReadPlan(plan, ref r, out FastReadPlan? selected))
                 return false;
             plan = selected!;
         }
-        else if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())
+        else if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && !r.IsConsumedXsiTypeAtCurrentDepth && r.HasXsiTypeAttribute())
         {
             return false;
         }
@@ -614,7 +698,7 @@ internal static partial class ReflectionFastRead
         else if (!r.IsSelfClosing)
         {
             FastReadProp[] elems = plan.Elements;
-            object?[]? unwrappedScalarBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            object?[]? unwrappedScalarBuilders = plan.UnwrappedSlotCount > 0 ? new object?[plan.UnwrappedSlotCount] : null;
             int nextElem = 0;
             while (true)
             {
@@ -639,22 +723,35 @@ internal static partial class ReflectionFastRead
                     if (!r.TrySkipElement(tagName)) return false;
                     continue;
                 }
+                if (matched.Kind == FastPropKind.ChoiceCollection)
+                {
+                    bool firstTime = (seenMask & bit) == 0;
+                    seenMask |= bit;
+                    FastReadChoiceBranch branch = matched.ChoiceBranch!;
+                    if (!TryReadPendingValueProp(branch.ValueProp, branch.IsNullable, ref r, out PendingValue stagedItem))
+                        return false;
+                    int slot = matched.UnwrappedSlot;
+                    staged.Add(PendingAssignment.ChoiceCollectionItem(new PendingChoiceCollectionItemBox(slot, matched, in stagedItem)));
+                    if (firstTime) (staged.UnwrappedOrder ??= []).Add(slot);
+                    continue;
+                }
                 if (matched.IsUnwrapped)
                 {
                     bool firstTime = (seenMask & bit) == 0;
                     seenMask |= bit;
+                    int slot = matched.UnwrappedSlot;
                     if (matched.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
                     {
-                        if (!TryReadUnwrappedItemWithShape(matched, ref unwrappedScalarBuilders![matchedIndex], ref r))
+                        if (!TryReadUnwrappedItemWithShape(matched, ref unwrappedScalarBuilders![slot], ref r))
                             return false;
                     }
                     else
                     {
                         if (!TryReadUnwrappedNestedPendingValue(matched, ref r, out PendingObject? childItem))
                             return false;
-                        staged.Add(PendingAssignment.UnwrappedNestedItem(matched, childItem, matchedIndex));
+                        staged.Add(PendingAssignment.UnwrappedNestedItem(matched, childItem, slot));
                     }
-                    if (firstTime) (staged.UnwrappedOrder ??= []).Add(matchedIndex);
+                    if (firstTime) (staged.UnwrappedOrder ??= []).Add(slot);
                     continue;
                 }
 
@@ -667,13 +764,14 @@ internal static partial class ReflectionFastRead
 
             if (unwrappedScalarBuilders is not null && staged.UnwrappedOrder is { } unwrappedOrder)
             {
+                FastReadProp[] slotProps = plan.UnwrappedSlotProps;
                 for (int u = 0; u < unwrappedOrder.Count; u++)
                 {
-                    int idx = unwrappedOrder[u];
-                    if (unwrappedScalarBuilders[idx] is { } scalarBuilder)
+                    int slot = unwrappedOrder[u];
+                    if (unwrappedScalarBuilders[slot] is { } scalarBuilder)
                     {
-                        (staged.UnwrappedCompletedScalars ??= new object?[elems.Length])[idx] =
-                            CompleteCollectionBuilder(elems[idx].CollectionShape!, scalarBuilder);
+                        (staged.UnwrappedCompletedScalars ??= new object?[plan.UnwrappedSlotCount])[slot] =
+                            CompleteCollectionBuilder(slotProps[slot].CollectionShape!, scalarBuilder);
                     }
                 }
             }
@@ -691,6 +789,20 @@ internal static partial class ReflectionFastRead
 
     private static bool ReadPendingProperty(FastReadProp p, PendingObject staged, object?[]? args, ref FastXmlReader r)
     {
+        if (p.Kind == FastPropKind.ChoiceElement)
+        {
+            FastReadChoiceBranch branch = p.ChoiceBranch!;
+            if (!TryReadPendingValueProp(branch.ValueProp, branch.IsNullable, ref r, out PendingValue stagedChoiceVal))
+                return false;
+            if (stagedChoiceVal.Kind == PendingValueKind.Direct && stagedChoiceVal.DirectValue is null &&
+                r.RespectNullableAnnotations && !p.IsSetNullable)
+            {
+                return false;
+            }
+            staged.Add(PendingAssignment.ChoiceElement(new PendingChoiceElementBox(p, in stagedChoiceVal)));
+            return true;
+        }
+
         if (p.Kind == FastPropKind.LeafConverter)
         {
             if (r.HasAttributes && r.IsNilElement())
@@ -721,6 +833,21 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (!p.IsCollectionNullable && p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.NestedArray or FastPropKind.NestedList or FastPropKind.ArrayItemRulesCollection)
+                return false;
+            if (p.Kind == FastPropKind.NestedElement && p.ChildPlan?.UnionTable is not null)
+            {
+                if (!TryStageNilForChildPlan(p.ChildPlan, p.MemberType, p.IsNullableValueType, out PendingObject? nilUnionPending))
+                    return false;
+                if (nilUnionPending is null && r.RespectNullableAnnotations && !p.IsSetNullable)
+                    return false;
+                if (!r.TryConsumeNilElementBody()) return false;
+                if (nilUnionPending is not null)
+                    staged.Add(PendingAssignment.Nested(p.Setter, nilUnionPending, p.ParamSlot));
+                else if (p.ParamSlot >= 0) args![p.ParamSlot] = null;
+                else staged.Add(PendingAssignment.Direct(p.Setter!, null));
+                return true;
+            }
             if (p.MemberType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (r.RespectNullableAnnotations && !p.IsSetNullable)
@@ -744,6 +871,14 @@ internal static partial class ReflectionFastRead
         {
             if (!ReadPendingObject(p.ChildPlan!, ref r, out PendingObject? child)) return false;
             staged.Add(PendingAssignment.Nested(p.Setter, child!, p.ParamSlot));
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+        {
+            if (!TryReadPendingArrayItemLevel(p.ArrayItemLevel!, ref r, out PendingArrayItemCollection? pendingCol))
+                return false;
+            staged.Add(PendingAssignment.ArrayItemCollection(p.Setter, pendingCol!, p.ParamSlot));
             return true;
         }
 
@@ -780,9 +915,13 @@ internal static partial class ReflectionFastRead
         child = null;
         if (r.HasAttributes && r.IsNilElement())
         {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
+                return false;
+            if (p.ChildPlan?.UnionTable is not null)
+                return TryStageNilForChildPlan(p.ChildPlan, p.ItemType, p.IsNullableValueType, out child) && r.TryConsumeNilElementBody();
             if (p.ItemType.IsValueType && !p.IsNullableValueType)
                 return false;
-            return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
+            return r.TryConsumeNilElementBody();
         }
         return !r.StructuralError && ReadPendingObject(p.ChildPlan!, ref r, out child);
     }
@@ -809,8 +948,22 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
-                    r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
+                {
+                    items = null;
+                    return false;
+                }
+                if (childPlan.UnionTable is not null)
+                {
+                    if (!TryStageNilForChildPlan(childPlan, p.ItemType, p.IsNullableValueType, out PendingObject? nilUnion) || !r.TryConsumeNilElementBody())
+                    {
+                        items = null;
+                        return false;
+                    }
+                    items.Add(nilUnion);
+                    continue;
+                }
+                if ((p.ItemType.IsValueType && !p.IsNullableValueType) || !r.TryConsumeNilElementBody())
                 {
                     items = null;
                     return false;
@@ -830,9 +983,15 @@ internal static partial class ReflectionFastRead
 
     private static object MaterializePendingObject(PendingObject pending, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options)
     {
+        if (pending.Union is { } pendingUnion)
+            return MaterializePendingUnion(pending.Plan, pendingUnion, utf8Xml, options)!;
+
         FastReadPlan plan = pending.Plan;
         List<PendingAssignment>? assignments = pending.Assignments;
-        object?[]? unwrappedBuilders = pending.UnwrappedOrder is not null ? new object?[plan.Elements.Length] : null;
+        object?[]? unwrappedBuilders = pending.UnwrappedOrder is not null ? new object?[plan.UnwrappedSlotCount] : null;
+        List<object>?[]? choiceIdBuilders = (pending.UnwrappedOrder is not null && plan.HasChoiceIdentifierCollections)
+            ? new List<object>?[plan.UnwrappedSlotCount]
+            : null;
 
         if (plan.IsParameterized)
         {
@@ -851,6 +1010,29 @@ internal static partial class ReflectionFastRead
                         AddToCollectionBuilder(shape, builder, item);
                         continue;
                     }
+                    if (a.Kind == PendingAssignmentKind.ChoiceElement)
+                    {
+                        var box = (PendingChoiceElementBox)a.Value!;
+                        FastReadProp bp = box.BranchProp;
+                        object? choiceVal = MaterializePendingValue(in box.Value, utf8Xml, options);
+                        if (choiceVal is null && options.RespectNullableAnnotations && !bp.IsSetNullable)
+                            ThrowHelper.ThrowXmlProcessingException($"Member '{bp.Name}' does not allow a null input.");
+                        if (bp.ParamSlot >= 0)
+                            args[bp.ParamSlot] = choiceVal;
+                        else
+                            (unboundValues ??= []).Add((bp.Setter!, choiceVal));
+                        continue;
+                    }
+                    if (a.Kind == PendingAssignmentKind.ChoiceCollectionItem)
+                    {
+                        var box = (PendingChoiceCollectionItemBox)a.Value!;
+                        FastReadProp bp = box.BranchProp;
+                        object? item = MaterializePendingValue(in box.Value, utf8Xml, options);
+                        CollectionShape shape = bp.CollectionShape!;
+                        object builder = unwrappedBuilders![box.Slot] ??= shape.Create!();
+                        AddToCollectionBuilder(shape, builder, item);
+                        continue;
+                    }
                     object? val = MaterializePendingAssignmentValue(in a, utf8Xml, options);
                     if (a.ParamSlot >= 0)
                         args[a.ParamSlot] = val;
@@ -861,13 +1043,14 @@ internal static partial class ReflectionFastRead
 
             if (pending.UnwrappedOrder is { } paramUnwrappedOrder)
             {
+                FastReadProp[] slotProps = plan.UnwrappedSlotProps;
                 for (int u = 0; u < paramUnwrappedOrder.Count; u++)
                 {
-                    int idx = paramUnwrappedOrder[u];
-                    FastReadProp p = plan.Elements[idx];
-                    object completed = unwrappedBuilders![idx] is { } nestedBuilder
+                    int slot = paramUnwrappedOrder[u];
+                    FastReadProp p = slotProps[slot];
+                    object completed = unwrappedBuilders![slot] is { } nestedBuilder
                         ? CompleteCollectionBuilder(p.CollectionShape!, nestedBuilder)
-                        : pending.UnwrappedCompletedScalars![idx]!;
+                        : pending.UnwrappedCompletedScalars![slot]!;
                     if (p.ParamSlot >= 0)
                         args[p.ParamSlot] = completed;
                     else
@@ -929,20 +1112,51 @@ internal static partial class ReflectionFastRead
                     AddToCollectionBuilder(shape, builder, item);
                     continue;
                 }
+                if (a.Kind == PendingAssignmentKind.ChoiceElement)
+                {
+                    var box = (PendingChoiceElementBox)a.Value!;
+                    FastReadProp bp = box.BranchProp;
+                    object? val = MaterializePendingValue(in box.Value, utf8Xml, options);
+                    if (val is null && options.RespectNullableAnnotations && !bp.IsSetNullable)
+                        ThrowHelper.ThrowXmlProcessingException($"Member '{bp.Name}' does not allow a null input.");
+                    bp.Setter!(obj, val);
+                    if (bp.ChoiceBranch!.Identifier is { Set: not null } idInfo)
+                        idInfo.Set(obj, bp.ChoiceBranch.IdentifierValue!);
+                    continue;
+                }
+                if (a.Kind == PendingAssignmentKind.ChoiceCollectionItem)
+                {
+                    var box = (PendingChoiceCollectionItemBox)a.Value!;
+                    FastReadProp bp = box.BranchProp;
+                    object? item = MaterializePendingValue(in box.Value, utf8Xml, options);
+                    CollectionShape shape = bp.CollectionShape!;
+                    object builder = unwrappedBuilders![box.Slot] ??= shape.Create!();
+                    AddToCollectionBuilder(shape, builder, item);
+                    if (choiceIdBuilders is not null && bp.ChoiceBranch!.Identifier is not null)
+                        (choiceIdBuilders[box.Slot] ??= []).Add(bp.ChoiceBranch.IdentifierValue!);
+                    continue;
+                }
                 ApplyPendingAssignment(obj, in a, utf8Xml, options);
             }
         }
 
         if (pending.UnwrappedOrder is { } unwrappedOrder)
         {
+            FastReadProp[] slotProps = plan.UnwrappedSlotProps;
             for (int u = 0; u < unwrappedOrder.Count; u++)
             {
-                int idx = unwrappedOrder[u];
-                FastReadProp p = plan.Elements[idx];
-                object completed = unwrappedBuilders![idx] is { } nestedBuilder
+                int slot = unwrappedOrder[u];
+                FastReadProp p = slotProps[slot];
+                object completed = unwrappedBuilders![slot] is { } nestedBuilder
                     ? CompleteCollectionBuilder(p.CollectionShape!, nestedBuilder)
-                    : pending.UnwrappedCompletedScalars![idx]!;
+                    : pending.UnwrappedCompletedScalars![slot]!;
                 p.Setter!(obj, completed);
+                if (choiceIdBuilders is not null &&
+                    choiceIdBuilders[slot] is { } idList &&
+                    p.ChoiceBranch?.Identifier is { Set: not null, CompleteCollection: not null } idInfo)
+                {
+                    idInfo.Set(obj, idInfo.CompleteCollection(idList));
+                }
             }
         }
 
@@ -958,6 +1172,7 @@ internal static partial class ReflectionFastRead
         PendingAssignmentKind.NestedObject => MaterializePendingObject(a.Child!, utf8Xml, options),
         PendingAssignmentKind.NestedCollection => MaterializeNestedCollection(a.Shape!, a.ChildItems!, utf8Xml, options),
         PendingAssignmentKind.PendingDictionary => MaterializePendingDictionary(a.ChildDictionary!, utf8Xml, options),
+        PendingAssignmentKind.PendingArrayItemCollection => MaterializePendingArrayItemCollection((PendingArrayItemCollection)a.Value!, utf8Xml, options),
         PendingAssignmentKind.LeafConverter => ExecuteLeafConverterRead(
             a.Prop!, utf8Xml, a.SliceStart, a.SliceLength, a.AncestorNamespaces, a.ElementDepth, options),
         _ => null,
@@ -1090,10 +1305,18 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
-            if (p.ItemType.IsValueType && !p.IsNullableValueType)
-                return false;
-            if (!r.TryConsumeNilElementBody()) return false;
-            item = null;
+            if (p.ChildPlan?.UnionTable is not null)
+            {
+                if (!TryResolveNilForChildPlan(p.ChildPlan, p.ItemType, p.IsNullableValueType, out item) || !r.TryConsumeNilElementBody())
+                    return false;
+            }
+            else
+            {
+                if (p.ItemType.IsValueType && !p.IsNullableValueType)
+                    return false;
+                if (!r.TryConsumeNilElementBody()) return false;
+                item = null;
+            }
         }
         else if (r.StructuralError)
         {
@@ -1116,6 +1339,8 @@ internal static partial class ReflectionFastRead
 
     private static bool ReadPropertyInterpreted(FastReadProp p, object target, ref FastXmlReader r)
     {
+        if (p.Kind == FastPropKind.ChoiceElement)
+            return ReadChoiceElementInterpreted(p, target, ref r);
         if (p.Kind == FastPropKind.LeafConverter)
             return TryCaptureLeafConverterElem(p, target, ref r);
 
@@ -1124,6 +1349,18 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (!p.IsCollectionNullable && p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.NestedArray or FastPropKind.NestedList or FastPropKind.ArrayItemRulesCollection)
+                return false;
+            if (p.Kind == FastPropKind.NestedElement && p.ChildPlan?.UnionTable is not null)
+            {
+                if (!TryResolveNilForChildPlan(p.ChildPlan, p.MemberType, p.IsNullableValueType, out object? nilUnion))
+                    return false;
+                if (nilUnion is null && r.RespectNullableAnnotations && !p.IsSetNullable)
+                    return false;
+                if (!r.TryConsumeNilElementBody()) return false;
+                p.Setter!(target, nilUnion);
+                return true;
+            }
             if (p.MemberType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (r.RespectNullableAnnotations && !p.IsSetNullable)
@@ -1145,6 +1382,13 @@ internal static partial class ReflectionFastRead
         {
             if (!ReadObjectDispatch(p.ChildPlan!, ref r, out object? child)) return false;
             p.Setter!(target, child);
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+        {
+            if (!TryReadArrayItemLevelInterpreted(p.ArrayItemLevel!, ref r, out object? rulesCol)) return false;
+            p.Setter!(target, rulesCol);
             return true;
         }
 
@@ -1196,8 +1440,15 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
-                    r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+                if (childPlan.UnionTable is not null)
+                {
+                    if (!TryResolveNilForChildPlan(childPlan, p.ItemType, p.IsNullableValueType, out object? nilUnion) || !r.TryConsumeNilElementBody())
+                        return false;
+                    AddToCollectionBuilder(shape, builder, nilUnion);
+                    continue;
+                }
+                if ((p.ItemType.IsValueType && !p.IsNullableValueType) || !r.TryConsumeNilElementBody()) return false;
                 AddToCollectionBuilder(shape, builder, null);
                 continue;
             }

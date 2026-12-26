@@ -264,7 +264,7 @@ internal static partial class ReflectionFastWrite
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
         if (childInfo is null) return false;
-        FastWritePlan? cp = (hasCustomConverters || options.UseCollectionPropertyNameAsItemName || options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism)
+        FastWritePlan? cp = (hasCustomConverters || options.UseCollectionPropertyNameAsItemName || options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism || options.UnionClassifiers.Count > 0 || childInfo.IsUnion)
             ? BuildPlanEntry(childInfo, options, allowNested: true, prefixes: null, bodyDefaultNs: string.Empty, isDocumentRoot: false, useDataContractEnums: false, useDataContractDateTimeOffset: false, optionsScoped: true)
             : GetOrBuildPlan(childInfo, options, allowNested: true, session: null, isDocumentRoot: false);
         if (cp is null || cp.HasTextProp || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces)) return false;
@@ -283,6 +283,11 @@ internal static partial class ReflectionFastWrite
         if (plan.PolymorphicTable is not null)
         {
             await WritePolymorphicStreamingRootAsync(plan, value, options, sink, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        if (plan.UnionTable is not null)
+        {
+            await WriteUnionStreamingRootAsync(plan, value, options, sink, cancellationToken).ConfigureAwait(false);
             return;
         }
 
@@ -468,224 +473,8 @@ internal static partial class ReflectionFastWrite
 
                 FastWriteProp p = elems[i];
                 object? member = p.Getter(value);
-                if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
-                    continue;
-                if (member is null)
-                {
-                    switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
-                    {
-                        case NullWriteAction.Omit:
-                            continue;
-                        case NullWriteAction.ThrowNullable:
-                            ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
-                            continue;
-                        case NullWriteAction.ThrowValueNull:
-                            ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                            continue;
-                        default:
-                            if (depth + 1 >= options.MaxDepth)
-                                ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
-                            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                            if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                            WriteNilTagToStage(stage, p, p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal), ref scope);
-                            if (stage.ShouldFlush)
-                            {
-                                await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                                if (stage.Sink.IsCompleted) return wrote;
-                            }
-                            continue;
-                    }
-                }
-
-                string? dynPfx = scope.HasSyntheticBindings && !p.HasPrefix && p.NamespaceUri.Length != 0
-                    ? scope.TryLookupNonEmptyPrefix(p.NamespaceUri)
-                    : null;
-
-                if (p.Kind == FastPropKind.LeafConverter)
-                {
-                    if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                    if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                    if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                    WriteLeafConverterElementToStage(stage, p, member, parentNs, depth + 1, options);
-                    if (stage.ShouldFlush)
-                    {
-                        await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                        if (stage.Sink.IsCompleted) return wrote;
-                    }
-                    continue;
-                }
-
-                if (p.Kind == FastPropKind.ScalarElement)
-                {
-                    if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
-                    {
-                        ThrowHelper.ThrowValueNotAssignable(p.MemberType);
-                    }
-                    if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                    if (depth + 1 >= options.MaxDepth)
-                        ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
-                    if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                    if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                    bool sameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-                    byte[] effOpenTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + ">") : p.OpenTag;
-                    byte[] effOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
-                    byte[] effCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
-                    byte[] effEmptyTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + " />") : p.EmptyTag;
-                    if (p.Scalar is FastScalarKind.String or FastScalarKind.Uri)
-                    {
-                        string str = p.Scalar == FastScalarKind.String ? (string)member : ((Uri)member).OriginalString;
-                        if (str.Length == 0)
-                        {
-                            stage.WriteBytes(sameNs ? effEmptyTag : p.EmptyWithNsTag);
-                        }
-                        else if (str.Length > StreamingStringChunkChars)
-                        {
-                            await WriteLargeStringElementAsync(
-                                stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, str, cancellationToken).ConfigureAwait(false);
-                            if (stage.Sink.IsCompleted) return wrote;
-                        }
-                        else if (dynPfx is not null)
-                        {
-                            WriteDynamicPrefixedScalarElementToStage(stage, p, dynPfx, member, parentNs, depth + 1, options, indented, ref scope);
-                        }
-                        else
-                        {
-                            WriteShortStringElementToStage(stage, p, sameNs, str);
-                        }
-                    }
-                    else if (p.Scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.ArraySegmentByte)
-                    {
-                        ReadOnlyMemory<byte> rom = p.Scalar == FastScalarKind.ByteArray
-                            ? (byte[])member
-                            : p.Scalar == FastScalarKind.MemoryByte
-                                ? (Memory<byte>)member
-                                : p.Scalar == FastScalarKind.ReadOnlyMemoryByte
-                                    ? (ReadOnlyMemory<byte>)member
-                                    : ((ArraySegment<byte>)member).AsMemory();
-                        if (rom.IsEmpty)
-                        {
-                            stage.WriteBytes(sameNs ? effEmptyTag : p.EmptyWithNsTag);
-                        }
-                        else if (rom.Length > StreamingBase64ChunkBytes)
-                        {
-                            await WriteLargeBase64ElementAsync(
-                                stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, rom, cancellationToken).ConfigureAwait(false);
-                            if (stage.Sink.IsCompleted) return wrote;
-                        }
-                        else if (dynPfx is not null)
-                        {
-                            WriteDynamicPrefixedScalarElementToStage(stage, p, dynPfx, member, parentNs, depth + 1, options, indented, ref scope);
-                        }
-                        else
-                        {
-                            WriteScalarElementToStage(stage, p, sameNs, member, parentNs, depth + 1, options, indented, ref scope);
-                        }
-                    }
-                    else if (p.Scalar == FastScalarKind.BigInteger && ((BigInteger)member).GetBitLength() > 12_000)
-                    {
-                        string bigStr = ScalarExtended.FormatBigInteger((BigInteger)member);
-                        await WriteLargeStringElementAsync(
-                            stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, bigStr, cancellationToken).ConfigureAwait(false);
-                        if (stage.Sink.IsCompleted) return wrote;
-                    }
-                    else if (dynPfx is not null)
-                    {
-                        WriteDynamicPrefixedScalarElementToStage(stage, p, dynPfx, member, parentNs, depth + 1, options, indented, ref scope);
-                    }
-                    else
-                    {
-                        WriteScalarElementToStage(stage, p, sameNs, member, parentNs, depth + 1, options, indented, ref scope);
-                    }
-                    if (stage.ShouldFlush)
-                    {
-                        await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                        if (stage.Sink.IsCompleted) return wrote;
-                    }
-                    continue;
-                }
-
-                if (p.Kind == FastPropKind.NestedElement)
-                {
-                    if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                    FastWritePlan child = p.ChildPlan!;
-                    if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
-                        ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-                    bool sameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-                    string childDefaultNs = dynPfx is not null || p.HasPrefix ? parentNs : p.NamespaceUri;
-                    byte[] elemOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
-                    byte[] elemCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
-                    if (child.PolymorphicTable is not null)
-                    {
-                        if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                        if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                        await WritePolymorphicElementStreamingAsync(
-                            stage, child, member, elemOpenPrefix, [], p.NsDecl, elemCloseTag,
-                            p.NamespaceUri, childDefaultNs, includeNsDecl: !sameNs, isRoot: false,
-                            depth + 1, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-                        if (stage.Sink.IsCompleted) return wrote;
-                        if (stage.ShouldFlush)
-                        {
-                            await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                            if (stage.Sink.IsCompleted) return wrote;
-                        }
-                        continue;
-                    }
-                    if (member.GetType() != child.Type)
-                        XmlThrowHelper.ThrowPolymorphismNotSupported();
-                    if (depth + 1 >= options.MaxDepth)
-                        ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
-                    if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                    if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                    if (CanWriteFlatSynchronously(child, member, ref scope))
-                    {
-                        WriteFlatNestedElementToStage(stage, child, member, elemOpenPrefix, p.NsDecl, elemCloseTag, childDefaultNs, sameNs, depth + 1, options, indented, ignoreNull, ignoreDefault, ref scope);
-                    }
-                    else
-                    {
-                        await WriteNestedElementStreamingAsync(
-                            stage, child, member, elemOpenPrefix, p.NsDecl, elemCloseTag, childDefaultNs, sameNs,
-                            depth + 1, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-                        if (stage.Sink.IsCompleted) return wrote;
-                    }
-                    if (stage.ShouldFlush)
-                    {
-                        await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                        if (stage.Sink.IsCompleted) return wrote;
-                    }
-                    continue;
-                }
-
-                // Collections & Dictionaries
-                if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
-                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-                if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
-                {
-                    if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                    await WriteDictionaryStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-                }
-                else if (p.IsDerivedList(member))
-                {
-                    wrote = await WriteDerivedListStreamingAsync(stage, p, (IEnumerable)member, parentNs, depth, options,
-                        indented, ignoreNull, ignoreDefault, wrote, scope, cancellationToken).ConfigureAwait(false);
-                }
-                else
-                {
-                    if (p.IsUnwrapped)
-                    {
-                        bool isArr = p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray;
-                        int itemCount = isArr ? ((Array)member).Length : ((IList)member).Count;
-                        if (itemCount == 0) continue;
-                    }
-                    if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
-                    await WriteCollectionStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-                }
-                if (stage.Sink.IsCompleted) return wrote;
-                if (stage.ShouldFlush)
-                {
-                    await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                    if (stage.Sink.IsCompleted) return wrote;
-                }
+                wrote = await WriteSingleElementStreamingAsync(
+                    stage, p, value, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, wrote, scope, cancellationToken).ConfigureAwait(false);
             }
 
             return wrote;
@@ -695,6 +484,251 @@ internal static partial class ReflectionFastWrite
             if (trackCycle)
                 scope.PopActiveCycleRef();
         }
+    }
+
+    private static async ValueTask<bool> WriteSingleElementStreamingAsync(
+        StreamingStage stage, FastWriteProp p, object owner, object? member, string parentNs,
+        int depth, XmlSerializerOptions options, bool indented, bool ignoreNull, bool ignoreDefault,
+        bool wrote, QNameWriteScope scope, CancellationToken cancellationToken)
+    {
+        if (p.Kind is FastPropKind.ChoiceElement or FastPropKind.ChoiceCollection)
+        {
+            return await WriteChoicePropertyStreamingAsync(
+                stage, p, owner, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, wrote, scope, cancellationToken).ConfigureAwait(false);
+        }
+        if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+            return wrote;
+        if (member is null)
+        {
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return wrote;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return wrote;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return wrote;
+                default:
+                    if (depth + 1 >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                    if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+                    if (indented) WriteLayoutToStage(stage, options, depth + 1);
+                    WriteNilTagToStage(stage, p, p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal), ref scope);
+                    if (stage.ShouldFlush)
+                    {
+                        await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                    return wrote;
+            }
+        }
+
+        string? dynPfx = scope.HasSyntheticBindings && !p.HasPrefix && p.NamespaceUri.Length != 0
+            ? scope.TryLookupNonEmptyPrefix(p.NamespaceUri)
+            : null;
+
+        if (p.Kind == FastPropKind.LeafConverter)
+        {
+            if (p.ShouldOmitNonNull(member, ignoreDefault)) return wrote;
+            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+            if (indented) WriteLayoutToStage(stage, options, depth + 1);
+            WriteLeafConverterElementToStage(stage, p, member, parentNs, depth + 1, options);
+            if (stage.ShouldFlush)
+            {
+                await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+            }
+            return wrote;
+        }
+
+        if (p.Kind == FastPropKind.ScalarElement)
+        {
+            if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
+            {
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType);
+            }
+            if (p.ShouldOmitNonNull(member, ignoreDefault)) return wrote;
+            if (depth + 1 >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+            if (indented) WriteLayoutToStage(stage, options, depth + 1);
+            bool sameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+            byte[] effOpenTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + ">") : p.OpenTag;
+            byte[] effOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+            byte[] effCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
+            byte[] effEmptyTag = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name + " />") : p.EmptyTag;
+            if (p.Scalar is FastScalarKind.String or FastScalarKind.Uri)
+            {
+                string str = p.Scalar == FastScalarKind.String ? (string)member : ((Uri)member).OriginalString;
+                if (str.Length == 0)
+                {
+                    stage.WriteBytes(sameNs ? effEmptyTag : p.EmptyWithNsTag);
+                }
+                else if (str.Length > StreamingStringChunkChars)
+                {
+                    await WriteLargeStringElementAsync(
+                        stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, str, cancellationToken).ConfigureAwait(false);
+                    if (stage.Sink.IsCompleted) return wrote;
+                }
+                else if (dynPfx is not null)
+                {
+                    WriteDynamicPrefixedScalarElementToStage(stage, p, dynPfx, member, parentNs, depth + 1, options, indented, ref scope);
+                }
+                else
+                {
+                    WriteShortStringElementToStage(stage, p, sameNs, str);
+                }
+            }
+            else if (p.Scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.ArraySegmentByte)
+            {
+                ReadOnlyMemory<byte> rom = p.Scalar == FastScalarKind.ByteArray
+                    ? (byte[])member
+                    : p.Scalar == FastScalarKind.MemoryByte
+                        ? (Memory<byte>)member
+                        : p.Scalar == FastScalarKind.ReadOnlyMemoryByte
+                            ? (ReadOnlyMemory<byte>)member
+                            : ((ArraySegment<byte>)member).AsMemory();
+                if (rom.IsEmpty)
+                {
+                    stage.WriteBytes(sameNs ? effEmptyTag : p.EmptyWithNsTag);
+                }
+                else if (rom.Length > StreamingBase64ChunkBytes)
+                {
+                    await WriteLargeBase64ElementAsync(
+                        stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, rom, cancellationToken).ConfigureAwait(false);
+                    if (stage.Sink.IsCompleted) return wrote;
+                }
+                else if (dynPfx is not null)
+                {
+                    WriteDynamicPrefixedScalarElementToStage(stage, p, dynPfx, member, parentNs, depth + 1, options, indented, ref scope);
+                }
+                else
+                {
+                    WriteScalarElementToStage(stage, p, sameNs, member, parentNs, depth + 1, options, indented, ref scope);
+                }
+            }
+            else if (p.Scalar == FastScalarKind.BigInteger && ((BigInteger)member).GetBitLength() > 12_000)
+            {
+                string bigStr = ScalarExtended.FormatBigInteger((BigInteger)member);
+                await WriteLargeStringElementAsync(
+                    stage, effOpenTag, effOpenPrefix, p.NsDecl, effCloseTag, sameNs, bigStr, cancellationToken).ConfigureAwait(false);
+                if (stage.Sink.IsCompleted) return wrote;
+            }
+            else if (dynPfx is not null)
+            {
+                WriteDynamicPrefixedScalarElementToStage(stage, p, dynPfx, member, parentNs, depth + 1, options, indented, ref scope);
+            }
+            else
+            {
+                WriteScalarElementToStage(stage, p, sameNs, member, parentNs, depth + 1, options, indented, ref scope);
+            }
+            if (stage.ShouldFlush)
+            {
+                await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+            }
+            return wrote;
+        }
+
+        if (p.Kind == FastPropKind.NestedElement)
+        {
+            if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) return wrote;
+            FastWritePlan child = p.ChildPlan!;
+            if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+            bool sameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+            string childDefaultNs = dynPfx is not null || p.HasPrefix ? parentNs : p.NamespaceUri;
+            byte[] elemOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+            byte[] elemCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
+            if (child.PolymorphicTable is not null)
+            {
+                if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+                if (indented) WriteLayoutToStage(stage, options, depth + 1);
+                await WritePolymorphicElementStreamingAsync(
+                    stage, child, member, elemOpenPrefix, [], p.NsDecl, elemCloseTag,
+                    p.NamespaceUri, childDefaultNs, includeNsDecl: !sameNs, isRoot: false,
+                    depth + 1, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                if (stage.Sink.IsCompleted) return wrote;
+                if (stage.ShouldFlush)
+                {
+                    await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+                }
+                return wrote;
+            }
+            if (child.UnionTable is not null)
+            {
+                if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+                if (indented) WriteLayoutToStage(stage, options, depth + 1);
+                await WriteUnionElementStreamingAsync(
+                    stage, child, member, elemOpenPrefix, [], p.NsDecl, elemCloseTag,
+                    childDefaultNs, includeNsDecl: !sameNs, isRoot: false,
+                    depth + 1, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                if (stage.Sink.IsCompleted) return wrote;
+                if (stage.ShouldFlush)
+                {
+                    await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+                }
+                return wrote;
+            }
+            if (member.GetType() != child.Type)
+                XmlThrowHelper.ThrowPolymorphismNotSupported();
+            if (depth + 1 >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+            if (indented) WriteLayoutToStage(stage, options, depth + 1);
+            if (CanWriteFlatSynchronously(child, member, ref scope))
+            {
+                WriteFlatNestedElementToStage(stage, child, member, elemOpenPrefix, p.NsDecl, elemCloseTag, childDefaultNs, sameNs, depth + 1, options, indented, ignoreNull, ignoreDefault, ref scope);
+            }
+            else
+            {
+                await WriteNestedElementStreamingAsync(
+                    stage, child, member, elemOpenPrefix, p.NsDecl, elemCloseTag, childDefaultNs, sameNs,
+                    depth + 1, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                if (stage.Sink.IsCompleted) return wrote;
+            }
+            if (stage.ShouldFlush)
+            {
+                await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+            }
+            return wrote;
+        }
+
+        // Collections & Dictionaries
+        if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) return wrote;
+        if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
+            ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+        {
+            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+            await WriteArrayItemRulesCollectionStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+        }
+        else if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+        {
+            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+            await WriteDictionaryStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+        }
+        else if (p.IsDerivedList(member))
+        {
+            wrote = await WriteDerivedListStreamingAsync(stage, p, (IEnumerable)member, parentNs, depth, options,
+                indented, ignoreNull, ignoreDefault, wrote, scope, cancellationToken).ConfigureAwait(false);
+        }
+        else
+        {
+            if (p.IsUnwrapped)
+            {
+                bool isArr = p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray;
+                int itemCount = isArr ? ((Array)member).Length : ((IList)member).Count;
+                if (itemCount == 0) return wrote;
+            }
+            if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+            await WriteCollectionStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+        }
+        if (stage.Sink.IsCompleted) return wrote;
+        if (stage.ShouldFlush)
+        {
+            await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+        }
+        return wrote;
     }
 
     private static async ValueTask WriteNestedElementStreamingAsync(
@@ -1102,8 +1136,8 @@ internal static partial class ReflectionFastWrite
         Array? arr = isArray ? (Array)collectionObj : null;
         IList? list = isArray ? null : (IList)collectionObj;
 
-        if (child.PolymorphicTable is null && !child.IsCyclicGraph && !scope.XsiInScope &&
-            !child.HasCollections && !child.HasNestedChildren && !child.HasLeafConverters && (child.AllAutoProperties || child.StringElements.Length == 0))
+        if (child.PolymorphicTable is null && child.UnionTable is null && !child.IsCyclicGraph && !scope.XsiInScope &&
+            !child.HasCollections && !child.HasNestedChildren && !child.HasLeafConverters && !child.HasChoiceOrArrayItemRules && (child.AllAutoProperties || child.StringElements.Length == 0))
         {
             int index = 0;
             while (index < count)
@@ -1163,6 +1197,14 @@ internal static partial class ReflectionFastWrite
                 await WritePolymorphicElementStreamingAsync(
                     stage, child, item, itemOpenPrefix, [], itemNsDecl, itemCloseTag,
                     itemNamespace, itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
+                    itemDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                if (stage.Sink.IsCompleted) return;
+            }
+            else if (child.UnionTable is not null)
+            {
+                await WriteUnionElementStreamingAsync(
+                    stage, child, item, itemOpenPrefix, [], itemNsDecl, itemCloseTag,
+                    itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
                     itemDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
                 if (stage.Sink.IsCompleted) return;
             }
@@ -1244,7 +1286,7 @@ internal static partial class ReflectionFastWrite
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool CanWriteFlatSynchronously(FastWritePlan child, object instance, ref QNameWriteScope scope)
     {
-        if (child.PolymorphicTable is not null || child.IsCyclicGraph || scope.XsiInScope || scope.HasSyntheticBindings) return false;
+        if (child.PolymorphicTable is not null || child.UnionTable is not null || child.HasChoiceOrArrayItemRules || child.IsCyclicGraph || scope.XsiInScope || scope.HasSyntheticBindings) return false;
         if (child.HasCollections || child.HasNestedChildren || child.HasLeafConverters) return false;
         if (child.StringElements.Length == 0) return true;
         if (!child.AllAutoProperties) return false;

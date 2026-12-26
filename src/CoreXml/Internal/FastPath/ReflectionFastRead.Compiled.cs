@@ -171,7 +171,8 @@ internal static partial class ReflectionFastRead
 
     private static bool CanCompileReadPlan(FastReadPlan plan)
     {
-        if (plan.PolymorphicTable is not null || plan.RequiresDeferredMaterialization || (plan.Ctor is null && !plan.IsImplicitStructDefault) ||
+        if (plan.PolymorphicTable is not null || plan.UnionTable is not null || plan.HasChoiceOrArrayItemRules ||
+            plan.RequiresDeferredMaterialization || (plan.Ctor is null && !plan.IsImplicitStructDefault) ||
             ((plan.IsParameterized || plan.Type.IsValueType) && plan.HasLeafConverters))
             return false;
 
@@ -192,6 +193,7 @@ internal static partial class ReflectionFastRead
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastReadProp p = plan.Elements[i];
+            if (!p.IsCollectionNullable) return false;
             if (p.Kind == FastPropKind.IgnoredWhenReading) continue;
             if (p.Kind == FastPropKind.LeafConverter)
             {
@@ -229,6 +231,11 @@ internal static partial class ReflectionFastRead
 
     private static void PrecompileChildReadPlanTree(FastReadPlan cp)
     {
+        if (cp.UnionTable is { } unionTable)
+        {
+            PrecompileUnionReadChildPlans(unionTable);
+            return;
+        }
         if (cp.PolymorphicTable is { } table)
         {
             if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) == 0)
@@ -253,6 +260,8 @@ internal static partial class ReflectionFastRead
             FastReadProp ep = plan.Elements[i];
             if (ep.ChildPlan is { } cp)
                 PrecompileChildReadPlanTree(cp);
+            if (ep.ArrayItemLevel is { } level)
+                PrecompileArrayItemLevelChildReadPlans(level);
             for (FastReadProp? cur = ep.ValueProp; cur is not null; cur = cur.ValueProp)
             {
                 if (cur.ChildPlan is { } vcp)
@@ -351,7 +360,17 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ReadStructTypedDispatch<T>(FastReadPlan plan, bool isNullableResult, ref FastXmlReader r, out T result)
     {
-        if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())
+        if (plan.UnionTable is not null)
+        {
+            if (!ReadUnionInterpreted(plan, ref r, out object? unionBoxed))
+            {
+                result = default!;
+                return false;
+            }
+            result = (T)unionBoxed!;
+            return true;
+        }
+        if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && !r.IsConsumedXsiTypeAtCurrentDepth && r.HasXsiTypeAttribute())
         {
             result = default!;
             return false;
@@ -3280,8 +3299,19 @@ internal static partial class ReflectionFastRead
     {
         if (r.HasAttributes && r.IsNilElement())
         {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) { result = null; return false; }
+            if (childPlan.UnionTable is not null)
+            {
+                if (!TryResolveNilForChildPlan(childPlan, typeof(TChild), isNullableValueType: false, out object? nilUnion) || !r.TryConsumeNilElementBody())
+                {
+                    result = null;
+                    return false;
+                }
+                result = (TChild?)nilUnion;
+                return true;
+            }
             result = null;
-            return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
+            return r.TryConsumeNilElementBody();
         }
         if (r.StructuralError) { result = null; return false; }
         if (!ReadObjectDispatch(childPlan, ref r, out object? obj))
@@ -3312,9 +3342,9 @@ internal static partial class ReflectionFastRead
 
         byte[] itemName = p.ItemNameUtf8;
         string itemNs = p.ItemNamespace;
-        bool isPoly = childPlan.PolymorphicTable is not null;
-        CompiledObjectReader? compiled = isPoly ? null : childPlan.CompiledReader;
-        if (!isPoly && compiled is null && Volatile.Read(ref childPlan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref childPlan.HitCount) >= 2)
+        bool isSpecial = childPlan.PolymorphicTable is not null || childPlan.UnionTable is not null;
+        CompiledObjectReader? compiled = isSpecial ? null : childPlan.CompiledReader;
+        if (!isSpecial && compiled is null && Volatile.Read(ref childPlan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref childPlan.HitCount) >= 2)
             compiled = TryEnsureCompiledReader(childPlan);
 
         while (true)
@@ -3332,13 +3362,24 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) { result = null; return false; }
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) { result = null; return false; }
+                if (childPlan.UnionTable is not null)
+                {
+                    if (!TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) || !r.TryConsumeNilElementBody())
+                    {
+                        result = null;
+                        return false;
+                    }
+                    list.Add((TItem)nilUnion!);
+                    continue;
+                }
+                if (!r.TryConsumeNilElementBody()) { result = null; return false; }
                 list.Add(null!);
                 continue;
             }
             if (r.StructuralError) { result = null; return false; }
             object? itemObj = null;
-            bool ok = isPoly
+            bool ok = isSpecial
                 ? ReadObjectDispatch(childPlan, ref r, out itemObj)
                 : compiled is not null
                     ? (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()
@@ -4237,7 +4278,15 @@ internal static partial class ReflectionFastRead
     {
         if (r.HasAttributes && r.IsNilElement())
         {
-            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (childPlan.UnionTable is not null)
+            {
+                if (!TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) || !r.TryConsumeNilElementBody())
+                    return false;
+                (list ??= new List<TItem>()).Add((TItem)nilUnion!);
+                return true;
+            }
+            if (!r.TryConsumeNilElementBody()) return false;
             (list ??= new List<TItem>()).Add(null!);
             return true;
         }
@@ -4250,11 +4299,33 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNestedStructElem<TChild>(FastReadPlan childPlan, ref FastXmlReader r, out TChild result)
         where TChild : struct
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
-            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (childPlan.UnionTable is not null && !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() &&
+                TryResolveNilForChildPlan(childPlan, typeof(TChild), isNullableValueType: false, out object? nilUnion) &&
+                r.TryConsumeNilElementBody())
+            {
+                result = (TChild)nilUnion!;
+                return true;
+            }
+            result = default;
+            return false;
+        }
+        if (r.StructuralError ||
+            (childPlan.UnionTable is null && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
         {
             result = default;
             return false;
+        }
+        if (childPlan.UnionTable is not null)
+        {
+            if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj))
+            {
+                result = default;
+                return false;
+            }
+            result = (TChild)unionObj!;
+            return true;
         }
         CompiledTypedReader<TChild>? compiled = GetOrCompileTypedStructReader<TChild>(childPlan);
         if (compiled is not null)
@@ -4277,10 +4348,20 @@ internal static partial class ReflectionFastRead
             return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
         }
         if (r.StructuralError ||
-            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
+            (childPlan.UnionTable is null && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
         {
             result = null;
             return false;
+        }
+        if (childPlan.UnionTable is not null)
+        {
+            if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj))
+            {
+                result = null;
+                return false;
+            }
+            result = (TChild)unionObj!;
+            return true;
         }
         CompiledTypedReader<TChild>? compiled = GetOrCompileTypedStructReader<TChild>(childPlan);
         if (compiled is not null)
@@ -4321,7 +4402,8 @@ internal static partial class ReflectionFastRead
 
         byte[] itemName = p.ItemNameUtf8;
         string itemNs = p.ItemNamespace;
-        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+        bool isUnion = childPlan.UnionTable is not null;
+        CompiledTypedReader<TItem>? compiled = isUnion ? null : GetOrCompileTypedStructReader<TItem>(childPlan);
 
         while (true)
         {
@@ -4336,9 +4418,26 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
-                (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) { result = null; return false; }
-            if (compiled is not null)
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (isUnion && !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() &&
+                    TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) &&
+                    r.TryConsumeNilElementBody())
+                {
+                    list.Add((TItem)nilUnion!);
+                    continue;
+                }
+                result = null;
+                return false;
+            }
+            if (r.StructuralError ||
+                (!isUnion && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) { result = null; return false; }
+            if (isUnion)
+            {
+                if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) { result = null; return false; }
+                list.Add((TItem)unionObj!);
+            }
+            else if (compiled is not null)
             {
                 if (!compiled(childPlan, ref r, out TItem item)) { result = null; return false; }
                 list.Add(item);
@@ -4372,7 +4471,8 @@ internal static partial class ReflectionFastRead
 
         byte[] itemName = p.ItemNameUtf8;
         string itemNs = p.ItemNamespace;
-        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+        bool isUnion = childPlan.UnionTable is not null;
+        CompiledTypedReader<TItem>? compiled = isUnion ? null : GetOrCompileTypedStructReader<TItem>(childPlan);
 
         while (true)
         {
@@ -4394,8 +4494,13 @@ internal static partial class ReflectionFastRead
                 continue;
             }
             if (r.StructuralError ||
-                (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) { result = null; return false; }
-            if (compiled is not null)
+                (!isUnion && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) { result = null; return false; }
+            if (isUnion)
+            {
+                if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) { result = null; return false; }
+                list.Add((TItem)unionObj!);
+            }
+            else if (compiled is not null)
             {
                 if (!compiled(childPlan, ref r, out TItem item)) { result = null; return false; }
                 list.Add(item);
@@ -4437,8 +4542,25 @@ internal static partial class ReflectionFastRead
     private static bool TryReadUnwrappedNestedStructItem<TItem>(FastReadPlan childPlan, ref FastXmlReader r, ref List<TItem>? list)
         where TItem : struct
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
-            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) return false;
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (childPlan.UnionTable is not null && !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() &&
+                TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) &&
+                r.TryConsumeNilElementBody())
+            {
+                (list ??= new List<TItem>()).Add((TItem)nilUnion!);
+                return true;
+            }
+            return false;
+        }
+        if (r.StructuralError ||
+            (childPlan.UnionTable is null && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) return false;
+        if (childPlan.UnionTable is not null)
+        {
+            if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) return false;
+            (list ??= new List<TItem>()).Add((TItem)unionObj!);
+            return true;
+        }
         CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
         if (compiled is not null)
         {
@@ -4461,7 +4583,13 @@ internal static partial class ReflectionFastRead
             return true;
         }
         if (r.StructuralError ||
-            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) return false;
+            (childPlan.UnionTable is null && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) return false;
+        if (childPlan.UnionTable is not null)
+        {
+            if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) return false;
+            (list ??= new List<TItem?>()).Add((TItem)unionObj!);
+            return true;
+        }
         CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
         if (compiled is not null)
         {

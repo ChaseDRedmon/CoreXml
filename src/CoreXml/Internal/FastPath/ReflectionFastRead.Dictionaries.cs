@@ -71,6 +71,8 @@ internal static partial class ReflectionFastRead
         ref bool hasLeafConverters,
         ref bool hasCaseInsensitiveCollision,
         ref bool hasPolymorphismInGraph,
+        ref bool hasUnionInGraph,
+        ref bool hasXsiTypeUnionInGraph,
         ref bool isCyclicGraph,
         ref bool hasDiscriminatorCiCollision)
     {
@@ -135,7 +137,8 @@ internal static partial class ReflectionFastRead
                 ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
                 ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
                 ref hasLeafConverters, ref hasCaseInsensitiveCollision,
-                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision);
+                ref hasPolymorphismInGraph, ref hasUnionInGraph, ref hasXsiTypeUnionInGraph,
+                ref isCyclicGraph, ref hasDiscriminatorCiCollision);
             if (innerColProp is null)
                 return null;
 
@@ -174,7 +177,8 @@ internal static partial class ReflectionFastRead
                 ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
                 ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
                 ref hasLeafConverters, ref hasCaseInsensitiveCollision,
-                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision);
+                ref hasPolymorphismInGraph, ref hasUnionInGraph, ref hasXsiTypeUnionInGraph,
+                ref isCyclicGraph, ref hasDiscriminatorCiCollision);
             if (innerDictProp is null)
                 return null;
 
@@ -209,18 +213,13 @@ internal static partial class ReflectionFastRead
         if (cp is null)
             return null;
 
-        valid4e &= cp.ValidForFourthEdition;
-        hasNestedChildren = true;
-        hasDateTimeOffset |= cp.HasDateTimeOffset;
-        hasEnums |= cp.HasEnums;
-        hasIsReference |= cp.HasIsReference;
-        hasDisallowInGraph |= cp.HasDisallowInGraph;
-        requiresDeferredMaterialization |= cp.RequiresDeferredMaterialization;
-        hasLeafConverters |= cp.HasLeafConverters;
-        hasCaseInsensitiveCollision |= cp.HasCaseInsensitiveCollisionInGraph;
-        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
-        isCyclicGraph |= cp.IsCyclicGraph;
-        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
+        MergeChildPlanReadFlags(
+            cp,
+            ref valid4e, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
+            ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
+            ref hasLeafConverters, ref hasCaseInsensitiveCollision,
+            ref hasPolymorphismInGraph, ref hasUnionInGraph, ref hasXsiTypeUnionInGraph,
+            ref isCyclicGraph, ref hasDiscriminatorCiCollision);
         int objDepthNeeded = baseDepth + 1 + cp.RequiredMaxDepth;
         if (requiredMaxDepth < objDepthNeeded) requiredMaxDepth = objDepthNeeded;
 
@@ -268,8 +267,12 @@ internal static partial class ReflectionFastRead
         ref bool hasLeafConverters,
         ref bool hasCaseInsensitiveCollision,
         ref bool hasPolymorphismInGraph,
+        ref bool hasUnionInGraph,
+        ref bool hasXsiTypeUnionInGraph,
         ref bool isCyclicGraph,
-        ref bool hasDiscriminatorCiCollision)
+        ref bool hasDiscriminatorCiCollision,
+        string propName = "Value",
+        string propNs = "")
     {
         if (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter, allowNested) || hasElemConverter)
             return null;
@@ -313,8 +316,8 @@ internal static partial class ReflectionFastRead
                 isArray ? FastPropKind.ScalarArray : FastPropKind.ScalarList,
                 itemScalar,
                 nullableItem,
-                "Value",
-                string.Empty,
+                propName,
+                propNs,
                 setter: null,
                 autoProp: null,
                 clrField: null,
@@ -341,18 +344,13 @@ internal static partial class ReflectionFastRead
             !ReflectionFastCommon.HasDefaultObjectEquality(elemType))
             requiresDeferredMaterialization = true;
 
-        valid4e &= cp.ValidForFourthEdition;
-        hasNestedChildren = true;
-        hasDateTimeOffset |= cp.HasDateTimeOffset;
-        hasEnums |= cp.HasEnums;
-        hasIsReference |= cp.HasIsReference;
-        hasDisallowInGraph |= cp.HasDisallowInGraph;
-        requiresDeferredMaterialization |= cp.RequiresDeferredMaterialization;
-        hasLeafConverters |= cp.HasLeafConverters;
-        hasCaseInsensitiveCollision |= cp.HasCaseInsensitiveCollisionInGraph;
-        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
-        isCyclicGraph |= cp.IsCyclicGraph;
-        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
+        MergeChildPlanReadFlags(
+            cp,
+            ref valid4e, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
+            ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
+            ref hasLeafConverters, ref hasCaseInsensitiveCollision,
+            ref hasPolymorphismInGraph, ref hasUnionInGraph, ref hasXsiTypeUnionInGraph,
+            ref isCyclicGraph, ref hasDiscriminatorCiCollision);
         int nestedDepthNeeded = colBaseDepth + cp.RequiredMaxDepth;
         if (requiredMaxDepth < nestedDepthNeeded) requiredMaxDepth = nestedDepthNeeded;
 
@@ -360,8 +358,8 @@ internal static partial class ReflectionFastRead
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
             FastScalarKind.None,
             isNullable: nullableItem,
-            "Value",
-            string.Empty,
+            propName,
+            propNs,
             setter: null,
             autoProp: null,
             clrField: null,
@@ -459,10 +457,20 @@ internal static partial class ReflectionFastRead
             {
                 if (r.HasAttributes && r.IsNilElement())
                 {
-                    if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
-                        r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                    if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
                         return false;
-                    entryVal = null;
+                    if (p.ChildPlan?.UnionTable is not null)
+                    {
+                        if (!TryStageNilForChildPlan(p.ChildPlan, p.ItemType, p.IsNullableValueType, out PendingObject? nilUnion) || !r.TryConsumeNilElementBody())
+                            return false;
+                        entryVal = nilUnion;
+                    }
+                    else
+                    {
+                        if ((p.ItemType.IsValueType && !p.IsNullableValueType) || !r.TryConsumeNilElementBody())
+                            return false;
+                        entryVal = null;
+                    }
                 }
                 else if (r.StructuralError || !ReadPendingObject(p.ChildPlan!, ref r, out PendingObject? childPending))
                 {
@@ -608,10 +616,19 @@ internal static partial class ReflectionFastRead
             {
                 if (r.HasAttributes && r.IsNilElement())
                 {
-                    if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
-                        r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                    if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
                         return false;
-                    entryVal = null;
+                    if (p.ChildPlan?.UnionTable is not null)
+                    {
+                        if (!TryResolveNilForChildPlan(p.ChildPlan, p.ItemType, p.IsNullableValueType, out entryVal) || !r.TryConsumeNilElementBody())
+                            return false;
+                    }
+                    else
+                    {
+                        if ((p.ItemType.IsValueType && !p.IsNullableValueType) || !r.TryConsumeNilElementBody())
+                            return false;
+                        entryVal = null;
+                    }
                 }
                 else if (r.StructuralError || !ReadObjectDispatch(p.ChildPlan!, ref r, out entryVal))
                 {
@@ -713,11 +730,18 @@ internal static partial class ReflectionFastRead
                     object? entryVal;
                     if (CoreXmlFastHelper.IsNilElement(reader))
                     {
-                        if (p.ItemType.IsValueType && !p.IsNullableValueType)
-                            CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
-                        ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
-                        CoreXmlFastHelper.ConsumeNilElement(reader);
-                        entryVal = null;
+                        if (p.Kind == FastPropKind.NestedDictionary && p.ChildPlan?.UnionTable is not null)
+                        {
+                            entryVal = ReadNilUnionFromCoreReader(p.ChildPlan, p.ItemType, reader, options);
+                        }
+                        else
+                        {
+                            if (p.ItemType.IsValueType && !p.IsNullableValueType)
+                                CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
+                            ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
+                            CoreXmlFastHelper.ConsumeNilElement(reader);
+                            entryVal = null;
+                        }
                     }
                     else if (p.Kind == FastPropKind.ScalarDictionary)
                     {
@@ -1283,12 +1307,29 @@ internal static partial class ReflectionFastRead
             TItem? item;
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
                 {
                     result = null;
                     return false;
                 }
-                item = null;
+                if (childPlan.UnionTable is not null)
+                {
+                    if (!TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) || !r.TryConsumeNilElementBody())
+                    {
+                        result = null;
+                        return false;
+                    }
+                    item = (TItem?)nilUnion;
+                }
+                else
+                {
+                    if (!r.TryConsumeNilElementBody())
+                    {
+                        result = null;
+                        return false;
+                    }
+                    item = null;
+                }
             }
             else if (r.StructuralError || !ReadObjectDispatch(childPlan, ref r, out object? itemObj))
             {
@@ -1321,7 +1362,8 @@ internal static partial class ReflectionFastRead
         Dictionary<string, TItem> dict = CreateDefaultDictionary<string, TItem>();
         if (r.IsSelfClosing) { result = dict; return true; }
 
-        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+        bool isUnion = childPlan.UnionTable is not null;
+        CompiledTypedReader<TItem>? compiled = isUnion ? null : GetOrCompileTypedStructReader<TItem>(childPlan);
 
         while (true)
         {
@@ -1341,15 +1383,35 @@ internal static partial class ReflectionFastRead
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || (r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
-                (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
+            if (!TryReadDictionaryValueStart(ref r)) { result = null; return false; }
+
+            TItem item;
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (isUnion && !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() &&
+                    TryResolveNilForChildPlan(childPlan, typeof(TItem), isNullableValueType: false, out object? nilUnion) &&
+                    r.TryConsumeNilElementBody())
+                {
+                    item = (TItem)nilUnion!;
+                }
+                else
+                {
+                    result = null;
+                    return false;
+                }
+            }
+            else if (r.StructuralError ||
+                     (!isUnion && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
             {
                 result = null;
                 return false;
             }
-
-            TItem item;
-            if (compiled is not null)
+            else if (isUnion)
+            {
+                if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) { result = null; return false; }
+                item = (TItem)unionObj!;
+            }
+            else if (compiled is not null)
             {
                 if (!compiled(childPlan, ref r, out item)) { result = null; return false; }
             }
@@ -1380,7 +1442,8 @@ internal static partial class ReflectionFastRead
         Dictionary<string, TItem?> dict = CreateDefaultDictionary<string, TItem?>();
         if (r.IsSelfClosing) { result = dict; return true; }
 
-        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+        bool isUnion = childPlan.UnionTable is not null;
+        CompiledTypedReader<TItem>? compiled = isUnion ? null : GetOrCompileTypedStructReader<TItem>(childPlan);
 
         while (true)
         {
@@ -1413,10 +1476,15 @@ internal static partial class ReflectionFastRead
                 item = null;
             }
             else if (r.StructuralError ||
-                     (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
+                     (!isUnion && r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
             {
                 result = null;
                 return false;
+            }
+            else if (isUnion)
+            {
+                if (!ReadUnionInterpreted(childPlan, ref r, out object? unionObj)) { result = null; return false; }
+                item = (TItem)unionObj!;
             }
             else if (compiled is not null)
             {
@@ -1551,6 +1619,8 @@ internal static partial class ReflectionFastRead
             bool hasLeafConv = false;
             bool hasCiCollision = false;
             bool hasPolyInGraph = false;
+            bool hasUnionInGraph = false;
+            bool hasXsiTypeUnionInGraph = false;
             bool isCyclic = false;
             bool hasDiscCiCol = false;
             var session = new PlanBuildSession(useDcEnums, useDcDto, optionsScoped, forceDeferred);
@@ -1562,7 +1632,8 @@ internal static partial class ReflectionFastRead
                 baseDepth: 1, nestingDepth: 0,
                 ref valid4e, ref reqDepth, ref hasNested, ref hasDto, ref hasEnums,
                 ref hasIsRef, ref hasDisallow, ref reqDeferred, ref hasLeafConv, ref hasCiCollision,
-                ref hasPolyInGraph, ref isCyclic, ref hasDiscCiCol);
+                ref hasPolyInGraph, ref hasUnionInGraph, ref hasXsiTypeUnionInGraph,
+                ref isCyclic, ref hasDiscCiCol);
             if (dictProp is null)
                 return null;
 
@@ -1582,9 +1653,14 @@ internal static partial class ReflectionFastRead
                     hasLeafConv |= sp.HasLeafConverters;
                     hasCiCollision |= sp.HasCaseInsensitiveCollisionInGraph;
                     hasPolyInGraph |= sp.HasPolymorphismInGraph;
+                    hasUnionInGraph |= sp.HasUnionInGraph;
+                    hasXsiTypeUnionInGraph |= sp.HasXsiTypeUnionInGraph;
                     hasDiscCiCol |= sp.HasDiscriminatorCaseInsensitiveCollision;
                 }
             }
+
+            if (!optionsScoped && (hasUnionInGraph || hasPolyInGraph))
+                cacheable = false;
 
             return new FastRootReadEntry(
                 isScalar: false,
@@ -1602,6 +1678,7 @@ internal static partial class ReflectionFastRead
                 hasLeafConverters: hasLeafConv,
                 hasCaseInsensitiveCollisionInGraph: hasCiCollision,
                 hasPolymorphismInGraph: hasPolyInGraph,
+                hasXsiTypeUnionInGraph: hasXsiTypeUnionInGraph,
                 isCyclicGraph: isCyclic,
                 hasDiscriminatorCaseInsensitiveCollision: hasDiscCiCol);
         }
@@ -1627,13 +1704,12 @@ internal static partial class ReflectionFastRead
         }
 
         // Never insert ephemeral/uncached XmlTypeInfo instances into s_optionsScopedReadPlans.
-        // Also never cache a root-dictionary nested plan under optionsScoped=true if childInfo is polymorphic
-        // (because s_optionsScopedReadPlans keys by XmlTypeInfo and assumes isDocumentRoot=true for polymorphic roots!).
-        bool isPolyChild = childInfo.PolymorphicBase is not null;
+        // Also never cache a root-dictionary nested plan under optionsScoped=true if childInfo is polymorphic or a union.
+        bool isPolyOrUnionChild = childInfo.PolymorphicBase is not null || childInfo.IsUnion;
         FastReadPlan? cp = forceDeferred
             ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true, isDocumentRoot: false)
-            : (optionsScoped || isPolyChild)
-                ? (childInfoCached && !isPolyChild
+            : (optionsScoped || isPolyOrUnionChild)
+                ? (childInfoCached && !isPolyOrUnionChild
                     ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, isDocumentRoot: false)
                     : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, isDocumentRoot: false))
                 : (childInfoCached
@@ -1641,6 +1717,8 @@ internal static partial class ReflectionFastRead
                     : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false, isDocumentRoot: false));
         if (cp is null)
             return null;
+        if (!optionsScoped && (cp.HasUnionInGraph || cp.HasPolymorphismInGraph))
+            cacheable = false;
 
         if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported)
             PrecompileChildReadPlanTree(cp);
@@ -1686,6 +1764,7 @@ internal static partial class ReflectionFastRead
             hasLeafConverters: cp.HasLeafConverters,
             hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph,
             hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
+            hasXsiTypeUnionInGraph: cp.HasXsiTypeUnionInGraph,
             isCyclicGraph: cp.IsCyclicGraph,
             hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
     }

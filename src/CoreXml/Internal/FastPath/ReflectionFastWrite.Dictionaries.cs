@@ -170,6 +170,7 @@ internal static partial class ReflectionFastWrite
         ref bool hasQNameAttributes,
         ref bool hasNonEmptyChildElementNamespaces,
         ref bool hasPolymorphismInGraph,
+        ref bool hasUnionInGraph,
         ref bool isCyclicGraph,
         ref bool hasDiscriminatorCiCollision,
         ref int requiredMaxDepth)
@@ -255,7 +256,7 @@ internal static partial class ReflectionFastWrite
                 ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
                 ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
                 ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces,
-                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
+                ref hasPolymorphismInGraph, ref hasUnionInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
             if (innerColProp is null)
                 return null;
 
@@ -306,7 +307,7 @@ internal static partial class ReflectionFastWrite
                 ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
                 ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
                 ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces,
-                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
+                ref hasPolymorphismInGraph, ref hasUnionInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
             if (innerDictProp is null)
                 return null;
 
@@ -351,35 +352,20 @@ internal static partial class ReflectionFastWrite
             return null;
 
         // Inside <Entry><Value>, active default namespace is always "".
-        FastWritePlan? cp = (prefixes is not null || session.OptionsScoped || xsiPrebound || childInfo.PolymorphicBase is not null || session.PolymorphicDepth > 0)
+        FastWritePlan? cp = (prefixes is not null || session.OptionsScoped || xsiPrebound || childInfo.PolymorphicBase is not null || childInfo.IsUnion || session.PolymorphicDepth > 0 || session.UnionDepth > 0)
             ? BuildPlan(childInfo, options, allowNested: true, session, bodyDefaultNs: string.Empty, isDocumentRoot: false, xsiPrebound)
             : GetOrBuildPlan(childInfo, options, allowNested: true, session, useDataContractEnums, useDataContractDateTimeOffset, isDocumentRoot: false);
         if (cp is null)
             return null;
 
-        valid4e &= cp.ValidForFourthEdition;
-        hasNamespaces |= cp.HasNamespaces;
-        hasNestedChildren = true;
+        MergeChildWriteFlags(cp, baseDepth + 1 + cp.RequiredMaxDepth,
+            ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
+            ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
+            ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp,
+            ref hasLeafConverters, ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces,
+            ref hasPolymorphismInGraph, ref hasUnionInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
         hasCollections = true;
         hasDictionaries = true;
-        hasTextProp |= cp.HasTextProp;
-        allAutoProps &= cp.AllAutoProperties;
-        hasRequiredAttributes |= cp.HasRequiredAttributes;
-        hasExplicitNeverIgnoreCondition |= cp.HasExplicitNeverIgnoreCondition;
-        hasDateTimeOffset |= cp.HasDateTimeOffset;
-        hasEnums |= cp.HasEnums;
-        hasIsReference |= cp.HasIsReference;
-        hasImmutableArray |= cp.HasImmutableArray;
-        hasNonNullableStructProp |= cp.HasNonNullableStructProperty;
-        hasLeafConverters |= cp.HasLeafConverters;
-        hasDefaultValues |= cp.HasDefaultValues;
-        hasQNameAttributes |= cp.HasQNameAttributes;
-        hasNonEmptyChildElementNamespaces |= cp.HasNonEmptyChildElementNamespaces;
-        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
-        isCyclicGraph |= cp.IsCyclicGraph;
-        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
-        int objDepthNeeded = baseDepth + 1 + cp.RequiredMaxDepth;
-        if (requiredMaxDepth < objDepthNeeded) requiredMaxDepth = objDepthNeeded;
 
         return new FastWriteProp(
             FastPropKind.NestedDictionary,
@@ -441,6 +427,7 @@ internal static partial class ReflectionFastWrite
         ref bool hasQNameAttributes,
         ref bool hasNonEmptyChildElementNamespaces,
         ref bool hasPolymorphismInGraph,
+        ref bool hasUnionInGraph,
         ref bool isCyclicGraph,
         ref bool hasDiscriminatorCiCollision,
         ref int requiredMaxDepth)
@@ -530,35 +517,19 @@ internal static partial class ReflectionFastWrite
         if (childInfo is null)
             return null;
 
-        FastWritePlan? cp = (prefixes is not null || session.OptionsScoped || xsiPrebound || childInfo.PolymorphicBase is not null || session.PolymorphicDepth > 0)
+        FastWritePlan? cp = (prefixes is not null || session.OptionsScoped || xsiPrebound || childInfo.PolymorphicBase is not null || childInfo.IsUnion || session.PolymorphicDepth > 0 || session.UnionDepth > 0)
             ? BuildPlan(childInfo, options, allowNested: true, session, itemChildDefaultNs, isDocumentRoot: false, xsiPrebound)
             : GetOrBuildPlan(childInfo, options, allowNested: true, session, useDataContractEnums, useDataContractDateTimeOffset, isDocumentRoot: false);
         if (cp is null)
             return null;
 
-        valid4e &= cp.ValidForFourthEdition;
-        hasNamespaces |= cp.HasNamespaces;
-        hasNestedChildren = true;
+        MergeChildWriteFlags(cp, colBaseDepth + cp.RequiredMaxDepth,
+            ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
+            ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
+            ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp,
+            ref hasLeafConverters, ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces,
+            ref hasPolymorphismInGraph, ref hasUnionInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
         hasCollections = true;
-        hasDictionaries |= cp.HasDictionaries;
-        hasTextProp |= cp.HasTextProp;
-        allAutoProps &= cp.AllAutoProperties;
-        hasRequiredAttributes |= cp.HasRequiredAttributes;
-        hasExplicitNeverIgnoreCondition |= cp.HasExplicitNeverIgnoreCondition;
-        hasDateTimeOffset |= cp.HasDateTimeOffset;
-        hasEnums |= cp.HasEnums;
-        hasIsReference |= cp.HasIsReference;
-        hasImmutableArray |= cp.HasImmutableArray;
-        hasNonNullableStructProp |= cp.HasNonNullableStructProperty;
-        hasLeafConverters |= cp.HasLeafConverters;
-        hasDefaultValues |= cp.HasDefaultValues;
-        hasQNameAttributes |= cp.HasQNameAttributes;
-        hasNonEmptyChildElementNamespaces |= cp.HasNonEmptyChildElementNamespaces;
-        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
-        isCyclicGraph |= cp.IsCyclicGraph;
-        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
-        int nestedDepthNeeded = colBaseDepth + cp.RequiredMaxDepth;
-        if (requiredMaxDepth < nestedDepthNeeded) requiredMaxDepth = nestedDepthNeeded;
 
         return new FastWriteProp(
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
@@ -1282,7 +1253,7 @@ internal static partial class ReflectionFastWrite
         XmlNamingPolicy? keyPolicy = options.DictionaryKeyPolicy;
         HashSet<string>? seenKeys = null;
         int valueDepth = depth + 3;
-        CompiledBodyWriter? childCompiled = childPlan.PolymorphicTable is null ? childPlan.CompiledBody : null;
+        CompiledBodyWriter? childCompiled = (childPlan.PolymorphicTable is null && childPlan.UnionTable is null) ? childPlan.CompiledBody : null;
         bool useCompiled = childCompiled is not null && childPlan.BodyDefaultNamespace.Length == 0 && !childPlan.HasAttributes && childPlan.TextProp is null;
         byte[] nilClose = GetDictEntryNilCloseBytes(entryNeedsEmptyNs, p.XsiPrebound);
 
@@ -1352,6 +1323,22 @@ internal static partial class ReflectionFastWrite
                 string.Empty, string.Empty, includeNsDecl: false, isRoot: false,
                 valueDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref polyScope);
             if (polyScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
+            sb.WriteBytes(s_dictEntryCloseTag);
+            return;
+        }
+        if (childPlan.UnionTable is not null)
+        {
+            WriteDictionaryEntryOpen(ref sb, key, entryNeedsEmptyNs);
+            var unionScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, valueDepth - 1));
+            WriteUnionElementToBuffer(
+                childPlan, item, s_dictValueOpenPrefix, [], s_emptyNsDecl, s_dictValueCloseTag,
+                string.Empty, includeNsDecl: false, isRoot: false,
+                valueDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref unionScope);
+            if (unionScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
             sb.WriteBytes(s_dictEntryCloseTag);
             return;
         }
@@ -1818,6 +1805,13 @@ internal static partial class ReflectionFastWrite
                         string.Empty, string.Empty, includeNsDecl: false, isRoot: false,
                         valueDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
                 }
+                else if (child.UnionTable is not null)
+                {
+                    await WriteUnionElementStreamingAsync(
+                        stage, child, entryVal, s_dictValueOpenPrefix, [], s_emptyNsDecl, s_dictValueCloseTag,
+                        string.Empty, includeNsDecl: false, isRoot: false,
+                        valueDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                }
                 else
                 {
                     if (entryVal.GetType() != child.Type)
@@ -1906,7 +1900,8 @@ internal static partial class ReflectionFastWrite
         XmlTypeInfo? rootInfo,
         bool useDcEnums,
         bool useDcDto,
-        out bool cacheable)
+        out bool cacheable,
+        bool optionsScopedCache = false)
     {
         cacheable = true;
         if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
@@ -1998,10 +1993,11 @@ internal static partial class ReflectionFastWrite
             bool hasNonEmptyChildNs = false;
             bool hasPolyInGraph = false;
             bool isCyclic = false;
+            bool hasUnionInGraph = false;
             bool hasDiscCiCol = false;
             int reqDepth = 3;
             bool optionsScoped = options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0 ||
-                options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism;
+                options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism || options.UnionClassifiers.Count > 0;
             var session = new PlanWriteBuildSession(prefixes: null, useDcEnums, useDcDto, optionsScoped);
             FastWriteProp? dictProp = TryBuildDictionaryWriteProp(
                 type, dictKind, valType, static o => o, autoProp: null, clrField: null,
@@ -2011,7 +2007,7 @@ internal static partial class ReflectionFastWrite
                 ref valid4e, ref hasNs, ref hasNested, ref hasCols, ref hasDicts, ref hasText, ref allAuto,
                 ref hasReqAttr, ref hasExpNever, ref hasDto, ref hasEnums, ref hasIsRef, ref hasImmArr, ref hasNonNullStruct,
                 ref hasLeafConv, ref hasDefVals, ref hasQNameAttr, ref hasNonEmptyChildNs,
-                ref hasPolyInGraph, ref isCyclic, ref hasDiscCiCol, ref reqDepth);
+                ref hasPolyInGraph, ref hasUnionInGraph, ref isCyclic, ref hasDiscCiCol, ref reqDepth);
             if (dictProp is null)
                 return null;
             if (session.HasCycles)
@@ -2034,11 +2030,14 @@ internal static partial class ReflectionFastWrite
                     hasQNameAttr |= sp.HasQNameAttributes;
                     hasNonEmptyChildNs |= sp.HasNonEmptyChildElementNamespaces;
                     hasPolyInGraph |= sp.HasPolymorphismInGraph;
+                    hasUnionInGraph |= sp.HasUnionInGraph;
                     hasDiscCiCol |= sp.HasDiscriminatorCaseInsensitiveCollision;
                 }
             }
             if (hasQNameAttr && hasNonEmptyChildNs)
                 return null;
+            if (!optionsScopedCache && (hasUnionInGraph || hasPolyInGraph))
+                cacheable = false;
 
             return new FastRootWriteEntry(
                 isScalar: false,
@@ -2071,12 +2070,14 @@ internal static partial class ReflectionFastWrite
             return null;
         }
         bool childOptionsScoped = options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0 ||
-            options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism;
+            options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism || options.UnionClassifiers.Count > 0 || childInfo.IsUnion;
         FastWritePlan? cp = childOptionsScoped
             ? BuildPlanEntry(childInfo, options, allowNested: true, prefixes: null, bodyDefaultNs: string.Empty, isDocumentRoot: false, useDcEnums, useDcDto, optionsScoped: true)
             : GetOrBuildPlan(childInfo, options, allowNested: true, session: null, useDcEnums, useDcDto, isDocumentRoot: false);
         if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
+        if (!optionsScopedCache && (cp.HasUnionInGraph || cp.HasPolymorphismInGraph))
+            cacheable = false;
 
         if (RuntimeFeature.IsDynamicCodeSupported)
             PrecompileChildWritePlanTree(cp);

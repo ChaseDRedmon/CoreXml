@@ -17,6 +17,10 @@ public ref partial struct FastXmlReader
         return TryResolvePrefixedTagCore(_bytes.Slice(_lastNameStart, _lastNameLength), out _, out string? ns) ? ns : null;
     }
 
+    /// <summary>Returns <see langword="true"/> when <c>xsi:type</c> on the current opening tag was already consumed by a union discriminator.</summary>
+    internal readonly bool IsConsumedXsiTypeAtCurrentDepth =>
+        _consumedDiscriminatorDepth == _scopeDepth && _consumedDiscriminatorMode == FastDiscriminatorMode.XsiType;
+
     /// <summary>Marks the current opening tag's discriminator attribute as consumed so <see cref="XmlUnmappedMemberHandling.Disallow"/> accepts it without leaking to children or siblings.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void MarkConsumedDiscriminator(FastDiscriminatorMode mode, byte[]? localUtf8 = null, string? namespaceUri = null)
@@ -327,5 +331,114 @@ public ref partial struct FastXmlReader
             }
         }
         return !StructuralError;
+    }
+
+    /// <summary>
+    /// Reads a union discriminator attribute on the current opening tag
+    /// (supporting <c>xsi:type</c>, unqualified custom attributes, and prefixed namespace-qualified attributes) and marks
+    /// it consumed on this element scope so <see cref="XmlUnmappedMemberHandling.Disallow"/> accepts it.
+    /// </summary>
+    internal bool TryReadUnionDiscriminatorAttribute(
+        bool useXsiType,
+        byte[] localNameUtf8,
+        string namespaceUri,
+        out string? token)
+    {
+        token = null;
+        if (StructuralError || !HasAttributes)
+            return false;
+
+        bool isUnqualified = !useXsiType && namespaceUri.Length == 0;
+        var prefixLookup = _activeXsiCount > 0 ? _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>() : null;
+        if (useXsiType && prefixLookup is null)
+            return false;
+
+        bool found = false;
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0 || Utf8XmlLexical.IsNamespaceDeclarationName(name))
+                continue;
+
+            bool matched = false;
+            int colon = name.IndexOf((byte)':');
+            if (useXsiType)
+            {
+                if (colon > 0)
+                {
+                    ReadOnlySpan<byte> pfx = name.Slice(0, colon);
+                    ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                    if (loc.SequenceEqual("type"u8) && IsXsiPrefix(prefixLookup!.Value, pfx))
+                        matched = true;
+                }
+            }
+            else if (isUnqualified)
+            {
+                matched = colon < 0 && name.SequenceEqual(localNameUtf8);
+            }
+            else if (colon > 0)
+            {
+                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
+                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                if (loc.SequenceEqual(localNameUtf8) &&
+                    TryLookupPrefix(pfx, out string? attrUri) &&
+                    string.Equals(attrUri, namespaceUri, StringComparison.Ordinal))
+                {
+                    matched = true;
+                }
+            }
+
+            if (matched)
+            {
+                if (found)
+                {
+                    StructuralError = true;
+                    return false;
+                }
+                int valStart = SkipWhitespace(equals + 1, _attrEnd);
+                if (valStart >= _attrEnd || (_bytes[valStart] != (byte)'\'' && _bytes[valStart] != (byte)'"'))
+                {
+                    StructuralError = true;
+                    return false;
+                }
+                byte quote = _bytes[valStart];
+                int valEnd = IndexOf(quote, valStart + 1);
+                if (valEnd < 0 || valEnd > _attrEnd)
+                {
+                    StructuralError = true;
+                    return false;
+                }
+                string decoded = DecodeAttributeValue(_bytes.Slice(valStart + 1, valEnd - valStart - 1));
+                if (StructuralError || decoded.Length == 0)
+                {
+                    StructuralError = true;
+                    return false;
+                }
+                token = decoded;
+                found = true;
+            }
+        }
+
+        if (!found || StructuralError)
+            return false;
+
+        if (useXsiType)
+        {
+            MarkConsumedDiscriminator(FastDiscriminatorMode.XsiType);
+        }
+        else if (string.Equals(namespaceUri, XmlTypeInfo.DiscriminatorNamespace, StringComparison.Ordinal) &&
+                 localNameUtf8.SequenceEqual("type"u8))
+        {
+            MarkConsumedDiscriminator(FastDiscriminatorMode.None);
+        }
+        else
+        {
+            MarkConsumedDiscriminator(FastDiscriminatorMode.Custom, localNameUtf8, namespaceUri);
+        }
+        return true;
     }
 }

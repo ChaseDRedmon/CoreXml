@@ -49,6 +49,14 @@ internal static partial class ReflectionFastRead
         bool allowNil = !returnType.IsValueType || Nullable.GetUnderlyingType(returnType) is not null;
         if (CoreXmlFastHelper.IsNilElement(reader))
         {
+            if (plan.UnionTable is not null)
+            {
+                object? nilUnion = ReadNilUnionFromCoreReader(plan, returnType, reader, options);
+                if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
+                    CoreXmlFastHelper.ThrowError(reader, "Content after the root element.");
+                value = nilUnion;
+                return true;
+            }
             if (!allowNil)
                 CoreXmlFastHelper.ThrowNullCannotRepresent(reader, returnType);
             ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: plan.PolymorphicTable is not null);
@@ -68,15 +76,17 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
-    private static object ReadObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int currentDepth, int maxDepth, XmlSerializerOptions options)
+    private static object ReadObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int currentDepth, int maxDepth, XmlSerializerOptions options, bool skipXsiTypeCheck = false)
     {
         if (currentDepth >= maxDepth)
             XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
+        if (plan.UnionTable is not null)
+            return ReadUnionFromCoreReader(plan, reader, currentDepth, maxDepth, options);
         if (plan.PolymorphicTable is not null)
         {
             plan = ResolvePolymorphicCoreReaderPlan(plan, reader, options, isRoot: currentDepth == 0);
         }
-        else if (options.UseXsiTypeDiscriminator)
+        else if (!skipXsiTypeCheck && options.UseXsiTypeDiscriminator)
         {
             string? xsiTok = reader.GetAttribute("type", CoreXmlFastHelper.XsiNamespace);
             if (xsiTok is not null && !XmlSerializer.MatchesExpandedDiscriminator(reader, xsiTok, new XmlExpandedName(plan.RootName, plan.RootNamespace)))
@@ -174,7 +184,8 @@ internal static partial class ReflectionFastRead
         }
 
         FastReadProp[] elems = plan.Elements;
-        object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+        object?[]? unwrappedBuilders = plan.UnwrappedSlotCount > 0 ? new object?[plan.UnwrappedSlotCount] : null;
+        List<object>?[]? choiceIdBuilders = plan.HasChoiceIdentifierCollections ? new List<object>?[plan.UnwrappedSlotCount] : null;
 
         while (reader.NodeType != CoreXmlNodeType.EndElement)
         {
@@ -186,7 +197,6 @@ internal static partial class ReflectionFastRead
                 string local = reader.LocalName;
                 string ns = reader.NamespaceURI;
                 FastReadProp? matched = null;
-                int matchedIdx = -1;
                 for (int i = 0; i < elems.Length; i++)
                 {
                     FastReadProp cand = elems[i];
@@ -194,7 +204,6 @@ internal static partial class ReflectionFastRead
                         string.Equals(ns, cand.NamespaceUri, StringComparison.Ordinal))
                     {
                         matched = cand;
-                        matchedIdx = i;
                         break;
                     }
                 }
@@ -218,10 +227,24 @@ internal static partial class ReflectionFastRead
                     continue;
                 }
 
+                if (matched.Kind == FastPropKind.ChoiceCollection)
+                {
+                    CollectionShape shape = matched.CollectionShape!;
+                    int slot = matched.UnwrappedSlot;
+                    object builder = unwrappedBuilders![slot] ??= shape.Create!();
+                    object? item = ReadChoiceCollectionItemFromCoreReader(matched, reader, currentDepth + 1, maxDepth, options);
+                    AddToCollectionBuilder(shape, builder, item);
+                    if (choiceIdBuilders is not null && matched.ChoiceBranch!.Identifier is not null)
+                        (choiceIdBuilders[slot] ??= []).Add(matched.ChoiceBranch.IdentifierValue!);
+                    seenMask |= 1UL << matched.PropIndex;
+                    continue;
+                }
+
                 if (matched.IsUnwrapped)
                 {
                     CollectionShape shape = matched.CollectionShape!;
-                    object builder = unwrappedBuilders![matchedIdx] ??= shape.Create!();
+                    int slot = matched.UnwrappedSlot;
+                    object builder = unwrappedBuilders![slot] ??= shape.Create!();
                     object? item = ReadUnwrappedItemFromCoreReader(matched, reader, currentDepth + 1, maxDepth, options);
                     AddToCollectionBuilder(shape, builder, item);
                     seenMask |= 1UL << matched.PropIndex;
@@ -233,15 +256,32 @@ internal static partial class ReflectionFastRead
                     CoreXmlFastHelper.ThrowDuplicateMember(reader);
                 seenMask |= bit;
 
+                if (matched.Kind == FastPropKind.ChoiceElement)
+                {
+                    ReadChoiceElementFromCoreReader(matched, instance, reader, currentDepth + 1, maxDepth, options);
+                    continue;
+                }
+
                 if (CoreXmlFastHelper.IsNilElement(reader))
                 {
-                    if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
+                    if (!matched.IsCollectionNullable && matched.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.NestedArray or FastPropKind.NestedList or FastPropKind.ArrayItemRulesCollection)
                         CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
-                    ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
-                    CoreXmlFastHelper.ConsumeNilElement(reader);
-                    if (options.RespectNullableAnnotations && !matched.IsSetNullable)
+                    object? nilVal;
+                    if (matched.Kind == FastPropKind.NestedElement && matched.ChildPlan?.UnionTable is not null)
+                    {
+                        nilVal = ReadNilUnionFromCoreReader(matched.ChildPlan, matched.MemberType, reader, options);
+                    }
+                    else
+                    {
+                        if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
+                            CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                        ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
+                        CoreXmlFastHelper.ConsumeNilElement(reader);
+                        nilVal = null;
+                    }
+                    if (nilVal is null && options.RespectNullableAnnotations && !matched.IsSetNullable)
                         CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
-                    matched.Setter!(instance, null);
+                    matched.Setter!(instance, nilVal);
                     continue;
                 }
 
@@ -265,12 +305,19 @@ internal static partial class ReflectionFastRead
 
         if (unwrappedBuilders is not null)
         {
-            for (int i = 0; i < elems.Length; i++)
+            FastReadProp[] slotProps = plan.UnwrappedSlotProps;
+            for (int slot = 0; slot < unwrappedBuilders.Length; slot++)
             {
-                if (unwrappedBuilders[i] is { } builder)
+                if (unwrappedBuilders[slot] is { } builder)
                 {
-                    FastReadProp p = elems[i];
+                    FastReadProp p = slotProps[slot];
                     p.Setter!(instance, CompleteCollectionBuilder(p.CollectionShape!, builder));
+                    if (choiceIdBuilders is not null &&
+                        choiceIdBuilders[slot] is { } idList &&
+                        p.ChoiceBranch?.Identifier is { Set: not null, CompleteCollection: not null } idInfo)
+                    {
+                        idInfo.Set(instance, idInfo.CompleteCollection(idList));
+                    }
                 }
             }
         }
@@ -381,7 +428,7 @@ internal static partial class ReflectionFastRead
         if (!empty)
         {
             FastReadProp[] elems = plan.Elements;
-            object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            object?[]? unwrappedBuilders = plan.UnwrappedSlotCount > 0 ? new object?[plan.UnwrappedSlotCount] : null;
             List<int>? unwrappedOrder = null;
             while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
@@ -393,7 +440,6 @@ internal static partial class ReflectionFastRead
                     string local = reader.LocalName;
                     string ns = reader.NamespaceURI;
                     FastReadProp? matched = null;
-                    int matchedIdx = -1;
                     for (int i = 0; i < elems.Length; i++)
                     {
                         FastReadProp cand = elems[i];
@@ -401,7 +447,6 @@ internal static partial class ReflectionFastRead
                             string.Equals(ns, cand.NamespaceUri, StringComparison.Ordinal))
                         {
                             matched = cand;
-                            matchedIdx = i;
                             break;
                         }
                     }
@@ -425,14 +470,28 @@ internal static partial class ReflectionFastRead
                         continue;
                     }
 
+                    if (matched.Kind == FastPropKind.ChoiceCollection)
+                    {
+                        CollectionShape shape = matched.CollectionShape!;
+                        int slot = matched.UnwrappedSlot;
+                        bool firstTime = unwrappedBuilders![slot] is null;
+                        object builder = unwrappedBuilders![slot] ??= shape.Create!();
+                        object? item = ReadChoiceCollectionItemFromCoreReader(matched, reader, currentDepth + 1, maxDepth, options);
+                        AddToCollectionBuilder(shape, builder, item);
+                        if (firstTime) (unwrappedOrder ??= []).Add(slot);
+                        seenMask |= 1UL << matched.PropIndex;
+                        continue;
+                    }
+
                     if (matched.IsUnwrapped)
                     {
                         CollectionShape shape = matched.CollectionShape!;
-                        bool firstTime = unwrappedBuilders![matchedIdx] is null;
-                        object builder = unwrappedBuilders![matchedIdx] ??= shape.Create!();
+                        int slot = matched.UnwrappedSlot;
+                        bool firstTime = unwrappedBuilders![slot] is null;
+                        object builder = unwrappedBuilders![slot] ??= shape.Create!();
                         object? item = ReadUnwrappedItemFromCoreReader(matched, reader, currentDepth + 1, maxDepth, options);
                         AddToCollectionBuilder(shape, builder, item);
-                        if (firstTime) (unwrappedOrder ??= []).Add(matchedIdx);
+                        if (firstTime) (unwrappedOrder ??= []).Add(slot);
                         seenMask |= 1UL << matched.PropIndex;
                         continue;
                     }
@@ -443,15 +502,31 @@ internal static partial class ReflectionFastRead
                     seenMask |= bit;
 
                     object? elemValue;
-                    if (CoreXmlFastHelper.IsNilElement(reader))
+                    if (matched.Kind == FastPropKind.ChoiceElement)
                     {
-                        if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
-                            CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
-                        ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
-                        CoreXmlFastHelper.ConsumeNilElement(reader);
-                        if (options.RespectNullableAnnotations && !matched.IsSetNullable)
+                        FastReadChoiceBranch branch = matched.ChoiceBranch!;
+                        elemValue = ReadValuePropFromCoreReader(branch.ValueProp, branch.IsNullable, reader, currentDepth + 1, maxDepth, options);
+                        if (elemValue is null && options.RespectNullableAnnotations && !matched.IsSetNullable)
                             CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
-                        elemValue = null;
+                    }
+                    else if (CoreXmlFastHelper.IsNilElement(reader))
+                    {
+                        if (!matched.IsCollectionNullable && matched.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.NestedArray or FastPropKind.NestedList or FastPropKind.ArrayItemRulesCollection)
+                            CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                        if (matched.Kind == FastPropKind.NestedElement && matched.ChildPlan?.UnionTable is not null)
+                        {
+                            elemValue = ReadNilUnionFromCoreReader(matched.ChildPlan, matched.MemberType, reader, options);
+                        }
+                        else
+                        {
+                            if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
+                                CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                            ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
+                            CoreXmlFastHelper.ConsumeNilElement(reader);
+                            elemValue = null;
+                        }
+                        if (elemValue is null && options.RespectNullableAnnotations && !matched.IsSetNullable)
+                            CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
                     }
                     else
                     {
@@ -479,11 +554,12 @@ internal static partial class ReflectionFastRead
 
             if (unwrappedOrder is not null)
             {
+                FastReadProp[] slotProps = plan.UnwrappedSlotProps;
                 for (int u = 0; u < unwrappedOrder.Count; u++)
                 {
-                    int idx = unwrappedOrder[u];
-                    FastReadProp p = elems[idx];
-                    object completed = CompleteCollectionBuilder(p.CollectionShape!, unwrappedBuilders![idx]!);
+                    int slot = unwrappedOrder[u];
+                    FastReadProp p = slotProps[slot];
+                    object completed = CompleteCollectionBuilder(p.CollectionShape!, unwrappedBuilders![slot]!);
                     if (p.ParamSlot >= 0)
                         args[p.ParamSlot] = completed;
                     else
@@ -600,6 +676,8 @@ internal static partial class ReflectionFastRead
             XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
         if (CoreXmlFastHelper.IsNilElement(reader))
         {
+            if (p.ChildPlan?.UnionTable is not null)
+                return ReadNilUnionFromCoreReader(p.ChildPlan, p.ItemType, reader, options);
             if (p.ItemType.IsValueType && !p.IsNullableValueType)
                 CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
             ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
@@ -646,6 +724,10 @@ internal static partial class ReflectionFastRead
         if (p.Kind == FastPropKind.NestedElement)
         {
             return ReadObjectFromCoreReader(p.ChildPlan!, reader, currentDepth, maxDepth, options);
+        }
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+        {
+            return ReadArrayItemLevelFromCoreReader(p.ArrayItemLevel!, reader, currentDepth, maxDepth, options);
         }
         if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
         {

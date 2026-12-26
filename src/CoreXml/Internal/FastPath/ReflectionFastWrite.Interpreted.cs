@@ -16,6 +16,8 @@ internal static partial class ReflectionFastWrite
     {
         if (plan.PolymorphicTable is not null)
             return TryWritePolymorphicRoot(plan, value, options, ref sb);
+        if (plan.UnionTable is not null)
+            return TryWriteUnionRoot(plan, value, options, ref sb);
 
         bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
         bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
@@ -81,6 +83,8 @@ internal static partial class ReflectionFastWrite
         if (!indented &&
             !plan.IsCyclicGraph &&
             plan.PolymorphicTable is null &&
+            plan.UnionTable is null &&
+            !plan.HasChoiceOrArrayItemRules &&
             !scope.HasSyntheticBindings &&
             (!scope.XsiInScope || plan.XsiPrebound) &&
             !(plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) &&
@@ -124,7 +128,7 @@ internal static partial class ReflectionFastWrite
             {
                 FastWriteProp p = elems[i];
                 object? member = p.Getter(value);
-                if (WriteSingleElementInterpreted(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope))
+                if (WriteSingleElementInterpreted(p, value, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope))
                     wrote = true;
                 if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return; }
             }
@@ -139,9 +143,11 @@ internal static partial class ReflectionFastWrite
     }
 
     private static bool WriteSingleElementInterpreted(
-        FastWriteProp p, object? member, ref FastUtf8Buffer sb, string parentNs,
+        FastWriteProp p, object owner, object? member, ref FastUtf8Buffer sb, string parentNs,
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, ref QNameWriteScope scope)
     {
+        if (p.Kind is FastPropKind.ChoiceElement or FastPropKind.ChoiceCollection)
+            return WriteChoicePropertyToBuffer(p, owner, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
         if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
             return false;
         if (member is null)
@@ -227,6 +233,21 @@ internal static partial class ReflectionFastWrite
                     depth + 1, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
                 return true;
             }
+            if (child.UnionTable is not null)
+            {
+                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+                if (indented) AppendLayout(ref sb, options, depth + 1);
+                bool unionSameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                string unionDefaultNs = dynPfx is not null || p.HasPrefix ? parentNs : p.NamespaceUri;
+                byte[] unionOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+                byte[] unionCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
+                WriteUnionElementToBuffer(
+                    child, member, unionOpenPrefix, [], p.NsDecl, unionCloseTag,
+                    unionDefaultNs, includeNsDecl: !unionSameNs, isRoot: false,
+                    depth + 1, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                return true;
+            }
             if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
             if (member.GetType() != child.Type)
@@ -286,6 +307,8 @@ internal static partial class ReflectionFastWrite
         if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
             ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
         if (dynPfx is not null) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+            return WriteArrayItemRulesCollectionToBuffer(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
         if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
             return WriteDictionaryProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
         return WriteCollectionProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
@@ -549,6 +572,14 @@ internal static partial class ReflectionFastWrite
             WritePolymorphicElementToBuffer(
                 child, item, p.ItemOpenPrefix, [], p.ItemNsDecl, p.ItemCloseTag,
                 p.ItemNamespace, itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
+                depth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+            return;
+        }
+        if (child.UnionTable is not null)
+        {
+            WriteUnionElementToBuffer(
+                child, item, p.ItemOpenPrefix, [], p.ItemNsDecl, p.ItemCloseTag,
+                itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
                 depth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
             return;
         }

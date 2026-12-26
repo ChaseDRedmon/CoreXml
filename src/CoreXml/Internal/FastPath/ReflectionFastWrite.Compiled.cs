@@ -134,12 +134,14 @@ internal static partial class ReflectionFastWrite
 
     private static bool CanCompileBodyElements(FastWritePlan plan)
     {
-        if (plan.Elements.Length == 0 || plan.IsCyclicGraph || plan.PolymorphicTable is not null) return false;
+        if (plan.Elements.Length == 0 || plan.IsCyclicGraph || plan.PolymorphicTable is not null ||
+            plan.UnionTable is not null || plan.HasChoiceOrArrayItemRules) return false;
         if (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) return false;
         if (HasPolymorphicDeclinableCollisionRisk(plan)) return false;
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
+            if (!p.IsCollectionNullable) return false;
             if (p.AutoProp?.GetMethod is null && p.ClrField is null) return false;
             if (p.Kind == FastPropKind.ScalarElement)
             {
@@ -177,6 +179,11 @@ internal static partial class ReflectionFastWrite
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static void PrecompileChildWritePlanTree(FastWritePlan cp)
     {
+        if (cp.UnionTable is { } unionTable)
+        {
+            PrecompileUnionChildPlans(unionTable);
+            return;
+        }
         if (cp.PolymorphicTable is { } table)
         {
             if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) == 0)
@@ -647,7 +654,7 @@ internal static partial class ReflectionFastWrite
             options.XmlEdition,
             xsiInScope: plan.XsiPrebound,
             historyCount: (plan.ActiveRootPrefixes?.History.Length ?? 1) + depth);
-        WriteSingleElementInterpreted(p, member, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+        WriteSingleElementInterpreted(p, owner: member!, member, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref scope);
         if (scope.DeclinedCollision) sb.Declined = true;
     }
 
@@ -1995,6 +2002,21 @@ internal static partial class ReflectionFastWrite
             if (polyScope.DeclinedCollision) sb.Declined = true;
             return;
         }
+        if (childPlan.UnionTable is not null)
+        {
+            if (sb.Declined) return;
+            var unionScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + depth);
+            WriteUnionElementToBuffer(
+                childPlan, value, p.OpenPrefix, [], p.NsDecl, p.CloseTag,
+                childDefaultNs, includeNsDecl: !sameNs, isRoot: false,
+                depth + 1, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref unionScope);
+            if (unionScope.DeclinedCollision) sb.Declined = true;
+            return;
+        }
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
         bool useCompiled = childCompiled is not null && string.Equals(childDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
         if (childPlan.HasAttributes)
@@ -2172,6 +2194,28 @@ internal static partial class ReflectionFastWrite
                     p.ItemNamespace, itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
                     itemDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref polyScope);
                 if (polyScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        if (childPlan.UnionTable is not null)
+        {
+            if (sb.Declined) return;
+            int parentHistCount = (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, itemDepth - 1);
+            var unionScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: parentHistCount);
+            for (int i = 0; i < span.Length; i++)
+            {
+                TItem? item = span[i];
+                if (item is null) { sb.WriteBytes(itemNil); continue; }
+                WriteUnionElementToBuffer(
+                    childPlan, item, itemOpenPrefix, [], p.ItemNsDecl, itemClose,
+                    itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
+                    itemDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref unionScope);
+                if (unionScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
             }
             if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
             return;
@@ -2725,6 +2769,11 @@ internal static partial class ReflectionFastWrite
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return;
         if (typeof(TStruct) != plan.Type) return;
+        if (plan.UnionTable is not null)
+        {
+            _ = TryEnsureCompiledStructUnionWriter<TStruct>(plan);
+            return;
+        }
         if (Interlocked.CompareExchange(ref plan.StructCompilationState, 1, 0) != 0)
             return;
 
@@ -3288,7 +3337,7 @@ internal static partial class ReflectionFastWrite
             sameNs ? p.OpenTag : p.OpenWithNsTag,
             p.OpenPrefix, p.NsDecl, p.CloseTag,
             sameNs ? p.EmptyTag : p.EmptyWithNsTag,
-            sameNs, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
+            sameNs, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.NamespaceUri);
     }
 
     private static void WriteNestedNullableStructElementHelper<TChild>(
@@ -3322,16 +3371,32 @@ internal static partial class ReflectionFastWrite
             sameNs ? p.OpenTag : p.OpenWithNsTag,
             p.OpenPrefix, p.NsDecl, p.CloseTag,
             sameNs ? p.EmptyTag : p.EmptyWithNsTag,
-            sameNs, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
+            sameNs, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.NamespaceUri);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteNestedStructElementCore<TChild>(
         ref FastUtf8Buffer sb, in TChild value, FastWritePlan childPlan,
         byte[] openTag, byte[] openPrefix, byte[] nsDecl, byte[] closeTag, byte[] emptyTag,
-        bool sameNs, string childDefaultNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        bool sameNs, string childDefaultNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault,
+        bool xsiPrebound = false, string? elemNs = null)
         where TChild : struct
     {
+        if (childPlan.UnionTable is not null)
+        {
+            if (sb.Declined) return;
+            var unionScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: xsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, depth - 1));
+            WriteUnionElementToBuffer(
+                childPlan, value, openPrefix, [], nsDecl, closeTag,
+                childDefaultNs, includeNsDecl: !sameNs, isRoot: false,
+                depth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref unionScope);
+            if (unionScope.DeclinedCollision) sb.Declined = true;
+            return;
+        }
         if (!childPlan.HasAttributes && childPlan.TextProp is null && childPlan.Elements.Length == 0)
         {
             sb.WriteBytes(emptyTag);
@@ -3505,7 +3570,7 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < count; i++)
         {
             TItem item = list[i];
-            WriteNestedStructElementCore(ref sb, in item, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+            WriteNestedStructElementCore(ref sb, in item, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.ItemNamespace);
         }
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
     }
@@ -3559,7 +3624,7 @@ internal static partial class ReflectionFastWrite
             string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
             int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
             foreach (TItem item in hs)
-                WriteNestedStructElementCore(ref sb, in item, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+                WriteNestedStructElementCore(ref sb, in item, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.ItemNamespace);
             if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
             return;
         }
@@ -3580,7 +3645,7 @@ internal static partial class ReflectionFastWrite
         string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
         int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
         for (int i = 0; i < span.Length; i++)
-            WriteNestedStructElementCore(ref sb, in span[i], childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+            WriteNestedStructElementCore(ref sb, in span[i], childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.ItemNamespace);
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
     }
 
@@ -3649,7 +3714,7 @@ internal static partial class ReflectionFastWrite
             else
             {
                 TItem inner = item.GetValueOrDefault();
-                WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+                WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.ItemNamespace);
             }
         }
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
@@ -3710,7 +3775,7 @@ internal static partial class ReflectionFastWrite
                 else
                 {
                     TItem inner = item.GetValueOrDefault();
-                    WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+                    WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.ItemNamespace);
                 }
             }
             if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
@@ -3743,7 +3808,7 @@ internal static partial class ReflectionFastWrite
             else
             {
                 TItem inner = item.GetValueOrDefault();
-                WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+                WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault, p.XsiPrebound, p.ItemNamespace);
             }
         }
         if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
