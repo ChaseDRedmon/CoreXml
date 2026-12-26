@@ -82,19 +82,19 @@ public sealed partial class XmlSerializerGenerator
                         }
                         continue;
                     }
-                    var unwrapped = UnwrapNullable(coreAssembly, elem.Type);
-                    ITypeSymbol? childType = null;
-                    if (TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var itemType))
-                        childType = UnwrapNullable(coreAssembly, itemType);
-                    else if (unwrapped is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && !IsReadSupportedScalarOrEnum(coreAssembly, nm, contextType))
-                        childType = nm;
-
-                    if (childType is INamedTypeSymbol childNamed && childNamed.TypeKind == TypeKind.Class &&
-                        !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !eligible.Contains(childNamed))
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+                    for (int li = 0; li < leaves.Count; li++)
                     {
-                        ok = false;
-                        break;
+                        var childType = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (childType is INamedTypeSymbol childNamed && childNamed.TypeKind == TypeKind.Class &&
+                            !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !eligible.Contains(childNamed))
+                        {
+                            ok = false;
+                            break;
+                        }
                     }
+                    if (!ok) break;
                 }
                 if (!ok)
                 {
@@ -137,6 +137,11 @@ public sealed partial class XmlSerializerGenerator
                     }
                 }
             }
+            else if (TryClassifyFastDictionary(coreAssembly, module, rootType, out _, out var dictValType))
+            {
+                if (IsCoreReadRootDictionaryValueEligible(coreAssembly, module, dictValType, coreReadModelSet, depth: 0, contextType))
+                    result.Add(rootType);
+            }
             else
             {
                 var unwrapped = UnwrapNullable(coreAssembly, rootType);
@@ -151,6 +156,31 @@ public sealed partial class XmlSerializerGenerator
             }
         }
         return result;
+    }
+
+    private static bool IsCoreReadRootDictionaryValueEligible(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol valType,
+        HashSet<INamedTypeSymbol> coreReadModelSet,
+        int depth,
+        INamedTypeSymbol? contextType)
+    {
+        if (depth > MaxNestedFastDictionaryValueDepth)
+            return false;
+        if (TryClassifyFastCollection(coreAssembly, module, valType, out _, out var colItem))
+        {
+            var colItemUnwrapped = UnwrapNullable(coreAssembly, colItem);
+            if (IsByteArray(colItemUnwrapped)) return true;
+            return colItemUnwrapped is INamedTypeSymbol cn &&
+                (IsReadSupportedScalarOrEnum(coreAssembly, cn, contextType) || (cn.TypeKind == TypeKind.Class && coreReadModelSet.Contains(cn)));
+        }
+        if (TryClassifyFastDictionary(coreAssembly, module, valType, out _, out var innerVal))
+            return IsCoreReadRootDictionaryValueEligible(coreAssembly, module, innerVal, coreReadModelSet, depth + 1, contextType);
+        var unwrapped = UnwrapNullable(coreAssembly, valType);
+        if (IsByteArray(unwrapped)) return true;
+        return unwrapped is INamedTypeSymbol named &&
+            (IsReadSupportedScalarOrEnum(coreAssembly, named, contextType) || (named.TypeKind == TypeKind.Class && coreReadModelSet.Contains(named)));
     }
 
     private static (string Prefix, string Suffix) FormatCoreAssignWrap(
@@ -196,12 +226,14 @@ public sealed partial class XmlSerializerGenerator
             modelIndexMap[allModels[mi]] = mi;
 
         var coreReadEnums = CollectFastEnums(coreAssembly, module, coreReadModels, contextType, coreReadRoots);
+        var dictCoreReadPlans = DictCoreReadPlanTable.Build(coreAssembly, module, coreReadModels, coreReadRoots, contextPreserveInitOnly, contextPropertyNamingPolicy);
         EmitCoreReadEnumHelpers(b, coreReadEnums);
-        EmitCoreReaderSupportHelpers(b, coreAssembly, module, coreReadModels, coreReadRoots, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        EmitCoreReaderSupportHelpers(b, coreAssembly, module, coreReadModels, coreReadRoots, dictCoreReadPlans, contextPreserveInitOnly, contextPropertyNamingPolicy);
         foreach (var m in coreReadModels)
         {
-            EmitCoreReadModelMethod(b, coreAssembly, module, m, modelIndexMap[m], readSet, leafConverters, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+            EmitCoreReadModelMethod(b, coreAssembly, module, m, modelIndexMap[m], readSet, leafConverters, dictCoreReadPlans, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
+        dictCoreReadPlans.EmitHelpers(b, coreAssembly, module, readSet, contextType);
 
         var w = new SourceWriter(b);
         bool hasXsiGuard = readInteropCheck.Contains("Options.UseXsiTypeDiscriminator", StringComparison.Ordinal);
@@ -241,7 +273,7 @@ public sealed partial class XmlSerializerGenerator
 
             foreach (var rootType in coreReadRoots)
             {
-                EmitCoreReadRootDispatch(b, coreAssembly, module, rootType, readSet, ciCollisionModels, contextType);
+                EmitCoreReadRootDispatch(b, coreAssembly, module, rootType, readSet, ciCollisionModels, dictCoreReadPlans, contextType);
             }
 
             w.WriteLine("value = null;");
@@ -255,6 +287,7 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> coreReadModels,
         List<ITypeSymbol> coreReadRoots,
+        DictCoreReadPlanTable dictCoreReadPlans,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy)
     {
@@ -271,7 +304,8 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine("}");
         b.AppendLine("}");
 
-        bool needNilItemHelper = coreReadRoots.Exists(rt => TryClassifyFastCollection(coreAssembly, module, rt, out _, out _));
+        bool needNilItemHelper = coreReadRoots.Exists(rt => TryClassifyFastCollection(coreAssembly, module, rt, out _, out _)) ||
+            dictCoreReadPlans.Plans.Count > 0;
         if (!needNilItemHelper)
         {
             foreach (var m in coreReadModels)
@@ -369,25 +403,29 @@ public sealed partial class XmlSerializerGenerator
             foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
-                var et = TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var it)
-                    ? UnwrapNullable(coreAssembly, it)
-                    : UnwrapNullable(coreAssembly, elem.Type);
-                if (et is INamedTypeSymbol en)
+                var leaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+                for (int li = 0; li < leaves.Count; li++)
                 {
-                    if (qCache.IsXmlQualifiedNameType(en)) needQNameElem = true;
-                    else if (qCache.IsXmlExpandedNameType(en)) needExpNameElem = true;
+                    if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol en)
+                    {
+                        if (qCache.IsXmlQualifiedNameType(en)) needQNameElem = true;
+                        else if (qCache.IsXmlExpandedNameType(en)) needExpNameElem = true;
+                    }
                 }
             }
         }
         foreach (var rt in coreReadRoots)
         {
-            var et = TryClassifyFastCollection(coreAssembly, module, rt, out _, out var it)
-                ? UnwrapNullable(coreAssembly, it)
-                : UnwrapNullable(coreAssembly, rt);
-            if (et is INamedTypeSymbol en)
+            var leaves = new List<ITypeSymbol>(1);
+            CollectNestedFastLeafTypes(coreAssembly, module, rt, leaves);
+            for (int li = 0; li < leaves.Count; li++)
             {
-                if (qCache.IsXmlQualifiedNameType(en)) needQNameElem = true;
-                else if (qCache.IsXmlExpandedNameType(en)) needExpNameElem = true;
+                if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol en)
+                {
+                    if (qCache.IsXmlQualifiedNameType(en)) needQNameElem = true;
+                    else if (qCache.IsXmlExpandedNameType(en)) needExpNameElem = true;
+                }
             }
         }
         bool needAnyQNameCore = needQNameParse || needQNameElem || needQNameText || needExpNameParse || needExpNameElem || needExpNameText;
@@ -514,17 +552,23 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol rootType,
         HashSet<INamedTypeSymbol> readSet,
         HashSet<INamedTypeSymbol> ciCollisionModels,
+        DictCoreReadPlanTable dictCoreReadPlans,
         INamedTypeSymbol? contextType)
     {
         string full = rootType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string rootName = GetRootScalarOrCollectionWireName(coreAssembly, rootType);
         bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
         b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
-        if (TryClassifyFastCollection(coreAssembly, module, rootType, out _, out var checkItemType) &&
-            UnwrapNullable(coreAssembly, checkItemType) is INamedTypeSymbol checkItemModel &&
-            ciCollisionModels.Contains(checkItemModel))
+        var rootLeaves = new List<ITypeSymbol>(1);
+        CollectNestedFastLeafTypes(coreAssembly, module, rootType, rootLeaves);
+        for (int li = 0; li < rootLeaves.Count; li++)
         {
-            b.AppendLine("if (__ignoreCase) { value = null; return false; }");
+            if (UnwrapNullable(coreAssembly, rootLeaves[li]) is INamedTypeSymbol leafModel &&
+                ciCollisionModels.Contains(leafModel))
+            {
+                b.AppendLine("if (__ignoreCase) { value = null; return false; }");
+                break;
+            }
         }
         b.Append("if (!string.Equals(reader.LocalName, ").Append(Literal(rootName))
             .AppendLine(", global::System.StringComparison.Ordinal) || reader.NamespaceURI.Length != 0) { value = null; return false; }");
@@ -577,6 +621,11 @@ public sealed partial class XmlSerializerGenerator
             b.Append("value = ").Append(FormatCoreMaterializeCollectionExpr("__col", colKind)).AppendLine(";");
             b.AppendLine("return true;");
         }
+        else if (dictCoreReadPlans.TryGet(rootType, out var rootDictPlan) && rootDictPlan is not null)
+        {
+            b.Append("value = __ReadCoreDict_").Append(rootDictPlan.Id).AppendLine("(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem);");
+            b.AppendLine("return true;");
+        }
         else
         {
             var unwrapped = UnwrapNullable(coreAssembly, rootType);
@@ -604,6 +653,7 @@ public sealed partial class XmlSerializerGenerator
         int modelIndex,
         HashSet<INamedTypeSymbol> readSet,
         LeafConverterRegistry leafConverters,
+        DictCoreReadPlanTable dictCoreReadPlans,
         bool canUsePropItem,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
@@ -933,7 +983,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     var (assignPrefix, assignSuffix) = FormatCoreAssignWrap(m, elem, modelIndex, plan, metaProps);
-                    EmitCoreReadElementProperty(b, coreAssembly, module, elem, assignPrefix, assignSuffix, readSet, leafConverters, canUsePropItem, suffix, contextType);
+                    EmitCoreReadElementProperty(b, coreAssembly, module, elem, assignPrefix, assignSuffix, readSet, leafConverters, dictCoreReadPlans, canUsePropItem, suffix, contextType);
                 }
             }
 
@@ -1182,6 +1232,7 @@ public sealed partial class XmlSerializerGenerator
         string assignSuffix,
         HashSet<INamedTypeSymbol> readSet,
         LeafConverterRegistry leafConverters,
+        DictCoreReadPlanTable dictCoreReadPlans,
         bool canUsePropItem,
         string suffix,
         INamedTypeSymbol? contextType)
@@ -1318,6 +1369,11 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("}");
             b.Append(assignPrefix).Append(FormatCoreMaterializeCollectionExpr("__col" + suffix, colKind)).AppendLine(assignSuffix);
         }
+        else if (dictCoreReadPlans.TryGet(type, out var dictPlan) && dictPlan is not null)
+        {
+            b.Append(assignPrefix).Append("__ReadCoreDict_").Append(dictPlan.Id)
+                .Append("(r, __depth + 1, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem)").AppendLine(assignSuffix);
+        }
 
         b.AppendLine("}");
     }
@@ -1329,6 +1385,8 @@ public sealed partial class XmlSerializerGenerator
         FastCollectionKind.ObjectModelCollection => "__ToCollection(" + listVar + ")",
         FastCollectionKind.HashSet => "__ToHashSet(" + listVar + ")",
         FastCollectionKind.ImmutableArray => "__ToImmutableArray(" + listVar + ")",
+        FastCollectionKind.ReadOnlyCollection => "__ToReadOnlyCollection(" + listVar + ")",
+        FastCollectionKind.FrozenSet => "__ToFrozenSet(" + listVar + ")",
         _ => listVar,
     };
 
@@ -1411,5 +1469,221 @@ public sealed partial class XmlSerializerGenerator
             return;
         }
         EmitCoreParseScalarExpr(b, coreAssembly, namedScalar, "global::CoreXml.Internal.CoreXmlFastHelper.ReadElementString(" + readerVar + ")");
+    }
+
+    private sealed class DictCoreReadPlan
+    {
+        public int Id { get; }
+        public FastDictionaryKind Kind { get; }
+        public ITypeSymbol ValueType { get; }
+        public string TargetDisplay { get; }
+        public string ValueDisplay { get; }
+        public DictCoreReadPlan? InnerDictPlan { get; }
+
+        public DictCoreReadPlan(int id, FastDictionaryKind kind, ITypeSymbol valueType, string targetDisplay, string valueDisplay, DictCoreReadPlan? innerDictPlan)
+        {
+            Id = id;
+            Kind = kind;
+            ValueType = valueType;
+            TargetDisplay = targetDisplay;
+            ValueDisplay = valueDisplay;
+            InnerDictPlan = innerDictPlan;
+        }
+    }
+
+    private sealed class DictCoreReadPlanTable
+    {
+        private readonly Dictionary<string, DictCoreReadPlan> _byKey = new(StringComparer.Ordinal);
+        public List<DictCoreReadPlan> Plans { get; } = [];
+
+        private static string KeyFor(ITypeSymbol dictType) =>
+            dictType.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(NullableFullyQualifiedFormat);
+
+        public bool TryGet(ITypeSymbol dictType, out DictCoreReadPlan? plan) =>
+            _byKey.TryGetValue(KeyFor(dictType), out plan);
+
+        public static DictCoreReadPlanTable Build(
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            List<INamedTypeSymbol> coreReadModels,
+            List<ITypeSymbol> coreReadRoots,
+            bool contextPreserveInitOnly,
+            int contextPropertyNamingPolicy)
+        {
+            var table = new DictCoreReadPlanTable();
+
+            DictCoreReadPlan Register(ITypeSymbol dictType)
+            {
+                string key = KeyFor(dictType);
+                if (table._byKey.TryGetValue(key, out var existing))
+                    return existing;
+                TryClassifyFastDictionary(coreAssembly, module, dictType, out var kind, out var valType);
+                DictCoreReadPlan? inner = TryClassifyFastDictionary(coreAssembly, module, valType, out _, out _)
+                    ? Register(valType)
+                    : null;
+                string valDisplay = valType.ToDisplayString(s_fullyQualifiedNullableFormat);
+                var plan = new DictCoreReadPlan(table.Plans.Count, kind, valType, key, valDisplay, inner);
+                table._byKey[key] = plan;
+                table.Plans.Add(plan);
+                return plan;
+            }
+
+            foreach (var m in coreReadModels)
+            {
+                foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
+                    if (TryClassifyFastDictionary(coreAssembly, module, elem.Type, out _, out _))
+                        Register(elem.Type);
+                }
+            }
+            foreach (var rootType in coreReadRoots)
+            {
+                if (TryClassifyFastDictionary(coreAssembly, module, rootType, out _, out _))
+                    Register(rootType);
+            }
+            return table;
+        }
+
+        public void EmitHelpers(
+            StringBuilder b,
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            HashSet<INamedTypeSymbol> readSet,
+            INamedTypeSymbol? contextType)
+        {
+            if (Plans.Count == 0)
+                return;
+            b.AppendLine("private static string __ReadCoreDictEntryKey(global::CoreXml.CoreXmlReader r, bool disallowOpt) {");
+            b.AppendLine("string? __key = null;");
+            b.AppendLine("if (r.HasAttributes && r.MoveToFirstAttribute()) {");
+            b.AppendLine("do {");
+            b.AppendLine("string __ans = r.NamespaceURI;");
+            b.AppendLine("if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;");
+            b.AppendLine("if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal))");
+            b.AppendLine("    global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The xsi:nil attribute is not supported on this element.\");");
+            b.AppendLine("if (__ans.Length == 0 && string.Equals(r.LocalName, \"key\", global::System.StringComparison.Ordinal)) { if (__key is not null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Duplicate 'key' attribute on dictionary entry.\"); __key = r.Value; continue; }");
+            b.AppendLine("if (disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
+            b.AppendLine("} while (r.MoveToNextAttribute());");
+            b.AppendLine("r.MoveToElement();");
+            b.AppendLine("}");
+            b.AppendLine("if (__key is null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"A dictionary entry needs a key attribute.\");");
+            b.AppendLine("return __key!;");
+            b.AppendLine("}");
+
+            for (int i = 0; i < Plans.Count; i++)
+                EmitHelper(b, Plans[i], coreAssembly, module, readSet, contextType);
+        }
+
+        private static void EmitHelper(
+            StringBuilder b,
+            DictCoreReadPlan plan,
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            HashSet<INamedTypeSymbol> readSet,
+            INamedTypeSymbol? contextType)
+        {
+            string skipEntryStmt = CanEmitCoreReaderSkipBounded(coreAssembly)
+                ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, __depth + 1, 64);"
+                : "r.Skip();";
+            string skipItemStmt = CanEmitCoreReaderSkipBounded(coreAssembly)
+                ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, __depth + 3, 64);"
+                : "r.Skip();";
+            b.Append("private ").Append(plan.TargetDisplay).Append(" __ReadCoreDict_").Append(plan.Id)
+                .AppendLine("(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem) {");
+            b.AppendLine("if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
+            b.AppendLine("global::CoreXml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(r, allowNil: true);");
+            b.AppendLine("__ValidateScalarAttrsCore(r, __disallowOpt);");
+            b.AppendLine("bool __empty = r.IsEmptyElement;");
+            b.AppendLine("r.ReadStartElement();");
+            b.Append("if (__empty) return ").Append(FormatEmptyDictionaryExpr(plan.Kind, plan.ValueDisplay)).AppendLine(";");
+            b.Append("var __dict = new global::System.Collections.Generic.Dictionary<string, ").Append(plan.ValueDisplay).AppendLine(">();");
+            b.AppendLine("while (true) {");
+            b.AppendLine("var __cn = r.MoveToContent();");
+            b.AppendLine("if (__cn == global::CoreXml.CoreXmlNodeType.EndElement) break;");
+            b.AppendLine("if (__cn != global::CoreXml.CoreXmlNodeType.Element) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Expected a collection item.\");");
+            b.AppendLine("if (__depth + 1 >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
+            b.Append("if (!string.Equals(r.LocalName, \"Entry\", global::System.StringComparison.Ordinal) || r.NamespaceURI.Length != 0) { if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); ")
+                .Append(skipEntryStmt).AppendLine(" continue; }");
+            b.AppendLine("string __key = __ReadCoreDictEntryKey(r, __disallowOpt);");
+            b.AppendLine("if (__dict.ContainsKey(__key)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Duplicate dictionary key.\");");
+            b.AppendLine("if (r.IsEmptyElement) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"A dictionary entry needs one Value element.\");");
+            b.AppendLine("r.ReadStartElement();");
+            b.AppendLine("var __vn = r.MoveToContent();");
+            b.AppendLine("if (__vn != global::CoreXml.CoreXmlNodeType.Element || !string.Equals(r.LocalName, \"Value\", global::System.StringComparison.Ordinal) || r.NamespaceURI.Length != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"A dictionary entry needs one Value element.\");");
+            b.AppendLine("if (__depth + 2 >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
+
+            if (plan.InnerDictPlan is { } inner)
+            {
+                b.Append(plan.ValueDisplay).AppendLine(" __val = default!;");
+                b.AppendLine("if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(r)) { __ValidateScalarAttrsCore(r, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(r); __val = null!; }");
+                b.Append("else __val = __ReadCoreDict_").Append(inner.Id).AppendLine("(r, __depth + 2, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem);");
+                b.AppendLine("__dict.Add(__key, __val);");
+            }
+            else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
+            {
+                string itemFull = colItem.ToDisplayString(s_fullyQualifiedNullableFormat);
+                var itemUnwrapped = UnwrapNullable(coreAssembly, colItem);
+                bool itemIsModel = itemUnwrapped is INamedTypeSymbol im && im.TypeKind == TypeKind.Class && readSet.Contains(im);
+                bool colCanBeNull = plan.ValueType.IsReferenceType || IsNullableValueType(plan.ValueType);
+                string colTypeFull = plan.ValueType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                b.Append(plan.ValueDisplay).AppendLine(" __val = default!;");
+                b.AppendLine("if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(r)) {");
+                b.AppendLine("__ValidateScalarAttrsCore(r, __disallowOpt);");
+                b.AppendLine("global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(r);");
+                if (colCanBeNull)
+                    b.AppendLine(IsNullableValueType(plan.ValueType) ? "__val = null;" : "__val = null!;");
+                else
+                    b.Append("global::CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(r, typeof(").Append(colTypeFull).AppendLine("));");
+                b.AppendLine("} else {");
+                b.AppendLine("global::CoreXml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(r, allowNil: true);");
+                b.AppendLine("__ValidateScalarAttrsCore(r, __disallowOpt);");
+                b.Append("var __col = new global::System.Collections.Generic.List<").Append(itemFull).AppendLine(">();");
+                b.AppendLine("bool __cEmpty = r.IsEmptyElement;");
+                b.AppendLine("r.ReadStartElement();");
+                b.AppendLine("if (!__cEmpty) {");
+                b.AppendLine("while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement) {");
+                b.AppendLine("if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+                b.AppendLine("if (r.NodeType == global::CoreXml.CoreXmlNodeType.Element) {");
+                b.AppendLine("if (__depth + 3 >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
+                b.Append("if (!string.Equals(r.LocalName, \"Item\", global::System.StringComparison.Ordinal) || r.NamespaceURI.Length != 0) { if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); ")
+                    .Append(skipItemStmt).AppendLine(" continue; }");
+                if (!itemIsModel)
+                    b.AppendLine("__ValidateScalarAttrsCore(r, __disallowOpt);");
+                b.AppendLine("__col.Add(");
+                EmitCoreReadItemExpression(b, coreAssembly, colItem, readSet, "__depth + 3", readerVar: "r", contextType: contextType);
+                b.AppendLine(");");
+                b.AppendLine("continue;");
+                b.AppendLine("}");
+                b.AppendLine("if (r.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace) {");
+                b.AppendLine("if (!global::CoreXml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected text in a collection element.\");");
+                b.AppendLine("}");
+                b.AppendLine("if (!r.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+                b.AppendLine("}");
+                b.AppendLine("r.ReadEndElement();");
+                b.AppendLine("}");
+                b.Append("__val = ").Append(FormatCoreMaterializeCollectionExpr("__col", colKind)).AppendLine(";");
+                b.AppendLine("}");
+                b.AppendLine("__dict.Add(__key, __val);");
+            }
+            else
+            {
+                var valUnwrapped = UnwrapNullable(coreAssembly, plan.ValueType);
+                bool valIsModel = valUnwrapped is INamedTypeSymbol vm && vm.TypeKind == TypeKind.Class && readSet.Contains(vm);
+                if (!valIsModel)
+                    b.AppendLine("__ValidateScalarAttrsCore(r, __disallowOpt);");
+                b.AppendLine("__dict.Add(__key,");
+                EmitCoreReadItemExpression(b, coreAssembly, plan.ValueType, readSet, "__depth + 2", readerVar: "r", contextType: contextType);
+                b.AppendLine(");");
+            }
+
+            b.AppendLine("var __en = r.MoveToContent();");
+            b.AppendLine("if (__en != global::CoreXml.CoreXmlNodeType.EndElement) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"A dictionary entry needs exactly one Value.\");");
+            b.AppendLine("r.ReadEndElement();");
+            b.AppendLine("}");
+            b.AppendLine("r.ReadEndElement();");
+            b.Append("return ").Append(FormatMaterializeDictionaryExpr("__dict", plan.Kind)).AppendLine(";");
+            b.AppendLine("}");
+        }
     }
 }

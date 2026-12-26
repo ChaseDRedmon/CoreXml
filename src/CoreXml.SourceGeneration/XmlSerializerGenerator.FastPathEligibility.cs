@@ -8,6 +8,87 @@ public sealed partial class XmlSerializerGenerator
 {
     private const int MaxClosedGenericNestingDepth = 16;
     private const int MaxSmallBoundedEnumUtf8Bytes = 256;
+    private const int MaxNestedFastDictionaryValueDepth = 4;
+
+    private static void CollectNestedFastLeafTypes(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol type,
+        List<ITypeSymbol> leaves,
+        int depth = 0)
+    {
+        if (depth <= MaxNestedFastDictionaryValueDepth + 2)
+        {
+            if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var itemType))
+            {
+                CollectNestedFastLeafTypes(coreAssembly, module, itemType, leaves, depth + 1);
+                return;
+            }
+            if (TryClassifyFastDictionary(coreAssembly, module, type, out _, out var valueType))
+            {
+                CollectNestedFastLeafTypes(coreAssembly, module, valueType, leaves, depth + 1);
+                return;
+            }
+        }
+        leaves.Add(type);
+    }
+
+    private static bool TypeContainsFastDictionary(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol type,
+        int depth = 0)
+    {
+        if (depth > MaxNestedFastDictionaryValueDepth + 2)
+            return false;
+        if (TryClassifyFastDictionary(coreAssembly, module, type, out _, out _))
+            return true;
+        if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var itemType))
+            return TypeContainsFastDictionary(coreAssembly, module, itemType, depth + 1);
+        return false;
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeModelsWithDictionaries(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+        {
+            foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
+                    continue;
+                if (TypeContainsFastDictionary(coreAssembly, module, elem.Type))
+                {
+                    set.Add(m);
+                    break;
+                }
+            }
+        }
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy);
+    }
+
+    private static bool RootHasDictionary(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        HashSet<INamedTypeSymbol> dictModels)
+    {
+        if (TypeContainsFastDictionary(coreAssembly, module, rootType))
+            return true;
+        var leaves = new List<ITypeSymbol>();
+        CollectNestedFastLeafTypes(coreAssembly, module, rootType, leaves);
+        for (int i = 0; i < leaves.Count; i++)
+        {
+            if (UnwrapNullable(coreAssembly, leaves[i]) is INamedTypeSymbol named && dictModels.Contains(named))
+                return true;
+        }
+        return false;
+    }
 
     private static readonly System.Buffers.SearchValues<char> s_xmlTextEscapeChars = System.Buffers.SearchValues.Create("&<>\r");
 
@@ -576,15 +657,21 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (skipWhenReading && elem.IsIgnoredWhenReading) continue;
                     if (elem.IsLeafConverter) continue;
-                    ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var itemType)
-                        ? UnwrapNullable(coreAssembly, itemType)
-                        : UnwrapNullable(coreAssembly, elem.Type);
-                    if (child is INamedTypeSymbol childModel && modelSet.Contains(childModel) && flagged.Contains(childModel))
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+                    bool matched = false;
+                    for (int li = 0; li < leaves.Count; li++)
                     {
-                        flagged.Add(m);
-                        changed = true;
-                        break;
+                        ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (child is INamedTypeSymbol childModel && modelSet.Contains(childModel) && flagged.Contains(childModel))
+                        {
+                            flagged.Add(m);
+                            changed = true;
+                            matched = true;
+                            break;
+                        }
                     }
+                    if (matched) break;
                 }
             }
         }
@@ -808,15 +895,21 @@ public sealed partial class XmlSerializerGenerator
                     if (isRead ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
                         continue;
                     if (e.IsLeafConverter) continue;
-                    ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
-                        ? UnwrapNullable(coreAssembly, itemType)
-                        : UnwrapNullable(coreAssembly, e.Type);
-                    if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, e.Type, leaves);
+                    bool removed = false;
+                    for (int li = 0; li < leaves.Count; li++)
                     {
-                        allowed.Remove(m);
-                        changed = true;
-                        break;
+                        ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                        {
+                            allowed.Remove(m);
+                            changed = true;
+                            removed = true;
+                            break;
+                        }
                     }
+                    if (removed) break;
                 }
             }
         }
@@ -1028,6 +1121,57 @@ public sealed partial class XmlSerializerGenerator
             !TryCollection(module, itemNamed, out _, out _) &&
             !TryAsyncEnumerable(module, itemNamed, out _) &&
             !IsOpenGeneric(itemNamed))
+            return true;
+        return false;
+    }
+
+    private static bool IsSupportedRootDictionary(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        INamedTypeSymbol? contextType,
+        out FastDictionaryKind dictKind,
+        out ITypeSymbol valueType)
+    {
+        dictKind = FastDictionaryKind.None;
+        valueType = null!;
+        if (!IsAccessibleTypeTree(rootType, contextType))
+            return false;
+        if (!TryClassifyFastDictionary(coreAssembly, module, rootType, out dictKind, out valueType))
+            return false;
+        return IsSupportedRootDictionaryValue(coreAssembly, module, valueType, contextType, depth: 0);
+    }
+
+    private static bool IsSupportedRootDictionaryValue(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol valType,
+        INamedTypeSymbol? contextType,
+        int depth)
+    {
+        if (!IsAccessibleTypeTree(valType, contextType))
+            return false;
+        ITypeSymbol valUnwrapped = UnwrapNullable(coreAssembly, valType);
+        if (IsByteArray(valUnwrapped))
+            return true;
+        if (TryClassifyFastCollection(coreAssembly, module, valType, out _, out var colItem))
+            return depth < MaxNestedFastDictionaryValueDepth && IsSupportedRootDictionaryValue(coreAssembly, module, colItem, contextType, depth + 1);
+        if (TryClassifyFastDictionary(coreAssembly, module, valType, out _, out var innerVal))
+            return depth < MaxNestedFastDictionaryValueDepth && IsSupportedRootDictionaryValue(coreAssembly, module, innerVal, contextType, depth + 1);
+        if (valUnwrapped is not INamedTypeSymbol valNamed)
+            return false;
+        if (FindDirectAttributeOrSubclass(coreAssembly, valNamed, ConverterAttr) is not null)
+            return true;
+        if (valNamed.TypeKind == TypeKind.Enum)
+            return !valNamed.IsGenericType;
+        if (IsScalar(coreAssembly, valNamed))
+            return true;
+        if (valNamed.TypeKind == TypeKind.Class &&
+            valNamed.SpecialType != SpecialType.System_Object &&
+            !IsScalar(coreAssembly, valNamed) &&
+            !TryCollection(module, valNamed, out _, out _) &&
+            !TryAsyncEnumerable(module, valNamed, out _) &&
+            !IsOpenGeneric(valNamed))
             return true;
         return false;
     }
@@ -1738,14 +1882,16 @@ public sealed partial class XmlSerializerGenerator
 
         void TryAdd(ITypeSymbol type)
         {
-            var t = UnwrapNullable(coreAssembly, type);
-            if (TryClassifyFastCollection(coreAssembly, module, type, out _, out var itemType))
-                t = UnwrapNullable(coreAssembly, itemType);
-
-            if (t is INamedTypeSymbol named && named.TypeKind == TypeKind.Enum && seen.Add(named) &&
-                TryAnalyzeFastEnum(coreAssembly, named, out var plan, contextType) && plan is not null)
+            var leaves = new List<ITypeSymbol>(1);
+            CollectNestedFastLeafTypes(coreAssembly, module, type, leaves);
+            for (int li = 0; li < leaves.Count; li++)
             {
-                result.Add(plan);
+                var t = UnwrapNullable(coreAssembly, leaves[li]);
+                if (t is INamedTypeSymbol named && named.TypeKind == TypeKind.Enum && seen.Add(named) &&
+                    TryAnalyzeFastEnum(coreAssembly, named, out var plan, contextType) && plan is not null)
+                {
+                    result.Add(plan);
+                }
             }
         }
 
@@ -2264,13 +2410,16 @@ public sealed partial class XmlSerializerGenerator
                     return true;
                 if (elem.IsLeafConverter)
                     return true; // converter may emit namespaced elements colliding with synthetic q1
-                ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var itemType)
-                    ? UnwrapNullable(coreAssembly, itemType)
-                    : UnwrapNullable(coreAssembly, elem.Type);
-                if (child is INamedTypeSymbol childModel && writeSet.Contains(childModel) &&
-                    ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, childModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                var leaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+                for (int li = 0; li < leaves.Count; li++)
                 {
-                    return true;
+                    ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
+                    if (child is INamedTypeSymbol childModel && writeSet.Contains(childModel) &&
+                        ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, childModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                    {
+                        return true;
+                    }
                 }
             }
             return false;
@@ -2314,15 +2463,21 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || e.IsLeafConverter)
                         continue;
-                    ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
-                        ? UnwrapNullable(coreAssembly, itemType)
-                        : UnwrapNullable(coreAssembly, e.Type);
-                    if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, e.Type, leaves);
+                    bool removed = false;
+                    for (int li = 0; li < leaves.Count; li++)
                     {
-                        allowed.Remove(m);
-                        changed = true;
-                        break;
+                        ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                        {
+                            allowed.Remove(m);
+                            changed = true;
+                            removed = true;
+                            break;
+                        }
                     }
+                    if (removed) break;
                 }
             }
         }
@@ -2360,11 +2515,14 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || e.IsLeafConverter)
                     continue;
-                ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
-                    ? UnwrapNullable(coreAssembly, itemType)
-                    : UnwrapNullable(coreAssembly, e.Type);
-                if (child is INamedTypeSymbol nm && writeSet.Contains(nm) && scopeModels.Add(nm))
-                    queue.Enqueue(nm);
+                var leaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, e.Type, leaves);
+                for (int li = 0; li < leaves.Count; li++)
+                {
+                    ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
+                    if (child is INamedTypeSymbol nm && writeSet.Contains(nm) && scopeModels.Add(nm))
+                        queue.Enqueue(nm);
+                }
             }
         }
 
@@ -2399,10 +2557,13 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (skipWhenReading ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit) continue;
                     if (e.IsLeafConverter) continue;
-                    ITypeSymbol checkType = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
-                        ? itemType
-                        : e.Type;
-                    if (IsQNameSymbol(coreAssembly, checkType)) { direct = true; break; }
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, e.Type, leaves);
+                    for (int li = 0; li < leaves.Count; li++)
+                    {
+                        if (IsQNameSymbol(coreAssembly, leaves[li])) { direct = true; break; }
+                    }
+                    if (direct) break;
                 }
             }
             if (direct) set.Add(m);
@@ -2416,11 +2577,14 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol rootType,
         HashSet<INamedTypeSymbol> qNameModels)
     {
-        if (TryClassifyFastCollection(coreAssembly, module, rootType, out _, out var itemType))
+        var leaves = new List<ITypeSymbol>(1);
+        CollectNestedFastLeafTypes(coreAssembly, module, rootType, leaves);
+        for (int i = 0; i < leaves.Count; i++)
         {
-            if (IsQNameSymbol(coreAssembly, itemType)) return true;
-            return UnwrapNullable(coreAssembly, itemType) is INamedTypeSymbol itemNamed && qNameModels.Contains(itemNamed);
+            if (IsQNameSymbol(coreAssembly, leaves[i])) return true;
+            if (UnwrapNullable(coreAssembly, leaves[i]) is INamedTypeSymbol leafNamed && qNameModels.Contains(leafNamed))
+                return true;
         }
-        return IsQNameSymbol(coreAssembly, rootType);
+        return false;
     }
 }

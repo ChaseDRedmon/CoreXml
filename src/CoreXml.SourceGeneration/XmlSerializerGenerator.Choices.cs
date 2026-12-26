@@ -558,6 +558,8 @@ public sealed partial class XmlSerializerGenerator
                 ? "global::System.Collections.ObjectModel.Collection<"
                 : "global::System.Collections.Generic.List<";
             collections.Add(prefix + itemFqn + ">");
+            if (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.ObjectModel.ReadOnlyCollection`1"))
+                collections.Add(ReadOnlyCollectionPrefix + itemFqn + ">");
         }
     }
 

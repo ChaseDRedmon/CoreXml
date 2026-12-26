@@ -88,11 +88,14 @@ public sealed class FastPathOptionsFallbackTests
     }
 
     [Fact]
-    public void DictionaryKeyPolicy_WriteFallsBack()
+    public void DictionaryKeyPolicy_WriteEngagesFastPath()
     {
-        var ctx = new OptionsFallbackContext(new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase });
+        var opts = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
+        var ctx = new OptionsFallbackContext(opts);
         var m = new OptionsFallbackModel { Name = "x", Count = 3 };
-        Assert.False(ctx.TrySerialize(typeof(OptionsFallbackModel), m, out _));
+        Assert.True(ctx.TrySerialize(typeof(OptionsFallbackModel), m, out byte[]? bytes));
+        Assert.NotNull(bytes);
+        Assert.Equal(S.Serialize(m, new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase }), Encoding.UTF8.GetString(bytes!));
     }
 
     [Fact]

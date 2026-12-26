@@ -146,6 +146,16 @@ public sealed partial class XmlSerializerGenerator
                     {
                         ownerCollections.Add(ImmutableArrayPrefix + elemFqn + ">");
                     }
+                    else if (orig is "System.Collections.Frozen.FrozenSet<T>")
+                    {
+                        ownerCollections.Add($"global::System.Collections.Generic.List<{elemFqn}>");
+                        ownerCollections.Add(FrozenSetPrefix + elemFqn + ">");
+                    }
+                    else if (orig is "System.Collections.ObjectModel.ReadOnlyCollection<T>")
+                    {
+                        ownerCollections.Add($"global::System.Collections.Generic.List<{elemFqn}>");
+                        ownerCollections.Add(ReadOnlyCollectionPrefix + elemFqn + ">");
+                    }
                     else if (orig is "System.Collections.Generic.ISet<T>" or "System.Collections.Generic.IReadOnlySet<T>")
                     {
                         ownerCollections.Add($"global::System.Collections.Generic.HashSet<{elemFqn}>");
@@ -219,7 +229,7 @@ public sealed partial class XmlSerializerGenerator
             plans.Add(plan);
         }
 
-        string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, enums, registrations, collections, diagnostics, cancellationToken);
+        string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, enums, dictionaries, registrations, collections, diagnostics, cancellationToken);
         if (propNames is null)
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         string source = EmitDataContractContext(coreAssembly, module, contextType, plans, planByType, requests, propNames, collections, enums, dictionaries, defaults, preserveAllRefs, contextMetadataOnly, supportsUtf8Literals, cancellationToken);
@@ -231,6 +241,7 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> models,
         List<DcModelPlan> plans,
         List<INamedTypeSymbol> enums,
+        List<(INamedTypeSymbol DictType, ITypeSymbol KeyType, ITypeSymbol ValueType)> dictionaries,
         AttributeData[] registrations,
         Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
         DiagnosticBag diagnostics,
@@ -311,6 +322,14 @@ public sealed partial class XmlSerializerGenerator
             reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcWriteEnum_{e}"));
             reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcTryParseEnum_{e}"));
         }
+        for (int d = 0; d < dictionaries.Count; d++)
+        {
+            reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlDcDictConv_{d}"));
+        }
+        if (dictionaries.Exists(static d => d.DictType.IsGenericType && string.Equals(d.DictType.OriginalDefinition.ToDisplayString(), "System.Collections.Frozen.FrozenDictionary<TKey, TValue>", StringComparison.Ordinal)))
+            reserved.Add("__xmlDcFrozenDictConv");
+        if (dictionaries.Exists(static d => d.DictType.IsGenericType && string.Equals(d.DictType.OriginalDefinition.ToDisplayString(), "System.Collections.Immutable.ImmutableDictionary<TKey, TValue>", StringComparison.Ordinal)))
+            reserved.Add("__xmlDcImmDictConv");
 
         foreach (string name in reserved)
         {
@@ -451,6 +470,67 @@ public sealed partial class XmlSerializerGenerator
                 .Append("> __xmlDcNullEnumConv_").Append(e).Append(" = new(__xmlDcEnumConv_").Append(e).AppendLine(");");
         }
 
+        bool anyDcFrozenDict = dictionaries.Exists(static d => d.DictType.IsGenericType && string.Equals(d.DictType.OriginalDefinition.ToDisplayString(), "System.Collections.Frozen.FrozenDictionary<TKey, TValue>", StringComparison.Ordinal));
+        bool anyDcImmDict = dictionaries.Exists(static d => d.DictType.IsGenericType && string.Equals(d.DictType.OriginalDefinition.ToDisplayString(), "System.Collections.Immutable.ImmutableDictionary<TKey, TValue>", StringComparison.Ordinal));
+        if (anyDcFrozenDict)
+        {
+            b.AppendLine("private sealed class __xmlDcFrozenDictConv<TKey, TValue> : global::CoreXml.Serialization.XmlConverter<global::System.Collections.Frozen.FrozenDictionary<TKey, TValue>> where TKey : notnull {");
+            b.AppendLine("    private readonly global::CoreXml.Serialization.DataContractDictionaryConverter<global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>, TKey, TValue> _inner;");
+            b.AppendLine("    public __xmlDcFrozenDictConv(string entryName, string keyName, string valueName, string ns) =>");
+            b.AppendLine("        _inner = new(entryName, keyName, valueName, ns, static () => new global::System.Collections.Generic.Dictionary<TKey, TValue>(), static (__d, __k, __v) => { var __m = (global::System.Collections.Generic.IDictionary<TKey, TValue>)__d; if (__m.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __m.Add(__k, __v); });");
+            b.AppendLine("    public override global::System.Collections.Frozen.FrozenDictionary<TKey, TValue>? Read(global::CoreXml.CoreXmlReader reader, global::CoreXml.XmlSerializerOptions options) {");
+            b.AppendLine("        var __d = (global::System.Collections.Generic.Dictionary<TKey, TValue>?)_inner.Read(reader, options);");
+            b.AppendLine("        return __d is null ? null : (__d.Count == 0 ? global::System.Collections.Frozen.FrozenDictionary<TKey, TValue>.Empty : global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(__d));");
+            b.AppendLine("    }");
+            b.AppendLine("    public override void Write(global::CoreXml.CoreXmlWriter writer, global::System.Collections.Frozen.FrozenDictionary<TKey, TValue> value, global::CoreXml.XmlSerializerOptions options) => _inner.Write(writer, value, options);");
+            b.AppendLine("}");
+        }
+        if (anyDcImmDict)
+        {
+            b.AppendLine("private sealed class __xmlDcImmDictConv<TKey, TValue> : global::CoreXml.Serialization.XmlConverter<global::System.Collections.Immutable.ImmutableDictionary<TKey, TValue>> where TKey : notnull {");
+            b.AppendLine("    private readonly global::CoreXml.Serialization.DataContractDictionaryConverter<global::System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>, TKey, TValue> _inner;");
+            b.AppendLine("    public __xmlDcImmDictConv(string entryName, string keyName, string valueName, string ns) =>");
+            b.AppendLine("        _inner = new(entryName, keyName, valueName, ns, static () => new global::System.Collections.Generic.Dictionary<TKey, TValue>(), static (__d, __k, __v) => { var __m = (global::System.Collections.Generic.IDictionary<TKey, TValue>)__d; if (__m.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __m.Add(__k, __v); });");
+            b.AppendLine("    public override global::System.Collections.Immutable.ImmutableDictionary<TKey, TValue>? Read(global::CoreXml.CoreXmlReader reader, global::CoreXml.XmlSerializerOptions options) {");
+            b.AppendLine("        var __d = (global::System.Collections.Generic.Dictionary<TKey, TValue>?)_inner.Read(reader, options);");
+            b.AppendLine("        return __d is null ? null : (__d.Count == 0 ? global::System.Collections.Immutable.ImmutableDictionary<TKey, TValue>.Empty : global::System.Collections.Immutable.ImmutableDictionary.CreateRange(__d));");
+            b.AppendLine("    }");
+            b.AppendLine("    public override void Write(global::CoreXml.CoreXmlWriter writer, global::System.Collections.Immutable.ImmutableDictionary<TKey, TValue> value, global::CoreXml.XmlSerializerOptions options) => _inner.Write(writer, value, options);");
+            b.AppendLine("}");
+        }
+        for (int d = 0; d < dictionaries.Count; d++)
+        {
+            (INamedTypeSymbol dictSym, ITypeSymbol keySym, ITypeSymbol valSym) = dictionaries[d];
+            string dictFqn = dictSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string keyFqn = keySym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string valFqn = valSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            (string entryName, string keyName, string valName, string dictNs) = GetDcDictionaryWireInfo(dictSym, keySym, valSym);
+            string dictOrig = dictSym.IsGenericType ? dictSym.OriginalDefinition.ToDisplayString() : string.Empty;
+            if (string.Equals(dictOrig, "System.Collections.Frozen.FrozenDictionary<TKey, TValue>", StringComparison.Ordinal))
+            {
+                b.Append("private static readonly __xmlDcFrozenDictConv<").Append(keyFqn).Append(", ").Append(valFqn)
+                    .Append("> __xmlDcDictConv_").Append(d).Append(" = new(")
+                    .Append(Literal(entryName)).Append(", ").Append(Literal(keyName)).Append(", ").Append(Literal(valName)).Append(", ").Append(Literal(dictNs)).AppendLine(");");
+            }
+            else if (string.Equals(dictOrig, "System.Collections.Immutable.ImmutableDictionary<TKey, TValue>", StringComparison.Ordinal))
+            {
+                b.Append("private static readonly __xmlDcImmDictConv<").Append(keyFqn).Append(", ").Append(valFqn)
+                    .Append("> __xmlDcDictConv_").Append(d).Append(" = new(")
+                    .Append(Literal(entryName)).Append(", ").Append(Literal(keyName)).Append(", ").Append(Literal(valName)).Append(", ").Append(Literal(dictNs)).AppendLine(");");
+            }
+            else
+            {
+                string concreteFqn = dictSym.TypeKind == TypeKind.Interface || dictSym.IsAbstract
+                    ? $"global::System.Collections.Generic.Dictionary<{keyFqn}, {valFqn}>"
+                    : dictFqn;
+                b.Append("private static readonly global::CoreXml.Serialization.DataContractDictionaryConverter<")
+                    .Append(dictFqn).Append(", ").Append(keyFqn).Append(", ").Append(valFqn).Append("> __xmlDcDictConv_").Append(d).Append(" = new(")
+                    .Append(Literal(entryName)).Append(", ").Append(Literal(keyName)).Append(", ").Append(Literal(valName)).Append(", ").Append(Literal(dictNs))
+                    .Append(", static () => new ").Append(concreteFqn).Append("(), static (__d, __k, __v) => { var __map = (global::System.Collections.Generic.IDictionary<")
+                    .Append(keyFqn).Append(", ").Append(valFqn).AppendLine(">)__d; if (__map.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __map.Add(__k, __v); });");
+            }
+        }
+
         // CreateGeneratedOptions()
         b.AppendLine("protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() {");
         b.Append("var __opts = new global::CoreXml.XmlSerializerOptions { ");
@@ -471,19 +551,7 @@ public sealed partial class XmlSerializerGenerator
         }
         for (int d = 0; d < dictionaries.Count; d++)
         {
-            (INamedTypeSymbol dictSym, ITypeSymbol keySym, ITypeSymbol valSym) = dictionaries[d];
-            string dictFqn = dictSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string keyFqn = keySym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string valFqn = valSym.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string concreteFqn = dictSym.TypeKind == TypeKind.Interface || dictSym.IsAbstract
-                ? $"global::System.Collections.Generic.Dictionary<{keyFqn}, {valFqn}>"
-                : dictFqn;
-            (string entryName, string keyName, string valName, string dictNs) = GetDcDictionaryWireInfo(dictSym, keySym, valSym);
-            b.Append("__opts.Converters.Add(new global::CoreXml.Serialization.DataContractDictionaryConverter<")
-                .Append(dictFqn).Append(", ").Append(keyFqn).Append(", ").Append(valFqn).Append(">(")
-                .Append(Literal(entryName)).Append(", ").Append(Literal(keyName)).Append(", ").Append(Literal(valName)).Append(", ").Append(Literal(dictNs))
-                .Append(", static () => new ").Append(concreteFqn).Append("(), static (__d, __k, __v) => { var __map = (global::System.Collections.Generic.IDictionary<")
-                .Append(keyFqn).Append(", ").Append(valFqn).AppendLine(">)__d; if (__map.ContainsKey(__k)) throw new global::CoreXml.XmlProcessingException(\"Duplicate dictionary key.\"); __map.Add(__k, __v); }));");
+            b.Append("__opts.Converters.Add(__xmlDcDictConv_").Append(d).AppendLine(");");
         }
         b.AppendLine("return __opts;");
         b.AppendLine("}");
@@ -505,23 +573,7 @@ public sealed partial class XmlSerializerGenerator
             if (collections[plan.Type].Count > 0)
             {
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
-                foreach (string colFqn in collections[plan.Type])
-                {
-                    if (colFqn.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal))
-                        continue;
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(colFqn).AppendLine("))]");
-                    if (colFqn.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
-                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"AddLast\", typeof(").Append(colFqn).AppendLine("))]");
-                    else if (colFqn.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ||
-                        colFqn.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal))
-                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(colFqn).AppendLine("))]");
-                    else if (colFqn.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ||
-                        colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal))
-                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Enqueue\", typeof(").Append(colFqn).AppendLine("))]");
-                    else if (colFqn.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ||
-                        colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal))
-                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(colFqn).AppendLine("))]");
-                }
+                EmitCollectionDynamicDependencies(b, collections[plan.Type]);
             }
 
             b.Append("private static readonly global::System.Lazy<").Append(infoType).Append("> __xmlInfo").Append(i).Append("Base = new(__xmlInfo").Append(i).AppendLine("CreateBase);");
@@ -534,13 +586,13 @@ public sealed partial class XmlSerializerGenerator
             string onDeserializingExpr = BuildDcCallbackExpr(i, "Deser", plan.OnDeserializing);
             string onDeserializedExpr = BuildDcCallbackExpr(i, "Deserd", plan.OnDeserialized);
 
-            b.Append("global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] __props = [");
+            b.Append("global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] __props = new global::CoreXml.Serialization.Metadata.XmlPropertyInfo[] { ");
             for (int m = 0; m < plan.Members.Count; m++)
             {
                 if (m > 0) b.Append(", ");
                 EmitDcPropertyInfoExpr(b, coreAssembly, i, m, plan.Type, plan.Members[m]);
             }
-            b.AppendLine("];");
+            b.AppendLine(" };");
 
             b.Append("var __info = new ").Append(infoType).Append('(')
                 .Append(Literal(plan.WireName)).Append(", ")
@@ -595,23 +647,7 @@ public sealed partial class XmlSerializerGenerator
             if (collections[plan.Type].Count > 0)
             {
                 b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
-                foreach (string colFqn in collections[plan.Type])
-                {
-                    if (colFqn.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal))
-                    {
-                        int argStart = ImmutableArrayPrefix.Length;
-                        int argLen = colFqn.Length - argStart;
-                        b.Append(ImmutableArrayPrefix, 0, argStart - 1).Append(".CreateRange<").Append(colFqn, argStart, argLen)
-                            .Append("(new global::System.Collections.Generic.List<").Append(colFqn, argStart, argLen).AppendLine("());");
-                        continue;
-                    }
-                    b.Append("new ").Append(colFqn).AppendLine(
-                        colFqn.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal) ? "().AddLast(value: default!);"
-                        : (colFqn.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);"
-                        : (colFqn.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal)) ? "().Enqueue(default!);"
-                        : (colFqn.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) || colFqn.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal)) ? "().Push(default!);"
-                        : "();");
-                }
+                EmitCollectionRootingBody(b, collections[plan.Type]);
                 b.AppendLine("}");
             }
         }
@@ -626,7 +662,9 @@ public sealed partial class XmlSerializerGenerator
                 DcMemberPlan member = plan.Members[m];
                 INamedTypeSymbol decl = member.DeclaringType;
                 if ((decl.IsGenericType && !SymbolEqualityComparer.Default.Equals(decl, plan.Type)) ||
-                    HasAnnotatedGenericModelType(module, member.MemberType))
+                    (TryGetDcDictionaryTypes(member.MemberType, out ITypeSymbol? dcDictKey, out ITypeSymbol? dcDictVal)
+                        ? (HasAnnotatedGenericModelType(module, dcDictKey!) || HasAnnotatedGenericModelType(module, dcDictVal!))
+                        : HasAnnotatedGenericModelType(module, member.MemberType)))
                 {
                     excludeFromFastPath = true;
                     break;
@@ -1243,7 +1281,9 @@ public sealed partial class XmlSerializerGenerator
                 string orig = named.OriginalDefinition.ToDisplayString();
                 if (orig is "System.Collections.Generic.Dictionary<TKey, TValue>"
                     or "System.Collections.Generic.IDictionary<TKey, TValue>"
-                    or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>")
+                    or "System.Collections.Generic.IReadOnlyDictionary<TKey, TValue>"
+                    or "System.Collections.Frozen.FrozenDictionary<TKey, TValue>"
+                    or "System.Collections.Immutable.ImmutableDictionary<TKey, TValue>")
                 {
                     keyType = named.TypeArguments[0];
                     valueType = named.TypeArguments[1];
@@ -1310,6 +1350,8 @@ public sealed partial class XmlSerializerGenerator
                     or "System.Collections.Generic.Queue<T>"
                     or "System.Collections.Generic.Stack<T>"
                     or "System.Collections.ObjectModel.Collection<T>"
+                    or "System.Collections.ObjectModel.ReadOnlyCollection<T>"
+                    or "System.Collections.Frozen.FrozenSet<T>"
                     or "System.Collections.Immutable.ImmutableArray<T>")
                 {
                     itemType = named.TypeArguments[0];

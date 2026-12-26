@@ -80,31 +80,7 @@ public sealed partial class XmlSerializerGenerator
             // The field is reached by both the typed metadata getter and GetTypeInfo.
             if (collections[models[i]].Count != 0)
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Collections"))).AppendLine(")]");
-            foreach (var collection in collections[models[i]])
-            {
-                if (collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal) ||
-                    collection.StartsWith(ImmutableSortedDictionaryPrefix, StringComparison.Ordinal)) continue;
-                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(collection).AppendLine("))]");
-                if (collection.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"AddLast\", typeof(").Append(collection).AppendLine("))]");
-                if (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ||
-                    collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal))
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(collection).AppendLine("))]");
-                if (collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal))
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Enqueue\", typeof(").Append(collection).AppendLine("))]");
-                if (collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal))
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(collection).AppendLine("))]");
-                if (collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal))
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Enqueue\", typeof(").Append(collection).AppendLine("))]");
-                if (collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal))
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(collection).AppendLine("))]");
-            }
+            EmitCollectionDynamicDependencies(b, collections[models[i]]);
             foreach (var enumFqn in CollectModelEnums(coreAssembly, module, models[i]))
             {
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields, typeof(").Append(enumFqn).AppendLine("))]");
@@ -131,34 +107,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 // Root closed constructor/Add/factory code edges as well as metadata; this helper is never invoked.
                 b.Append("private static void __xmlInfo").Append(i).AppendLine("Collections() {");
-                foreach (var collection in collections[models[i]])
-                {
-                    var immutablePrefix = collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ? ImmutableSortedSetPrefix :
-                        collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ? ImmutableArrayPrefix :
-                        collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ? ImmutableListPrefix :
-                        collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ? ImmutableHashSetPrefix :
-                        collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ? ImmutableQueuePrefix :
-                        collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ? ImmutableStackPrefix : null;
-                    if (immutablePrefix is not null)
-                    {
-                        int argStart = immutablePrefix.Length;
-                        int argLen = collection.Length - argStart;
-                        b.Append(immutablePrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
-                            .Append("(new global::System.Collections.Generic.List<").Append(collection, argStart, argLen).AppendLine("());");
-                        continue;
-                    }
-                    var dictionaryPrefix = collection.StartsWith(ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? ImmutableSortedDictionaryPrefix :
-                        collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal) ? ImmutableDictionaryPrefix : null;
-                    if (dictionaryPrefix is not null)
-                    {
-                        int argStart = dictionaryPrefix.Length;
-                        int argLen = collection.Length - argStart;
-                        b.Append(dictionaryPrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
-                            .Append(string.Equals(dictionaryPrefix, ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? "(new global::System.Collections.Generic.SortedDictionary<" : "(new global::System.Collections.Generic.Dictionary<").Append(collection, argStart, argLen).AppendLine("());");
-                        continue;
-                    }
-                    b.Append("new ").Append(collection).AppendLine(collection.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal) ? "().AddLast(value: default!);" : (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);" : collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ? "().Push(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal) ? "().Push(default!);" : "();");
-                }
+                EmitCollectionRootingBody(b, collections[models[i]]);
                 b.AppendLine("}");
             }
         }
@@ -173,23 +122,7 @@ public sealed partial class XmlSerializerGenerator
             if (rootCols is { Count: > 0 })
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(").Append(Literal(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{entryIdx}Collections"))).AppendLine(")]");
             if (rootCols is not null)
-            {
-                foreach (var collection in rootCols)
-                {
-                    if (collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal) ||
-                        collection.StartsWith(ImmutableSortedDictionaryPrefix, StringComparison.Ordinal)) continue;
-                    b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(collection).AppendLine("))]");
-                    if (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ||
-                        collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal))
-                        b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(collection).AppendLine("))]");
-                }
-            }
+                EmitCollectionDynamicDependencies(b, rootCols);
             foreach (var enumFqn in CollectRootTypeEnums(coreAssembly, module, rootType))
             {
                 b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicFields, typeof(").Append(enumFqn).AppendLine("))]");
@@ -201,24 +134,7 @@ public sealed partial class XmlSerializerGenerator
             if (rootCols is { Count: > 0 })
             {
                 b.Append("private static void __xmlInfo").Append(entryIdx).AppendLine("Collections() {");
-                foreach (var collection in rootCols)
-                {
-                    var immutablePrefix = collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ? ImmutableSortedSetPrefix :
-                        collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ? ImmutableArrayPrefix :
-                        collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ? ImmutableListPrefix :
-                        collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ? ImmutableHashSetPrefix :
-                        collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ? ImmutableQueuePrefix :
-                        collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ? ImmutableStackPrefix : null;
-                    if (immutablePrefix is not null)
-                    {
-                        int argStart = immutablePrefix.Length;
-                        int argLen = collection.Length - argStart;
-                        b.Append(immutablePrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
-                            .Append("(new global::System.Collections.Generic.List<").Append(collection, argStart, argLen).AppendLine("());");
-                        continue;
-                    }
-                    b.Append("new ").Append(collection).AppendLine((collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);" : "();");
-                }
+                EmitCollectionRootingBody(b, rootCols);
                 b.AppendLine("}");
             }
         }
@@ -265,6 +181,7 @@ public sealed partial class XmlSerializerGenerator
             var leafConvReadModels = ComputeModelsWithLeafConverters(coreAssembly, module, readModels, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading: true);
             var defaultValReadModels = ComputeModelsWithDefaultValues(coreAssembly, module, readModels, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading: true);
             var readEnums = CollectFastEnums(coreAssembly, module, readModels, contextType, fastReadRoots);
+            var dictReadPlans = DictReadPlanTable.Build(coreAssembly, module, readModels, fastReadRoots, structModels, hasBuffers, leafConvReadModels, defaultValReadModels, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             EmitFastReadEnumHelpers(b, readEnums, supportsUtf8Literals);
             EmitFastReadCollectionHelpers(b, coreAssembly, module, readModels, fastReadRoots, rootEntries, rootRequests, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
@@ -272,10 +189,11 @@ public sealed partial class XmlSerializerGenerator
                 modelIndexMap[models[mi]] = mi;
             foreach (var m in readModels)
             {
-                EmitPendingClass(b, m, coreAssembly, module, readModels, structModels, hasBuffers, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
-                EmitReadMethod(b, m, coreAssembly, module, readModels, structModels, hasBuffers, nsModels, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
-                EmitMaterialize(b, m, modelIndexMap[m], coreAssembly, module, readModels, structModels, leafConvReadModels, defaultValReadModels, leafConverters, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitPendingClass(b, m, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitReadMethod(b, m, coreAssembly, module, readModels, structModels, hasBuffers, nsModels, dictReadPlans, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitMaterialize(b, m, modelIndexMap[m], coreAssembly, module, readModels, structModels, leafConvReadModels, defaultValReadModels, leafConverters, dictReadPlans, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
+            dictReadPlans.EmitHelpers(b, coreAssembly, module, readModels, structModels, hasBuffers, leafConvReadModels, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, contextPreserveInitOnly, contextType);
             if (CanEmitSupportsFastDeserialize(coreAssembly))
                 b.AppendLine("protected override bool SupportsFastDeserialize() => true;");
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
@@ -386,7 +304,7 @@ public sealed partial class XmlSerializerGenerator
             }
             foreach (var rootType in fastReadRoots)
             {
-                EmitFastReadRootEntryDispatch(b, coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvReadModels, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, contextPreserveInitOnly, contextType);
+                EmitFastReadRootEntryDispatch(b, coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvReadModels, dictReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, contextPreserveInitOnly, contextType);
             }
             b.Append("value = null;");
             b.AppendLine();
@@ -430,7 +348,11 @@ public sealed partial class XmlSerializerGenerator
                 b.Append('}');
                 b.AppendLine();
             }
-            if (writeModels.Exists(m => HasEscapedAttribute(coreAssembly, m)))
+            var nsModels = ComputeNamespaceModels(coreAssembly, module, writeModels);
+            var qNameScopeModels = ComputeQNameScopeModels(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            var dictWritePlans = DictWritePlanTable.Build(coreAssembly, module, writeModels, fastWriteRoots, qNameScopeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            bool canDictKeyPolicy = CoreAssemblyCache.Get(coreAssembly).CanEmitDictionaryKeyPolicyFastWrite;
+            if (writeModels.Exists(m => HasEscapedAttribute(coreAssembly, m)) || dictWritePlans.Plans.Count > 0)
             {
                 b.Append("private static void AppendEscapedAttr(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value) {");
                 b.AppendLine();
@@ -451,8 +373,6 @@ public sealed partial class XmlSerializerGenerator
                 b.Append('}');
                 b.AppendLine();
             }
-            var nsModels = ComputeNamespaceModels(coreAssembly, module, writeModels);
-            var qNameScopeModels = ComputeQNameScopeModels(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
             var modelsWithNonNullableImmutableArray = ComputeModelsWithNonNullableImmutableArray(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
             var writeEnums = CollectFastEnums(coreAssembly, module, writeModels, contextType, fastWriteRoots);
             EmitFastWriteEnumHelpers(b, writeEnums, supportsUtf8Literals);
@@ -463,21 +383,23 @@ public sealed partial class XmlSerializerGenerator
             foreach (var m in writeModels)
             {
                 EmitWriteAttributes(b, coreAssembly, module, m, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
-                EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, qNameScopeModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
+            dictWritePlans.EmitHelpers(b, coreAssembly, module, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             bool canBufferWriter = CanEmitTrySerializeBufferWriter(coreAssembly);
             bool canStream = CanEmitTrySerializeStream(coreAssembly);
             bool canString = CanEmitTrySerializeToString(coreAssembly);
             bool emitStreamingOverloads = canBufferWriter || canStream || canString;
+            string dictKeyPolicyGuard = canDictKeyPolicy ? "" : "Options.DictionaryKeyPolicy is not null || ";
             if (emitStreamingOverloads)
             {
                 b.AppendLine("private bool __TrySerializeCore(global::System.Type type, global::System.Object? value, ref global::CoreXml.Internal.FastUtf8Buffer sb) {");
-                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").AppendLine("Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
+                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").Append("Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || ").Append(dictKeyPolicyGuard).AppendLine("Options.MaxDepth != 64) return false;");
             }
             else
             {
                 b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").AppendLine("Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
+                b.Append("if (").Append(editionCheck).Append(writeInteropCheck).Append(supportIndentation ? "" : "Options.WriteIndented || ").Append("Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || ").Append(dictKeyPolicyGuard).AppendLine("Options.MaxDepth != 64) { bytes = null; return false; }");
             }
             b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
             b.AppendLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
@@ -632,7 +554,7 @@ public sealed partial class XmlSerializerGenerator
             }
             foreach (var rootType in fastWriteRoots)
             {
-                EmitFastWriteRootEntryDispatch(b, coreAssembly, module, rootType, writeModels, modelsWithNonNullableImmutableArray, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, emitStreamingOverloads, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitFastWriteRootEntryDispatch(b, coreAssembly, module, rootType, writeModels, modelsWithNonNullableImmutableArray, nsModels, qNameScopeModels, dictWritePlans, supportIndentation, supportsUtf8Literals, emitStreamingOverloads, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             if (emitStreamingOverloads)
             {
@@ -662,6 +584,25 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.IO.Stream destination) {");
                     b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(destination);");
+                    if (canDictKeyPolicy)
+                    {
+                        var dictWriteModels = ComputeModelsWithDictionaries(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                        var streamPolicyGuardTypes = new List<ITypeSymbol>();
+                        foreach (var dm in writeModels)
+                            if (dictWriteModels.Contains(dm)) streamPolicyGuardTypes.Add(dm);
+                        foreach (var dr in fastWriteRoots)
+                            if (RootHasDictionary(coreAssembly, module, dr, dictWriteModels)) streamPolicyGuardTypes.Add(dr);
+                        if (streamPolicyGuardTypes.Count > 0)
+                        {
+                            b.Append("if (Options.DictionaryKeyPolicy is not null && (");
+                            for (int di = 0; di < streamPolicyGuardTypes.Count; di++)
+                            {
+                                if (di > 0) b.Append(" || ");
+                                b.Append("type == typeof(").Append(streamPolicyGuardTypes[di].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(')');
+                            }
+                            b.AppendLine(")) return false;");
+                        }
+                    }
                     b.AppendLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
                     b.AppendLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
                     b.AppendLine("try {");
@@ -683,11 +624,11 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (CanEmitTrySerializeCoreWriter(coreAssembly))
                 {
-                    EmitCoreWriterSerializer(b, coreAssembly, module, writeModels, fastWriteRoots, modelsWithNonNullableImmutableArray, leafConverters, canUsePropItem, editionCheck, writeInteropCheck, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitCoreWriterSerializer(b, coreAssembly, module, writeModels, fastWriteRoots, modelsWithNonNullableImmutableArray, leafConverters, canUsePropItem, canDictKeyPolicy, editionCheck, writeInteropCheck, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
                 if (CanEmitTrySerializeAsyncPipe(coreAssembly))
                 {
-                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, modelsWithNonNullableImmutableArray, nsModels, qNameScopeModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, editionCheck, writeInteropCheck, canBufferWriter, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, modelsWithNonNullableImmutableArray, nsModels, qNameScopeModels, leafConverters, dictWritePlans, supportIndentation, supportsUtf8Literals, canUsePropItem, canDictKeyPolicy, editionCheck, writeInteropCheck, canBufferWriter, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
             }
             else
@@ -1108,18 +1049,21 @@ public sealed partial class XmlSerializerGenerator
                         continue;
                     if (IsEligibleFastLeafConverterMember(coreAssembly, p, p.Type))
                         continue;
-                    var t = UnwrapNullable(coreAssembly, p.Type);
-                    ITypeSymbol? nested = TryClassifyFastCollection(coreAssembly, module, p.Type, out _, out var colItemType)
-                        ? UnwrapNullable(coreAssembly, colItemType)
-                        : t;
-                    if (nested is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class &&
-                        !IsReadSupportedScalarOrEnum(coreAssembly, nm) && !allowed.Contains(nm))
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, p.Type, leaves);
+                    for (int li = 0; li < leaves.Count; li++)
                     {
-                        allowed.Remove(model);
-                        changed = true;
-                        removed = true;
-                        break;
+                        var nested = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (nested is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class &&
+                            !IsReadSupportedScalarOrEnum(coreAssembly, nm) && !allowed.Contains(nm))
+                        {
+                            allowed.Remove(model);
+                            changed = true;
+                            removed = true;
+                            break;
+                        }
                     }
+                    if (removed) break;
                 }
                 if (removed) continue;
                 int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
@@ -1129,21 +1073,149 @@ public sealed partial class XmlSerializerGenerator
                         continue;
                     if (IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type))
                         continue;
-                    var t = UnwrapNullable(coreAssembly, f.Type);
-                    ITypeSymbol? nested = TryClassifyFastCollection(coreAssembly, module, f.Type, out _, out var colItemType)
-                        ? UnwrapNullable(coreAssembly, colItemType)
-                        : t;
-                    if (nested is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class &&
-                        !IsReadSupportedScalarOrEnum(coreAssembly, nm) && !allowed.Contains(nm))
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, f.Type, leaves);
+                    bool fRemoved = false;
+                    for (int li = 0; li < leaves.Count; li++)
                     {
-                        allowed.Remove(model);
-                        changed = true;
-                        break;
+                        var nested = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (nested is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class &&
+                            !IsReadSupportedScalarOrEnum(coreAssembly, nm) && !allowed.Contains(nm))
+                        {
+                            allowed.Remove(model);
+                            changed = true;
+                            fRemoved = true;
+                            break;
+                        }
                     }
+                    if (fRemoved) break;
                 }
             }
         }
         return models.Where(m => allowed.Contains(m)).ToList();
+    }
+
+    private static int FindTopLevelComma(string text, int startIndex)
+    {
+        int depth = 0;
+        for (int i = startIndex; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '<') depth++;
+            else if (c == '>') depth--;
+            else if (c == ',' && depth == 0) return i;
+        }
+        return -1;
+    }
+
+    private static void EmitCollectionDynamicDependencies(StringBuilder b, IEnumerable<string> collectionSet)
+    {
+        foreach (var collection in collectionSet)
+        {
+            if (collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal) ||
+                collection.StartsWith(ImmutableSortedDictionaryPrefix, StringComparison.Ordinal)) continue;
+            if (collection.StartsWith(FrozenSetPrefix, StringComparison.Ordinal))
+            {
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof(").Append(collection).AppendLine("))]");
+                continue;
+            }
+            if (collection.StartsWith(FrozenDictionaryPrefix, StringComparison.Ordinal))
+            {
+                int argStart = FrozenDictionaryPrefix.Length;
+                int argLen = collection.Length - argStart;
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof(").Append(collection).AppendLine("))]");
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof(global::System.Collections.Generic.KeyValuePair<").Append(collection, argStart, argLen).AppendLine("))]");
+                continue;
+            }
+            if (collection.StartsWith(ReadOnlyCollectionPrefix, StringComparison.Ordinal))
+            {
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicConstructors | global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicProperties, typeof(").Append(collection).AppendLine("))]");
+                continue;
+            }
+            b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(").Append(collection).AppendLine("))]");
+            if (collection.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"AddLast\", typeof(").Append(collection).AppendLine("))]");
+            if (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) ||
+                collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal))
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Add\", typeof(").Append(collection).AppendLine("))]");
+            if (collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal))
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Enqueue\", typeof(").Append(collection).AppendLine("))]");
+            if (collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal))
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(collection).AppendLine("))]");
+            if (collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal))
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Enqueue\", typeof(").Append(collection).AppendLine("))]");
+            if (collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal))
+                b.Append("[global::System.Diagnostics.CodeAnalysis.DynamicDependency(\"Push\", typeof(").Append(collection).AppendLine("))]");
+        }
+    }
+
+    private static void EmitCollectionRootingBody(StringBuilder b, IEnumerable<string> collectionSet)
+    {
+        foreach (var collection in collectionSet)
+        {
+            var immutablePrefix = collection.StartsWith(ImmutableSortedSetPrefix, StringComparison.Ordinal) ? ImmutableSortedSetPrefix :
+                collection.StartsWith(ImmutableArrayPrefix, StringComparison.Ordinal) ? ImmutableArrayPrefix :
+                collection.StartsWith(ImmutableListPrefix, StringComparison.Ordinal) ? ImmutableListPrefix :
+                collection.StartsWith(ImmutableHashSetPrefix, StringComparison.Ordinal) ? ImmutableHashSetPrefix :
+                collection.StartsWith(ImmutableQueuePrefix, StringComparison.Ordinal) ? ImmutableQueuePrefix :
+                collection.StartsWith(ImmutableStackPrefix, StringComparison.Ordinal) ? ImmutableStackPrefix : null;
+            if (immutablePrefix is not null)
+            {
+                int argStart = immutablePrefix.Length;
+                int argLen = collection.Length - argStart;
+                b.Append(immutablePrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
+                    .Append("(new global::System.Collections.Generic.List<").Append(collection, argStart, argLen).AppendLine("());");
+                continue;
+            }
+            var dictionaryPrefix = collection.StartsWith(ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? ImmutableSortedDictionaryPrefix :
+                collection.StartsWith(ImmutableDictionaryPrefix, StringComparison.Ordinal) ? ImmutableDictionaryPrefix : null;
+            if (dictionaryPrefix is not null)
+            {
+                int argStart = dictionaryPrefix.Length;
+                int argLen = collection.Length - argStart;
+                b.Append(dictionaryPrefix, 0, argStart - 1).Append(".CreateRange<").Append(collection, argStart, argLen)
+                    .Append(string.Equals(dictionaryPrefix, ImmutableSortedDictionaryPrefix, StringComparison.Ordinal) ? "(new global::System.Collections.Generic.SortedDictionary<" : "(new global::System.Collections.Generic.Dictionary<").Append(collection, argStart, argLen).AppendLine("());");
+                continue;
+            }
+            if (collection.StartsWith(FrozenSetPrefix, StringComparison.Ordinal))
+            {
+                int argStart = FrozenSetPrefix.Length;
+                int argLen = collection.Length - argStart;
+                b.Append("_ = ").Append(collection).AppendLine(".Empty;");
+                b.Append("global::System.Collections.Frozen.FrozenSet.ToFrozenSet<").Append(collection, argStart, argLen)
+                    .Append("(new global::System.Collections.Generic.List<").Append(collection, argStart, argLen)
+                    .Append("(), default(global::System.Collections.Generic.IEqualityComparer<").Append(collection, argStart, argLen).AppendLine("));");
+                continue;
+            }
+            if (collection.StartsWith(FrozenDictionaryPrefix, StringComparison.Ordinal))
+            {
+                int argStart = FrozenDictionaryPrefix.Length;
+                int argLen = collection.Length - argStart;
+                int comma = FindTopLevelComma(collection, argStart);
+                string keyType = comma > argStart ? collection.Substring(argStart, comma - argStart).Trim() : "string";
+                b.Append("_ = ").Append(collection).AppendLine(".Empty;");
+                b.Append("foreach (var __p in (global::System.Collections.Generic.IEnumerable<global::System.Collections.Generic.KeyValuePair<").Append(collection, argStart, argLen)
+                    .Append(">)global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary<").Append(collection, argStart, argLen)
+                    .Append("(new global::System.Collections.Generic.Dictionary<").Append(collection, argStart, argLen)
+                    .Append("(), default(global::System.Collections.Generic.IEqualityComparer<").Append(keyType).AppendLine(">))) { _ = __p.Key; _ = __p.Value; }");
+                continue;
+            }
+            if (collection.StartsWith(ReadOnlyCollectionPrefix, StringComparison.Ordinal))
+            {
+                int argStart = ReadOnlyCollectionPrefix.Length;
+                int argLen = collection.Length - argStart;
+                b.Append("_ = ").Append(collection).AppendLine(".Empty;");
+                b.Append("_ = new ").Append(collection).Append("(new global::System.Collections.Generic.List<").Append(collection, argStart, argLen).AppendLine("());");
+                continue;
+            }
+            b.Append("new ").Append(collection).AppendLine(collection.StartsWith("global::System.Collections.Generic.LinkedList<", StringComparison.Ordinal) ? "().AddLast(value: default!);" : (collection.StartsWith("global::System.Collections.Generic.HashSet<", StringComparison.Ordinal) || collection.StartsWith("global::System.Collections.Generic.SortedSet<", StringComparison.Ordinal)) ? "().Add(default!);" : collection.StartsWith("global::System.Collections.Generic.Queue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Generic.Stack<", StringComparison.Ordinal) ? "().Push(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentQueue<", StringComparison.Ordinal) ? "().Enqueue(default!);" : collection.StartsWith("global::System.Collections.Concurrent.ConcurrentStack<", StringComparison.Ordinal) ? "().Push(default!);" : "();");
+        }
     }
 
     private static void EmitFastReadCollectionHelpers(
@@ -1162,6 +1234,10 @@ public sealed partial class XmlSerializerGenerator
         bool needHashSet = false;
         bool needImmutableArray = false;
         bool needAsImmutableArray = false;
+        bool needReadOnlyCollection = false;
+        bool needFrozenSet = false;
+        bool needFrozenDictionary = false;
+        bool needImmutableDictionary = false;
         var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         HashSet<INamedTypeSymbol>? coreReadSet = CanEmitTryDeserializeCoreReader(coreAssembly)
             ? new HashSet<INamedTypeSymbol>(ComputeCoreReaderEligibleModels(coreAssembly, module, readModels, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType), SymbolEqualityComparer.Default)
@@ -1170,14 +1246,29 @@ public sealed partial class XmlSerializerGenerator
             ? ComputeCoreReadRootEntries(coreAssembly, module, rootEntries, rootRequests, coreReadSet, contextType)
             : [];
 
-        void ScanCollection(ITypeSymbol type, bool inCoreReader)
+        void ScanCollection(ITypeSymbol type, bool inCoreReader, int depth = 0)
         {
+            if (depth > MaxNestedFastDictionaryValueDepth + 2)
+                return;
+            if (TryClassifyFastDictionary(coreAssembly, module, type, out var dictKind, out var dictValType))
+            {
+                if (dictKind == FastDictionaryKind.FrozenDictionary)
+                    needFrozenDictionary = true;
+                else if (dictKind == FastDictionaryKind.ImmutableDictionary)
+                    needImmutableDictionary = true;
+                ScanCollection(dictValType, inCoreReader, depth + 1);
+                return;
+            }
             if (!TryClassifyFastCollection(coreAssembly, module, type, out var colKind, out var itemType))
                 return;
             if (colKind == FastCollectionKind.ObjectModelCollection)
                 needCollection = true;
             else if (colKind == FastCollectionKind.HashSet)
                 needHashSet = true;
+            else if (colKind == FastCollectionKind.ReadOnlyCollection)
+                needReadOnlyCollection = true;
+            else if (colKind == FastCollectionKind.FrozenSet)
+                needFrozenSet = true;
             else if (colKind == FastCollectionKind.ImmutableArray)
             {
                 var itemNamed = UnwrapNullable(coreAssembly, itemType);
@@ -1209,6 +1300,14 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("private static global::System.Collections.ObjectModel.Collection<T> __ToCollection<T>(global::System.Collections.Generic.List<T> items) => new(items);");
         if (needHashSet)
             b.AppendLine("private static global::System.Collections.Generic.HashSet<T> __ToHashSet<T>(global::System.Collections.Generic.List<T> items) => new(items);");
+        if (needReadOnlyCollection)
+            b.AppendLine("private static global::System.Collections.ObjectModel.ReadOnlyCollection<T> __ToReadOnlyCollection<T>(global::System.Collections.Generic.List<T> items) => items.Count == 0 ? global::System.Collections.ObjectModel.ReadOnlyCollection<T>.Empty : new(items);");
+        if (needFrozenSet)
+            b.AppendLine("private static global::System.Collections.Frozen.FrozenSet<T> __ToFrozenSet<T>(global::System.Collections.Generic.List<T> items) => items.Count == 0 ? global::System.Collections.Frozen.FrozenSet<T>.Empty : global::System.Collections.Frozen.FrozenSet.ToFrozenSet(items);");
+        if (needFrozenDictionary)
+            b.AppendLine("private static global::System.Collections.Frozen.FrozenDictionary<string, T> __ToFrozenDictionary<T>(global::System.Collections.Generic.Dictionary<string, T> items) => items.Count == 0 ? global::System.Collections.Frozen.FrozenDictionary<string, T>.Empty : global::System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(items);");
+        if (needImmutableDictionary)
+            b.AppendLine("private static global::System.Collections.Immutable.ImmutableDictionary<string, T> __ToImmutableDictionary<T>(global::System.Collections.Generic.Dictionary<string, T> items) => items.Count == 0 ? global::System.Collections.Immutable.ImmutableDictionary<string, T>.Empty : global::System.Collections.Immutable.ImmutableDictionary.CreateRange(items);");
         if (needImmutableArray || needAsImmutableArray)
         {
             bool useMarshal = CanUseImmutableCollectionsMarshal(module);
@@ -1233,7 +1332,8 @@ public sealed partial class XmlSerializerGenerator
             return HasAnnotatedGenericModelType(module, arr.ElementType);
         if (type is INamedTypeSymbol named && named.IsGenericType)
         {
-            bool isCollection = TryClassifyNamedCollectionType(module, named, out _);
+            bool isCollection = TryClassifyNamedCollectionType(module, named, out _) ||
+                TryClassifyNamedDictionaryType(module, named, out _);
             var typeArgs = named.TypeArguments;
             var anns = named.TypeArgumentNullableAnnotations;
             for (int i = 0; i < typeArgs.Length; i++)

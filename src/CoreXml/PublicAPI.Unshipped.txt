@@ -42,6 +42,7 @@ CoreXml.Internal.FastXmlReader.TryReadChar(out char value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadComplex(out System.Numerics.Complex value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadCultureInfo(out System.Globalization.CultureInfo? value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadDateOnly(out System.DateOnly value) -> bool
+CoreXml.Internal.FastXmlReader.TryReadDictionaryEntryKey(out string? key, bool disallowUnmapped = false) -> bool
 CoreXml.Internal.FastXmlReader.TryReadExpandedName(out CoreXml.XmlExpandedName? value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadExtendedNumeric<T>(out T value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadHalf(out System.Half value) -> bool
