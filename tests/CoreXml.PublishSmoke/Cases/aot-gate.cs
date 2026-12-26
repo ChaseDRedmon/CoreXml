@@ -118,6 +118,7 @@ internal static partial class AotGateProgram
             await VerifyModernScalarsAndQNameFastPathAsync();
             await VerifyDictionariesAndModernCollectionsFastPathAsync();
             await VerifyNestedParameterizedRecordsFastPathAsync();
+            await VerifyStructsAndTuplesFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -680,6 +681,157 @@ internal static partial class AotGateProgram
             "Cyclic TreeNode Metadata mismatch");
 
         Console.WriteLine("  OK nested positional records & cyclic TreeNode AOT fast paths");
+    }
+
+    private static async Task VerifyStructsAndTuplesFastPathAsync()
+    {
+        var defCtx = GateStructDefaultContext.Default;
+        var metaCtx = GateStructMetadataContext.Default;
+        var dcCtx = GateDcStructContext.Default;
+
+        // 1. Verify zero-boxing IXmlTypedFastPath<T> interface emitted on both XmlSerializer & DataContract contexts
+        Require(defCtx is CoreXml.Internal.IXmlTypedFastPath<GateStructPoint> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<GateStructPoint?> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<GateStructMoney> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<KeyValuePair<string, int>> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<(int, string, bool)> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<(int, int, int, int, int, int, int, int, string)> &&
+                dcCtx is CoreXml.Internal.IXmlTypedFastPath<GateDcPointStruct> &&
+                dcCtx is CoreXml.Internal.IXmlTypedFastPath<GateDcPointStruct?> &&
+                dcCtx is CoreXml.Internal.IXmlTypedFastPath<GateDcRecordStruct>,
+            "Structs/tuples AOT contexts missing IXmlTypedFastPath<T>");
+
+        // 2. Root user struct, readonly record struct, Nullable<TStruct> (non-null & null), KeyValuePair, ValueTuple (incl. 9-arity), Tuple
+        var pt = new GateStructPoint { X = 11, Y = -22L, Active = true };
+        var money = new GateStructMoney(19.95m, "USD");
+        var kvp = new KeyValuePair<string, int>("k", 42);
+        var vt3 = (7, "seven", true);
+        var vt9 = (1, 2, 3, 4, 5, 6, 7, 8, "nine");
+        var refTuple = Tuple.Create(3, "three");
+
+        // IBufferWriter<byte>, Stream, string, CoreXmlWriter, CoreXmlReader across Default & Metadata
+        var ptBuf = new ArrayBufferWriter<byte>(128);
+        Serializer.Serialize(ptBuf, pt, defCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(ptBuf.WrittenSpan), Serializer.Serialize(pt, metaCtx), StringComparison.Ordinal),
+            "GateStructPoint FastWrite vs Metadata mismatch");
+        Require(Serializer.Deserialize<GateStructPoint>(ptBuf.WrittenSpan, defCtx).Equals(pt),
+            "GateStructPoint FastRead mismatch");
+        Require(Serializer.Deserialize<GateStructPoint>(ptBuf.WrittenSpan, metaCtx).Equals(pt),
+            "GateStructPoint Metadata read mismatch");
+
+        GateStructPoint? nullPt = null;
+        byte[] nullPtUtf8 = Serializer.SerializeToUtf8Bytes(nullPt, defCtx);
+        Require(Encoding.UTF8.GetString(nullPtUtf8).Contains("xsi:nil=\"true\"", StringComparison.Ordinal),
+            "Nullable<GateStructPoint> null did not emit xsi:nil");
+        Require(Serializer.Deserialize<GateStructPoint?>(nullPtUtf8.AsSpan(), defCtx) is null,
+            "Nullable<GateStructPoint> null FastRead mismatch");
+
+        using (var ms = new MemoryStream())
+        {
+            Serializer.Serialize(ms, money, defCtx);
+            ms.Position = 0;
+            Require(Serializer.Deserialize<GateStructMoney>(ms, defCtx) == money,
+                "GateStructMoney Stream round-trip mismatch");
+            ms.Position = 0;
+            Require(Serializer.Deserialize<GateStructMoney>(ms, metaCtx) == money,
+                "GateStructMoney Metadata Stream round-trip mismatch");
+        }
+
+        byte[] kvpUtf8 = Serializer.SerializeToUtf8Bytes(kvp, defCtx);
+        KeyValuePair<string, int> kvpFast = Serializer.Deserialize<KeyValuePair<string, int>>(kvpUtf8.AsSpan(), defCtx);
+        KeyValuePair<string, int> kvpMeta = Serializer.Deserialize<KeyValuePair<string, int>>(kvpUtf8.AsSpan(), metaCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(kvpUtf8), Serializer.Serialize(kvp, metaCtx), StringComparison.Ordinal) &&
+                string.Equals(kvpFast.Key, kvp.Key, StringComparison.Ordinal) && kvpFast.Value == kvp.Value &&
+                string.Equals(kvpMeta.Key, kvp.Key, StringComparison.Ordinal) && kvpMeta.Value == kvp.Value,
+            "KeyValuePair AOT round-trip mismatch");
+
+        byte[] vt3Utf8 = Serializer.SerializeToUtf8Bytes(vt3, defCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(vt3Utf8), Serializer.Serialize(vt3, metaCtx), StringComparison.Ordinal) &&
+                Serializer.Deserialize<(int, string, bool)>(vt3Utf8.AsSpan(), defCtx) == vt3 &&
+                Serializer.Deserialize<(int, string, bool)>(vt3Utf8.AsSpan(), metaCtx) == vt3,
+            "ValueTuple 3-arity AOT round-trip mismatch");
+
+        byte[] vt9Utf8 = Serializer.SerializeToUtf8Bytes(vt9, defCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(vt9Utf8), Serializer.Serialize(vt9, metaCtx), StringComparison.Ordinal) &&
+                Serializer.Deserialize<(int, int, int, int, int, int, int, int, string)>(vt9Utf8.AsSpan(), defCtx) == vt9 &&
+                Serializer.Deserialize<(int, int, int, int, int, int, int, int, string)>(vt9Utf8.AsSpan(), metaCtx) == vt9,
+            "ValueTuple 9-arity AOT round-trip mismatch");
+
+        byte[] refTupleUtf8 = Serializer.SerializeToUtf8Bytes(refTuple, defCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(refTupleUtf8), Serializer.Serialize(refTuple, metaCtx), StringComparison.Ordinal) &&
+                Equals(Serializer.Deserialize<Tuple<int, string>>(refTupleUtf8.AsSpan(), defCtx), refTuple) &&
+                Equals(Serializer.Deserialize<Tuple<int, string>>(refTupleUtf8.AsSpan(), metaCtx), refTuple),
+            "Tuple 2-arity AOT round-trip mismatch");
+
+        // 3. Composite struct/tuple envelope across CoreXmlWriter, CoreXmlReader, PipeWriter, and Metadata
+        var env = new GateStructEnvelope
+        {
+            Direct = pt,
+            Optional = new GateStructPoint { X = 33, Y = 44L, Active = false },
+            Money = money,
+            Points = [pt, null, new GateStructPoint { X = 55, Y = 66L, Active = true }],
+            Map = new Dictionary<string, GateStructPoint?>(StringComparer.Ordinal) { ["a"] = pt, ["nil"] = null },
+            Pair = kvp,
+            Triple = vt3,
+        };
+        Require(defCtx.TrySerialize(typeof(GateStructEnvelope), env, out byte[]? envUtf8) && envUtf8 is not null,
+            "GateStructEnvelope TrySerialize declined");
+        string envXml = Encoding.UTF8.GetString(envUtf8!);
+        Require(string.Equals(envXml, Serializer.Serialize(env, metaCtx), StringComparison.Ordinal),
+            "GateStructEnvelope FastWrite vs Metadata mismatch");
+
+        var cwBuf = new ArrayBufferWriter<byte>();
+        using (var cw = new GateUtf8CoreXmlWriter(cwBuf))
+        {
+            Require(defCtx.TrySerialize(typeof(GateStructEnvelope), env, cw),
+                "GateStructEnvelope CoreXmlWriter fast path declined");
+            cw.Flush();
+        }
+        using (CoreXmlReader cr = defCtx.Options.CreateReader(new StringReader(Encoding.UTF8.GetString(cwBuf.WrittenSpan))))
+        {
+            cr.MoveToContent();
+            Require(defCtx.TryDeserialize(typeof(GateStructEnvelope), cr, out object? crObj) && crObj is GateStructEnvelope crEnv &&
+                    crEnv.Direct.Equals(pt) && crEnv.Points is { Count: 3 } && crEnv.Points[1] is null && crEnv.Map!["nil"] is null && crEnv.Triple == vt3,
+                "GateStructEnvelope CoreXmlReader mismatch");
+        }
+
+        var pipe = new Pipe();
+        Require(defCtx.TrySerializeAsync(typeof(GateStructEnvelope), env, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+            "GateStructEnvelope PipeWriter fast path declined");
+        await pipeTask!;
+        await pipe.Writer.CompleteAsync();
+        GateStructEnvelope? pipeEnv = await Serializer.DeserializeAsync<GateStructEnvelope>(pipe.Reader, defCtx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeEnv is not null && pipeEnv.Direct.Equals(pt) && pipeEnv.Money == money && pipeEnv.Points is { Count: 3 } && pipeEnv.Points[1] is null,
+            "GateStructEnvelope async Pipe mismatch");
+
+        GateStructEnvelope? metaEnv = Serializer.Deserialize<GateStructEnvelope>(envXml, metaCtx);
+        Require(metaEnv is not null && metaEnv.Direct.Equals(pt) && metaEnv.Money == money && metaEnv.Map!["a"]!.Value.Equals(pt),
+            "GateStructEnvelope Metadata read mismatch");
+
+        // 4. DataContract [DataContract] struct & readonly record struct (including C# 10 explicit .ctor() default(T) parity!)
+        var dcPt = new GateDcPointStruct { X = 123, Y = 456L };
+        var dcRec = new GateDcRecordStruct(7, "dc-rec");
+        var dcBuf = new ArrayBufferWriter<byte>(128);
+        Serializer.Serialize(dcBuf, dcPt, dcCtx);
+        Require(Serializer.Deserialize<GateDcPointStruct>(dcBuf.WrittenSpan, dcCtx).Equals(dcPt),
+            "GateDcPointStruct AOT round-trip mismatch");
+
+        byte[] dcRecUtf8 = Serializer.SerializeToUtf8Bytes(dcRec, dcCtx);
+        Require(Serializer.Deserialize<GateDcRecordStruct>(dcRecUtf8.AsSpan(), dcCtx) == dcRec,
+            "GateDcRecordStruct AOT round-trip mismatch");
+
+        GateDcPointStruct? dcNull = null;
+        byte[] dcNullUtf8 = Serializer.SerializeToUtf8Bytes(dcNull, dcCtx);
+        Require(Serializer.Deserialize<GateDcPointStruct?>(dcNullUtf8.AsSpan(), dcCtx) is null,
+            "Nullable<GateDcPointStruct> null AOT round-trip mismatch");
+
+        byte[] dcExplicitOmitted = "<GateDcExplicitCtorStruct xmlns=\"urn:stx:aot-dc-struct\"><Label>ok</Label></GateDcExplicitCtorStruct>"u8.ToArray();
+        GateDcExplicitCtorStruct dcExp = Serializer.Deserialize<GateDcExplicitCtorStruct>(dcExplicitOmitted, dcCtx);
+        Require(dcExp.X == 0 && string.Equals(dcExp.Label, "ok", StringComparison.Ordinal),
+            "GateDcExplicitCtorStruct must use default(T) without calling C# 10 explicit .ctor()");
+
+        Console.WriteLine("  OK zero-boxing structs, Nullable<TStruct>, KeyValuePair, ValueTuple (0..9), Tuple, and [DataContract] struct AOT fast paths");
     }
 
     private static void AssertGateRecOrderEqual(GateRecOrder expected, GateRecOrder actual, string stage)
@@ -2608,6 +2760,87 @@ public partial class GateNestedCtorDefaultContext : XmlSerializerContext;
 [XmlSerializable(typeof(GateRecTreeNode))]
 public partial class GateNestedCtorMetadataContext : XmlSerializerContext;
 #pragma warning restore CXML2051
+
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+public struct GateStructPoint : IEquatable<GateStructPoint>
+{
+    public int X { get; set; }
+    public long Y { get; set; }
+    public bool Active { get; set; }
+
+    public bool Equals(GateStructPoint other) => X == other.X && Y == other.Y && Active == other.Active;
+    public override bool Equals(object? obj) => obj is GateStructPoint other && Equals(other);
+    public override int GetHashCode() => HashCode.Combine(X, Y, Active);
+}
+
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+public readonly record struct GateStructMoney(decimal Amount, string Currency);
+
+public sealed class GateStructEnvelope
+{
+    public GateStructPoint Direct { get; set; }
+    public GateStructPoint? Optional { get; set; }
+    public GateStructMoney Money { get; set; }
+    public List<GateStructPoint?>? Points { get; set; }
+    public Dictionary<string, GateStructPoint?>? Map { get; set; }
+    public KeyValuePair<string, int> Pair { get; set; }
+    public (int, string, bool) Triple { get; set; }
+}
+
+[DataContract(Name = "GateDcPointStruct", Namespace = "urn:stx:aot-dc-struct")]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+public struct GateDcPointStruct : IEquatable<GateDcPointStruct>
+{
+    [DataMember(Order = 0)] public int X { get; set; }
+    [DataMember(Order = 1)] public long Y { get; set; }
+
+    public bool Equals(GateDcPointStruct other) => X == other.X && Y == other.Y;
+    public override bool Equals(object? obj) => obj is GateDcPointStruct other && Equals(other);
+    public override int GetHashCode() => HashCode.Combine(X, Y);
+}
+
+[DataContract(Name = "GateDcRecordStruct", Namespace = "urn:stx:aot-dc-struct")]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+public readonly record struct GateDcRecordStruct(
+    [property: DataMember(Order = 0)] int Id,
+    [property: DataMember(Order = 1)] string Name);
+
+[DataContract(Name = "GateDcExplicitCtorStruct", Namespace = "urn:stx:aot-dc-struct")]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+public struct GateDcExplicitCtorStruct
+{
+    [DataMember(Order = 0)] public int X { get; set; } = 99;
+    [DataMember(Order = 1)] public string? Label { get; set; }
+    public GateDcExplicitCtorStruct() { }
+}
+
+[XmlSerializable(typeof(GateStructPoint))]
+[XmlSerializable(typeof(GateStructPoint?))]
+[XmlSerializable(typeof(GateStructMoney))]
+[XmlSerializable(typeof(GateStructEnvelope))]
+[XmlSerializable(typeof(KeyValuePair<string, int>))]
+[XmlSerializable(typeof((int, string, bool)))]
+[XmlSerializable(typeof((int, int, int, int, int, int, int, int, string)))]
+[XmlSerializable(typeof(Tuple<int, string>))]
+public partial class GateStructDefaultContext : XmlSerializerContext;
+
+#pragma warning disable CXML2051 // Explicitly verifies Metadata-mode AOT rooting for structs, Nullable<TStruct>, KeyValuePair, ValueTuple, and Tuple.
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GateStructPoint))]
+[XmlSerializable(typeof(GateStructMoney))]
+[XmlSerializable(typeof(GateStructEnvelope))]
+[XmlSerializable(typeof(KeyValuePair<string, int>))]
+[XmlSerializable(typeof((int, string, bool)))]
+[XmlSerializable(typeof((int, int, int, int, int, int, int, int, string)))]
+[XmlSerializable(typeof(Tuple<int, string>))]
+public partial class GateStructMetadataContext : XmlSerializerContext;
+#pragma warning restore CXML2051
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(GateDcPointStruct))]
+[XmlSerializable(typeof(GateDcRecordStruct))]
+[XmlSerializable(typeof(GateDcExplicitCtorStruct))]
+public partial class GateDcStructContext : XmlSerializerContext;
 
 internal sealed class GateUtf8CoreXmlWriter(IBufferWriter<byte> sink) : CoreXmlWriter
 {

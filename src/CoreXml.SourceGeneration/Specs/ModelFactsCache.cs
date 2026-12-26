@@ -28,7 +28,7 @@ internal sealed class ModelSymbolCache
         _type = type;
         _allProperties = new Lazy<IPropertySymbol[]>(ComputeAllProperties, LazyThreadSafetyMode.ExecutionAndPublication);
         _publicReadableProperties = new Lazy<IPropertySymbol[]>(ComputePublicReadableProperties, LazyThreadSafetyMode.ExecutionAndPublication);
-        _fullyQualifiedName = new Lazy<string>(() => _type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), LazyThreadSafetyMode.ExecutionAndPublication);
+        _fullyQualifiedName = new Lazy<string>(() => XmlSerializerGenerator.FormatTypeNoTupleNames(_type), LazyThreadSafetyMode.ExecutionAndPublication);
         _fastMethodName = new Lazy<string>(ComputeFastMethodName, LazyThreadSafetyMode.ExecutionAndPublication);
         _safeHint = new Lazy<string>(ComputeSafeHint, LazyThreadSafetyMode.ExecutionAndPublication);
     }

@@ -584,19 +584,26 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol model,
         IFieldSymbol field,
         int? typeIgnoreCondition,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        bool isIncluded = false,
+        bool isValueTuple = false)
     {
-        string xmlName = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded: false, contextPropertyNamingPolicy);
-        string ns = FieldNamespace(coreAssembly, field);
-        int? effCond = GetFieldIgnoreCondition(coreAssembly, field, typeIgnoreCondition, out _);
+        string xmlName = ResolveGeneratedFieldName(coreAssembly, model, field, isIncluded: isIncluded || isValueTuple, contextPropertyNamingPolicy);
+        string ns = isValueTuple ? "" : (isIncluded ? IncludedFieldNamespace(coreAssembly, field) : FieldNamespace(coreAssembly, field));
+        int? effCond = isValueTuple ? null : GetFieldIgnoreCondition(coreAssembly, field, typeIgnoreCondition, out _);
         var writeMode = ComputeGenIgnoreWriteMode(isRequired: false, effCond);
-        bool hasArrayItem = GetFieldArrayItem(coreAssembly, field, out string? itemName, out string? itemNs);
+        string? itemName = null;
+        string? itemNs = null;
+        bool hasArrayItem = !isValueTuple && GetFieldArrayItem(coreAssembly, field, out itemName, out itemNs);
         bool isGetNullable = MemberNullable(field, field.Type, output: true, model);
         bool isSetNullable = MemberNullable(field, field.Type, output: false, model);
-        bool isLeafConv = CoreAssemblyCache.Get(coreAssembly).CanEmitLeafConverterBridge &&
+        bool isLeafConv = !isValueTuple &&
+            CoreAssemblyCache.Get(coreAssembly).CanEmitLeafConverterBridge &&
             !hasArrayItem &&
             IsEligibleFastLeafConverterMember(coreAssembly, field, field.Type);
-        _ = TryResolveFastDefaultValue(coreAssembly, field, field.Type, out var defPlan);
+        FastDefaultValuePlan defPlan = default;
+        if (!isValueTuple)
+            _ = TryResolveFastDefaultValue(coreAssembly, field, field.Type, out defPlan);
         return new FastMember(
             field, field.Type, "Element", xmlName, ns, 0, effCond, writeMode,
             isRequired: false, isUnwrapped: false, hasArrayItem, itemName, itemNs, isXmlLanguage: false,
@@ -945,9 +952,17 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy)
     {
+        if (IsGenericValueTupleMetadataName(model))
+        {
+            var vtFields = GetValueTupleFields(model);
+            var vtList = new FastMember[vtFields.Length];
+            for (int i = 0; i < vtFields.Length; i++)
+                vtList[i] = BuildFastFieldMember(coreAssembly, model, vtFields[i], typeIgnoreCondition: null, contextPropertyNamingPolicy, isIncluded: true, isValueTuple: true);
+            return vtList;
+        }
         int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
         var props = Properties(model);
-        var fields = MappedFields(coreAssembly, model);
+        var fields = AllMappedFields(coreAssembly, model);
         var list = new List<FastMember>(props.Length + fields.Length);
         for (int i = 0; i < props.Length; i++)
         {
@@ -963,7 +978,7 @@ public sealed partial class XmlSerializerGenerator
                 var f = sortedFields[i];
                 if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1)
                     continue;
-                list.Add(BuildFastFieldMember(coreAssembly, model, f, typeIgnore, contextPropertyNamingPolicy));
+                list.Add(BuildFastFieldMember(coreAssembly, model, f, typeIgnore, contextPropertyNamingPolicy, isIncluded: IsExplicitlyIncludedField(coreAssembly, f)));
             }
         }
         return list.Count <= 1 ? list.ToArray() : list.OrderBy(static m => m.Order).ToArray();
@@ -1053,6 +1068,10 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol unwrapped = UnwrapNullable(coreAssembly, rootType);
         if (unwrapped is IArrayTypeSymbol)
             return "Array";
+        if (IsNullableValueType(rootType) && unwrapped is INamedTypeSymbol nsNamed &&
+            !IsScalar(coreAssembly, nsNamed) &&
+            !nsNamed.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
+            return GetPolymorphicOrGenericRoot(coreAssembly, nsNamed);
         return CoreXml.Internal.XmlNameCharacters.EncodeLocalName(unwrapped.Name);
     }
 
@@ -1125,6 +1144,9 @@ public sealed partial class XmlSerializerGenerator
             !TryAsyncEnumerable(module, itemNamed, out _) &&
             !IsOpenGeneric(itemNamed))
             return true;
+        if (itemNamed.TypeKind == TypeKind.Struct &&
+            (IsCSharpUnion(module, itemNamed) || IsSupportedStructModel(coreAssembly, module, NormalizeTupleNamedType(itemNamed))))
+            return true;
         return false;
     }
 
@@ -1175,6 +1197,9 @@ public sealed partial class XmlSerializerGenerator
             !TryCollection(module, valNamed, out _, out _) &&
             !TryAsyncEnumerable(module, valNamed, out _) &&
             !IsOpenGeneric(valNamed))
+            return true;
+        if (valNamed.TypeKind == TypeKind.Struct &&
+            (IsCSharpUnion(module, valNamed) || IsSupportedStructModel(coreAssembly, module, NormalizeTupleNamedType(valNamed))))
             return true;
         return false;
     }
@@ -1552,10 +1577,18 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol model,
-        IPropertySymbol? property,
+        ISymbol? member,
         bool contextPreserveInitOnly)
     {
-        if (property is null)
+        if (member is null)
+            return false;
+        ITypeSymbol? memberType = member switch
+        {
+            IPropertySymbol p => p.Type,
+            IFieldSymbol f => f.Type,
+            _ => null
+        };
+        if (memberType is null)
             return false;
         var plan = AnalyzeFastReadConstruction(coreAssembly, module, model, contextPreserveInitOnly);
         if (plan.Kind != FastReadConstructionKind.ScalarCtorOrInitializer || plan.Constructor is null)
@@ -1565,8 +1598,8 @@ public sealed partial class XmlSerializerGenerator
         {
             var param = inputParams[i];
             if (!param.HasExplicitDefaultValue &&
-                string.Equals(property.Name, param.Name, StringComparison.OrdinalIgnoreCase) &&
-                SymbolEqualityComparer.Default.Equals(property.Type, param.Type))
+                string.Equals(member.Name, param.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(memberType, param.Type))
                 return true;
         }
         return false;
@@ -1590,7 +1623,7 @@ public sealed partial class XmlSerializerGenerator
                 return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
             bool useUnsafeCtor = NeedsUnsafeConstructorAccessor(model, scalarCtor, contextPreserveInitOnly);
-            var initializers = Initializers(coreAssembly, model, scalarCtor, contextPreserveInitOnly);
+            var initializers = IsGenericValueTupleType(module, model) ? [] : Initializers(coreAssembly, model, scalarCtor, contextPreserveInitOnly);
             for (int i = 0; i < initializers.Length; i++)
             {
                 if (NeedsUnsafeInitializerSetter(initializers[i]) || IsShadowedByDerivedMember(model, initializers[i]))
@@ -1619,9 +1652,8 @@ public sealed partial class XmlSerializerGenerator
         if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null))
             return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
-        var zero = model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
-            c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c));
-        if (zero is null)
+        var zero = GetDirectZeroOrOutConstructor(coreAssembly, model);
+        if (zero is null || zero.Parameters.Length != 0 || zero.DeclaredAccessibility != Accessibility.Public || zero.IsVararg || IsObsolete(zero))
             return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
         bool hasRequired = AllProperties(model).Any(p => p.IsRequired);
@@ -1974,12 +2006,13 @@ public sealed partial class XmlSerializerGenerator
                 TryAdd(p.Type);
             }
             int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
-            foreach (var f in MappedFields(coreAssembly, m))
+            foreach (var f in GetFastFieldsForModel(coreAssembly, m))
             {
-                if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1)
+                if (!IsGenericValueTupleMetadataName(m) && GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1)
                     continue;
-                if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null ||
-                    IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type))
+                if (!IsGenericValueTupleMetadataName(m) &&
+                    (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null ||
+                     IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type)))
                     continue;
                 TryAdd(f.Type);
             }

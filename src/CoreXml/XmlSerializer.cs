@@ -603,7 +603,12 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
-    public static string Serialize<T>(T value, XmlSerializerContext context) => Serialize(value, typeof(T), context);
+    public static string Serialize<T>(T value, XmlSerializerContext context)
+    {
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerializeToString(in value, out string? xml))
+            return xml!;
+        return Serialize(value, typeof(T), context);
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
@@ -621,6 +626,8 @@ public static partial class XmlSerializer
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, out byte[]? typedBytes))
+            return typedBytes!;
         if (context.TrySerialize(typeof(T), value, out byte[]? bytes)) return bytes!;
         return SerializeToUtf8Bytes(value, context.Options);
     }
@@ -645,6 +652,11 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         if (context.TrySerialize(typeof(T), value, utf8Xml))
         {
             utf8Xml.Flush();
@@ -678,6 +690,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, utf8Xml))
+            return;
         if (context.TrySerialize(typeof(T), value, utf8Xml))
             return;
         Serialize(utf8Xml, value, context.Options);
@@ -698,12 +712,24 @@ public static partial class XmlSerializer
         Serialize(utf8Xml, value, inputType, context.Options);
     }
 
-    public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
+    public static T? Deserialize<T>(string xml, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(xml);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeChars(context, typed, xml.AsSpan(), out T? value))
+            return value;
+        return (T?)Deserialize(xml, typeof(T), context);
+    }
 
     /// <summary>Reads a complete decoded XML document using the declared generic type and the context's actual options.</summary>
     /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
     public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerContext context)
-        => (T?)Deserialize(xml, typeof(T), context);
+    {
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeChars(context, typed, xml, out T? value))
+            return value;
+        return (T?)Deserialize(xml, typeof(T), context);
+    }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
@@ -737,6 +763,9 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeStream(context, typed, xml, out T? typedValue))
+            return typedValue;
         if (context.TryDeserializeStream(typeof(T), xml, out object? value)) return (T?)value;
         return Deserialize<T>(xml, context.Options);
     }
@@ -761,6 +790,9 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeFast(context, typed, utf8Xml, out T? typedValue))
+            return typedValue;
         if (context.TryDeserializeFast(typeof(T), utf8Xml, out object? value)) return (T?)value;
         return Deserialize<T>(utf8Xml, context.Options);
     }
@@ -808,6 +840,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed && typed.TrySerialize(in value, writer))
+            return;
 #pragma warning disable CA2263 // Preserves exact forwarding chain pinned by route-policy.json (route-48).
         Serialize(writer, value, typeof(T), context.Options);
 #pragma warning restore CA2263
@@ -880,6 +914,9 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(context);
+        if (typeof(T).IsValueType && context is Internal.IXmlTypedFastPath<T> typed &&
+            Internal.XmlTypedFastPathDispatch.TryDeserializeCoreReader(context, typed, reader, out T? typedValue))
+            return typedValue;
 #pragma warning disable CA2263 // Preserves exact forwarding chain pinned by route-policy.json.
         return (T?)Deserialize(reader, typeof(T), context.Options);
 #pragma warning restore CA2263

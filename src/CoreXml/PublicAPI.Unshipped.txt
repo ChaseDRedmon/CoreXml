@@ -65,6 +65,15 @@ CoreXml.Internal.FastXmlReader.TryReadUInt16(out ushort value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt32(out uint value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt64(out ulong value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadVersion(out System.Version? value) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>
+CoreXml.Internal.IXmlTypedFastPath<T>.SupportsFastDeserialize.get -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TryDeserialize(CoreXml.CoreXmlReader! reader, out T? value) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TryDeserialize(System.ReadOnlySpan<byte> xml, out T? value) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TrySerialize(in T value, CoreXml.CoreXmlWriter! writer) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TrySerialize(in T value, System.Buffers.IBufferWriter<byte>! destination) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TrySerialize(in T value, System.IO.Stream! destination) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TrySerialize(in T value, out byte[]? bytes) -> bool
+CoreXml.Internal.IXmlTypedFastPath<T>.TrySerializeToString(in T value, out string? xml) -> bool
 static CoreXml.Internal.DataContractFastHelper.TryReadDataContractDateTimeOffset(ref CoreXml.Internal.FastXmlReader r, out System.DateTimeOffset value) -> bool
 static CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref CoreXml.Internal.FastUtf8Buffer sb, System.DateTimeOffset value, string! parentNs, bool indented, CoreXml.XmlSerializerOptions? options, int depth) -> void
 static CoreXml.Internal.FastConverterBridge.ReadCoreLeafWithConverter(CoreXml.CoreXmlReader! reader, CoreXml.Serialization.XmlConverter! converter, int currentDepth, CoreXml.XmlSerializerOptions! options) -> object?

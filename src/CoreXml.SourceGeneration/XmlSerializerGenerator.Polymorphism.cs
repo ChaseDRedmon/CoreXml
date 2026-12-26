@@ -976,9 +976,12 @@ public sealed partial class XmlSerializerGenerator
 
     private static string GetPolymorphicOrGenericRoot(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
+        model = NormalizeTupleNamedType(model);
         AttributeData? root = Find(coreAssembly, model, Root);
         if (root?.ConstructorArguments.FirstOrDefault().Value is string explicitName)
             return explicitName;
+        if (IsWellKnownTupleOrPairMetadataName(model))
+            return model.Name;
         return model.IsGenericType ? XmlNameCharacters.EncodeLocalName(model.MetadataName) : model.Name;
     }
 
@@ -1070,12 +1073,16 @@ public sealed partial class XmlSerializerGenerator
 
         static void AppendTypeArgSuffix(StringBuilder builder, ITypeSymbol type)
         {
+            if (type is INamedTypeSymbol rawNt && rawNt.IsTupleType && rawNt.TupleUnderlyingType is { } tu)
+                type = tu;
             if (type is INamedTypeSymbol nt && nt.IsGenericType)
             {
                 for (int i = 0; i < nt.TypeArguments.Length; i++)
                 {
                     builder.Append('_');
                     ITypeSymbol arg = nt.TypeArguments[i];
+                    if (arg is INamedTypeSymbol argNt && argNt.IsTupleType && argNt.TupleUnderlyingType is { } argTu)
+                        arg = argTu;
                     if (arg is IArrayTypeSymbol arr)
                     {
                         AppendArrayToken(builder, arr);
