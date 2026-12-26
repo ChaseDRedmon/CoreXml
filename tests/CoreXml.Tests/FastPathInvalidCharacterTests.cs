@@ -157,7 +157,7 @@ public sealed class FastPathInvalidCharacterTests
         Assert.Contains("global::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);", generated);
         // Both the text and the attribute helper carry the fused library guard+escape call
         // directly after the null check (issues #385 / #1203).
-        string normalized = generated.Replace("\r\n", "\n");
+        string normalized = string.Join("\n", generated.Replace("\r\n", "\n").Split('\n').Select(static l => l.TrimStart()));
         Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);"));
         Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);"));
     }
