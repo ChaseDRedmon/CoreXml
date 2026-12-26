@@ -784,6 +784,38 @@ internal sealed class CoreAssemblyCache
             return hasWriteGeneric && hasWriteNonGeneric && hasReadGeneric && hasReadNonGeneric;
         });
 
+    public bool CanEmitDictionaryEntryKeyFastRead =>
+        GetCapability("CanEmitDictionaryEntryKeyFastRead", static asm =>
+        {
+            var reader = Get(asm).GetType("CoreXml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            return readerType.GetMembers("TryReadDictionaryEntryKey").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod &&
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[0].RefKind == RefKind.Out &&
+                m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[1].RefKind == RefKind.None &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_Boolean);
+        });
+
+    public bool CanEmitDictionaryKeyPolicyFastWrite =>
+        GetCapability("CanEmitDictionaryKeyPolicyFastWrite", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.XmlNamingPolicy") is not INamedTypeSymbol policyType) return false;
+            if (cache.GetType("CoreXml.XmlSerializerOptions") is not INamedTypeSymbol optType) return false;
+            bool hasConvert = policyType.GetMembers("ConvertName").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_String &&
+                m.Parameters.Length == 1 && m.Parameters[0].Type.SpecialType == SpecialType.System_String);
+            bool hasProp = optType.GetMembers("DictionaryKeyPolicy").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
+                SymbolEqualityComparer.Default.Equals(p.Type, policyType));
+            return hasConvert && hasProp;
+        });
+
     public bool CanEmitCaseInsensitiveFastRead =>
         GetCapability("CanEmitCaseInsensitiveFastRead", static asm =>
         {

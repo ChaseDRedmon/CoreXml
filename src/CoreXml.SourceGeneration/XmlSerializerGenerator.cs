@@ -32,6 +32,9 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     private const string ImmutableStackPrefix = "global::System.Collections.Immutable.ImmutableStack<";
     private const string ImmutableSortedDictionaryPrefix = "global::System.Collections.Immutable.ImmutableSortedDictionary<";
     private const string ImmutableDictionaryPrefix = "global::System.Collections.Immutable.ImmutableDictionary<";
+    private const string FrozenSetPrefix = "global::System.Collections.Frozen.FrozenSet<";
+    private const string FrozenDictionaryPrefix = "global::System.Collections.Frozen.FrozenDictionary<";
+    private const string ReadOnlyCollectionPrefix = "global::System.Collections.ObjectModel.ReadOnlyCollection<";
     private static readonly DiagnosticDescriptor InvalidContext = new("CXMLG001", "Invalid XML serializer context", "{0}", "CoreXml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("CXMLG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "CoreXml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("CXMLG003", "Invalid generated XML metadata member", "{0}", "CoreXml", DiagnosticSeverity.Error, true);
@@ -372,7 +375,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         {
             object? rawArg = registrations[i].ConstructorArguments.FirstOrDefault().Value;
             if (!usesDataContract && rawArg is ITypeSymbol regType &&
-                (IsSupportedRootScalar(coreAssembly, regType, type) || IsSupportedRootCollection(coreAssembly, module, regType, type, out _, out _)))
+                (IsSupportedRootScalar(coreAssembly, regType, type) || IsSupportedRootCollection(coreAssembly, module, regType, type, out _, out _) || IsSupportedRootDictionary(coreAssembly, module, regType, type, out _, out _)))
             {
                 if (rootRequests.TryGetValue(regType, out int previousRootMode) && previousRootMode != modes[i])
                 {
@@ -463,17 +466,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             var rCols = new SortedSet<string>(StringComparer.Ordinal);
             rootCollections[rootEntry] = rCols;
             ObjectTypes(coreAssembly, module, rootEntry, rCols);
-            if (TryClassifyFastCollection(coreAssembly, module, rootEntry, out _, out var rootItemType))
-            {
-                var itemUnwrapped = UnwrapNullable(coreAssembly, rootItemType);
-                if (itemUnwrapped is INamedTypeSymbol itemModel &&
-                    (FindDirectAttributeOrSubclass(coreAssembly, itemModel, ConverterAttr) is not null ||
-                     (itemModel.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, itemModel) &&
-                      !TryCollection(module, itemModel, out _, out _) && !TryAsyncEnumerable(module, itemModel, out _))))
-                {
-                    AddModel(coreAssembly, module, compilation, itemModel, contextInferClosed, models, collections, closedGenericAllowed, contextType: type);
-                }
-            }
+            DiscoverRootEntryModels(coreAssembly, module, compilation, rootEntry, contextInferClosed, models, collections, closedGenericAllowed, type);
         }
         var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
@@ -555,18 +548,8 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
             foreach (var rootEntry in rootEntries)
             {
-                if (rootRequests.TryGetValue(rootEntry, out int rMode) && rMode == 0 &&
-                    TryClassifyFastCollection(coreAssembly, module, rootEntry, out _, out var rootItemType))
-                {
-                    var itemUnwrapped = UnwrapNullable(coreAssembly, rootItemType);
-                    if (itemUnwrapped is INamedTypeSymbol itemModel &&
-                        (FindDirectAttributeOrSubclass(coreAssembly, itemModel, ConverterAttr) is not null ||
-                         (itemModel.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, itemModel) &&
-                          !TryCollection(module, itemModel, out _, out _) && !TryAsyncEnumerable(module, itemModel, out _))))
-                    {
-                        AddModel(coreAssembly, module, compilation, itemModel, contextInferClosed, defaultQueue, dummyCollections, dummyClosedGenericAllowed, contextType: type);
-                    }
-                }
+                if (rootRequests.TryGetValue(rootEntry, out int rMode) && rMode == 0)
+                    DiscoverRootEntryModels(coreAssembly, module, compilation, rootEntry, contextInferClosed, defaultQueue, dummyCollections, dummyClosedGenericAllowed, type);
             }
             var defaultReachable = new HashSet<INamedTypeSymbol>(defaultQueue, SymbolEqualityComparer.Default);
             fastCandidateModels = new List<INamedTypeSymbol>();
@@ -602,6 +585,32 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     }
 
 
+
+    private static void DiscoverRootEntryModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        Compilation compilation,
+        ITypeSymbol rootEntry,
+        bool contextInferClosed,
+        List<INamedTypeSymbol> models,
+        Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
+        HashSet<INamedTypeSymbol> closedGenericAllowed,
+        INamedTypeSymbol contextType)
+    {
+        var leaves = new List<ITypeSymbol>();
+        CollectNestedFastLeafTypes(coreAssembly, module, rootEntry, leaves);
+        for (int i = 0; i < leaves.Count; i++)
+        {
+            var leafUnwrapped = UnwrapNullable(coreAssembly, leaves[i]);
+            if (leafUnwrapped is INamedTypeSymbol leafModel &&
+                (FindDirectAttributeOrSubclass(coreAssembly, leafModel, ConverterAttr) is not null ||
+                 (leafModel.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, leafModel) &&
+                  !TryCollection(module, leafModel, out _, out _) && !TryAsyncEnumerable(module, leafModel, out _))))
+            {
+                AddModel(coreAssembly, module, compilation, leafModel, contextInferClosed, models, collections, closedGenericAllowed, contextType: contextType);
+            }
+        }
+    }
 
     private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IEnumerable<INamedTypeSymbol> models, int contextPropertyNamingPolicy = 0, IEnumerable<ITypeSymbol>? rootEntries = null)
     {

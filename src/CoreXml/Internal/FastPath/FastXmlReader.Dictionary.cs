@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 
 namespace CoreXml.Internal;
@@ -9,7 +10,8 @@ public ref partial struct FastXmlReader
     /// enforcing <paramref name="disallowUnmapped"/> for unknown attributes) and decodes the required unqualified
     /// <c>key</c> attribute value.
     /// </summary>
-    internal bool TryReadDictionaryEntryKey([NotNullWhen(true)] out string? key, bool disallowUnmapped = false)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadDictionaryEntryKey([NotNullWhen(true)] out string? key, bool disallowUnmapped = false)
     {
         key = null;
         if (StructuralError || !HasAttributes)

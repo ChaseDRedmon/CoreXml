@@ -23,6 +23,9 @@ public sealed partial class XmlSerializerGenerator
     private static bool IsPipeStreamableCollection(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type) =>
         TryClassifyFastCollection(coreAssembly, module, type, out _, out _);
 
+    private static bool IsPipeStreamableDictionary(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type) =>
+        TryClassifyFastDictionary(coreAssembly, module, type, out _, out _);
+
     private static bool IsPipeByteArrayType(IAssemblySymbol coreAssembly, ITypeSymbol type) =>
         UnwrapNullable(coreAssembly, type) is IArrayTypeSymbol arr && IsByteArray(arr);
 
@@ -63,6 +66,7 @@ public sealed partial class XmlSerializerGenerator
                 if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
                     continue;
                 if (IsPipeStreamableCollection(coreAssembly, module, elem.Type) ||
+                    IsPipeStreamableDictionary(coreAssembly, module, elem.Type) ||
                     IsPipeByteArrayType(coreAssembly, elem.Type) ||
                     IsPipeArraySegmentByteType(coreAssembly, elem.Type) ||
                     IsPipeBigIntegerType(coreAssembly, elem.Type))
@@ -108,9 +112,11 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> nsModels,
         HashSet<INamedTypeSymbol> qNameScopeModels,
         LeafConverterRegistry leafConverters,
+        DictWritePlanTable dictWritePlans,
         bool supportIndentation,
         bool supportsUtf8Literals,
         bool canUsePropItem,
+        bool canDictKeyPolicy,
         string editionCheck,
         string writeInteropCheck,
         bool canBufferWriter,
@@ -155,7 +161,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in streamableList)
         {
-            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, writeSet, streamable, nsModels, qNameScopeModels, leafConverters, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, writeSet, streamable, nsModels, qNameScopeModels, leafConverters, dictWritePlans, supportIndentation, supportsUtf8Literals, canUsePropItem, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
 
         foreach (var m in flatModels)
@@ -170,7 +176,9 @@ public sealed partial class XmlSerializerGenerator
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(writeInteropCheck)
                 .Append(supportIndentation ? "" : "Options.WriteIndented || ")
-                .AppendLine("Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { task = null; return false; }");
+                .Append("Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || ")
+                .Append(canDictKeyPolicy ? "" : "Options.DictionaryKeyPolicy is not null || ")
+                .AppendLine("Options.MaxDepth != 64) { task = null; return false; }");
             if (streamableList.Count > 0)
             {
                 w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
@@ -386,30 +394,21 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (member.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || member.IsLeafConverter)
                     continue;
-                var t = UnwrapNullable(coreAssembly, member.Type);
-                if (t is INamedTypeSymbol enumNamed && enumNamed.TypeKind == TypeKind.Enum &&
-                    !IsSmallBoundedFastEnum(coreAssembly, enumNamed, contextType))
+                var leaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, member.Type, leaves);
+                for (int li = 0; li < leaves.Count; li++)
                 {
-                    return true;
-                }
-                if (TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out var itemType))
-                {
-                    var unwrappedItem = UnwrapNullable(coreAssembly, itemType);
-                    if (unwrappedItem is INamedTypeSymbol itemEnum && itemEnum.TypeKind == TypeKind.Enum &&
-                        !IsSmallBoundedFastEnum(coreAssembly, itemEnum, contextType))
+                    var leaf = UnwrapNullable(coreAssembly, leaves[li]);
+                    if (leaf is INamedTypeSymbol leafEnum && leafEnum.TypeKind == TypeKind.Enum &&
+                        !IsSmallBoundedFastEnum(coreAssembly, leafEnum, contextType))
                     {
                         return true;
                     }
-                    if (unwrappedItem is INamedTypeSymbol itemModel && writeSet.Contains(itemModel) &&
-                        ContainsLargeFastEnum(coreAssembly, module, itemModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
+                    if (leaf is INamedTypeSymbol leafModel && writeSet.Contains(leafModel) &&
+                        ContainsLargeFastEnum(coreAssembly, module, leafModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
                     {
                         return true;
                     }
-                }
-                else if (t is INamedTypeSymbol nested && writeSet.Contains(nested) &&
-                         ContainsLargeFastEnum(coreAssembly, module, nested, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
-                {
-                    return true;
                 }
             }
             return false;
@@ -584,9 +583,11 @@ public sealed partial class XmlSerializerGenerator
             var t = UnwrapNullable(coreAssembly, elem.Type);
             if (t is INamedTypeSymbol nested && streamable.Contains(nested))
                 return false;
+            if (TryClassifyFastDictionary(coreAssembly, module, elem.Type, out _, out _))
+                return false;
             if (TryClassifyFastCollection(coreAssembly, module, elem.Type, out var colKind, out var itemType))
             {
-                if (colKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList or FastCollectionKind.ImmutableArray or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet))
+                if (colKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList or FastCollectionKind.ImmutableArray or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet or FastCollectionKind.FrozenSet))
                     return false;
                 var unwrappedItem = UnwrapNullable(coreAssembly, itemType);
                 if (IsByteArray(unwrappedItem) || IsPipeVariableLengthExtendedScalar(coreAssembly, unwrappedItem))
@@ -608,9 +609,11 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> nsModels,
         HashSet<INamedTypeSymbol> qNameScopeModels,
         LeafConverterRegistry leafConverters,
+        DictWritePlanTable dictWritePlans,
         bool supportIndentation,
         bool supportsUtf8Literals,
         bool canUsePropItem,
+        bool canDictKeyPolicy,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType)
@@ -744,6 +747,7 @@ public sealed partial class XmlSerializerGenerator
             var t = UnwrapNullable(coreAssembly, elem.Type);
             bool isStreamProp = elem.WriteIgnoreMode != GenIgnoreWriteMode.AlwaysOmit && !elem.IsLeafConverter &&
                 (IsPipeStreamableCollection(coreAssembly, module, elem.Type) ||
+                 IsPipeStreamableDictionary(coreAssembly, module, elem.Type) ||
                  IsPipeByteArrayType(coreAssembly, elem.Type) ||
                  IsPipeArraySegmentByteType(coreAssembly, elem.Type) ||
                  IsPipeBigIntegerType(coreAssembly, elem.Type) ||
@@ -763,6 +767,7 @@ public sealed partial class XmlSerializerGenerator
                     var nt = UnwrapNullable(coreAssembly, ne.Type);
                     bool nextIsStream = ne.WriteIgnoreMode != GenIgnoreWriteMode.AlwaysOmit && !ne.IsLeafConverter &&
                         (IsPipeStreamableCollection(coreAssembly, module, ne.Type) ||
+                         IsPipeStreamableDictionary(coreAssembly, module, ne.Type) ||
                          IsPipeByteArrayType(coreAssembly, ne.Type) ||
                          IsPipeArraySegmentByteType(coreAssembly, ne.Type) ||
                          IsPipeBigIntegerType(coreAssembly, ne.Type) ||
@@ -774,13 +779,13 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
-        // Emit synchronous slice helpers for non-streaming element runs, and batch helpers for collection members.
+        // Emit synchronous slice helpers for non-streaming element runs, and batch helpers for collection/dictionary members.
         for (int segIdx = 0; segIdx < segments.Count; segIdx++)
         {
             var seg = segments[segIdx];
             if (!seg.IsStreaming)
             {
-                EmitPipeNonStreamingSliceHelper(b, w, coreAssembly, module, m, writeModels, nsModels, qNameScopeModels, leafConverters, elemMembers, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitPipeNonStreamingSliceHelper(b, w, coreAssembly, module, m, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, elemMembers, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             else
             {
@@ -788,6 +793,11 @@ public sealed partial class XmlSerializerGenerator
                 if (IsPipeStreamableCollection(coreAssembly, module, elem.Type))
                 {
                     EmitPipeCollectionBatchHelper(b, w, coreAssembly, module, m, elem, seg.StartIdx, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                }
+                else if (IsPipeStreamableDictionary(coreAssembly, module, elem.Type) &&
+                         dictWritePlans.TryGet(elem.Type, inQNameScope: false, out var dictPlan) && dictPlan is not null)
+                {
+                    EmitPipeDictionaryBatchHelper(b, w, coreAssembly, module, m, elem, seg.StartIdx, dictPlan, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
             }
         }
@@ -865,6 +875,10 @@ public sealed partial class XmlSerializerGenerator
                     {
                         EmitPipeCollectionPropertyAsyncCalls(w, coreAssembly, module, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
                     }
+                    else if (IsPipeStreamableDictionary(coreAssembly, module, elem.Type))
+                    {
+                        EmitPipeDictionaryPropertyAsyncCalls(w, coreAssembly, module, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy);
+                    }
                     else if (IsPipeByteArrayType(coreAssembly, elem.Type))
                     {
                         EmitPipeByteArrayPropertyAsyncCalls(w, m, elem, seg.StartIdx, nsModels, supportIndentation, supportsUtf8Literals);
@@ -921,6 +935,7 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> nsModels,
         HashSet<INamedTypeSymbol> qNameScopeModels,
         LeafConverterRegistry leafConverters,
+        DictWritePlanTable dictWritePlans,
         FastMember[] elemMembers,
         int startIdx,
         int endIdx,
@@ -955,7 +970,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 for (int i = startIdx; i <= endIdx; i++)
                 {
-                    EmitWriteProperty(b, coreAssembly, module, elemMembers[i], writeModels, nsModels, qNameScopeModels, leafConverters, m, i, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitWriteProperty(b, coreAssembly, module, elemMembers[i], writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, m, i, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
                 if (supportIndentation)
                 {
@@ -1449,6 +1464,219 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)});");
                     }
                 }
+            }
+        }
+    }
+
+    private static void EmitPipeDictionaryBatchHelper(
+        StringBuilder b,
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol m,
+        in FastMember member,
+        int propIdx,
+        DictWritePlan plan,
+        List<INamedTypeSymbol> writeModels,
+        HashSet<INamedTypeSymbol> nsModels,
+        HashSet<INamedTypeSymbol> qNameScopeModels,
+        bool supportIndentation,
+        bool supportsUtf8Literals,
+        bool canDictKeyPolicy,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType)
+    {
+        var simple = FastMethodName(m);
+        string propIdxText = propIdx.ToString(CultureInfo.InvariantCulture);
+        string valFull = plan.ValueType.ToDisplayString(s_fullyQualifiedNullableFormat);
+        bool entryNeedsEmptyNs = member.Namespace.Length != 0;
+        bool isInterfaceDict = plan.Kind is FastDictionaryKind.DictionaryInterface or FastDictionaryKind.ReadOnlyDictionaryInterface;
+        string depthParam = supportIndentation ? ", int dictDepth" : "";
+        string nonGenParam = isInterfaceDict ? ", bool __isNonGenDict" : "";
+        string seenKeysParam = canDictKeyPolicy ? ", ref global::System.Collections.Generic.HashSet<string>? __seenKeys" : "";
+        string sig = $"private bool __WritePipeDictBatch_{simple}_{propIdxText}(global::System.IO.Pipelines.PipeWriter writer, global::System.Collections.Generic.IEnumerator<global::System.Collections.Generic.KeyValuePair<string, {valFull}>> en{depthParam}{nonGenParam}{seenKeysParam}, bool ignoreNull, bool ignoreDefault, int flushThreshold)";
+
+        using (w.Method(sig))
+        {
+            w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(writer.GetSpan(flushThreshold));");
+            using (w.Try())
+            {
+                if (canDictKeyPolicy)
+                    w.WriteLine("var __kp = Options.DictionaryKeyPolicy;");
+                w.WriteLine("bool __hasMore = true;");
+                using (w.While("__hasMore"))
+                {
+                    w.WriteLine("var __kv = en.Current;");
+                    w.WriteLine("string __k = __kv.Key;");
+                    if (canDictKeyPolicy)
+                    {
+                        if (isInterfaceDict)
+                        {
+                            w.WriteLine("if (__kp is not null) __k = __TransformDictKey(__k, __kp, ref __seenKeys);");
+                            w.WriteLine("else if (__k is null) { if (__isNonGenDict) __k = string.Empty; else global::System.ArgumentNullException.ThrowIfNull(__k, \"key\"); }");
+                        }
+                        else
+                        {
+                            w.WriteLine("if (__kp is not null) __k = __TransformDictKey(__k, __kp, ref __seenKeys);");
+                        }
+                    }
+                    else if (isInterfaceDict)
+                    {
+                        w.WriteLine("if (__k is null) { if (__isNonGenDict) __k = string.Empty; else global::System.ArgumentNullException.ThrowIfNull(__k, \"key\"); }");
+                    }
+                    if (supportIndentation)
+                        w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 1);");
+                    w.WriteLine($"sb.Write({Utf8BytesExpr("<Entry key=\"", supportsUtf8Literals)});");
+                    w.WriteLine("if (__k.Length != 0) AppendEscapedAttr(ref sb, __k);");
+                    w.WriteLine($"sb.Write({Utf8BytesExpr(entryNeedsEmptyNs ? "\" xmlns=\"\">" : "\">", supportsUtf8Literals)});");
+                    if (supportIndentation)
+                        w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 2);");
+                    w.WriteLine("var __dv = __kv.Value;");
+
+                    if (plan.InnerDictPlan is { } innerDict)
+                    {
+                        w.WriteLine($"if (__dv is null) sb.Write({Utf8BytesExpr("<Value xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+                        using (w.Else())
+                        {
+                            w.WriteLine($"sb.Write({Utf8BytesExpr("<Value", supportsUtf8Literals)});");
+                            w.WriteLine("int __teV = sb.Length;");
+                            w.WriteLine("sb.WriteByte((byte)'>');");
+                            w.WriteLine($"__WriteDict_{innerDict.Id.ToString(CultureInfo.InvariantCulture)}(ref sb, __dv{(supportIndentation ? ", dictDepth + 2" : "")}, false, ignoreNull, ignoreDefault);");
+                            if (supportIndentation)
+                                w.WriteLine($"if (sb.Length > __teV + 1) {{ if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 2); sb.Write({Utf8BytesExpr("</Value>", supportsUtf8Literals)}); }}");
+                            else
+                                w.WriteLine($"if (sb.Length > __teV + 1) sb.Write({Utf8BytesExpr("</Value>", supportsUtf8Literals)});");
+                            w.WriteLine($"else {{ sb.Length = __teV; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
+                        }
+                    }
+                    else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
+                    {
+                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(b, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    }
+                    else
+                    {
+                        var valUnwrapped = UnwrapNullable(coreAssembly, plan.ValueType);
+                        if (IsByteArray(valUnwrapped) || (valUnwrapped is INamedTypeSymbol ns && IsWriteSupportedScalarOrEnum(coreAssembly, ns, extendedWriteScalars: true, contextType)))
+                        {
+                            w.WriteLine("var __it = __dv;");
+                            EmitWriteScalarCollectionItem(b, coreAssembly, plan.ValueType, valUnwrapped, "Value", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, "                ", contextType, inQNameScope: false);
+                        }
+                        else if (valUnwrapped is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && writeModels.Contains(nn))
+                        {
+                            DictWritePlanTable.EmitWriteDictModelValue(b, nn, coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "                ", "Value", "dictDepth + 2", "__dv");
+                        }
+                    }
+
+                    if (supportIndentation)
+                        w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, dictDepth + 1);");
+                    w.WriteLine($"sb.Write({Utf8BytesExpr("</Entry>", supportsUtf8Literals)});");
+                    w.WriteLine("__hasMore = en.MoveNext();");
+                    using (w.If("sb.Length >= flushThreshold"))
+                    {
+                        w.WriteLine("break;");
+                    }
+                }
+                w.WriteLine("global::CoreXml.Internal.PipeStreamingHelper.CommitBuffer(writer, ref sb);");
+                w.WriteReturn("__hasMore");
+            }
+            using (w.Finally())
+            {
+                w.WriteLine("sb.Dispose();");
+            }
+        }
+    }
+
+    private static void EmitPipeDictionaryPropertyAsyncCalls(
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol m,
+        in FastMember member,
+        int propIdx,
+        HashSet<INamedTypeSymbol> nsModels,
+        bool supportIndentation,
+        bool supportsUtf8Literals,
+        bool canDictKeyPolicy)
+    {
+        var simple = FastMethodName(m);
+        var propAccess = FormatFastMemberAccess(m, member, "o");
+        var xmlName = member.XmlName;
+        var childNs = member.NamespaceOrNull;
+        bool modelHasNs = nsModels.Contains(m);
+        TryClassifyFastDictionary(coreAssembly, module, member.Type, out var dictKind, out var valType);
+        bool isInterfaceDict = dictKind is FastDictionaryKind.DictionaryInterface or FastDictionaryKind.ReadOnlyDictionaryInterface;
+        string valFull = valType.ToDisplayString(s_fullyQualifiedNullableFormat);
+        var nsAttrLiteral = " xmlns=\"" + (childNs is null ? "" : EscapeXmlAttribute(childNs)) + "\"";
+
+        string propIdxText = propIdx.ToString(CultureInfo.InvariantCulture);
+        string dictVar = "__dict" + propIdxText;
+        string enVar = "__den" + propIdxText;
+        string moreVar = "__dmore" + propIdxText;
+        string seenVar = "__dseen" + propIdxText;
+        string depthArg = supportIndentation ? ", depth + 1" : "";
+        string nonGenArg = isInterfaceDict ? $", {dictVar} is global::System.Collections.IDictionary" : "";
+        string seenArg = canDictKeyPolicy ? $", ref {seenVar}" : "";
+
+        w.WriteLine($"var {dictVar} = {propAccess};");
+        using (w.If($"{dictVar} is null"))
+        {
+            EmitPipeNilElement(w, member, nsAttrLiteral, modelHasNs, supportIndentation, supportsUtf8Literals);
+        }
+        using (w.Else())
+        {
+            w.WriteLine($"using global::System.Collections.Generic.IEnumerator<global::System.Collections.Generic.KeyValuePair<string, {valFull}>> {enVar} = {dictVar}.GetEnumerator();");
+            using (w.If($"!{enVar}.MoveNext()"))
+            {
+                EmitPipeEnsureOpened(w, supportsUtf8Literals);
+                if (supportIndentation)
+                    w.WriteLine("if (Options.WriteIndented) global::CoreXml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
+                if (modelHasNs)
+                {
+                    w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)});");
+                    w.WriteLine($"if ({NamespaceCondition(childNs)}) global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)});");
+                    w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(" />", supportsUtf8Literals)});");
+                }
+                else
+                {
+                    w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + " />", supportsUtf8Literals)});");
+                }
+            }
+            using (w.Else())
+            {
+                EmitPipeEnsureOpened(w, supportsUtf8Literals);
+                if (supportIndentation)
+                    w.WriteLine("if (Options.WriteIndented) global::CoreXml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
+                if (modelHasNs)
+                {
+                    w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)});");
+                    w.WriteLine($"if ({NamespaceCondition(childNs)}) global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)});");
+                    w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr(">", supportsUtf8Literals)});");
+                }
+                else
+                {
+                    w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("<" + xmlName + ">", supportsUtf8Literals)});");
+                }
+
+                if (canDictKeyPolicy)
+                    w.WriteLine($"global::System.Collections.Generic.HashSet<string>? {seenVar} = null;");
+                w.WriteLine($"bool {moreVar} = true;");
+                using (w.While(moreVar))
+                {
+                    w.WriteLine("ct.ThrowIfCancellationRequested();");
+                    w.WriteLine($"{moreVar} = __WritePipeDictBatch_{simple}_{propIdxText}(writer, {enVar}{depthArg}{nonGenArg}{seenArg}, ignoreNull, ignoreDefault, flushThreshold);");
+                    using (w.If(moreVar))
+                    {
+                        using (w.If("await global::CoreXml.Internal.PipeStreamingHelper.FlushChunkAsync(writer, ct).ConfigureAwait(false)"))
+                        {
+                            w.WriteReturn("2");
+                        }
+                    }
+                }
+
+                if (supportIndentation)
+                    w.WriteLine("if (Options.WriteIndented) global::CoreXml.Internal.PipeStreamingHelper.WriteLayout(writer, Options, depth + 1);");
+                w.WriteLine($"global::CoreXml.Internal.PipeStreamingHelper.WriteSpan(writer, {Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)});");
             }
         }
     }

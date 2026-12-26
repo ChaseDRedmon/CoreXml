@@ -790,6 +790,25 @@ public sealed partial class XmlSerializerGenerator
                 return false;
             }
         }
+        else if (TryClassifyFastDictionary(coreAssembly, module, rootType, out _, out var dictValueType))
+        {
+            if (rootType is INamedTypeSymbol namedDict && !CanEmitCollection(binding, namedDict, dictValueType))
+            {
+                diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                    rootType.ToDisplayString(), "dictionary type or its preservation target cannot be emitted with the expected globally bound identity");
+                return false;
+            }
+            if (!ValidateType(coreAssembly, module, binding, dictValueType, diagnostics, validated, out string? valReason,
+                contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
+            {
+                if (valReason is not null && UnwrapNullable(coreAssembly, dictValueType) is not INamedTypeSymbol { TypeKind: TypeKind.Enum })
+                {
+                    diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                        rootType.ToDisplayString(), valReason);
+                }
+                return false;
+            }
+        }
         return true;
     }
 
@@ -1180,6 +1199,88 @@ public sealed partial class XmlSerializerGenerator
             var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
             if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(type.TypeArguments.ToArray()))) return false;
         }
+        if (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Frozen.FrozenSet`1"))
+        {
+            const string factoryName = "System.Collections.Frozen.FrozenSet";
+            var factoryType = compilation.GetTypeByMetadataName(factoryName);
+            if (factoryType is not { IsStatic: true } || !IsFrameworkType(compilation.SourceModule, factoryType, factoryName) ||
+                !SymbolEqualityComparer.Default.Equals(factoryType.ContainingAssembly, type.ContainingAssembly) ||
+                !CanEmitType(binding, factoryType)) return false;
+            var factories = factoryType.GetMembers("ToFrozenSet").OfType<IMethodSymbol>()
+                .Where(m => m.IsStatic && m.MethodKind == MethodKind.Ordinary && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 1 &&
+                    !m.ReturnsByRef && !m.ReturnsByRefReadonly &&
+                    SymbolEqualityComparer.Default.Equals(m.ContainingType, factoryType) &&
+                    m.Parameters is [{ RefKind: RefKind.None, Type: INamedTypeSymbol arg0 }, { RefKind: RefKind.None, Type: INamedTypeSymbol arg1 }] &&
+                    arg0.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                    SymbolEqualityComparer.Default.Equals(arg0.TypeArguments[0], m.TypeParameters[0]) &&
+                    IsFrameworkType(compilation.SourceModule, arg1.OriginalDefinition, "System.Collections.Generic.IEqualityComparer`1") &&
+                    arg1.TypeArguments.Length == 1 &&
+                    SymbolEqualityComparer.Default.Equals(arg1.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0])))
+                .Take(2).ToArray();
+            if (factories.Length != 1) return false;
+            string itemFqn = item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".ToFrozenSet<" + itemFqn +
+                ">(new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) +
+                "(), default(global::System.Collections.Generic.IEqualityComparer<" + itemFqn + ">))");
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
+            if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(item))) return false;
+            var emptyExpr = SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".Empty");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, emptyExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol emptyProp ||
+                !emptyProp.IsStatic || emptyProp.DeclaredAccessibility != Accessibility.Public ||
+                !SymbolEqualityComparer.Default.Equals(emptyProp.ContainingType, type)) return false;
+        }
+        if (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Frozen.FrozenDictionary`2"))
+        {
+            const string factoryName = "System.Collections.Frozen.FrozenDictionary";
+            var factoryType = compilation.GetTypeByMetadataName(factoryName);
+            if (factoryType is not { IsStatic: true } || !IsFrameworkType(compilation.SourceModule, factoryType, factoryName) ||
+                !SymbolEqualityComparer.Default.Equals(factoryType.ContainingAssembly, type.ContainingAssembly) ||
+                !CanEmitType(binding, factoryType)) return false;
+            var factories = factoryType.GetMembers("ToFrozenDictionary").OfType<IMethodSymbol>()
+                .Where(m => m.IsStatic && m.MethodKind == MethodKind.Ordinary && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 2 &&
+                    !m.ReturnsByRef && !m.ReturnsByRefReadonly &&
+                    SymbolEqualityComparer.Default.Equals(m.ContainingType, factoryType) &&
+                    m.Parameters is [{ RefKind: RefKind.None, Type: INamedTypeSymbol arg0 }, { RefKind: RefKind.None, Type: INamedTypeSymbol arg1 }] &&
+                    arg0.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                    arg0.TypeArguments[0] is INamedTypeSymbol pair &&
+                    IsFrameworkType(compilation.SourceModule, pair.OriginalDefinition, "System.Collections.Generic.KeyValuePair`2") &&
+                    pair.TypeArguments.Length == 2 &&
+                    SymbolEqualityComparer.Default.Equals(pair.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(pair.TypeArguments[1], m.TypeParameters[1]) &&
+                    IsFrameworkType(compilation.SourceModule, arg1.OriginalDefinition, "System.Collections.Generic.IEqualityComparer`1") &&
+                    arg1.TypeArguments.Length == 1 &&
+                    SymbolEqualityComparer.Default.Equals(arg1.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0], m.TypeParameters[1])))
+                .Take(2).ToArray();
+            if (factories.Length != 1) return false;
+            var builder = SyntaxFactory.ParseExpression("new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "()");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, builder, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
+                { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } constructor ||
+                !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, concrete)) return false;
+            string keyFqn = type.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string typeArgs = string.Join(", ", type.TypeArguments.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+            var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".ToFrozenDictionary<" + typeArgs +
+                ">(" + builder.ToFullString() + ", default(global::System.Collections.Generic.IEqualityComparer<" + keyFqn + ">))");
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
+            if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(type.TypeArguments.ToArray()))) return false;
+            var emptyExpr = SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".Empty");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, emptyExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol emptyProp ||
+                !emptyProp.IsStatic || emptyProp.DeclaredAccessibility != Accessibility.Public ||
+                !SymbolEqualityComparer.Default.Equals(emptyProp.ContainingType, type)) return false;
+        }
+        if (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.ReadOnlyCollection`1"))
+        {
+            var ctorExpr = SyntaxFactory.ParseExpression("new " + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) +
+                "(new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "())");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, ctorExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
+                { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 1 } roCtor ||
+                !SymbolEqualityComparer.Default.Equals(roCtor.ContainingType, type)) return false;
+            var emptyExpr = SyntaxFactory.ParseExpression(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ".Empty");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, emptyExpr, SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol emptyProp ||
+                !emptyProp.IsStatic || emptyProp.DeclaredAccessibility != Accessibility.Public ||
+                !SymbolEqualityComparer.Default.Equals(emptyProp.ContainingType, type)) return false;
+        }
         return true;
     }
 
@@ -1493,6 +1594,8 @@ public sealed partial class XmlSerializerGenerator
 
     private static readonly string[] s_allowedSingleArgCollections =
     [
+        "System.Collections.Frozen.FrozenSet`1",
+        "System.Collections.ObjectModel.ReadOnlyCollection`1",
         "System.Collections.Immutable.ImmutableSortedSet`1",
         "System.Collections.Immutable.ImmutableArray`1",
         "System.Collections.Immutable.ImmutableQueue`1",
@@ -1525,7 +1628,8 @@ public sealed partial class XmlSerializerGenerator
         }
         named = CollectionType(module, named);
         if (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2") ||
-            IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
+            IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2") ||
+            IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Frozen.FrozenDictionary`2"))
         {
             if (named.TypeArguments.Length != 2 || !IsSupportedDictionaryKeyType(module, named.TypeArguments[0]))
             { unsupported = true; return false; }
@@ -1651,8 +1755,13 @@ public sealed partial class XmlSerializerGenerator
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableStack`1"))
                 collections.Add(ImmutableStackPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2") ||
-                IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
+                IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2") ||
+                IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Frozen.FrozenDictionary`2"))
                 collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Frozen.FrozenSet`1"))
+                collections.Add(FrozenSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.ReadOnlyCollection`1"))
+                collections.Add(ReadOnlyCollectionPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
             foreach (var nested in ObjectTypes(coreAssembly, module, item, collections, contextInferClosed)) yield return nested;
             yield break;
         }

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
@@ -115,6 +116,7 @@ internal static partial class AotGateProgram
             VerifyMetadataAotFastRead();
             await VerifyExtendedScalarsFastPathAsync();
             await VerifyModernScalarsAndQNameFastPathAsync();
+            await VerifyDictionariesAndModernCollectionsFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -444,6 +446,156 @@ internal static partial class AotGateProgram
         AssertGateModernScalarsEqual(sample, pipeBack!, "async-pipe");
 
         Console.WriteLine("  OK modern BCL scalars & prefix-aware QName direct UTF-8 fast path");
+    }
+
+    private static async Task VerifyDictionariesAndModernCollectionsFastPathAsync()
+    {
+        var defaultCtx = GateDictAndModernDefaultContext.Default;
+        var metaCtx = GateDictAndModernMetadataContext.Default;
+        var dcCtx = GateDcDictAndModernContext.Default;
+
+        var sample = new GateDictAndModernEnvelope
+        {
+            Id = "AOT-1356",
+            IntMap = new Dictionary<string, int>(StringComparer.Ordinal) { ["one"] = 1, ["two"] = 2 },
+            FrozenMap = new Dictionary<string, GateDictItem>(StringComparer.Ordinal)
+            {
+                ["a"] = new GateDictItem { Code = "A1", Quantity = 3 },
+            }.ToFrozenDictionary(StringComparer.Ordinal),
+            ImmMap = ImmutableDictionary<string, string?>.Empty.Add("k", "val").Add("nil", null),
+            NestedMap = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal)
+            {
+                ["outer"] = new Dictionary<string, int>(StringComparer.Ordinal) { ["inner"] = 9 },
+            },
+            FrozenCodes = new[] { 10, 20, 30 }.ToFrozenSet(),
+            EmptyFrozenCodes = FrozenSet<int>.Empty,
+            RoItems = new([new GateDictItem { Code = "R1", Quantity = 5 }]),
+            EmptyRoItems = ReadOnlyCollection<GateDictItem>.Empty,
+        };
+
+        // 1. GenerationMode.Default direct fast paths (TrySerialize, CoreXmlWriter, PipeWriter, TryDeserialize, CoreXmlReader)
+        Require(defaultCtx.TrySerialize(typeof(GateDictAndModernEnvelope), sample, out byte[]? utf8) && utf8 is not null,
+            "Dict/modern TrySerialize(byte[]) did not engage fast path");
+        string xml = Encoding.UTF8.GetString(utf8!);
+
+        string metaXml = Serializer.Serialize(sample, metaCtx);
+        Require(string.Equals(xml, metaXml, StringComparison.Ordinal),
+            "Dict/modern Default fast path XML differed from Metadata mode");
+
+        var cwBuf = new ArrayBufferWriter<byte>();
+        using (var coreWriter = new GateUtf8CoreXmlWriter(cwBuf))
+        {
+            Require(defaultCtx.TrySerialize(typeof(GateDictAndModernEnvelope), sample, coreWriter),
+                "Dict/modern CoreXmlWriter fast path declined");
+            coreWriter.Flush();
+        }
+        GateDictAndModernEnvelope? cwBack = Serializer.Deserialize<GateDictAndModernEnvelope>(cwBuf.WrittenSpan, defaultCtx);
+        Require(cwBack is not null, "Dict/modern CoreXmlWriter output failed to deserialize");
+        AssertGateDictAndModernEqual(sample, cwBack!, "default-core-writer");
+
+        Require(defaultCtx.TryDeserialize(typeof(GateDictAndModernEnvelope), utf8!, out object? fastObj) && fastObj is GateDictAndModernEnvelope,
+            "Dict/modern TryDeserialize(span) did not engage fast path");
+        AssertGateDictAndModernEqual(sample, (GateDictAndModernEnvelope)fastObj!, "default-utf8");
+
+        using (CoreXmlReader cr = defaultCtx.Options.CreateReader(new StringReader(xml)))
+        {
+            cr.MoveToContent();
+            Require(defaultCtx.TryDeserialize(typeof(GateDictAndModernEnvelope), cr, out object? coreObj) && coreObj is GateDictAndModernEnvelope,
+                "Dict/modern CoreXmlReader fast path declined");
+            AssertGateDictAndModernEqual(sample, (GateDictAndModernEnvelope)coreObj!, "default-core-reader");
+        }
+
+        var pipe = new Pipe();
+        Require(defaultCtx.TrySerializeAsync(typeof(GateDictAndModernEnvelope), sample, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+            "Dict/modern PipeWriter fast path declined");
+        await pipeTask!;
+        await pipe.Writer.CompleteAsync();
+        GateDictAndModernEnvelope? pipeBack = await Serializer.DeserializeAsync<GateDictAndModernEnvelope>(pipe.Reader, defaultCtx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null, "Dict/modern async pipe returned null");
+        AssertGateDictAndModernEqual(sample, pipeBack!, "default-pipe");
+
+        // 2. GenerationMode.Metadata AOT rooting round-trip (zero reflection MakeGenericType/MakeGenericMethod failure under NativeAOT)
+        GateDictAndModernEnvelope? metaBack = Serializer.Deserialize<GateDictAndModernEnvelope>(metaXml, metaCtx);
+        Require(metaBack is not null, "Dict/modern Metadata deserialization returned null");
+        AssertGateDictAndModernEqual(sample, metaBack!, "metadata-aot");
+
+        // 3. Root FrozenDictionary, ImmutableDictionary, FrozenSet, ReadOnlyCollection (both Default fast path & Metadata AOT)
+        var rootFrozenDict = new Dictionary<string, GateDictItem>(StringComparer.Ordinal) { ["r"] = new GateDictItem { Code = "RD", Quantity = 7 } }.ToFrozenDictionary(StringComparer.Ordinal);
+        Require(defaultCtx.TrySerialize(typeof(FrozenDictionary<string, GateDictItem>), rootFrozenDict, out byte[]? rfdUtf8) && rfdUtf8 is not null,
+            "Root FrozenDictionary TrySerialize did not engage fast path");
+        Require(defaultCtx.TryDeserialize(typeof(FrozenDictionary<string, GateDictItem>), rfdUtf8!, out object? rfdObj) &&
+                rfdObj is FrozenDictionary<string, GateDictItem> rfdBack && string.Equals(rfdBack["r"].Code, "RD", StringComparison.Ordinal),
+            "Root FrozenDictionary TryDeserialize mismatch");
+        FrozenDictionary<string, GateDictItem>? rfdMeta = Serializer.Deserialize<FrozenDictionary<string, GateDictItem>>(rfdUtf8!, metaCtx);
+        Require(rfdMeta is not null && string.Equals(rfdMeta["r"].Code, "RD", StringComparison.Ordinal),
+            "Root FrozenDictionary Metadata AOT mismatch");
+
+        var rootFrozenSet = new[] { 101, 202 }.ToFrozenSet();
+        Require(defaultCtx.TrySerialize(typeof(FrozenSet<int>), rootFrozenSet, out byte[]? rfsUtf8) && rfsUtf8 is not null,
+            "Root FrozenSet TrySerialize did not engage fast path");
+        Require(defaultCtx.TryDeserialize(typeof(FrozenSet<int>), rfsUtf8!, out object? rfsObj) &&
+                rfsObj is FrozenSet<int> rfsBack && rfsBack.SetEquals(rootFrozenSet),
+            "Root FrozenSet TryDeserialize mismatch");
+        FrozenSet<int>? rfsMeta = Serializer.Deserialize<FrozenSet<int>>(rfsUtf8!, metaCtx);
+        Require(rfsMeta is not null && rfsMeta.SetEquals(rootFrozenSet), "Root FrozenSet Metadata AOT mismatch");
+
+        var rootRo = new ReadOnlyCollection<GateDictItem>([new GateDictItem { Code = "RR", Quantity = 11 }]);
+        Require(defaultCtx.TrySerialize(typeof(ReadOnlyCollection<GateDictItem>), rootRo, out byte[]? rroUtf8) && rroUtf8 is not null,
+            "Root ReadOnlyCollection TrySerialize did not engage fast path");
+        Require(defaultCtx.TryDeserialize(typeof(ReadOnlyCollection<GateDictItem>), rroUtf8!, out object? rroObj) &&
+                rroObj is ReadOnlyCollection<GateDictItem> rroBack && rroBack.Count == 1 && string.Equals(rroBack[0].Code, "RR", StringComparison.Ordinal),
+            "Root ReadOnlyCollection TryDeserialize mismatch");
+        ReadOnlyCollection<GateDictItem>? rroMeta = Serializer.Deserialize<ReadOnlyCollection<GateDictItem>>(rroUtf8!, metaCtx);
+        Require(rroMeta is not null && rroMeta.Count == 1 && string.Equals(rroMeta[0].Code, "RR", StringComparison.Ordinal),
+            "Root ReadOnlyCollection Metadata AOT mismatch");
+
+        // 4. DataContract dictionary + FrozenSet + ReadOnlyCollection direct UTF-8 fast path under NativeAOT
+        var dcSample = new GateDcDictAndModernRecord
+        {
+            Scores = new Dictionary<string, int>(StringComparer.Ordinal) { ["x"] = 12, ["y"] = 34 },
+            FrozenMap = new Dictionary<string, string?>(StringComparer.Ordinal) { ["k"] = "v", ["n"] = null }.ToFrozenDictionary(StringComparer.Ordinal),
+            ImmMap = ImmutableDictionary<string, int>.Empty.Add("m", 5),
+            Codes = new[] { 7, 8 }.ToFrozenSet(),
+            Tags = new(["dc-a", "dc-b"]),
+        };
+        Require(dcCtx.TrySerialize(typeof(GateDcDictAndModernRecord), dcSample, out byte[]? dcUtf8) && dcUtf8 is not null,
+            "DC dict/modern TrySerialize did not engage fast path");
+        Require(dcCtx.TryDeserialize(typeof(GateDcDictAndModernRecord), dcUtf8!, out object? dcObj) && dcObj is GateDcDictAndModernRecord,
+            "DC dict/modern TryDeserialize did not engage fast path");
+        var dcBack = (GateDcDictAndModernRecord)dcObj!;
+        Require(dcBack.Scores is { Count: 2 } && dcBack.Scores["y"] == 34 &&
+                dcBack.FrozenMap is { Count: 2 } && string.Equals(dcBack.FrozenMap["k"], "v", StringComparison.Ordinal) && dcBack.FrozenMap["n"] is null &&
+                dcBack.ImmMap is { Count: 1 } && dcBack.ImmMap["m"] == 5 &&
+                dcBack.Codes is { Count: 2 } && dcBack.Codes.Contains(8) &&
+                dcBack.Tags is { Count: 2 } && string.Equals(dcBack.Tags[1], "dc-b", StringComparison.Ordinal),
+            "DC dict/modern round-trip mismatch");
+
+        var dcPipe = new Pipe();
+        Require(dcCtx.TrySerializeAsync(typeof(GateDcDictAndModernRecord), dcSample, dcPipe.Writer, CancellationToken.None, out Task? dcPipeTask) && dcPipeTask is not null,
+            "DC dict/modern PipeWriter fast path declined");
+        await dcPipeTask!;
+        await dcPipe.Writer.CompleteAsync();
+        GateDcDictAndModernRecord? dcPipeBack = await Serializer.DeserializeAsync<GateDcDictAndModernRecord>(dcPipe.Reader, dcCtx);
+        await dcPipe.Reader.CompleteAsync();
+        Require(dcPipeBack is not null && dcPipeBack.Scores is { Count: 2 } && dcPipeBack.Codes is { Count: 2 },
+            "DC dict/modern async pipe mismatch");
+
+        Console.WriteLine("  OK dictionaries, FrozenSet<T>, FrozenDictionary<string, T>, and ReadOnlyCollection<T> AOT fast paths");
+    }
+
+    private static void AssertGateDictAndModernEqual(GateDictAndModernEnvelope expected, GateDictAndModernEnvelope actual, string stage)
+    {
+        Require(string.Equals(actual.Id, expected.Id, StringComparison.Ordinal) &&
+                actual.IntMap is { Count: 2 } && actual.IntMap["two"] == 2 &&
+                actual.FrozenMap is { Count: 1 } && string.Equals(actual.FrozenMap["a"].Code, "A1", StringComparison.Ordinal) && actual.FrozenMap["a"].Quantity == 3 &&
+                actual.ImmMap is { Count: 2 } && string.Equals(actual.ImmMap["k"], "val", StringComparison.Ordinal) && actual.ImmMap["nil"] is null &&
+                actual.NestedMap is { Count: 1 } && actual.NestedMap["outer"]["inner"] == 9 &&
+                actual.FrozenCodes is { Count: 3 } && actual.FrozenCodes.SetEquals(expected.FrozenCodes!) &&
+                ReferenceEquals(actual.EmptyFrozenCodes, FrozenSet<int>.Empty) &&
+                actual.RoItems is { Count: 1 } && string.Equals(actual.RoItems[0].Code, "R1", StringComparison.Ordinal) &&
+                ReferenceEquals(actual.EmptyRoItems, ReadOnlyCollection<GateDictItem>.Empty),
+            $"{stage}: dictionary & modern collections mismatch");
     }
 
     private static void AssertGateModernScalarsEqual(GateModernScalarsAndQName expected, GateModernScalarsAndQName actual, string stage)
@@ -2260,6 +2412,54 @@ public sealed class GateMetadataSideEffectModel
 [XmlSerializable(typeof(GateMetadataSideEffectModel))]
 public partial class MetadataFastReadGateContext : XmlSerializerContext;
 #pragma warning restore CXML2051
+
+public sealed class GateDictItem
+{
+    [XmlAttribute("code")] public string Code { get; set; } = string.Empty;
+    public int Quantity { get; set; }
+}
+
+public sealed class GateDictAndModernEnvelope
+{
+    [XmlAttribute("id")] public string Id { get; set; } = string.Empty;
+    public Dictionary<string, int>? IntMap { get; set; }
+    public FrozenDictionary<string, GateDictItem>? FrozenMap { get; set; }
+    public ImmutableDictionary<string, string?>? ImmMap { get; set; }
+    public Dictionary<string, Dictionary<string, int>>? NestedMap { get; set; }
+    public FrozenSet<int>? FrozenCodes { get; set; }
+    public FrozenSet<int>? EmptyFrozenCodes { get; set; }
+    public ReadOnlyCollection<GateDictItem>? RoItems { get; set; }
+    public ReadOnlyCollection<GateDictItem>? EmptyRoItems { get; set; }
+}
+
+[DataContract(Namespace = "urn:stx:aot-dc-1356")]
+public sealed class GateDcDictAndModernRecord
+{
+    [DataMember(Order = 1)] public Dictionary<string, int>? Scores { get; set; }
+    [DataMember(Order = 2)] public FrozenDictionary<string, string?>? FrozenMap { get; set; }
+    [DataMember(Order = 3)] public ImmutableDictionary<string, int>? ImmMap { get; set; }
+    [DataMember(Order = 4)] public FrozenSet<int>? Codes { get; set; }
+    [DataMember(Order = 5)] public ReadOnlyCollection<string>? Tags { get; set; }
+}
+
+[XmlSerializable(typeof(GateDictAndModernEnvelope))]
+[XmlSerializable(typeof(FrozenDictionary<string, GateDictItem>))]
+[XmlSerializable(typeof(FrozenSet<int>))]
+[XmlSerializable(typeof(ReadOnlyCollection<GateDictItem>))]
+public partial class GateDictAndModernDefaultContext : XmlSerializerContext;
+
+#pragma warning disable CXML2051 // Explicitly verifies AOT rooting under GenerationMode.Metadata for FrozenSet/FrozenDictionary/ReadOnlyCollection.
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GateDictAndModernEnvelope))]
+[XmlSerializable(typeof(FrozenDictionary<string, GateDictItem>))]
+[XmlSerializable(typeof(FrozenSet<int>))]
+[XmlSerializable(typeof(ReadOnlyCollection<GateDictItem>))]
+public partial class GateDictAndModernMetadataContext : XmlSerializerContext;
+#pragma warning restore CXML2051
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(GateDcDictAndModernRecord))]
+public partial class GateDcDictAndModernContext : XmlSerializerContext;
 
 internal sealed class GateUtf8CoreXmlWriter(IBufferWriter<byte> sink) : CoreXmlWriter
 {
