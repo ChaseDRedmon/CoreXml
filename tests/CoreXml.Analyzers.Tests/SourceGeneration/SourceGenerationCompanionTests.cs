@@ -2,13 +2,13 @@ using CoreXml.Analyzers.Core;
 using CoreXml.Analyzers.SourceGeneration;
 using CoreXml.CodeFixes.SourceGeneration;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.SourceGeneration;
 
 public sealed class SourceGenerationCompanionTests
 {
-    [Fact]
+    [Test]
     public async Task STX2050_DetectsAndFixesUnregisteredTypePassedToContext()
     {
         const string Source = """
@@ -61,7 +61,7 @@ public sealed class SourceGenerationCompanionTests
             Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2051_STX2052_STX2053_STX2054_STX2055_DetectCompanionIssues()
     {
         const string Source = """
@@ -101,7 +101,7 @@ public sealed class SourceGenerationCompanionTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<SourceGenerationCompanionAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2051_And_STX2053_CodeFixesRewriteOptionsAttribute()
     {
         const string Source = """
@@ -138,7 +138,7 @@ public sealed class SourceGenerationCompanionTests
             [new(DiagnosticIds.MetadataModeDisablesFastHandlers, Line: 5, Column: 2)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STXG001_GeneratorCodeFix_MakesContextPublicPartial()
     {
         const string Source = """
@@ -171,7 +171,7 @@ public sealed class SourceGenerationCompanionTests
             [new(DiagnosticIds.InvalidSerializerContext, Line: 6, Column: 16)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STXG004_GeneratorCodeFix_ReplacesUnsupportedSerializationMode()
     {
         const string Source = """
@@ -200,7 +200,7 @@ public sealed class SourceGenerationCompanionTests
             [new(DiagnosticIds.InvalidGenerationMode, Line: 5, Column: 2)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2050_And_STX2054_NoFalsePositivesForCanSerialize_Scalars_OrNonPartialContext()
     {
         const string Source = """
@@ -233,7 +233,7 @@ public sealed class SourceGenerationCompanionTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<SourceGenerationCompanionAnalyzer>(Source, []);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2053_UpdatesExistingFalseUseDataContractAttributesInPlace()
     {
         const string Source = """
@@ -270,7 +270,7 @@ public sealed class SourceGenerationCompanionTests
             [new(DiagnosticIds.PreserveObjectReferencesRequiresDataContract, Line: 5, Column: 2)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STXG005_GeneratorCodeFix_RemovesConflictingIgnoreNullValues()
     {
         const string Source = """
@@ -299,7 +299,7 @@ public sealed class SourceGenerationCompanionTests
             [new(DiagnosticIds.InvalidGeneratedRuntimeSetting, Line: 5, Column: 2)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1004_DetectsAllowDtdOnXmlSourceGenerationOptions()
     {
         const string Source = """

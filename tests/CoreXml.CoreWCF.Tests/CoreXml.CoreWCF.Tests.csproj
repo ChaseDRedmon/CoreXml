@@ -21,17 +21,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>CoreXml.CoreWCF.Tests</RootNamespace>
     <AssemblyName>CoreXml.CoreWCF.Tests</AssemblyName>
-    <IsPackable>false</IsPackable>
     <!-- CoreWCF's hosting API uses the WebHostBuilder/IWebHost pattern, which is deprecated
          in .NET 11 in favor of HostBuilder/WebApplicationBuilder. The deprecation is a host
          concern, not the adapter under test; suppress it so the net11.0 test build stays
          warning-free under TreatWarningsAsErrors. -->
     <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
   </PropertyGroup>
+  <Import Project="../NUnitMtp.props" />
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <PackageReference Include="System.ServiceModel.Primitives" />
     <PackageReference Include="System.ServiceModel.Http" />
     <PackageReference Include="CoreWCF.Primitives" />
@@ -45,5 +42,6 @@
     <ProjectReference Include="..\..\src\CoreXml.CoreWCF\CoreXml.CoreWCF.csproj" />
     <ProjectReference Include="..\..\benchmarks\CoreXml.Healthcare.Contracts\CoreXml.Healthcare.Contracts.csproj" />
     <ProjectReference Include="..\..\src\CoreXml.SourceGeneration\CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\CoreXml.TestSupport\CoreXml.TestSupport.csproj" />
   </ItemGroup>
 </Project>

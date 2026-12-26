@@ -27,8 +27,8 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -257,7 +257,7 @@ public sealed class SoapConformanceMtomService(SoapConformanceTracker tracker) :
     }
 }
 
-public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper output)
+public sealed class SoapSecurityAndProtocolConformanceTests
 {
     private static readonly XNamespace Soap11 = SoapConformanceNames.Soap11Ns;
     private static readonly XNamespace Soap12 = SoapConformanceNames.Soap12Ns;
@@ -354,12 +354,10 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
     }
 
     private static bool IsClientOrServerError(HttpStatusCode status) => (int)status is >= 400 and <= 599;
-
-    [Theory]
-    [InlineData(false, "/soap11/reflection")]
-    [InlineData(false, "/soap11/generated")]
-    [InlineData(true, "/soap12/reflection")]
-    [InlineData(true, "/soap12/generated")]
+    [TestCase(false,"/soap11/reflection")]
+    [TestCase(false,"/soap11/generated")]
+    [TestCase(true,"/soap12/reflection")]
+    [TestCase(true,"/soap12/generated")]
     public async Task DoctypeInjection_InSoap11AndSoap12_IsRejectedWithZeroInvocations(bool soap12, string path)
     {
         var tracker = new SoapConformanceTracker();
@@ -379,20 +377,18 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             int before = tracker.Invocations;
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path, payload, soap12);
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"DTD soap12={soap12} status={(int)resp.StatusCode} body={wire}");
-            Assert.True(IsClientOrServerError(resp.StatusCode), $"Expected HTTP 4xx/5xx for DOCTYPE injection, got {(int)resp.StatusCode}: {wire}");
-            Assert.Equal(before, tracker.Invocations);
+            TestContext.Out.WriteLine($"DTD soap12={soap12} status={(int)resp.StatusCode} body={wire}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue($"Expected HTTP 4xx/5xx for DOCTYPE injection, got {(int)resp.StatusCode}: {wire}");
+            tracker.Invocations.ShouldBe(before);
         }
 
         // Control: valid request succeeds after rejected DTD requests
         using HttpResponseMessage ok = await SendRawSoapAsync(client, path, valid, soap12);
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        Assert.Equal(1, tracker.Invocations);
+        ok.StatusCode.ShouldBe(HttpStatusCode.OK);
+        tracker.Invocations.ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData(false, "/soap11/reflection")]
-    [InlineData(true, "/soap12/reflection")]
+    [TestCase(false,"/soap11/reflection")]
+    [TestCase(true,"/soap12/reflection")]
     public async Task ProcessingInstructions_InSoap11AndSoap12_EnforceExactProtocolBehavior(bool soap12, string path)
     {
         var tracker = new SoapConformanceTracker();
@@ -407,9 +403,9 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp = await SendRawSoapAsync(client, path, prologPi, soap12))
         {
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"PI-prolog soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeProlog} body={wire}");
-            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-            Assert.Equal(beforeProlog, tracker.Invocations);
+            TestContext.Out.WriteLine($"PI-prolog soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeProlog} body={wire}");
+            resp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            tracker.Invocations.ShouldBe(beforeProlog);
         }
 
         // 2. PI inside <s:Body> payload element -> rejected with SOAP Client/Sender fault and 0 calls
@@ -418,15 +414,13 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp = await SendRawSoapAsync(client, path, bodyPi, soap12))
         {
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"PI-body soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeBody} body={wire}");
-            Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-            Assert.Equal(beforeBody, tracker.Invocations);
+            TestContext.Out.WriteLine($"PI-body soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeBody} body={wire}");
+            resp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(beforeBody);
         }
     }
-
-    [Theory]
-    [InlineData(false, "/soap11/reflection")]
-    [InlineData(true, "/soap12/reflection")]
+    [TestCase(false,"/soap11/reflection")]
+    [TestCase(true,"/soap12/reflection")]
     public async Task UnqualifiedSoapHeaderElement_BehaviorIsValidatedCleanly(bool soap12, string path)
     {
         var tracker = new SoapConformanceTracker();
@@ -439,9 +433,9 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp = await SendRawSoapAsync(client, path, envOpt, soap12))
         {
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"Unqualified-optional soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeOpt} body={wire}");
-            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-            Assert.Equal(beforeOpt + 1, tracker.Invocations);
+            TestContext.Out.WriteLine($"Unqualified-optional soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeOpt} body={wire}");
+            resp.StatusCode.ShouldBe(HttpStatusCode.OK);
+            tracker.Invocations.ShouldBe(beforeOpt + 1);
         }
 
         // Mandatory unqualified header element <Unqualified s:mustUnderstand="1"/> MUST ALWAYS fault with MustUnderstand and 0 invocations
@@ -450,18 +444,18 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp = await SendRawSoapAsync(client, path, envMust, soap12))
         {
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"Unqualified-mustUnderstand soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeMust} body={wire}");
-            Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-            Assert.Equal(beforeMust, tracker.Invocations);
+            TestContext.Out.WriteLine($"Unqualified-mustUnderstand soap12={soap12} status={(int)resp.StatusCode} calls={tracker.Invocations - beforeMust} body={wire}");
+            resp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(beforeMust);
             XNamespace env = soap12 ? Soap12 : Soap11;
             XElement root = XElement.Parse(wire);
-            XElement fault = Assert.Single(root.Element(env + "Body").Elements(env + "Fault"));
+            XElement fault = root.Element(env + "Body").Elements(env + "Fault").ShouldHaveSingleItem();
             XElement codeElem = soap12 ? fault.Element(Soap12 + "Code").Element(Soap12 + "Value") : fault.Element("faultcode");
-            Assert.Equal(env + "MustUnderstand", ResolveQName(codeElem, codeElem.Value));
+            ResolveQName(codeElem, codeElem.Value).ShouldBe(env + "MustUnderstand");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task VersionMismatch_CrossVersionAndUnknownEnvelopeNamespace_FaultWithZeroInvocations()
     {
         var tracker = new SoapConformanceTracker();
@@ -473,9 +467,9 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp = await SendRawSoapAsync(client, "/soap12/reflection", soap11Xml, soap12: true))
         {
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"1.1->1.2 status={(int)resp.StatusCode} body={wire}");
-            Assert.True(IsClientOrServerError(resp.StatusCode));
-            Assert.Equal(0, tracker.Invocations);
+            TestContext.Out.WriteLine($"1.1->1.2 status={(int)resp.StatusCode} body={wire}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue();
+            tracker.Invocations.ShouldBe(0);
             if (!string.IsNullOrWhiteSpace(wire))
             {
                 XElement root = XElement.Parse(wire);
@@ -483,8 +477,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
                 if (fault is not null)
                 {
                     XElement codeVal = fault.Element(Soap12 + "Code")?.Element(Soap12 + "Value");
-                    Assert.NotNull(codeVal);
-                    Assert.Equal(Soap12 + "VersionMismatch", ResolveQName(codeVal, codeVal.Value));
+                    codeVal.ShouldNotBeNull();
+                    ResolveQName(codeVal, codeVal.Value).ShouldBe(Soap12 + "VersionMismatch");
                 }
             }
         }
@@ -494,9 +488,9 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp = await SendRawSoapAsync(client, "/soap11/reflection", soap12Xml, soap12: false))
         {
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"1.2->1.1 status={(int)resp.StatusCode} body={wire}");
-            Assert.True(IsClientOrServerError(resp.StatusCode));
-            Assert.Equal(0, tracker.Invocations);
+            TestContext.Out.WriteLine($"1.2->1.1 status={(int)resp.StatusCode} body={wire}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue();
+            tracker.Invocations.ShouldBe(0);
             if (!string.IsNullOrWhiteSpace(wire))
             {
                 XElement root = XElement.Parse(wire);
@@ -504,8 +498,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
                 if (fault is not null)
                 {
                     XElement codeVal = fault.Element("faultcode");
-                    Assert.NotNull(codeVal);
-                    Assert.Equal(Soap11 + "VersionMismatch", ResolveQName(codeVal, codeVal.Value));
+                    codeVal.ShouldNotBeNull();
+                    ResolveQName(codeVal, codeVal.Value).ShouldBe(Soap11 + "VersionMismatch");
                 }
             }
         }
@@ -522,18 +516,16 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         {
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path, unknownEnv, soap12: is12);
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"UnknownNS soap12={is12} status={(int)resp.StatusCode} body={wire}");
-            Assert.True(IsClientOrServerError(resp.StatusCode));
-            Assert.Equal(0, tracker.Invocations);
+            TestContext.Out.WriteLine($"UnknownNS soap12={is12} status={(int)resp.StatusCode} body={wire}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue();
+            tracker.Invocations.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData(false, "/soap11/reflection")]
-    [InlineData(false, "/soap11/generated")]
-    [InlineData(true, "/soap12/reflection")]
-    [InlineData(true, "/soap12/generated")]
-    [InlineData(true, "/soap12plain/reflection")]
+    [TestCase(false,"/soap11/reflection")]
+    [TestCase(false,"/soap11/generated")]
+    [TestCase(true,"/soap12/reflection")]
+    [TestCase(true,"/soap12/generated")]
+    [TestCase(true,"/soap12plain/reflection")]
     public async Task EnvelopeStructureViolations_OutOfOrderDuplicateBodyTrailingElement_RejectedWithZeroInvocations(bool soap12, string path)
     {
         var tracker = new SoapConformanceTracker();
@@ -589,13 +581,13 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
                 : SoapConformanceNames.EchoAction;
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path, xml, soap12, httpAction);
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"Structure/{name} soap12={soap12} path={path} status={(int)resp.StatusCode} body={wire}");
-            Assert.True(IsClientOrServerError(resp.StatusCode), $"Expected error for {name} on {path}, got {(int)resp.StatusCode}: {wire}");
-            Assert.Equal(before, tracker.Invocations);
+            TestContext.Out.WriteLine($"Structure/{name} soap12={soap12} path={path} status={(int)resp.StatusCode} body={wire}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue($"Expected error for {name} on {path}, got {(int)resp.StatusCode}: {wire}");
+            tracker.Invocations.ShouldBe(before);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task MustUnderstand_Soap12AndSoap11_LexicalEquivalenceShortCircuitingAndInvalidValues()
     {
         var tracker = new SoapConformanceTracker();
@@ -611,15 +603,15 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
                 extraHeaders: $"""<p:UnknownMandatory s:mustUnderstand="{truthy}">x</p:UnknownMandatory>""");
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path12, xml, soap12: true);
             string wire = await resp.Content.ReadAsStringAsync();
-            Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-            Assert.Equal(before, tracker.Invocations);
+            resp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(before);
 
             XElement root = XElement.Parse(wire);
-            XElement fault = Assert.Single(root.Element(Soap12 + "Body").Elements(Soap12 + "Fault"));
+            XElement fault = root.Element(Soap12 + "Body").Elements(Soap12 + "Fault").ShouldHaveSingleItem();
             XElement codeVal = fault.Element(Soap12 + "Code").Element(Soap12 + "Value");
-            Assert.Equal(Soap12 + "MustUnderstand", ResolveQName(codeVal, codeVal.Value));
-            XElement notUnderstood = Assert.Single(root.Element(Soap12 + "Header").Elements(Soap12 + "NotUnderstood"));
-            Assert.Equal(App + "UnknownMandatory", ResolveQName(notUnderstood, (string)notUnderstood.Attribute("qname")));
+            ResolveQName(codeVal, codeVal.Value).ShouldBe(Soap12 + "MustUnderstand");
+            XElement notUnderstood = root.Element(Soap12 + "Header").Elements(Soap12 + "NotUnderstood").ShouldHaveSingleItem();
+            ResolveQName(notUnderstood, (string)notUnderstood.Attribute("qname")).ShouldBe(App + "UnknownMandatory");
         }
 
         foreach (string falsy in new[] { "false", "0" })
@@ -628,8 +620,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             string xml = BuildValidSoap(baseAddress + path12, soap12: true,
                 extraHeaders: $"""<p:UnknownOptional s:mustUnderstand="{falsy}">x</p:UnknownOptional>""");
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path12, xml, soap12: true);
-            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-            Assert.Equal(before + 1, tracker.Invocations);
+            resp.StatusCode.ShouldBe(HttpStatusCode.OK);
+            tracker.Invocations.ShouldBe(before + 1);
         }
 
         foreach (string invalid in new[] { "maybe", "2" })
@@ -639,9 +631,9 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
                 extraHeaders: $"""<p:BadMu s:mustUnderstand="{invalid}">x</p:BadMu>""");
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path12, xml, soap12: true);
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"SOAP12 invalid mustUnderstand={invalid} status={(int)resp.StatusCode} body={wire}");
-            Assert.True(IsClientOrServerError(resp.StatusCode));
-            Assert.Equal(before, tracker.Invocations);
+            TestContext.Out.WriteLine($"SOAP12 invalid mustUnderstand={invalid} status={(int)resp.StatusCode} body={wire}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue();
+            tracker.Invocations.ShouldBe(before);
         }
 
         // --- SOAP 1.1 ---
@@ -652,13 +644,13 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
                 extraHeaders: """<p:UnknownMandatory s:mustUnderstand="1">x</p:UnknownMandatory>""");
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path11, xml, soap12: false);
             string wire = await resp.Content.ReadAsStringAsync();
-            Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-            Assert.Equal(before, tracker.Invocations);
+            resp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(before);
 
             XElement root = XElement.Parse(wire);
-            XElement fault = Assert.Single(root.Element(Soap11 + "Body").Elements(Soap11 + "Fault"));
+            XElement fault = root.Element(Soap11 + "Body").Elements(Soap11 + "Fault").ShouldHaveSingleItem();
             XElement codeVal = fault.Element("faultcode");
-            Assert.Equal(Soap11 + "MustUnderstand", ResolveQName(codeVal, codeVal.Value));
+            ResolveQName(codeVal, codeVal.Value).ShouldBe(Soap11 + "MustUnderstand");
         }
 
         {
@@ -666,8 +658,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             string xml = BuildValidSoap(baseAddress + path11, soap12: false,
                 extraHeaders: """<p:UnknownOptional s:mustUnderstand="0">x</p:UnknownOptional>""");
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path11, xml, soap12: false);
-            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-            Assert.Equal(before + 1, tracker.Invocations);
+            resp.StatusCode.ShouldBe(HttpStatusCode.OK);
+            tracker.Invocations.ShouldBe(before + 1);
         }
 
         {
@@ -675,12 +667,12 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             string xml = BuildValidSoap(baseAddress + path11, soap12: false,
                 extraHeaders: """<p:BadMu s:mustUnderstand="maybe">x</p:BadMu>""");
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path11, xml, soap12: false);
-            Assert.True(IsClientOrServerError(resp.StatusCode));
-            Assert.Equal(before, tracker.Invocations);
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue();
+            tracker.Invocations.ShouldBe(before);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ActorsRolesAndRelay_Soap11Next_Soap12NextUltimateNoneAndRelay()
     {
         var tracker = new SoapConformanceTracker();
@@ -702,9 +694,9 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp11 = await SendRawSoapAsync(client, soap11Path, soap11Xml, soap12: false, SoapConformanceNames.RoleAction))
         {
             string wire11 = await resp11.Content.ReadAsStringAsync();
-            Assert.True(resp11.StatusCode == HttpStatusCode.OK, $"SOAP 1.1 role probe failed: {(int)resp11.StatusCode} {wire11}");
-            Assert.Equal("hop11", tracker.LastNext11);
-            Assert.Equal("ult11", tracker.LastUltimate);
+            (resp11.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"SOAP 1.1 role probe failed: {(int)resp11.StatusCode} {wire11}");
+            tracker.LastNext11.ShouldBe("hop11");
+            tracker.LastUltimate.ShouldBe("ult11");
         }
 
         // 1b. SOAP 1.1: unknown mandatory header targeted at actor=".../actor/next" MUST fault with MustUnderstand and 0 invocations
@@ -719,11 +711,11 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp11Fault = await SendRawSoapAsync(client, soap11Path, soap11UnknownNext, soap12: false, SoapConformanceNames.RoleAction))
         {
             string wire = await resp11Fault.Content.ReadAsStringAsync();
-            Assert.Equal(HttpStatusCode.InternalServerError, resp11Fault.StatusCode);
-            Assert.Equal(beforeSoap11NextFault, tracker.Invocations);
+            resp11Fault.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(beforeSoap11NextFault);
             XElement root = XElement.Parse(wire);
             XElement codeVal = root.Element(Soap11 + "Body").Element(Soap11 + "Fault").Element("faultcode");
-            Assert.Equal(Soap11 + "MustUnderstand", ResolveQName(codeVal, codeVal.Value));
+            ResolveQName(codeVal, codeVal.Value).ShouldBe(Soap11 + "MustUnderstand");
         }
 
         // 2. SOAP 1.2: role=".../role/next" (with relay="true"), role=".../role/ultimateReceiver" (with relay="false"),
@@ -742,10 +734,10 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage resp12 = await SendRawSoapAsync(client, soap12Path, soap12Xml, soap12: true, SoapConformanceNames.RoleAction))
         {
             string wire12 = await resp12.Content.ReadAsStringAsync();
-            Assert.True(resp12.StatusCode == HttpStatusCode.OK, $"SOAP 1.2 role/relay probe failed: {(int)resp12.StatusCode} {wire12}");
-            Assert.Equal("hop12", tracker.LastNext12);
+            (resp12.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"SOAP 1.2 role/relay probe failed: {(int)resp12.StatusCode} {wire12}");
+            tracker.LastNext12.ShouldBe("hop12");
             // role/none duplicate of UltimateTag was ignored (neither bound nor faulted as duplicate); ultimateReceiver won!
-            Assert.Equal("ult12", tracker.LastUltimate);
+            tracker.LastUltimate.ShouldBe("ult12");
         }
 
         // 2b. Verify STX PartInfo.FindHeader strictly ignores role=".../role/none" even when mustUnderstand="1"
@@ -755,7 +747,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             {
                 MessageHeader.CreateHeader("UltimateTag", SoapConformanceNames.Ns, "ignored", mustUnderstand: true, actor: SoapConformanceNames.Soap12RoleNone, relay: false),
             };
-            Assert.Equal(-1, part.FindHeader(headers));
+            part.FindHeader(headers).ShouldBe(-1);
         }
 
         // 2c. Document and compare stock CoreWCF 1.9.2 vs STX behavior for role=".../role/none" with s:mustUnderstand="1":
@@ -776,8 +768,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
 
         using HttpResponseMessage stockRoleNoneResp = await SendRawSoapAsync(client, "/soap12/stock", roleNoneMustUnderstandStock, soap12: true, SoapConformanceNames.RoleAction);
         using HttpResponseMessage stxRoleNoneResp = await SendRawSoapAsync(client, soap12Path, roleNoneMustUnderstandStx, soap12: true, SoapConformanceNames.RoleAction);
-        output.WriteLine($"role/none mustUnderstand=1: stock={(int)stockRoleNoneResp.StatusCode} stx={(int)stxRoleNoneResp.StatusCode}");
-        Assert.Equal(stockRoleNoneResp.StatusCode, stxRoleNoneResp.StatusCode);
+        TestContext.Out.WriteLine($"role/none mustUnderstand=1: stock={(int)stockRoleNoneResp.StatusCode} stx={(int)stxRoleNoneResp.StatusCode}");
+        stxRoleNoneResp.StatusCode.ShouldBe(stockRoleNoneResp.StatusCode);
 
         // 3. SOAP 1.2: unknown mandatory header targeted at role=".../role/next" MUST fault with MustUnderstand and 0 invocations
         int beforeNextFault = tracker.Invocations;
@@ -791,15 +783,15 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         using (HttpResponseMessage respNextFault = await SendRawSoapAsync(client, soap12Path, soap12UnknownNext, soap12: true, SoapConformanceNames.RoleAction))
         {
             string wire = await respNextFault.Content.ReadAsStringAsync();
-            Assert.Equal(HttpStatusCode.InternalServerError, respNextFault.StatusCode);
-            Assert.Equal(beforeNextFault, tracker.Invocations);
+            respNextFault.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(beforeNextFault);
             XElement root = XElement.Parse(wire);
             XElement codeVal = root.Element(Soap12 + "Body").Element(Soap12 + "Fault").Element(Soap12 + "Code").Element(Soap12 + "Value");
-            Assert.Equal(Soap12 + "MustUnderstand", ResolveQName(codeVal, codeVal.Value));
+            ResolveQName(codeVal, codeVal.Value).ShouldBe(Soap12 + "MustUnderstand");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task FaultStructures_Soap11VsSoap12_MatchRespectiveSpecifications()
     {
         var tracker = new SoapConformanceTracker();
@@ -814,23 +806,23 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             action: SoapConformanceNames.FaultAction);
         using (HttpResponseMessage resp11 = await SendRawSoapAsync(client, "/soap11/generated", req11, soap12: false, SoapConformanceNames.FaultAction))
         {
-            Assert.Equal(HttpStatusCode.InternalServerError, resp11.StatusCode);
+            resp11.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
             string wire11 = await resp11.Content.ReadAsStringAsync();
-            output.WriteLine("SOAP 1.1 Fault: " + wire11);
+            TestContext.Out.WriteLine("SOAP 1.1 Fault: " + wire11);
             XElement root11 = XElement.Parse(wire11);
-            Assert.Equal(Soap11 + "Envelope", root11.Name);
-            XElement fault11 = Assert.Single(root11.Element(Soap11 + "Body").Elements(Soap11 + "Fault"));
-            Assert.NotNull(fault11.Element("faultcode"));
-            Assert.NotNull(fault11.Element("faultstring"));
-            Assert.Contains("Conformance fault: soap11-check", fault11.Element("faultstring").Value, StringComparison.Ordinal);
+            root11.Name.ShouldBe(Soap11 + "Envelope");
+            XElement fault11 = root11.Element(Soap11 + "Body").Elements(Soap11 + "Fault").ShouldHaveSingleItem();
+            fault11.Element("faultcode").ShouldNotBeNull();
+            fault11.Element("faultstring").ShouldNotBeNull();
+            fault11.Element("faultstring").Value.ShouldContain("Conformance fault: soap11-check",Case.Sensitive);
             XElement detail11 = fault11.Element("detail");
-            Assert.NotNull(detail11);
+            detail11.ShouldNotBeNull();
             XElement typed11 = detail11.Element(App + "ConformanceFaultDetail");
-            Assert.NotNull(typed11);
-            Assert.Equal("ERR_CONFORMANCE", typed11.Element(App + "Code")?.Value);
-            Assert.Equal("detail:soap11-check", typed11.Element(App + "Detail")?.Value);
-            Assert.Null(fault11.Element(Soap12 + "Code"));
-            Assert.Null(fault11.Element(Soap12 + "Reason"));
+            typed11.ShouldNotBeNull();
+            (typed11.Element(App + "Code")?.Value).ShouldBe("ERR_CONFORMANCE");
+            (typed11.Element(App + "Detail")?.Value).ShouldBe("detail:soap11-check");
+            fault11.Element(Soap12 + "Code").ShouldBeNull();
+            fault11.Element(Soap12 + "Reason").ShouldBeNull();
         }
 
         // 2. SOAP 1.2 Fault structure: Code/Value, Code/Subcode/Value, Reason/Text[@xml:lang], Detail
@@ -841,28 +833,28 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             action: SoapConformanceNames.FaultAction);
         using (HttpResponseMessage resp12 = await SendRawSoapAsync(client, "/soap12/generated", req12, soap12: true, SoapConformanceNames.FaultAction))
         {
-            Assert.Equal(HttpStatusCode.InternalServerError, resp12.StatusCode);
+            resp12.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
             string wire12 = await resp12.Content.ReadAsStringAsync();
-            output.WriteLine("SOAP 1.2 Fault: " + wire12);
+            TestContext.Out.WriteLine("SOAP 1.2 Fault: " + wire12);
             XElement root12 = XElement.Parse(wire12);
-            Assert.Equal(Soap12 + "Envelope", root12.Name);
-            XElement fault12 = Assert.Single(root12.Element(Soap12 + "Body").Elements(Soap12 + "Fault"));
+            root12.Name.ShouldBe(Soap12 + "Envelope");
+            XElement fault12 = root12.Element(Soap12 + "Body").Elements(Soap12 + "Fault").ShouldHaveSingleItem();
             XElement code = fault12.Element(Soap12 + "Code");
-            Assert.NotNull(code);
-            Assert.Equal(Soap12 + "Sender", ResolveQName(code.Element(Soap12 + "Value"), code.Element(Soap12 + "Value").Value));
+            code.ShouldNotBeNull();
+            ResolveQName(code.Element(Soap12 + "Value"), code.Element(Soap12 + "Value").Value).ShouldBe(Soap12 + "Sender");
             XElement subcodeVal = code.Element(Soap12 + "Subcode")?.Element(Soap12 + "Value");
-            Assert.NotNull(subcodeVal);
-            Assert.Equal(App + "BadInput", ResolveQName(subcodeVal, subcodeVal.Value));
-            XElement reasonText = Assert.Single(fault12.Element(Soap12 + "Reason").Elements(Soap12 + "Text"));
-            Assert.Equal("en-US", (string)reasonText.Attribute(XNamespace.Xml + "lang"));
-            Assert.Contains("Conformance fault: soap12-check", reasonText.Value, StringComparison.Ordinal);
+            subcodeVal.ShouldNotBeNull();
+            ResolveQName(subcodeVal, subcodeVal.Value).ShouldBe(App + "BadInput");
+            XElement reasonText = fault12.Element(Soap12 + "Reason").Elements(Soap12 + "Text").ShouldHaveSingleItem();
+            ((string)reasonText.Attribute(XNamespace.Xml + "lang")).ShouldBe("en-US");
+            reasonText.Value.ShouldContain("Conformance fault: soap12-check",Case.Sensitive);
             XElement detail12 = fault12.Element(Soap12 + "Detail");
-            Assert.NotNull(detail12);
+            detail12.ShouldNotBeNull();
             XElement typed12 = detail12.Element(App + "ConformanceFaultDetail");
-            Assert.NotNull(typed12);
-            Assert.Equal("ERR_CONFORMANCE", typed12.Element(App + "Code")?.Value);
-            Assert.Null(fault12.Element("faultcode"));
-            Assert.Null(fault12.Element("faultstring"));
+            typed12.ShouldNotBeNull();
+            (typed12.Element(App + "Code")?.Value).ShouldBe("ERR_CONFORMANCE");
+            fault12.Element("faultcode").ShouldBeNull();
+            fault12.Element("faultstring").ShouldBeNull();
         }
 
         // 3. SOAP 1.1 faultactor and SOAP 1.2 Node/Role via MessageFault wire serialization
@@ -877,18 +869,18 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
         {
             string xml11 = WriteMessageToString(msg11);
             XElement f11 = XElement.Parse(xml11).Element(Soap11 + "Body").Element(Soap11 + "Fault");
-            Assert.Equal("urn:example:fault-actor", f11.Element("faultactor")?.Value);
+            (f11.Element("faultactor")?.Value).ShouldBe("urn:example:fault-actor");
         }
         using (Message msg12 = Message.CreateMessage(MessageVersion.Soap12WSAddressing10, fault11WithActor, SoapConformanceNames.FaultDetailAction))
         {
             string xml12 = WriteMessageToString(msg12);
             XElement f12 = XElement.Parse(xml12).Element(Soap12 + "Body").Element(Soap12 + "Fault");
-            Assert.Equal("urn:example:fault-node", f12.Element(Soap12 + "Node")?.Value);
-            Assert.Equal("urn:example:fault-actor", f12.Element(Soap12 + "Role")?.Value);
+            (f12.Element(Soap12 + "Node")?.Value).ShouldBe("urn:example:fault-node");
+            (f12.Element(Soap12 + "Role")?.Value).ShouldBe("urn:example:fault-actor");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task MtomXop_NegativeAndBoundaryCases_AndSoap11RoundTrip()
     {
         var tracker = new SoapConformanceTracker();
@@ -955,7 +947,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             using var content = new ByteArrayContent(wire.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", ct);
             using HttpResponseMessage resp = await client.PostAsync(new Uri(client.BaseAddress, "/mtom12"), content);
-            Assert.True(IsClientOrServerError(resp.StatusCode), $"Expected error for dangling cid:, got {(int)resp.StatusCode}");
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue($"Expected error for dangling cid:, got {(int)resp.StatusCode}");
         }
 
         // 2. DTD inside MTOM root XML part -> rejected with 0 invocations
@@ -977,8 +969,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             using var content = new ByteArrayContent(wire.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", ct);
             using HttpResponseMessage resp = await client.PostAsync(new Uri(client.BaseAddress, "/mtom12"), content);
-            Assert.True(IsClientOrServerError(resp.StatusCode), $"Expected error for DTD in MTOM root, got {(int)resp.StatusCode}");
-            Assert.Equal(before, tracker.Invocations);
+            IsClientOrServerError(resp.StatusCode).ShouldBeTrue($"Expected error for DTD in MTOM root, got {(int)resp.StatusCode}");
+            tracker.Invocations.ShouldBe(before);
         }
 
         // 3. Unreferenced extra attachment alongside a valid referenced attachment -> service still receives exact referenced payload
@@ -1005,16 +997,16 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             using var content = new ByteArrayContent(wire.ToArray());
             content.Headers.TryAddWithoutValidation("Content-Type", ct);
             using HttpResponseMessage resp = await client.PostAsync(new Uri(client.BaseAddress, "/mtom12"), content);
-            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            resp.StatusCode.ShouldBe(HttpStatusCode.OK);
             using Stream respStream = await resp.Content.ReadAsStreamAsync();
             using XmlMtomPackageReader respPkg = await XmlMtomPackageReader.ReadAsync(respStream, resp.Content.Headers.ContentType.ToString());
-            string attCid = Assert.Single(respPkg.AttachmentContentIds);
-            Assert.True(respPkg.Resolver.TryOpenAttachment(attCid, out Stream echoed));
+            string attCid = respPkg.AttachmentContentIds.ShouldHaveSingleItem();
+            respPkg.Resolver.TryOpenAttachment(attCid, out Stream echoed).ShouldBeTrue();
             using (echoed)
             using (var ms = new MemoryStream())
             {
                 await echoed.CopyToAsync(ms);
-                Assert.Equal(realBytes, ms.ToArray());
+                ms.ToArray().ShouldBe(realBytes);
             }
         }
 
@@ -1033,8 +1025,8 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             {
                 ArraySegment<byte> wireBelow = encoder.WriteMessage(msgBelow, 64 * 1024, bm, 0);
                 string textBelow = Encoding.UTF8.GetString(wireBelow.Array, wireBelow.Offset, wireBelow.Count);
-                Assert.DoesNotContain("<xop:Include", textBelow, StringComparison.Ordinal);
-                Assert.Contains(Convert.ToBase64String(belowThreshold), textBelow, StringComparison.Ordinal);
+                textBelow.ShouldNotContain("<xop:Include",Case.Sensitive);
+                textBelow.ShouldContain(Convert.ToBase64String(belowThreshold),Case.Sensitive);
                 bm.ReturnBuffer(wireBelow.Array);
             }
 
@@ -1044,7 +1036,7 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             {
                 ArraySegment<byte> wireAt = encoder.WriteMessage(msgAt, 64 * 1024, bm, 0);
                 string textAt = Encoding.UTF8.GetString(wireAt.Array, wireAt.Offset, wireAt.Count);
-                Assert.Contains("<xop:Include", textAt, StringComparison.Ordinal);
+                textAt.ShouldContain("<xop:Include",Case.Sensitive);
                 bm.ReturnBuffer(wireAt.Array);
             }
         }
@@ -1074,22 +1066,22 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             req11.Headers.Add("SOAPAction", $"\"{SoapConformanceNames.Ns}/UploadMtom\"");
             using HttpResponseMessage resp11 = await client.SendAsync(req11);
             string respCt11 = resp11.Content.Headers.ContentType?.ToString() ?? string.Empty;
-            Assert.True(resp11.StatusCode == HttpStatusCode.OK, $"SOAP 1.1 MTOM round-trip failed: {(int)resp11.StatusCode} {await resp11.Content.ReadAsStringAsync()}");
-            Assert.True(XmlMtomPackageReader.IsMtomContentType(respCt11), $"Expected SOAP 1.1 MTOM response, got '{respCt11}'");
+            (resp11.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"SOAP 1.1 MTOM round-trip failed: {(int)resp11.StatusCode} {await resp11.Content.ReadAsStringAsync()}");
+            XmlMtomPackageReader.IsMtomContentType(respCt11).ShouldBeTrue($"Expected SOAP 1.1 MTOM response, got '{respCt11}'");
             using Stream respStream11 = await resp11.Content.ReadAsStreamAsync();
             using XmlMtomPackageReader respPkg11 = await XmlMtomPackageReader.ReadAsync(respStream11, respCt11);
-            string attCid11 = Assert.Single(respPkg11.AttachmentContentIds);
-            Assert.True(respPkg11.Resolver.TryOpenAttachment(attCid11, out Stream echoed11));
+            string attCid11 = respPkg11.AttachmentContentIds.ShouldHaveSingleItem();
+            respPkg11.Resolver.TryOpenAttachment(attCid11, out Stream echoed11).ShouldBeTrue();
             using (echoed11)
             using (var ms = new MemoryStream())
             {
                 await echoed11.CopyToAsync(ms);
-                Assert.Equal(payload11, ms.ToArray());
+                ms.ToArray().ShouldBe(payload11);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public async Task SoapEncodingInboundWire_EncodingStyleAndHrefIdMultiRef_HandledSafely()
     {
         var tracker = new SoapConformanceTracker();
@@ -1121,11 +1113,11 @@ public sealed class SoapSecurityAndProtocolConformanceTests(ITestOutputHelper ou
             int before = tracker.Invocations;
             using HttpResponseMessage resp = await SendRawSoapAsync(client, path, multiRefSoap11, soap12: false);
             string wire = await resp.Content.ReadAsStringAsync();
-            output.WriteLine($"SOAP-ENC {path} status={(int)resp.StatusCode} calls={tracker.Invocations - before} text={tracker.LastEchoText} body={wire}");
-            Assert.Equal(HttpStatusCode.InternalServerError, resp.StatusCode);
-            Assert.Equal(before, tracker.Invocations);
-            Assert.NotEqual("multiref-secret", tracker.LastEchoText, StringComparer.Ordinal);
-            Assert.Contains("DeserializationFailed", wire, StringComparison.Ordinal);
+            TestContext.Out.WriteLine($"SOAP-ENC {path} status={(int)resp.StatusCode} calls={tracker.Invocations - before} text={tracker.LastEchoText} body={wire}");
+            resp.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+            tracker.Invocations.ShouldBe(before);
+            Assert.That(tracker.LastEchoText, Is.Not.EqualTo("multiref-secret"));
+            wire.ShouldContain("DeserializationFailed",Case.Sensitive);
         }
     }
 

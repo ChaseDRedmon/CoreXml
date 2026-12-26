@@ -4,8 +4,10 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.FuzzRegressions;
 
@@ -31,7 +33,7 @@ public sealed class P30FuzzH03Root
 
 public sealed class P30CoreDosFuzzRegressions
 {
-    [Fact]
+    [Test]
     public async Task H02_AsyncStreaming_DeepWideXmlnsAndPrefixedAttributes_BoundedTime_StreamAndPipe()
     {
         var options = new XmlSerializerOptions { MaxDepth = 128 };
@@ -48,15 +50,15 @@ public sealed class P30CoreDosFuzzRegressions
         {
             P30FuzzDeepNode? node = await StxSerializer.DeserializeAsync<P30FuzzDeepNode>(ms, options);
             swStream.Stop();
-            Assert.NotNull(node);
-            Assert.True(swStream.ElapsedMilliseconds < 2_500, $"Stream DeserializeAsync took {swStream.ElapsedMilliseconds} ms");
+            node.ShouldNotBeNull();
+            (swStream.ElapsedMilliseconds < 2_500).ShouldBeTrue($"Stream DeserializeAsync took {swStream.ElapsedMilliseconds} ms");
             P30FuzzDeepNode cur = node!;
             for (int d = 0; d < 63; d++)
             {
-                Assert.NotNull(cur.Child);
+                cur.Child.ShouldNotBeNull();
                 cur = cur.Child!;
             }
-            Assert.Equal("leaf-ok", cur.Value);
+            cur.Value.ShouldBe("leaf-ok");
         }
 
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
@@ -65,17 +67,17 @@ public sealed class P30CoreDosFuzzRegressions
         var swPipe = Stopwatch.StartNew();
         P30FuzzDeepNode? pipeNode = await StxSerializer.DeserializeAsync<P30FuzzDeepNode>(pipe.Reader, options);
         swPipe.Stop();
-        Assert.NotNull(pipeNode);
-        Assert.True(swPipe.ElapsedMilliseconds < 2_500, $"PipeReader DeserializeAsync took {swPipe.ElapsedMilliseconds} ms");
+        pipeNode.ShouldNotBeNull();
+        (swPipe.ElapsedMilliseconds < 2_500).ShouldBeTrue($"PipeReader DeserializeAsync took {swPipe.ElapsedMilliseconds} ms");
     }
 
-    [Fact]
+    [Test]
     public async Task H02_AsyncStreaming_DuplicateExpandedAttrAndBindingCap_FailClosed()
     {
         byte[] dupXml = "<P30FuzzLeaf xmlns:a=\"urn:same\" xmlns:b=\"urn:same\" a:Dup=\"1\" b:Dup=\"2\"><Text>x</Text></P30FuzzLeaf>"u8.ToArray();
         await using (var ms = new MemoryStream(dupXml, writable: false))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await StxSerializer.DeserializeAsync<P30FuzzLeaf>(ms));
         }
 
@@ -93,12 +95,12 @@ public sealed class P30CoreDosFuzzRegressions
 
         byte[] overCapXml = Encoding.UTF8.GetBytes(sb.ToString());
         await using var overMs = new MemoryStream(overCapXml, writable: false);
-        XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        XmlProcessingException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await StxSerializer.DeserializeAsync<P30FuzzDeepNode>(overMs, new XmlSerializerOptions { MaxDepth = 300 }));
-        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
     }
 
-    [Fact]
+    [Test]
     public void H03_FiftyThousandXmlnsAndXsiNil_BoundedLinearTimeAndExactSemantics()
     {
         var sbAttrs = new StringBuilder(50_000 * 18 + 64);
@@ -111,10 +113,10 @@ public sealed class P30CoreDosFuzzRegressions
         var sw1 = Stopwatch.StartNew();
         P30FuzzH03Root? res1 = StxSerializer.Deserialize<P30FuzzH03Root>(manyXmlns);
         sw1.Stop();
-        Assert.NotNull(res1);
-        Assert.Equal("1", res1!.A);
-        Assert.Equal("ok", res1.Child);
-        Assert.True(sw1.ElapsedMilliseconds < 2_500, $"50k xmlns deserialize took {sw1.ElapsedMilliseconds} ms");
+        res1.ShouldNotBeNull();
+        res1!.A.ShouldBe("1");
+        res1.Child.ShouldBe("ok");
+        (sw1.ElapsedMilliseconds < 2_500).ShouldBeTrue($"50k xmlns deserialize took {sw1.ElapsedMilliseconds} ms");
 
         // 50,000 xmlns:xN="http://www.w3.org/2001/XMLSchema-instance" + x49999:nil="true"
         var sbNil = new StringBuilder(50_000 * 60 + 128);
@@ -127,16 +129,16 @@ public sealed class P30CoreDosFuzzRegressions
         var sw2 = Stopwatch.StartNew();
         P30FuzzLeaf? res2 = StxSerializer.Deserialize<P30FuzzLeaf>(nilBytes);
         sw2.Stop();
-        Assert.NotNull(res2);
-        Assert.Null(res2!.NullableValue);
-        Assert.True(sw2.ElapsedMilliseconds < 2_500, $"50k xsi:nil deserialize took {sw2.ElapsedMilliseconds} ms");
+        res2.ShouldNotBeNull();
+        res2!.NullableValue.ShouldBeNull();
+        (sw2.ElapsedMilliseconds < 2_500).ShouldBeTrue($"50k xsi:nil deserialize took {sw2.ElapsedMilliseconds} ms");
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1258_UnifiedQuotas_AcrossSyncByteReader_StandardXmlReader_AsyncStream_And_NamespaceResolver()
     {
         using var defaultResolver = new Utf8XmlNamespaceResolver();
-        Assert.Equal(65_536, defaultResolver.MaxBindings);
+        defaultResolver.MaxBindings.ShouldBe(65_536);
 
         // 1. 50,000 xmlns declarations + 1 ordinary attribute succeeds on async Stream DeserializeAsync too
         var sb50k = new StringBuilder(50_000 * 18 + 64);
@@ -148,9 +150,9 @@ public sealed class P30CoreDosFuzzRegressions
         await using (var ms50k = new MemoryStream(manyXmlns, writable: false))
         {
             P30FuzzH03Root? asyncRes = await StxSerializer.DeserializeAsync<P30FuzzH03Root>(ms50k);
-            Assert.NotNull(asyncRes);
-            Assert.Equal("1", asyncRes!.A);
-            Assert.Equal("ok", asyncRes.Child);
+            asyncRes.ShouldNotBeNull();
+            asyncRes!.A.ShouldBe("1");
+            asyncRes.Child.ShouldBe("ok");
         }
 
         // 2. > 65,536 active namespace bindings throws MaxNamespaceDeclarationsExceeded on sync byte[], Stream, and TextReader
@@ -168,14 +170,12 @@ public sealed class P30CoreDosFuzzRegressions
         byte[] overNsBytes = Encoding.UTF8.GetBytes(overNsStr);
         var deepOpts = new XmlSerializerOptions { MaxDepth = 300 };
 
-        Assert.Equal(
-            XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded,
-            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzDeepNode>(overNsBytes, deepOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzDeepNode>(overNsBytes, deepOpts)).FailureKind.ShouldBe(            XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
         using (var sr = new StringReader(overNsStr))
         using (var trReader = deepOpts.CreateReader(sr))
         {
-            XmlProcessingException trEx = Assert.Throws<XmlProcessingException>(() => { while (trReader.Read()) { } });
-            Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, trEx.FailureKind);
+            XmlProcessingException trEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (trReader.Read()) { } });
+            trEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);
         }
 
         // 3. > 256 ordinary non-xmlns attributes throws MaxAttributesExceeded across sync byte[], TextReader, and async Stream
@@ -187,21 +187,17 @@ public sealed class P30CoreDosFuzzRegressions
         string overAttrsStr = sbAttrs.ToString();
         byte[] overAttrsBytes = Encoding.UTF8.GetBytes(overAttrsStr);
 
-        Assert.Equal(
-            XmlProcessingFailureKind.MaxAttributesExceeded,
-            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overAttrsBytes)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overAttrsBytes)).FailureKind.ShouldBe(            XmlProcessingFailureKind.MaxAttributesExceeded);
         using (var srAttr = new StringReader(overAttrsStr))
         using (var trAttr = new XmlSerializerOptions().CreateReader(srAttr))
         {
-            Assert.Equal(
-                XmlProcessingFailureKind.MaxAttributesExceeded,
-                Assert.Throws<XmlProcessingException>(() => { while (trAttr.Read()) { } }).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (trAttr.Read()) { } }).FailureKind.ShouldBe(                XmlProcessingFailureKind.MaxAttributesExceeded);
         }
         await using (var msAttr = new MemoryStream(overAttrsBytes, writable: false))
         {
-            XmlProcessingException asyncAttrEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            XmlProcessingException asyncAttrEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await StxSerializer.DeserializeAsync<P30FuzzH03Root>(msAttr));
-            Assert.Equal(XmlProcessingFailureKind.MaxAttributesExceeded, asyncAttrEx.FailureKind);
+            asyncAttrEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxAttributesExceeded);
         }
 
         // 4. > 4096-byte name throws MaxNameLengthExceeded across sync byte[], string/Stream, and async Stream serializer readers
@@ -209,27 +205,21 @@ public sealed class P30CoreDosFuzzRegressions
         string overNameStr = $"<H03Root {hugeName}=\"1\"><Child>x</Child></H03Root>";
         byte[] overNameBytes = Encoding.UTF8.GetBytes(overNameStr);
 
-        Assert.Equal(
-            XmlProcessingFailureKind.MaxNameLengthExceeded,
-            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameBytes)).FailureKind);
-        Assert.Equal(
-            XmlProcessingFailureKind.MaxNameLengthExceeded,
-            Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameStr)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameBytes)).FailureKind.ShouldBe(            XmlProcessingFailureKind.MaxNameLengthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(overNameStr)).FailureKind.ShouldBe(            XmlProcessingFailureKind.MaxNameLengthExceeded);
         using (var msSyncName = new MemoryStream(overNameBytes, writable: false))
         {
-            Assert.Equal(
-                XmlProcessingFailureKind.MaxNameLengthExceeded,
-                Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(msSyncName)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<P30FuzzH03Root>(msSyncName)).FailureKind.ShouldBe(                XmlProcessingFailureKind.MaxNameLengthExceeded);
         }
         await using (var msName = new MemoryStream(overNameBytes, writable: false))
         {
-            XmlProcessingException asyncNameEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            XmlProcessingException asyncNameEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await StxSerializer.DeserializeAsync<P30FuzzH03Root>(msName));
-            Assert.Equal(XmlProcessingFailureKind.MaxNameLengthExceeded, asyncNameEx.FailureKind);
+            asyncNameEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNameLengthExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1253_DripIncompleteTokens_LinearTimeExponentialBackoff_And_LiveOpenPipeImmediateYield()
     {
         // Build a 1.5 MiB comment body filled with adversarial single-byte XML delimiters ('>', '\'', '"', '<', '/', ' ')
@@ -250,18 +240,18 @@ public sealed class P30CoreDosFuzzRegressions
             chunkSize: 128,
             reader => StxSerializer.DeserializeAsync<P30FuzzH03Root>(reader).AsTask());
         swValidPipe.Stop();
-        Assert.NotNull(pipeRes);
-        Assert.Equal("ok", pipeRes!.Child);
-        Assert.True(swValidPipe.ElapsedMilliseconds < 2_000, $"Dripped valid PipeReader took {swValidPipe.ElapsedMilliseconds} ms");
+        pipeRes.ShouldNotBeNull();
+        pipeRes!.Child.ShouldBe("ok");
+        (swValidPipe.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped valid PipeReader took {swValidPipe.ElapsedMilliseconds} ms");
 
         var swUnclosedPipe = Stopwatch.StartNew();
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             RunDrippedPipeAsync(
                 unclosedCommentDoc,
                 chunkSize: 128,
                 reader => StxSerializer.DeserializeAsync<P30FuzzH03Root>(reader).AsTask()));
         swUnclosedPipe.Stop();
-        Assert.True(swUnclosedPipe.ElapsedMilliseconds < 2_000, $"Dripped unclosed PipeReader took {swUnclosedPipe.ElapsedMilliseconds} ms");
+        (swUnclosedPipe.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped unclosed PipeReader took {swUnclosedPipe.ElapsedMilliseconds} ms");
 
         // 2. UTF-16LE Stream drip through DeserializeDecodedAsync also runs in linear time
         byte[] utf16Valid = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes($"<H03Root a=\"1\"><!--{commentBody[..524_288]}--><Child>utf16-ok</Child></H03Root>")];
@@ -270,9 +260,9 @@ public sealed class P30CoreDosFuzzRegressions
             var sw16 = Stopwatch.StartNew();
             P30FuzzH03Root? res16 = await StxSerializer.DeserializeAsync<P30FuzzH03Root>(drip16);
             sw16.Stop();
-            Assert.NotNull(res16);
-            Assert.Equal("utf16-ok", res16!.Child);
-            Assert.True(sw16.ElapsedMilliseconds < 2_000, $"Dripped UTF-16LE Stream took {sw16.ElapsedMilliseconds} ms");
+            res16.ShouldNotBeNull();
+            res16!.Child.ShouldBe("utf16-ok");
+            (sw16.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped UTF-16LE Stream took {sw16.ElapsedMilliseconds} ms");
         }
 
         // 3. FramedDocuments (0x1E) incremental separator scan + Live open-pipe WrappedDocument immediate yield without EOF
@@ -295,10 +285,10 @@ public sealed class P30CoreDosFuzzRegressions
                 return list;
             });
         swFramed.Stop();
-        Assert.Equal(2, framedItems.Count);
-        Assert.Equal("one", framedItems[0]!.Child);
-        Assert.Equal("two", framedItems[1]!.Child);
-        Assert.True(swFramed.ElapsedMilliseconds < 2_000, $"Dripped FramedDocuments took {swFramed.ElapsedMilliseconds} ms");
+        framedItems.Count.ShouldBe(2);
+        framedItems[0]!.Child.ShouldBe("one");
+        framedItems[1]!.Child.ShouldBe("two");
+        (swFramed.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped FramedDocuments took {swFramed.ElapsedMilliseconds} ms");
 
         // Live open duplex pipe: Item 1 (5,200 bytes > 4,096 backoff threshold, < 8,192 next doubling threshold) MUST yield immediately BEFORE pipe completion!
         var livePipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
@@ -315,8 +305,8 @@ public sealed class P30CoreDosFuzzRegressions
         await livePipe.Writer.WriteAsync(firstItemFinish);
         await livePipe.Writer.FlushAsync();
 
-        Assert.True(await firstMove.AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
-        Assert.Equal("live-ok", liveEnum.Current!.Child);
+        (await firstMove.AsTask().WaitAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue();
+        liveEnum.Current!.Child.ShouldBe("live-ok");
 
         // Item 2: exact chunk-boundary split right between "--" and ">" of "-->" below _retryAt (2-byte lookback regression)!
         ValueTask<bool> secondMove = liveEnum.MoveNextAsync();
@@ -324,8 +314,8 @@ public sealed class P30CoreDosFuzzRegressions
         await livePipe.Writer.FlushAsync();
         await livePipe.Writer.WriteAsync("><Child>split-dash-ok</Child></Item>"u8.ToArray());
         await livePipe.Writer.FlushAsync();
-        Assert.True(await secondMove.AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
-        Assert.Equal("split-dash-ok", liveEnum.Current!.Child);
+        (await secondMove.AsTask().WaitAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue();
+        liveEnum.Current!.Child.ShouldBe("split-dash-ok");
 
         // Item 3: multi-segment split of "]]>" ("]" + "]" + ">") and "?>" ("?" + ">") below _retryAt on live open pipe!
         ValueTask<bool> thirdMove = liveEnum.MoveNextAsync();
@@ -337,12 +327,12 @@ public sealed class P30CoreDosFuzzRegressions
         await livePipe.Writer.FlushAsync();
         await livePipe.Writer.WriteAsync(">-cdata-ok</Child></Item>"u8.ToArray());
         await livePipe.Writer.FlushAsync();
-        Assert.True(await thirdMove.AsTask().WaitAsync(TimeSpan.FromSeconds(2)));
-        Assert.EndsWith("-cdata-ok", liveEnum.Current!.Child, StringComparison.Ordinal);
+        (await thirdMove.AsTask().WaitAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue();
+        liveEnum.Current!.Child.ShouldEndWith("-cdata-ok",Case.Sensitive);
 
         await livePipe.Writer.WriteAsync("</List>"u8.ToArray());
         await livePipe.Writer.CompleteAsync();
-        Assert.False(await liveEnum.MoveNextAsync());
+        (await liveEnum.MoveNextAsync()).ShouldBeFalse();
 
         // 4. Utf8XmlStreamBuffer (both TryFill() and TryFill(minBytes: 32768)) + Utf8XmlReader over 128-byte DripMemoryStream runs in linear time
         foreach (int minFillBytes in new[] { 0, 32768 })
@@ -366,8 +356,8 @@ public sealed class P30CoreDosFuzzRegressions
                     throw new InvalidOperationException("Buffer limit unexpectedly reached.");
             }
             swBuf.Stop();
-            Assert.True(tokens >= 5);
-            Assert.True(swBuf.ElapsedMilliseconds < 2_000, $"Utf8XmlStreamBuffer TryFill({minFillBytes}) drip took {swBuf.ElapsedMilliseconds} ms");
+            (tokens >= 5).ShouldBeTrue();
+            (swBuf.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Utf8XmlStreamBuffer TryFill({minFillBytes}) drip took {swBuf.ElapsedMilliseconds} ms");
         }
 
         // 5. Dripped CDATA, PI, XML 1.1 NEL (\u0085) / LS (\u2028) InStartTag quoted attributes with stuffed '>' / '\'' / '"', and >4100-byte attribute names
@@ -381,8 +371,8 @@ public sealed class P30CoreDosFuzzRegressions
             chunkSize: 128,
             reader => StxSerializer.DeserializeAsync<P30FuzzH03Root>(reader, xml11Opts).AsTask());
         swXml11.Stop();
-        Assert.Equal("xml11-ok", xml11Res!.Child);
-        Assert.True(swXml11.ElapsedMilliseconds < 2_000, $"Dripped XML 1.1 NEL/LS attribute took {swXml11.ElapsedMilliseconds} ms");
+        xml11Res!.Child.ShouldBe("xml11-ok");
+        (swXml11.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped XML 1.1 NEL/LS attribute took {swXml11.ElapsedMilliseconds} ms");
 
         string longAttrName = new('n', 4600);
         string attrSingleQuoteBody = commentBody[..524_288].Replace("<", "=", StringComparison.Ordinal).Replace("'", "&apos;", StringComparison.Ordinal);
@@ -407,21 +397,21 @@ public sealed class P30CoreDosFuzzRegressions
                 longNameBuf.TryFill(32768);
             }
             swLongName.Stop();
-            Assert.True(lnTokens >= 4);
-            Assert.True(swLongName.ElapsedMilliseconds < 2_000, $"Dripped 4600-byte attr name took {swLongName.ElapsedMilliseconds} ms");
+            (lnTokens >= 4).ShouldBeTrue();
+            (swLongName.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped 4600-byte attr name took {swLongName.ElapsedMilliseconds} ms");
         }
 
         // 6. AllowLatin1AndWindows1252 dripped unclosed "<?xml " declaration runs in O(N) & caller-owned PipeReader leaves clean state on ShouldDefer quota failure
         byte[] unclosedDecl = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" " + new string(' ', 524_288));
         var legacyOpts = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
         var swDecl = Stopwatch.StartNew();
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             RunDrippedPipeAsync(
                 unclosedDecl,
                 chunkSize: 128,
                 reader => StxSerializer.DeserializeAsync<P30FuzzH03Root>(reader, legacyOpts).AsTask()));
         swDecl.Stop();
-        Assert.True(swDecl.ElapsedMilliseconds < 2_000, $"Dripped unclosed XML declaration took {swDecl.ElapsedMilliseconds} ms");
+        (swDecl.ElapsedMilliseconds < 2_000).ShouldBeTrue($"Dripped unclosed XML declaration took {swDecl.ElapsedMilliseconds} ms");
 
         var quotaPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
         var smallQuotaOpts = new XmlSerializerOptions { MaxCharactersInDocument = 2_000 }; // 3 * 2000 = 6000 < _retryAt (9012)
@@ -430,7 +420,7 @@ public sealed class P30CoreDosFuzzRegressions
         await quotaPipe.Writer.FlushAsync();
         await quotaPipe.Writer.WriteAsync(Encoding.UTF8.GetBytes(new string('z', 2000)));
         await quotaPipe.Writer.FlushAsync();
-        await Assert.ThrowsAsync<XmlProcessingException>(() => quotaTask);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => quotaTask);
         // Caller-owned PipeReader must NOT throw InvalidOperationException ("Reading is already in progress") after quota exception!
         ReadResult postThrowRead = await quotaPipe.Reader.ReadAsync();
         quotaPipe.Reader.AdvanceTo(postThrowRead.Buffer.End);

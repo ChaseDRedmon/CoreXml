@@ -1,6 +1,7 @@
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -30,9 +31,8 @@ public sealed partial class ConvertedPartContext : XmlSerializerContext;
 
 public sealed class RebuiltConverterTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Namespace_rebuild_keeps_the_converter_on_only_the_configured_member(bool generated)
     {
         XNamespace ns = "urn:example:part";
@@ -42,13 +42,13 @@ public sealed class RebuiltConverterTests
             ? XmlSerializer.Serialize(input, rootOverride, ConvertedPartContext.Default)
             : XmlSerializer.Serialize(input, rootOverride);
         XElement root = XElement.Parse(xml);
-        Assert.Equal(ns + "entry", root.Name);
-        Assert.Equal("marker-A & B", root.Element(ns + "message")?.Value);
-        Assert.Equal(input.Other, root.Element(ns + "other")?.Value);
+        root.Name.ShouldBe(ns + "entry");
+        (root.Element(ns + "message")?.Value).ShouldBe("marker-A & B");
+        (root.Element(ns + "other")?.Value).ShouldBe(input.Other);
         var result = generated
             ? XmlSerializer.Deserialize<ConvertedPart>(xml, rootOverride, ConvertedPartContext.Default)
             : XmlSerializer.Deserialize<ConvertedPart>(xml, rootOverride);
-        Assert.Equal(input.Message, result.Message);
-        Assert.Equal(input.Other, result.Other);
+        result.Message.ShouldBe(input.Message);
+        result.Other.ShouldBe(input.Other);
     }
 }

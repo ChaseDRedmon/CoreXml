@@ -2,7 +2,8 @@ using System.Text;
 using System.Buffers;
 using System.Xml;
 using CoreWCF.Channels;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -17,12 +18,10 @@ public sealed class BinaryPartTests
         public override void Unpin() { }
         protected override void Dispose(bool disposing) { }
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public void BinaryPartsPreserveContentAndCanonicalForm(bool binary, bool header)
     {
         byte[] data = new byte[65_540];
@@ -61,24 +60,23 @@ public sealed class BinaryPartTests
             using var reader = binary
                 ? XmlDictionaryReader.CreateBinaryReader(wire.ToArray(), XmlDictionaryReaderQuotas.Max)
                 : XmlDictionaryReader.CreateTextReader(wire.ToArray(), XmlDictionaryReaderQuotas.Max);
-            Assert.True(reader.IsStartElement("Blob", Ns));
+            reader.IsStartElement("Blob", Ns).ShouldBeTrue();
             object decoded = CoreXmlWcfSerializer.DeserializePart(reader, type, "Blob", Ns);
             if (expected is null)
             {
-                Assert.Null(decoded);
-                Assert.Contains("nil=\"true\"", Encoding.UTF8.GetString(canonical.ToArray()));
+                decoded.ShouldBeNull();
+                Encoding.UTF8.GetString(canonical.ToArray()).ShouldContain("nil=\"true\"",Case.Sensitive);
                 return;
             }
 
-            Assert.Equal(expected, decoded switch
+            (decoded switch
             {
                 byte[] bytes => bytes,
                 Memory<byte> memory => memory.ToArray(),
                 ReadOnlyMemory<byte> memory => memory.ToArray(),
                 _ => throw new InvalidOperationException()
-            });
-            Assert.Equal($"<Blob xmlns=\"{Ns}\">{Convert.ToBase64String(expected)}</Blob>",
-                Encoding.UTF8.GetString(canonical.ToArray()));
+            }).ShouldBe(expected);
+            Encoding.UTF8.GetString(canonical.ToArray()).ShouldBe($"<Blob xmlns=\"{Ns}\">{Convert.ToBase64String(expected)}</Blob>");
         }
     }
 }

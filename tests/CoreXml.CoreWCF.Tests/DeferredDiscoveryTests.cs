@@ -2,8 +2,10 @@ using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml.Linq;
 using CoreWCF.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
 using static CoreXml.CoreWCF.Tests.XcpdWire;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -12,35 +14,33 @@ public sealed class DeferredDiscoveryTests
     private const string QueryAction = "urn:hl7-org:v3:PRPA_IN201305UV02:Deferred:CrossGatewayPatientDiscovery";
     private const string ResultAction = "urn:hl7-org:v3:PRPA_IN201306UV02:Deferred:CrossGatewayPatientDiscovery";
     private const string AckAction = "urn:hl7-org:v3:MCCI_IN000002UV01";
-
-    [Theory]
-    [InlineData("stock")]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("stock")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public Task Reverse_delivery_requires_both_identifiers_and_releases_pending_state(string mode) =>
         WithGateways(mode, supported: true, async pair =>
         {
             var a = await pair.Send(1, "01-query-a");
             var b = await pair.Send(2, "02-query-b");
-            Assert.NotEqual(a.MessageId, b.MessageId, StringComparer.Ordinal);
-            Assert.NotEqual(a.QueryExtension, b.QueryExtension, StringComparer.Ordinal);
-            Assert.Equal(2, pair.Responder.Queued);
-            Assert.Equal(2, pair.Initiator.Outstanding);
-            Assert.False(a.Completion.Task.IsCompleted);
-            Assert.False(b.Completion.Task.IsCompleted);
+            Assert.That(b.MessageId, Is.Not.EqualTo(a.MessageId));
+            Assert.That(b.QueryExtension, Is.Not.EqualTo(a.QueryExtension));
+            pair.Responder.Queued.ShouldBe(2);
+            pair.Initiator.Outstanding.ShouldBe(2);
+            a.Completion.Task.IsCompleted.ShouldBeFalse();
+            b.Completion.Task.IsCompleted.ShouldBeFalse();
 
             var (toB, responseB) = pair.Responder.Release(b.MessageId);
-            Assert.Equal(pair.Initiator.Destination, toB);
+            toB.ShouldBe(pair.Initiator.Destination);
             await pair.Deliver(toB, responseB, a.MessageId, "03-wrong-parent", "AE");
             await pair.Deliver(toB, responseB, NewId(), "04-unknown-parent", "AE");
-            Assert.False(a.Completion.Task.IsCompleted);
-            Assert.False(b.Completion.Task.IsCompleted);
-            Assert.Equal(2, pair.Initiator.Outstanding);
+            a.Completion.Task.IsCompleted.ShouldBeFalse();
+            b.Completion.Task.IsCompleted.ShouldBeFalse();
+            pair.Initiator.Outstanding.ShouldBe(2);
             await pair.Deliver(toB, responseB, b.MessageId, "05-result-b", "AA");
             Match(await pair.Initiator.WaitAsync(b, TimeSpan.FromSeconds(5)), "0002");
-            Assert.False(a.Completion.Task.IsCompleted);
-            Assert.Equal(1, pair.Initiator.Outstanding);
-            Assert.Equal(1, pair.Responder.Queued);
+            a.Completion.Task.IsCompleted.ShouldBeFalse();
+            pair.Initiator.Outstanding.ShouldBe(1);
+            pair.Responder.Queued.ShouldBe(1);
 
             await pair.Deliver(toB, responseB, b.MessageId, "06-duplicate-b", "AE");
             var (toA, responseA) = pair.Responder.Release(a.MessageId);
@@ -58,42 +58,40 @@ public sealed class DeferredDiscoveryTests
             responseA.Acknowledgement.TargetMessage.Id = responseB.Acknowledgement.TargetMessage.Id;
             await pair.Deliver(toA, responseA, a.MessageId, "10-wrong-target", "AE");
             responseA.Acknowledgement.TargetMessage.Id = target;
-            Assert.False(a.Completion.Task.IsCompleted);
-            Assert.Equal(1, pair.Initiator.Outstanding);
+            a.Completion.Task.IsCompleted.ShouldBeFalse();
+            pair.Initiator.Outstanding.ShouldBe(1);
 
             await pair.Deliver(toA, responseA, a.MessageId, "11-result-a", "AA");
             Match(await pair.Initiator.WaitAsync(a, TimeSpan.FromSeconds(5)), "0001");
 
             var expired = await pair.Send(1, "12-expire");
-            await Assert.ThrowsAsync<TimeoutException>(() => pair.Initiator.WaitAsync(expired, TimeSpan.Zero));
-            Assert.True(expired.Completion.Task.IsCanceled);
-            Assert.Equal(0, pair.Initiator.Outstanding);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<TimeoutException>(() => pair.Initiator.WaitAsync(expired, TimeSpan.Zero));
+            expired.Completion.Task.IsCanceled.ShouldBeTrue();
+            pair.Initiator.Outstanding.ShouldBe(0);
             var (toLate, late) = pair.Responder.Release(expired.MessageId);
             await pair.Deliver(toLate, late, expired.MessageId, "13-late", "AE");
-            Assert.True(expired.Completion.Task.IsCanceled);
-            Assert.Equal(10, pair.Initiator.Received);
+            expired.Completion.Task.IsCanceled.ShouldBeTrue();
+            pair.Initiator.Received.ShouldBe(10);
         });
-
-    [Theory]
-    [InlineData("stock")]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("stock")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public Task Unsupported_deferred_option_returns_application_error_without_a_callback(string mode) =>
         WithGateways(mode, supported: false, async pair =>
         {
             var pending = await pair.Send(1, "14-unsupported");
-            Assert.True(pending.Completion.Task.IsCanceled);
-            Assert.Equal(0, pair.Initiator.Received);
-            Assert.Throws<InvalidOperationException>(() => pair.Responder.Release(pending.MessageId));
+            pending.Completion.Task.IsCanceled.ShouldBeTrue();
+            pair.Initiator.Received.ShouldBe(0);
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => pair.Responder.Release(pending.MessageId));
         });
 
     private static void Match(XcpdResponse result, string key)
     {
         var process = result.ControlActProcess;
-        Assert.Equal("QRY-" + key, process.QueryAck.QueryId.Extension);
-        Assert.Equal("RSP-" + key, result.Id.Extension);
-        var patient = Assert.Single(process.Subjects).RegistrationEvent.Subject1.Patient;
-        Assert.Equal("MPI-" + key, Assert.Single(patient.Ids).Extension);
+        process.QueryAck.QueryId.Extension.ShouldBe("QRY-" + key);
+        result.Id.Extension.ShouldBe("RSP-" + key);
+        var patient = process.Subjects.ShouldHaveSingleItem().RegistrationEvent.Subject1.Patient;
+        patient.Ids.ShouldHaveSingleItem().Extension.ShouldBe("MPI-" + key);
     }
 
     private static string NewId() => $"urn:uuid:{Guid.NewGuid():D}";
@@ -106,19 +104,18 @@ public sealed class DeferredDiscoveryTests
             var query = XcpdDeferred.Query(seed, Initiator.Destination);
             var pending = Initiator.Track(NewId(), query);
             XElement body = Write(query, Mode);
-            Assert.Equal(Hl7 + "PRPA_IN201305UV02", body.Name);
-            Assert.Equal("D", (string)body.Descendants(Hl7 + "responsePriorityCode").Single().Attribute("code"));
-            Assert.Equal(Initiator.Destination.AbsoluteUri,
-                (string)body.Element(Hl7 + "respondTo").Element(Hl7 + "telecom").Attribute("value"));
+            body.Name.ShouldBe(Hl7 + "PRPA_IN201305UV02");
+            ((string)body.Descendants(Hl7 + "responsePriorityCode").Single().Attribute("code")).ShouldBe("D");
+            ((string)body.Element(Hl7 + "respondTo").Element(Hl7 + "telecom").Attribute("value")).ShouldBe(Initiator.Destination.AbsoluteUri);
             var ack = await PostAsync(Queries, "discover", QueryAction, AckAction,
                 $"deferred-{Mode}-{step}", body, pending.MessageId);
             CheckAck(ack, query.Id, Supported ? "CA" : "AE");
             if (!Supported)
             {
-                var detail = Assert.Single(ack.Descendants(Hl7 + "acknowledgementDetail"));
-                Assert.Equal("E", (string)detail.Attribute("typeCode"));
-                Assert.Equal("NS250", (string)detail.Element(Hl7 + "code").Attribute("code"));
-                Assert.Equal("Unsupported processing mode", detail.Element(Hl7 + "text").Value);
+                var detail = ack.Descendants(Hl7 + "acknowledgementDetail").ShouldHaveSingleItem();
+                ((string)detail.Attribute("typeCode")).ShouldBe("E");
+                ((string)detail.Element(Hl7 + "code").Attribute("code")).ShouldBe("NS250");
+                detail.Element(Hl7 + "text").Value.ShouldBe("Unsupported processing mode");
                 Initiator.Cancel(pending);
             }
             return pending;
@@ -126,9 +123,9 @@ public sealed class DeferredDiscoveryTests
 
         internal async Task Deliver(Uri to, XcpdResponse result, string relatesTo, string step, string expected)
         {
-            Assert.Equal(Initiator.Destination, to);
+            to.ShouldBe(Initiator.Destination);
             var body = Write(result, Mode);
-            Assert.Equal(Hl7 + "PRPA_IN201306UV02", body.Name);
+            body.Name.ShouldBe(Hl7 + "PRPA_IN201306UV02");
             var ack = await PostAsync(Results, to.AbsoluteUri, ResultAction, AckAction,
                 $"deferred-{Mode}-{step}", body, NewId(), relatesTo);
             CheckAck(ack, result.Id, expected);
@@ -136,14 +133,14 @@ public sealed class DeferredDiscoveryTests
 
         private void CheckAck(XElement body, XcpdIdentifier target, string expected)
         {
-            Assert.Equal(Hl7 + "MCCI_IN000002UV01", body.Name);
-            Assert.Equal("MCCI_IN000002UV01", (string)body.Element(Hl7 + "interactionId").Attribute("extension"));
-            var ack = Assert.Single(body.Elements(Hl7 + "acknowledgement"));
-            Assert.Equal(expected, (string)ack.Element(Hl7 + "typeCode").Attribute("code"));
+            body.Name.ShouldBe(Hl7 + "MCCI_IN000002UV01");
+            ((string)body.Element(Hl7 + "interactionId").Attribute("extension")).ShouldBe("MCCI_IN000002UV01");
+            var ack = body.Elements(Hl7 + "acknowledgement").ShouldHaveSingleItem();
+            ((string)ack.Element(Hl7 + "typeCode").Attribute("code")).ShouldBe(expected);
             var id = ack.Element(Hl7 + "targetMessage").Element(Hl7 + "id");
-            Assert.Equal(target.Root, (string)id.Attribute("root"));
-            Assert.Equal(target.Extension, (string)id.Attribute("extension"));
-            Assert.Equal(expected, Read<XcpdAccept>(body, Mode).Acknowledgement.TypeCode.Code);
+            ((string)id.Attribute("root")).ShouldBe(target.Root);
+            ((string)id.Attribute("extension")).ShouldBe(target.Extension);
+            Read<XcpdAccept>(body, Mode).Acknowledgement.TypeCode.Code.ShouldBe(expected);
         }
     }
 
@@ -176,9 +173,9 @@ public sealed class DeferredDiscoveryTests
             }
         }, services => services.AddSingleton(responder));
         using var queries = XcpdWire.Client(gateway);
-        Assert.NotEqual(queries.BaseAddress, results.BaseAddress);
+        results.BaseAddress.ShouldNotBe(queries.BaseAddress);
         await run(new(mode, supported, owner, responder, queries, results));
-        Assert.Equal(0, owner.Outstanding);
-        Assert.Equal(0, responder.Queued);
+        owner.Outstanding.ShouldBe(0);
+        responder.Queued.ShouldBe(0);
     }
 }

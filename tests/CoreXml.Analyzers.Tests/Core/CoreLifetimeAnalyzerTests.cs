@@ -1,13 +1,13 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.CodeFixes.Core;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Core;
 
 public sealed class CoreLifetimeAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task STX1007_DetectsAndFixesUndisposedDomXmlDocument()
     {
         const string Source = """
@@ -44,7 +44,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreLifetimeAnalyzer, CoreLifetimeCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1008_DetectsAndFixesEscapingXmlElementView()
     {
         const string Source = """
@@ -81,7 +81,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreLifetimeAnalyzer, CoreLifetimeCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1009_DetectsAndFixesMissingUtf8XmlWriterComplete()
     {
         const string Source = """
@@ -123,7 +123,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreLifetimeAnalyzer, CoreLifetimeCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1011_DetectsMultipleAsyncEnumerableEnumeration()
     {
         const string Source = """
@@ -150,7 +150,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreLifetimeAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1007_And_STX1011_NoFalsePositivesForUsingStatementOrExclusiveBranches()
     {
         const string Source = """
@@ -188,7 +188,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreLifetimeAnalyzer>(Source, []);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1009_InsertsCompleteBeforeExplicitDispose()
     {
         const string Source = """
@@ -232,7 +232,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreLifetimeAnalyzer, CoreLifetimeCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1007_DetectsCorePrimitives_AndUsesAwaitUsingForAsyncDisposables()
     {
         const string Source = """
@@ -313,7 +313,7 @@ public sealed class CoreLifetimeAnalyzerTests
             equivalenceKey: "AddAwaitUsing");
     }
 
-    [Fact]
+    [Test]
     public async Task STX1007_DetectsCompanionDisposables_AndSkipsBorrowedPropertiesAndUnrelatedNamespaces()
     {
         const string CompanionStubs = """
@@ -524,7 +524,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreLifetimeAnalyzer>(CompanionStubs, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1008_DetectsEscapingFragmentResolver_DtdInfosetDocument_AndGmlIdIndex()
     {
         const string Source = """
@@ -639,7 +639,7 @@ public sealed class CoreLifetimeAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreLifetimeAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1009_DetectsAndFixesIso20022EnvelopeWriter_AndSkipsAutoCompletingZipPartWriter()
     {
         const string Source = """

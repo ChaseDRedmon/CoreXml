@@ -20,7 +20,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -141,10 +143,8 @@ namespace CoreXml.CoreWCF.Tests
         }
 
         public void Dispose() => _host.Dispose();
-
-        [Theory]
-        [InlineData("urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b", "ProvideAndEchoReflection", 10 * 1024 * 1024 + 99)]
-        [InlineData("urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b-Gen", "ProvideAndEchoGenerated", 2 * 1024 * 1024 + 37)]
+        [TestCase("urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b","ProvideAndEchoReflection",10 * 1024 * 1024 + 99)]
+        [TestCase("urn:ihe:iti:2007:ProvideAndRegisterDocumentSet-b-Gen","ProvideAndEchoGenerated",2 * 1024 * 1024 + 37)]
         public async Task CoreWcf_Soap12_MTOM_streams_multi_megabyte_Xds_document_without_base64_bloat(
             string action,
             string operationElement,
@@ -199,11 +199,11 @@ namespace CoreXml.CoreWCF.Tests
             {
                 string errBody = await response.Content.ReadAsStringAsync();
                 int idx = errBody.IndexOf("<s:Fault>", StringComparison.Ordinal);
-                Assert.Fail($"Expected 200 OK, got {(int)response.StatusCode}: {(idx >= 0 ? errBody[idx..] : errBody)}");
+                NUnit.Framework.Assert.Fail($"Expected 200 OK, got {(int)response.StatusCode}: {(idx >= 0 ? errBody[idx..] : errBody)}");
             }
 
             string respCt = response.Content.Headers.ContentType!.ToString();
-            Assert.True(XmlMtomPackageReader.IsMtomContentType(respCt), $"Expected MTOM multipart/related response, got '{respCt}'");
+            XmlMtomPackageReader.IsMtomContentType(respCt).ShouldBeTrue($"Expected MTOM multipart/related response, got '{respCt}'");
 
             using Stream respStream = await response.Content.ReadAsStreamAsync();
             using XmlMtomPackageReader respPkg = await XmlMtomPackageReader.ReadAsync(
@@ -212,19 +212,19 @@ namespace CoreXml.CoreWCF.Tests
                 new XmlXopLimits { MaxInMemoryPartBytes = 256 * 1024, MaxPartBytes = 32 * 1024 * 1024 });
 
             string respRootXml = Encoding.UTF8.GetString(respPkg.RootXmlBytes.Span);
-            Assert.Contains("<xop:Include", respRootXml, StringComparison.Ordinal);
-            Assert.Contains(expectedHash, respRootXml, StringComparison.Ordinal);
+            respRootXml.ShouldContain("<xop:Include",Case.Sensitive);
+            respRootXml.ShouldContain(expectedHash,Case.Sensitive);
 
-            string attCid = Assert.Single(respPkg.AttachmentContentIds);
-            Assert.True(respPkg.Resolver.TryOpenAttachment(attCid, out Stream echoedStream));
+            string attCid = respPkg.AttachmentContentIds.ShouldHaveSingleItem();
+            respPkg.Resolver.TryOpenAttachment(attCid, out Stream echoedStream).ShouldBeTrue();
             using (echoedStream)
             {
                 byte[] echoedHash = await SHA256.HashDataAsync(echoedStream);
-                Assert.Equal(expectedHash, Convert.ToHexString(echoedHash));
+                Convert.ToHexString(echoedHash).ShouldBe(expectedHash);
             }
         }
 
-        [Fact]
+        [Test]
         public void MtomEncoder_WriteMessage_EnforcesMaxMessageSize_AndEmitsRfc2392CidHref()
         {
             var bindingElement = new CoreXmlMtomMessageEncodingBindingElement
@@ -243,7 +243,7 @@ namespace CoreXml.CoreWCF.Tests
                 "urn:test",
                 new RawBinaryBodyWriter(largePayload));
 
-            Assert.Throws<global::CoreWCF.QuotaExceededException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<global::CoreWCF.QuotaExceededException>(() =>
                 encoder.WriteMessage(bigMsg, maxMessageSize: 512, bufferManager, messageOffset: 0));
 
             // 2. Normal sync WriteMessage + ReadMessage round-trip uses RFC 2392 cid: href (unencoded '@').
@@ -256,12 +256,12 @@ namespace CoreXml.CoreWCF.Tests
 
             ArraySegment<byte> wire = encoder.WriteMessage(okMsg, maxMessageSize: 64 * 1024, bufferManager, messageOffset: 0);
             string wireText = Encoding.UTF8.GetString(wire.Array!, wire.Offset, wire.Count);
-            Assert.Contains("href=\"cid:", wireText, StringComparison.Ordinal);
-            Assert.Contains("@corexml\"", wireText, StringComparison.Ordinal);
-            Assert.DoesNotContain("%40corexml", wireText, StringComparison.Ordinal);
+            wireText.ShouldContain("href=\"cid:",Case.Sensitive);
+            wireText.ShouldContain("@corexml\"",Case.Sensitive);
+            wireText.ShouldNotContain("%40corexml",Case.Sensitive);
 
             using Message parsed = encoder.ReadMessage(wire, bufferManager, encoder.ContentType);
-            Assert.NotNull(parsed);
+            parsed.ShouldNotBeNull();
 
             // 3. MaxRootXmlBytes overflow (< maxMessageSize) propagates XmlProcessingException instead of mislabeling as maxMessageSize.
             var tightRootBinding = new CoreXmlMtomMessageEncodingBindingElement
@@ -275,11 +275,11 @@ namespace CoreXml.CoreWCF.Tests
                 MessageVersion.Soap12WSAddressing10,
                 "urn:test",
                 new RawBinaryBodyWriter(smallPayload));
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 tightRootEncoder.WriteMessage(rootMsg, maxMessageSize: 64 * 1024, bufferManager, messageOffset: 0));
         }
 
-        [Fact]
+        [Test]
         public async Task ReadMessageAsync_NonMtomPayloadExceedingMaxRootXmlBytes_ThrowsQuotaExceeded()
         {
             var binding = new CoreXmlMtomMessageEncodingBindingElement(MessageVersion.Soap12WSAddressing10, Encoding.UTF8)
@@ -294,15 +294,15 @@ namespace CoreXml.CoreWCF.Tests
                 "</s:Body></s:Envelope>");
 
             using var seekable = new MemoryStream(oversized, writable: false);
-            await Assert.ThrowsAsync<global::CoreWCF.QuotaExceededException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<global::CoreWCF.QuotaExceededException>(() =>
                 encoder.ReadMessageAsync(seekable, maxSizeOfHeaders: 4096, contentType: "application/soap+xml; charset=utf-8"));
 
             using var nonSeekable = new NonSeekableReadStream(oversized);
-            await Assert.ThrowsAsync<global::CoreWCF.QuotaExceededException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<global::CoreWCF.QuotaExceededException>(() =>
                 encoder.ReadMessageAsync(nonSeekable, maxSizeOfHeaders: 4096, contentType: "application/soap+xml; charset=utf-8"));
         }
 
-        [Fact]
+        [Test]
         public async Task MtomEncoder_UsesFreshCsprngBoundaryPerMessage_AndProtectsAgainstBoundaryInjection()
         {
             var bindingElement = new CoreXmlMtomMessageEncodingBindingElement
@@ -324,7 +324,7 @@ namespace CoreXml.CoreWCF.Tests
             string ct2 = encoder.ContentType;
             string boundary1 = ExtractBoundary(ct1);
             string boundary2 = ExtractBoundary(ct2);
-            Assert.NotEqual(boundary1, boundary2, StringComparer.Ordinal);
+            Assert.That(boundary2, Is.Not.EqualTo(boundary1));
 
             // Attempt to inject boundary1 into payload2: must still round-trip cleanly as a single part under boundary2!
             byte[] payload2 = Encoding.UTF8.GetBytes($"x\r\n--{boundary1}\r\nContent-ID: <evil@x>\r\n\r\nFORGED\r\n--{boundary1}--\r\n--{boundary2}--\r\n");
@@ -335,19 +335,19 @@ namespace CoreXml.CoreWCF.Tests
             ms1.Position = 0;
             using (XmlMtomPackageReader r1 = XmlMtomPackageReader.Read(ms1, ct1))
             {
-                Assert.Single(r1.AttachmentContentIds);
+                r1.AttachmentContentIds.ShouldHaveSingleItem();
             }
 
             ms2.Position = 0;
             using (XmlMtomPackageReader r2 = XmlMtomPackageReader.Read(ms2, ct2))
             {
-                string cid = Assert.Single(r2.AttachmentContentIds);
-                Assert.True(r2.Resolver.TryOpenAttachment(cid, out Stream s));
+                string cid = r2.AttachmentContentIds.ShouldHaveSingleItem();
+                r2.Resolver.TryOpenAttachment(cid, out Stream s).ShouldBeTrue();
                 using (s)
                 using (var decoded = new MemoryStream())
                 {
                     await s.CopyToAsync(decoded);
-                    Assert.Equal(payload2, decoded.ToArray());
+                    decoded.ToArray().ShouldBe(payload2);
                 }
             }
 
@@ -358,14 +358,14 @@ namespace CoreXml.CoreWCF.Tests
             string syncCt1 = encoder.ContentType;
             ArraySegment<byte> wire2 = encoder.WriteMessage(syncMsg2, 64 * 1024, bufferManager, 0);
             string syncCt2 = encoder.ContentType;
-            Assert.NotEqual(ExtractBoundary(syncCt1), ExtractBoundary(syncCt2), StringComparer.Ordinal);
+            Assert.That(ExtractBoundary(syncCt2), Is.Not.EqualTo(ExtractBoundary(syncCt1)));
             using Message parsed1 = encoder.ReadMessage(wire1, bufferManager, syncCt1);
             using Message parsed2 = encoder.ReadMessage(wire2, bufferManager, syncCt2);
-            Assert.NotNull(parsed1);
-            Assert.NotNull(parsed2);
+            parsed1.ShouldNotBeNull();
+            parsed2.ShouldNotBeNull();
         }
 
-        [Fact]
+        [Test]
         public async Task CoreWcf_Soap12_MTOM_HttpResponsesUseFreshBoundariesAcrossRequests()
         {
             byte[] payload = new byte[1024];
@@ -401,27 +401,27 @@ namespace CoreXml.CoreWCF.Tests
                 using var content = new ByteArrayContent(reqWire.ToArray());
                 content.Headers.TryAddWithoutValidation("Content-Type", reqCt);
                 using HttpResponseMessage resp = await client.PostAsync("/xds/mtom12", content);
-                Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+                resp.StatusCode.ShouldBe(HttpStatusCode.OK);
                 string respCt = resp.Content.Headers.ContentType!.ToString();
                 using Stream respStream = await resp.Content.ReadAsStreamAsync();
                 using XmlMtomPackageReader respPkg = await XmlMtomPackageReader.ReadAsync(respStream, respCt);
-                Assert.Contains(expectedHash, Encoding.UTF8.GetString(respPkg.RootXmlBytes.Span), StringComparison.Ordinal);
+                Encoding.UTF8.GetString(respPkg.RootXmlBytes.Span).ShouldContain(expectedHash,Case.Sensitive);
                 return ExtractBoundary(respCt);
             }
 
             string b1 = await SendAndReadBoundaryAsync();
             string b2 = await SendAndReadBoundaryAsync();
-            Assert.NotEqual(b1, b2, StringComparer.Ordinal);
+            Assert.That(b2, Is.Not.EqualTo(b1));
         }
 
         private static string ExtractBoundary(string contentType)
         {
             const string key = "boundary=\"";
             int start = contentType.IndexOf(key, StringComparison.OrdinalIgnoreCase);
-            Assert.True(start >= 0, $"Missing boundary in '{contentType}'");
+            (start >= 0).ShouldBeTrue($"Missing boundary in '{contentType}'");
             start += key.Length;
             int end = contentType.IndexOf('"', start);
-            Assert.True(end > start, $"Unterminated boundary in '{contentType}'");
+            (end > start).ShouldBeTrue($"Unterminated boundary in '{contentType}'");
             return contentType[start..end];
         }
 

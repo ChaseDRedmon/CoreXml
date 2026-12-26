@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.AspNetCore;
 using CoreXml.CodeFixes.AspNetCore;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.AspNetCore;
 
@@ -9,7 +9,7 @@ public sealed class AspNetCoreXmlAnalyzerTests
 {
     private static readonly MetadataReference[] s_aspNetRefs = [AnalyzerTestHarness.AspNetCoreXmlReference];
 
-    [Fact]
+    [Test]
     public async Task STX4020_WrappedSystemTextXmlOptions_UnwrapsToDirectContext()
     {
         const string source = """
@@ -67,7 +67,7 @@ public sealed class AspNetCoreXmlAnalyzerTests
             additionalReferences: s_aspNetRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4021_DuplicateBclAndStxFormatters_RemovesLegacyCall()
     {
         const string source = """
@@ -103,7 +103,7 @@ public sealed class AspNetCoreXmlAnalyzerTests
             additionalReferences: s_aspNetRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4022_And_STX4023_MutatedAndIncompatibleOptions_ReportWarnings()
     {
         const string source = """
@@ -131,7 +131,7 @@ public sealed class AspNetCoreXmlAnalyzerTests
             additionalReferences: s_aspNetRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4024_And_STX4025_AllowSynchronousIO_And_InvalidProblemDetailsKeys_Report()
     {
         const string source = """
@@ -163,7 +163,7 @@ public sealed class AspNetCoreXmlAnalyzerTests
             additionalReferences: s_aspNetRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4026_UnregisteredFromBodyModel_And_ReflectionRegistration_ReportAndFix()
     {
         const string source = """
@@ -236,7 +236,7 @@ public sealed class AspNetCoreXmlAnalyzerTests
             additionalReferences: s_aspNetRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4027_MigrateAddXmlSerializerFormatters_RewritesToAddSystemTextXmlFormatters()
     {
         const string source = """

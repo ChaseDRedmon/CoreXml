@@ -4,7 +4,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -40,40 +42,36 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
-
-    [Theory]
-    [InlineData("14:00:00Z")]
-    [InlineData("23:59:59")]
-    [InlineData("---25Z")]
-    [InlineData("2026-12-25Z")]
-    [InlineData("2026-12-25")]
-    [InlineData("12/25/2026 1:00 PM")]
-    [InlineData("2026-04-15T12:00:00z")]
-    [InlineData("2026-04-15T12:00:00")]
-    [InlineData("2026-04-15T24:01:00Z")]
-    [InlineData("2026-04-15T12:60:00Z")]
-    [InlineData("2026-04-15T12:34:60Z")]
-    [InlineData("2025-02-29T12:00:00Z")]
-    [InlineData("2026-04-15T12:00:00+14:01")]
-    [InlineData("2026-04-15T12:00:00+00:60")]
-    [InlineData("9999-12-31T24:00:00Z")]
-    [InlineData("0001-01-01T00:00:00+01:00")]
-    [InlineData("9999-12-31T23:59:59-01:00")]
+    [TestCase("14:00:00Z")]
+    [TestCase("23:59:59")]
+    [TestCase("---25Z")]
+    [TestCase("2026-12-25Z")]
+    [TestCase("2026-12-25")]
+    [TestCase("12/25/2026 1:00 PM")]
+    [TestCase("2026-04-15T12:00:00z")]
+    [TestCase("2026-04-15T12:00:00")]
+    [TestCase("2026-04-15T24:01:00Z")]
+    [TestCase("2026-04-15T12:60:00Z")]
+    [TestCase("2026-04-15T12:34:60Z")]
+    [TestCase("2025-02-29T12:00:00Z")]
+    [TestCase("2026-04-15T12:00:00+14:01")]
+    [TestCase("2026-04-15T12:00:00+00:60")]
+    [TestCase("9999-12-31T24:00:00Z")]
+    [TestCase("0001-01-01T00:00:00+01:00")]
+    [TestCase("9999-12-31T23:59:59-01:00")]
     public void WsSecurity_TryParseStrictUtcTimestamp_RejectsEvergreenAndInvalid(string bad)
     {
-        Assert.False(WsSecurityXmlHelpers.TryParseStrictUtcTimestamp(Encoding.UTF8.GetBytes(bad), out _));
-        Assert.False(WsSecurityXmlHelpers.TryParseStrictUtcTimestamp(bad.AsSpan(), out _));
+        WsSecurityXmlHelpers.TryParseStrictUtcTimestamp(Encoding.UTF8.GetBytes(bad), out _).ShouldBeFalse();
+        WsSecurityXmlHelpers.TryParseStrictUtcTimestamp(bad.AsSpan(), out _).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("14:00:00Z")]
-    [InlineData("23:59:59")]
-    [InlineData("2026-12-25")]
-    [InlineData("12/25/2026 1:00 PM")]
-    [InlineData("2026-04-15T12:00:00")]
-    [InlineData("2026-04-15T12:00:00z")]
-    [InlineData("2026-04-15T12:00:00+14:01")]
-    [InlineData("2025-02-29T12:00:00Z")]
+    [TestCase("14:00:00Z")]
+    [TestCase("23:59:59")]
+    [TestCase("2026-12-25")]
+    [TestCase("12/25/2026 1:00 PM")]
+    [TestCase("2026-04-15T12:00:00")]
+    [TestCase("2026-04-15T12:00:00z")]
+    [TestCase("2026-04-15T12:00:00+14:01")]
+    [TestCase("2025-02-29T12:00:00Z")]
     public void WsTrust_Lifetime_RejectsEvergreenAndMalformedTimestamps(string bad)
     {
         string xml = $"""
@@ -83,12 +81,12 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
             </wst:RequestSecurityToken>
             """;
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             WsTrustSerializer.DeserializeRst(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal("CXML_WST_INVALID_LIFETIME", ex.FailureCode);
+        ex.FailureCode.ShouldBe("CXML_WST_INVALID_LIFETIME");
     }
 
-    [Fact]
+    [Test]
     public void WsTrust_Lifetime_AcceptsStrictUtcWithXmlWhitespace()
     {
         string xml = """
@@ -99,16 +97,14 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
             """;
 
         WsTrustRequestSecurityToken rst = WsTrustSerializer.DeserializeRst(Encoding.UTF8.GetBytes(xml));
-        Assert.NotNull(rst.Lifetime);
-        Assert.Equal(FixedNow, rst.Lifetime.CreatedUtc);
-        Assert.Equal(FixedNow.AddHours(1), rst.Lifetime.ExpiresUtc);
+        rst.Lifetime.ShouldNotBeNull();
+        rst.Lifetime.CreatedUtc.ShouldBe(FixedNow);
+        rst.Lifetime.ExpiresUtc.ShouldBe(FixedNow.AddHours(1));
     }
-
-    [Theory]
-    [InlineData("2026-04-15T12:00:00+00:00")]
-    [InlineData("2026-04-15T12:00:00+02:00")]
-    [InlineData("2026-04-15T12:00:00z")]
-    [InlineData("2026-04-15T12:00:00")]
+    [TestCase("2026-04-15T12:00:00+00:00")]
+    [TestCase("2026-04-15T12:00:00+02:00")]
+    [TestCase("2026-04-15T12:00:00z")]
+    [TestCase("2026-04-15T12:00:00")]
     public void Xua_RejectsNonUtcZ_IssueInstant_And_AuthnInstant(string badInstant)
     {
         XuaSamlAssertionValidator validator = CreateValidator();
@@ -122,8 +118,8 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
               <saml:Conditions NotBefore="{nb}" NotOnOrAfter="{exp}"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>
             </saml:Assertion>
             """;
-        XmlSecurityException iiEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapSigned(badIssue)));
-        Assert.Equal("CXML_XUA_INVALID_TIMESTAMP", iiEx.FailureCode);
+        XmlSecurityException iiEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapSigned(badIssue)));
+        iiEx.FailureCode.ShouldBe("CXML_XUA_INVALID_TIMESTAMP");
 
         string badAuthn = $"""
             <saml:Assertion xmlns:saml="{Saml2Ns}" Version="2.0" ID="_bad_ai" IssueInstant="{nb}">
@@ -133,11 +129,11 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
               <saml:AuthnStatement AuthnInstant="{badInstant}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
             </saml:Assertion>
             """;
-        XmlSecurityException aiEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapSigned(badAuthn)));
-        Assert.Equal("CXML_XUA_INVALID_TIMESTAMP", aiEx.FailureCode);
+        XmlSecurityException aiEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapSigned(badAuthn)));
+        aiEx.FailureCode.ShouldBe("CXML_XUA_INVALID_TIMESTAMP");
     }
 
-    [Fact]
+    [Test]
     public void Xua_RejectsEqualBounds_AndExpiredSessionNotOnOrAfter()
     {
         XuaSamlAssertionValidator validator = CreateValidator(TimeSpan.FromMinutes(1));
@@ -153,7 +149,7 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
               <saml:Conditions NotBefore="{eqTime}" NotOnOrAfter="{eqTime}"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>
             </saml:Assertion>
             """;
-        Assert.Equal("CXML_XUA_INVALID_LIFETIME", Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapSigned(eqCond))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapSigned(eqCond))).FailureCode.ShouldBe("CXML_XUA_INVALID_LIFETIME");
 
         // SubjectConfirmationData NotBefore == NotOnOrAfter
         string eqSc = $"""
@@ -163,7 +159,7 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
               <saml:Conditions NotBefore="{nb}" NotOnOrAfter="{exp}"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>
             </saml:Assertion>
             """;
-        Assert.Equal("CXML_XUA_INVALID_LIFETIME", Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapSigned(eqSc))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapSigned(eqSc))).FailureCode.ShouldBe("CXML_XUA_INVALID_LIFETIME");
 
         // Expired SessionNotOnOrAfter
         string expiredSess = $"""
@@ -174,7 +170,7 @@ public sealed class TemporalSecurityHardeningTests : IDisposable
               <saml:AuthnStatement AuthnInstant="{nb}" SessionNotOnOrAfter="{IsoUtc(FixedNow.AddMinutes(-2))}"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
             </saml:Assertion>
             """;
-        Assert.Equal("CXML_XUA_SESSION_EXPIRED", Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapSigned(expiredSess))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapSigned(expiredSess))).FailureCode.ShouldBe("CXML_XUA_SESSION_EXPIRED");
     }
 
     private XuaSamlAssertionValidator CreateValidator(TimeSpan? skew = null) =>

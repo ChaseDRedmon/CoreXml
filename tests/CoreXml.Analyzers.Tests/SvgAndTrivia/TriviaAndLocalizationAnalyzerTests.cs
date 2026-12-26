@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.SvgAndTrivia;
 using CoreXml.CodeFixes.SvgAndTrivia;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.SvgAndTrivia;
 
@@ -13,7 +13,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
         AnalyzerTestHarness.LocalizationXmlReference,
     ];
 
-    [Fact]
+    [Test]
     public async Task STX8020_InsertElementAfterInterpolated_RewritesToUtf8XmlWriter()
     {
         const string source = """
@@ -53,7 +53,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8020_InsertElementBeforeConcatValueType_RewritesToUtf8XmlWriter()
     {
         const string source = """
@@ -93,7 +93,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8020_XliffAndAndroidFixes_RewriteSafely()
     {
         const string xliff12Source = """
@@ -212,7 +212,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8020_ConstantRawXmlAndSafeCalls_ReportNothing()
     {
         const string source = """
@@ -255,7 +255,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8021_SavedOriginalOrDiscardedPatcher_ReportsWarnings()
     {
         const string source = """
@@ -350,7 +350,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8022_Utf8ParseAndLoopGetAttribute_FixBoth()
     {
         const string parseSource = """
@@ -429,7 +429,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8022_WithoutTriviaOrLocalizationReference_ReportsNothing()
     {
         const string source = """
@@ -445,7 +445,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8020_NullableString_NullCoalesce_AndWriterShadowing_ProduceSafeCodeFix()
     {
         const string source = """
@@ -521,7 +521,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8021_SequentialPatcherReassignment_ReportsDiscardedFirstPatcher()
     {
         const string source = """
@@ -545,7 +545,7 @@ public sealed class TriviaAndLocalizationAnalyzerTests
             additionalReferences: s_triviaAndLocRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8021_BranchingInitializationAndConditionalReassignment_HandledAccurately()
     {
         const string safeBranchingSource = """

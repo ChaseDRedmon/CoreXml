@@ -1,6 +1,7 @@
 using System.Text;
 using CoreXml.Fuzzing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.FuzzRegressions;
 
@@ -79,9 +80,7 @@ public sealed class FuzzArtifactRegressionTests
         yield return ["json", "schema_json_to_xml_1byte", (byte)0x06, (byte)1, (byte)2, (byte)0,
             Encoding.UTF8.GetBytes("{\"Name\":\"ok\",\"Count\":42,\"Active\":true,\"Amount\":1.25,\"Tags\":[\"a\",\"b\"]}")];
     }
-
-    [Theory]
-    [MemberData(nameof(EmbeddedRegressionArtifacts))]
+    [TestCaseSource(nameof(EmbeddedRegressionArtifacts))]
     public void EmbeddedArtifact_SatisfiesSecurityAndParsingOracles(
         string target,
         string name,
@@ -95,18 +94,16 @@ public sealed class FuzzArtifactRegressionTests
         byte[] framed = FuzzInput.Frame(flags, chunkHint, mutationSelector, secondarySelector, payload);
         FuzzTargetRunner.Run(target, framed);
     }
-
-    [Theory]
-    [InlineData("reader", "corpus_xml")]
-    [InlineData("pipe", "corpus_xml")]
-    [InlineData("c14n", "corpus_xml")]
-    [InlineData("xsw", "corpus_xml")]
-    [InlineData("soap", "corpus_soap")]
-    [InlineData("json", "corpus_json")]
-    [InlineData("serializer", "corpus_serializer")]
-    [InlineData("schema", "corpus_schema")]
-    [InlineData("container", "corpus_container")]
-    [InlineData("encoding", "corpus_encoding")]
+    [TestCase("reader","corpus_xml")]
+    [TestCase("pipe","corpus_xml")]
+    [TestCase("c14n","corpus_xml")]
+    [TestCase("xsw","corpus_xml")]
+    [TestCase("soap","corpus_soap")]
+    [TestCase("json","corpus_json")]
+    [TestCase("serializer","corpus_serializer")]
+    [TestCase("schema","corpus_schema")]
+    [TestCase("container","corpus_container")]
+    [TestCase("encoding","corpus_encoding")]
     public void CheckedInSeedCorpus_ReplaysCleanly(string target, string corpusFolder)
     {
         string corpusDir = LocateCorpusDirectory(corpusFolder);
@@ -115,7 +112,7 @@ public sealed class FuzzArtifactRegressionTests
             .OrderBy(static f => f, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.NotEmpty(files);
+        files.ShouldNotBeEmpty();
         foreach (string file in files)
         {
             byte[] data = File.ReadAllBytes(file);

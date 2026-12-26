@@ -1,6 +1,7 @@
 using System.Text;
 using CoreXml.Fuzzing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.FuzzRegressions;
 
@@ -66,9 +67,7 @@ public sealed class V020SecurityAndFuzzRegressionTests
         yield return ["container", "multipart_header_injection", (byte)0x00, (byte)1, (byte)0, (byte)0,
             Utf8("--fuzz-boundary-020\r\nX-A: 1\r\nX-A: 2\r\n" + new string('B', 5000) + "\r\n\r\nbody\r\n--fuzz-boundary-020--")];
     }
-
-    [Theory]
-    [MemberData(nameof(AdversarialPayloads))]
+    [TestCaseSource(nameof(AdversarialPayloads))]
     public void AdversarialPayload_SatisfiesSecurityAndParsingOracles(
         string target,
         string name,
@@ -82,18 +81,16 @@ public sealed class V020SecurityAndFuzzRegressionTests
         byte[] framed = FuzzInput.Frame(flags, chunkHint, mutationSelector, secondarySelector, payload);
         FuzzTargetRunner.Run(target, framed);
     }
-
-    [Theory]
-    [InlineData("reader", "corpus_xml")]
-    [InlineData("pipe", "corpus_xml")]
-    [InlineData("c14n", "corpus_xml")]
-    [InlineData("xsw", "corpus_xml")]
-    [InlineData("soap", "corpus_soap")]
-    [InlineData("json", "corpus_json")]
-    [InlineData("serializer", "corpus_serializer")]
-    [InlineData("schema", "corpus_schema")]
-    [InlineData("container", "corpus_container")]
-    [InlineData("encoding", "corpus_encoding")]
+    [TestCase("reader","corpus_xml")]
+    [TestCase("pipe","corpus_xml")]
+    [TestCase("c14n","corpus_xml")]
+    [TestCase("xsw","corpus_xml")]
+    [TestCase("soap","corpus_soap")]
+    [TestCase("json","corpus_json")]
+    [TestCase("serializer","corpus_serializer")]
+    [TestCase("schema","corpus_schema")]
+    [TestCase("container","corpus_container")]
+    [TestCase("encoding","corpus_encoding")]
     public void DeterministicMutationSweep_ZeroFindings(string target, string corpusFolder)
     {
         string corpusDir = FuzzArtifactRegressionTests.LocateCorpusDirectory(corpusFolder);
@@ -107,10 +104,8 @@ public sealed class V020SecurityAndFuzzRegressionTests
                 crashDir,
                 seed: 20260200);
 
-            Assert.True(summary.Executions > 0);
-            Assert.True(
-                summary.UniqueFindings == 0,
-                $"Mutation sweep for target '{target}' produced {summary.UniqueFindings} finding(s): {string.Join(", ", summary.CrashFiles)}");
+            (summary.Executions > 0).ShouldBeTrue();
+            (summary.UniqueFindings == 0).ShouldBeTrue(                $"Mutation sweep for target '{target}' produced {summary.UniqueFindings} finding(s): {string.Join(", ", summary.CrashFiles)}");
         }
         finally
         {

@@ -5,7 +5,8 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Xml;
 using CoreWCF.Channels;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -23,7 +24,7 @@ public sealed class BinarySessionTests
         {
             Type original = typeof(XmlDictionaryCoreXmlWriter);
             _type = _context.LoadFromAssemblyPath(original.Assembly.Location).GetType(original.FullName, throwOnError: true);
-            Assert.NotSame(original, _type);
+            _type.ShouldNotBeSameAs(original);
         }
 
         public CoreXmlWriter Create(XmlDictionaryWriter target)
@@ -47,13 +48,13 @@ public sealed class BinarySessionTests
         public override bool TryAdd(XmlDictionaryString value, out int key)
         {
             if (!base.TryAdd(value, out key)) return false;
-            Assert.True(Registered.Add(value.Value));
+            Registered.Add(value.Value).ShouldBeTrue();
             Reader.Add(key, value.Value);
             return true;
         }
     }
 
-    [Fact]
+    [Test]
     public void Raw_sessions_keep_cached_keys_and_write_later_names_literally()
     {
         using var scope = new WriterScope();
@@ -66,17 +67,17 @@ public sealed class BinarySessionTests
                 Write(scope, writer, pass, count);
 
             // The cache is shared by element names, attributes and namespaces.
-            Assert.Equal(2048, session.Registered.Count);
-            Assert.Contains("Cell0", session.Registered);
-            Assert.Contains("serial", session.Registered);
-            Assert.DoesNotContain("Cell2099", session.Registered);
+            session.Registered.Count.ShouldBe(2048);
+            Enumerable.Contains(session.Registered, "Cell0", StringComparer.Ordinal).ShouldBeTrue();
+            Enumerable.Contains(session.Registered, "serial", StringComparer.Ordinal).ShouldBeTrue();
+            Enumerable.Contains(session.Registered, "Cell2099", StringComparer.Ordinal).ShouldBeFalse();
             using var reader = XmlDictionaryReader.CreateBinaryReader(ms.ToArray(), 0, (int)ms.Length,
                 null, Quotas(), session.Reader, null);
             Verify(reader, pass, count);
         }
     }
 
-    [Fact]
+    [Test]
     public void Binding_sessions_stop_registering_strings_at_the_byte_limit()
     {
         using var scope = new WriterScope();
@@ -100,15 +101,15 @@ public sealed class BinarySessionTests
                     // table of new strings. Repeated messages reuse the same keys.
                     int added = TableSize(frame.AsSpan());
                     using var incoming = receiver.ReadMessage(frame, buffers, sender.ContentType);
-                    Assert.Equal("urn:pass", incoming.Headers.Action);
+                    incoming.Headers.Action.ShouldBe("urn:pass");
                     using var reader = incoming.GetReaderAtBodyContents();
                     Verify(reader, pass, count);
                     if (pass == 0) first = added;
-                    else Assert.Equal(0, added);
+                    else added.ShouldBe(0);
                 }
-                if (limit == 0) Assert.Equal(0, first);
-                else if (limit == 64) Assert.InRange(first, 1, limit);
-                else Assert.InRange(first, 2048, limit);
+                if (limit == 0) first.ShouldBe(0);
+                else if (limit == 64) first.ShouldBeInRange(1,limit);
+                else first.ShouldBeInRange(2048,limit);
             }
             finally
             {
@@ -154,16 +155,16 @@ public sealed class BinarySessionTests
         reader.MoveToContent();
         var bridge = new XmlDictionaryCoreXmlReader();
         bridge.Reset(reader);
-        Assert.Equal(XmlConvert.ToString(pass), bridge.GetAttribute("serial"));
+        bridge.GetAttribute("serial").ShouldBe(XmlConvert.ToString(pass));
         bridge.ReadStartElement("Batch", Namespace);
         for (int i = 0; i < count; i++)
         {
-            Assert.Equal("Cell" + XmlConvert.ToString(i), bridge.LocalName);
-            Assert.Equal(Namespace, bridge.NamespaceURI);
-            Assert.Equal(i + pass, bridge.ReadElementContentAsInt());
+            bridge.LocalName.ShouldBe("Cell" + XmlConvert.ToString(i));
+            bridge.NamespaceURI.ShouldBe(Namespace);
+            bridge.ReadElementContentAsInt().ShouldBe(i + pass);
         }
         bridge.ReadEndElement();
-        Assert.True(bridge.EOF);
+        bridge.EOF.ShouldBeTrue();
         bridge.Detach();
     }
 }

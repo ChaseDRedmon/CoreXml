@@ -20,7 +20,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -130,10 +132,8 @@ public sealed class XuaCoreWcfEndToEndTests
     private static readonly string FixtureDir = LocateXuaFixtureDirectory();
     private static readonly XNamespace SoapNs = "http://www.w3.org/2003/05/soap-envelope";
     private static readonly XNamespace WsaNs = "http://www.w3.org/2005/08/addressing";
-
-    [Theory]
-    [InlineData(XuaVerificationMode.SingleVerify)]
-    [InlineData(XuaVerificationMode.DualVerify)]
+    [TestCase(XuaVerificationMode.SingleVerify)]
+    [TestCase(XuaVerificationMode.DualVerify)]
     public async Task StockReflectionAndGenerated_PositiveAndNegativeMatrix_MatchesInBothVerifyModes(XuaVerificationMode mode)
     {
         using X509Certificate2 trustedCert = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(FixtureDir, "trusted.pem")));
@@ -174,39 +174,39 @@ public sealed class XuaCoreWcfEndToEndTests
             string respBody = await response.Content.ReadAsStringAsync();
 
             bool expectAccept = string.Equals(testCase, "intact", StringComparison.Ordinal);
-            Assert.Equal(expectAccept ? 1 : 0, deltaCalls);
+            deltaCalls.ShouldBe(expectAccept ? 1 : 0);
 
             if (expectAccept)
             {
-                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                response.StatusCode.ShouldBe(HttpStatusCode.OK);
                 XElement reply = XElement.Parse(respBody);
-                Assert.Equal("_example_intact", reply.Element(SoapNs + "Body")?.Element(XName.Get("Receipt", XuaTestNames.App))?.Value);
-                Assert.Equal(msgId, reply.Element(SoapNs + "Header")?.Element(WsaNs + "RelatesTo")?.Value);
-                Assert.False(recorder.LastBodyWasProtected);
+                (reply.Element(SoapNs + "Body")?.Element(XName.Get("Receipt", XuaTestNames.App))?.Value).ShouldBe("_example_intact");
+                (reply.Element(SoapNs + "Header")?.Element(WsaNs + "RelatesTo")?.Value).ShouldBe(msgId);
+                recorder.LastBodyWasProtected.ShouldBeFalse();
             }
             else
             {
-                Assert.NotEqual(HttpStatusCode.OK, response.StatusCode);
-                Assert.Equal("application/soap+xml", response.Content.Headers.ContentType?.MediaType);
+                response.StatusCode.ShouldNotBe(HttpStatusCode.OK);
+                (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/soap+xml");
                 XElement fault = XElement.Parse(respBody);
-                Assert.NotNull(fault.Element(SoapNs + "Body")?.Element(SoapNs + "Fault"));
+                (fault.Element(SoapNs + "Body")?.Element(SoapNs + "Fault")).ShouldNotBeNull();
                 // Privacy check: fault never leaks assertion ID, claims, or patient data
-                Assert.DoesNotContain("synthetic-47", respBody, StringComparison.Ordinal);
-                Assert.DoesNotContain("Zoë", respBody, StringComparison.Ordinal);
-                Assert.DoesNotContain("MSG-ITI55-REQ-0001", respBody, StringComparison.Ordinal);
+                respBody.ShouldNotContain("synthetic-47",Case.Sensitive);
+                respBody.ShouldNotContain("Zoë",Case.Sensitive);
+                respBody.ShouldNotContain("MSG-ITI55-REQ-0001",Case.Sensitive);
             }
         }
 
         // Verify audit records never contain raw assertion IDs, claims, or patient data
-        Assert.NotEmpty(audits);
+        audits.ShouldNotBeEmpty();
         foreach (SoapSecurityAuditEvent ev in audits)
         {
-            Assert.DoesNotContain("synthetic-47", ev.Stage + ev.FailureCode + ev.EndpointPath + ev.ReplayKeyHashSha256, StringComparison.Ordinal);
-            Assert.DoesNotContain("_example_intact", ev.Stage + ev.FailureCode + ev.EndpointPath + ev.ReplayKeyHashSha256, StringComparison.Ordinal);
+            (ev.Stage + ev.FailureCode + ev.EndpointPath + ev.ReplayKeyHashSha256).ShouldNotContain("synthetic-47",Case.Sensitive);
+            (ev.Stage + ev.FailureCode + ev.EndpointPath + ev.ReplayKeyHashSha256).ShouldNotContain("_example_intact",Case.Sensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ConcurrentReplay_StrictlyOneRequestDispatches_AndUnavailableCacheFailsClosed()
     {
         using X509Certificate2 trustedCert = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(FixtureDir, "trusted.pem")));
@@ -243,9 +243,9 @@ public sealed class XuaCoreWcfEndToEndTests
         foreach (HttpResponseMessage r in responses)
             r.Dispose();
 
-        Assert.Equal(1, okCount);
-        Assert.Equal(11, rejectedCount);
-        Assert.Equal(1, Volatile.Read(ref recorder.Calls));
+        okCount.ShouldBe(1);
+        rejectedCount.ShouldBe(11);
+        Volatile.Read(ref recorder.Calls).ShouldBe(1);
 
         // Unavailable / throwing replay cache fails closed (503, 0 calls)
         var throwingRecorder = new XuaServiceRecorder();
@@ -261,11 +261,11 @@ public sealed class XuaCoreWcfEndToEndTests
         var failEndpoint = new Uri(new Uri(failApp.Urls.Single()), "stock");
         string failEnv = BuildSoapEnvelope(failEndpoint, "urn:uuid:" + Guid.NewGuid().ToString("D"), bodyXml, assertionXml, "intact", extraNs: false);
         using HttpResponseMessage failResp = await SendSoapAsync(client, failEndpoint, failEnv);
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, failResp.StatusCode);
-        Assert.Equal(0, Volatile.Read(ref throwingRecorder.Calls));
+        failResp.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        Volatile.Read(ref throwingRecorder.Calls).ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void ExtendedNegativeMatrix_WrongIssuer_FutureToken_KeyRotation_WrongLocation_AmbiguousId_PurposeOfUse_AndBodyUnprotected()
     {
         using var rsa1 = RSA.Create(2048);
@@ -347,60 +347,60 @@ public sealed class XuaCoreWcfEndToEndTests
         XuaSamlAssertionValidator rotValidator = MakeValidator([cert1, cert2], "https://sp.invalid/xua", "_req_1");
 
         AuthenticatedXuaContext ctx1 = rotValidator.Validate(envV1);
-        Assert.Equal("_id_v1", ctx1.AssertionId);
-        Assert.Contains("TREATMENT", ctx1.Principal.FindFirstValue(XuaTestNames.PurposeOfUse), StringComparison.Ordinal);
+        ctx1.AssertionId.ShouldBe("_id_v1");
+        ctx1.Principal.FindFirstValue(XuaTestNames.PurposeOfUse)!.ShouldContain("TREATMENT",Case.Sensitive);
 
         AuthenticatedXuaContext ctx2 = rotValidator.Validate(envV2);
-        Assert.Equal("_id_v2", ctx2.AssertionId);
+        ctx2.AssertionId.ShouldBe("_id_v2");
 
         // After retiring cert1, cert1 fails with UntrustedSigner
         XuaSamlAssertionValidator retiredValidator = MakeValidator([cert2], "https://sp.invalid/xua", "_req_1");
-        Assert.Equal(XmlSecurityFailureKind.UntrustedSigner, Assert.Throws<XmlSecurityException>(() => retiredValidator.Validate(envV1)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => retiredValidator.Validate(envV1)).FailureKind.ShouldBe(XmlSecurityFailureKind.UntrustedSigner);
 
         // 2. Wrong issuer
         byte[] wrongIssuer = BuildSignedSoap(cert1, "_id_iss", "https://evil.invalid/xua", XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5));
-        Assert.Equal("CXML_XUA_INVALID_ISSUER", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(wrongIssuer)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(wrongIssuer)).FailureCode.ShouldBe("CXML_XUA_INVALID_ISSUER");
 
         // 3. Future token (NotBefore in future)
         byte[] futureToken = BuildSignedSoap(cert1, "_id_fut", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(5), now.AddMinutes(10));
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(futureToken)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(futureToken)).FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
         // 4. Wrong location (assertion in Body instead of Header/Security)
         byte[] wrongLoc = BuildSignedSoap(cert1, "_id_loc", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), placeInBody: true);
-        Assert.Equal("CXML_XUA_MISPLACED_ASSERTION", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(wrongLoc)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(wrongLoc)).FailureCode.ShouldBe("CXML_XUA_MISPLACED_ASSERTION");
 
         // 5. Ambiguous duplicate IDs (same ID in Body)
         byte[] dupId = BuildSignedSoap(cert1, "_id_dup", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), duplicateIdInBody: true);
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(dupId)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(dupId)).FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
 
         // 6. Missing mustUnderstand / unexpected role / wrong recipient / wrong InResponseTo
         byte[] noMu = BuildSignedSoap(cert1, "_id_mu", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), omitMustUnderstand: true);
-        Assert.Equal("CXML_XUA_MUST_UNDERSTAND_REQUIRED", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(noMu)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(noMu)).FailureCode.ShouldBe("CXML_XUA_MUST_UNDERSTAND_REQUIRED");
 
         byte[] badRole = BuildSignedSoap(cert1, "_id_role", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), role: "http://www.w3.org/2003/05/soap-envelope/role/next");
-        Assert.Equal("CXML_XUA_UNEXPECTED_SECURITY_ROLE", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(badRole)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(badRole)).FailureCode.ShouldBe("CXML_XUA_UNEXPECTED_SECURITY_ROLE");
 
-        Assert.Equal("CXML_XUA_INVALID_RECIPIENT", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1], expectedRecipient: "https://other.invalid/xua").Validate(envV1)).FailureCode);
-        Assert.Equal("CXML_XUA_INVALID_IN_RESPONSE_TO", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1], expectedInResponseTo: "_wrong_req").Validate(envV1)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1], expectedRecipient: "https://other.invalid/xua").Validate(envV1)).FailureCode.ShouldBe("CXML_XUA_INVALID_RECIPIENT");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1], expectedInResponseTo: "_wrong_req").Validate(envV1)).FailureCode.ShouldBe("CXML_XUA_INVALID_IN_RESPONSE_TO");
 
         // 7. Explicit proof: signed SAML assertion ALONE does NOT protect the SOAP <Body> (SoapBodyIsProtected == false)
         byte[] bodyTampered = BuildSignedSoap(cert1, "_id_body", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), bodyOverride: "<Ping xmlns=\"urn:example:p\">TAMPERED_BODY</Ping>");
         AuthenticatedXuaContext bodyCtx = MakeValidator([cert1]).Validate(bodyTampered);
-        Assert.False(bodyCtx.SoapBodyIsProtected);
+        bodyCtx.SoapBodyIsProtected.ShouldBeFalse();
 
         // 8. Replay cache bounded capacity & expiry eviction
         var tinyCache = new BoundedMemoryReplayCache(maxEntries: 1);
-        Assert.Equal(XmlReplayCheckResult.Accepted, tinyCache.CheckAndRecord("k1", now.AddSeconds(10), now));
-        Assert.Equal(XmlReplayCheckResult.Replayed, tinyCache.CheckAndRecord("k1", now.AddSeconds(10), now.AddSeconds(5)));
-        Assert.Equal(XmlReplayCheckResult.Unavailable, tinyCache.CheckAndRecord("k2", now.AddSeconds(10), now.AddSeconds(5)));
-        Assert.Equal(XmlReplayCheckResult.Accepted, tinyCache.CheckAndRecord("k2", now.AddSeconds(30), now.AddSeconds(15))); // k1 expired & evicted!
+        tinyCache.CheckAndRecord("k1", now.AddSeconds(10), now).ShouldBe(XmlReplayCheckResult.Accepted);
+        tinyCache.CheckAndRecord("k1", now.AddSeconds(10), now.AddSeconds(5)).ShouldBe(XmlReplayCheckResult.Replayed);
+        tinyCache.CheckAndRecord("k2", now.AddSeconds(10), now.AddSeconds(5)).ShouldBe(XmlReplayCheckResult.Unavailable);
+        tinyCache.CheckAndRecord("k2", now.AddSeconds(30), now.AddSeconds(15)).ShouldBe(XmlReplayCheckResult.Accepted); // k1 expired & evicted!
 
         // 9. Non-bearer SubjectConfirmation, future IssueInstant, Stage 1 MaxNamespaceBindings, and invalid AuthenticationType
         byte[] nonBearer = BuildSignedSoap(cert1, "_id_hok", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), confirmationMethod: "urn:oasis:names:tc:SAML:2.0:cm:holder-of-key");
-        Assert.Equal("CXML_XUA_NON_BEARER_CONFIRMATION", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(nonBearer)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(nonBearer)).FailureCode.ShouldBe("CXML_XUA_NON_BEARER_CONFIRMATION");
 
         byte[] futureIssue = BuildSignedSoap(cert1, "_id_fiss", XuaTestNames.Issuer, XuaTestNames.Audience, now.AddMinutes(-1), now.AddMinutes(5), issueInstantOverride: now.AddMinutes(10));
-        Assert.Equal("CXML_XUA_FUTURE_ISSUE_INSTANT", Assert.Throws<XmlSecurityException>(() => MakeValidator([cert1]).Validate(futureIssue)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => MakeValidator([cert1]).Validate(futureIssue)).FailureCode.ShouldBe("CXML_XUA_FUTURE_ISSUE_INSTANT");
 
         var tightNsValidator = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
@@ -413,9 +413,9 @@ public sealed class XuaCoreWcfEndToEndTests
         });
         byte[] manyNsEnv = Encoding.UTF8.GetBytes(
             "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"urn:a\" xmlns:b=\"urn:b\" xmlns:c=\"urn:c\"><s:Header/><s:Body/></s:Envelope>");
-        Assert.Equal("CXML_SEC_LIMIT_NAMESPACES", Assert.Throws<XmlSecurityException>(() => tightNsValidator.Validate(manyNsEnv)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => tightNsValidator.Validate(manyNsEnv)).FailureCode.ShouldBe("CXML_SEC_LIMIT_NAMESPACES");
 
-        Assert.Throws<ArgumentException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
             SignerTrustPolicy = new PinnedCertificateTrustPolicy([cert1], enforceValidityWindow: true, timeProvider: clock),
             ValidIssuers = [XuaTestNames.Issuer],
@@ -426,7 +426,7 @@ public sealed class XuaCoreWcfEndToEndTests
         }));
     }
 
-    [Fact]
+    [Test]
     public async Task Middleware_Hardening_CaseInsensitivePrefixes_Limits_NonPost_And_DownstreamExceptions()
     {
         using X509Certificate2 trustedCert = X509Certificate2.CreateFromPem(await File.ReadAllTextAsync(Path.Combine(FixtureDir, "trusted.pem"), Encoding.UTF8));
@@ -500,39 +500,39 @@ public sealed class XuaCoreWcfEndToEndTests
 
             // 1. Unprotected /health passes through untouched
             using HttpResponseMessage healthResp = await http.GetAsync(new Uri(baseUri, "/health"));
-            Assert.Equal(HttpStatusCode.OK, healthResp.StatusCode);
+            healthResp.StatusCode.ShouldBe(HttpStatusCode.OK);
 
             // 2. Case-variant /GENERATED and trailing-slash /generated/ MUST NOT bypass middleware!
             string unsignedEnv = BuildSoapEnvelope(new Uri(baseUri, "/GENERATED"), "urn:uuid:case-1",
                 "<Read xmlns=\"urn:example:xua:service\"><ResourceId>case-bypass</ResourceId></Read>", "", "missing", extraNs: false);
             using HttpResponseMessage upperResp = await SendSoapAsync(http, new Uri(baseUri, "/GENERATED"), unsignedEnv);
-            Assert.Equal(HttpStatusCode.BadRequest, upperResp.StatusCode);
+            upperResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
             using HttpResponseMessage slashResp = await SendSoapAsync(http, new Uri(baseUri, "/generated/"), unsignedEnv);
-            Assert.Equal(HttpStatusCode.BadRequest, slashResp.StatusCode);
-            Assert.Equal(0, recorder.Calls);
+            slashResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            recorder.Calls.ShouldBe(0);
 
             // 3. Non-POST on protected prefix returns 405 MethodNotAllowed
             using HttpResponseMessage getProtected = await http.GetAsync(new Uri(baseUri, "/GENERATED"));
-            Assert.Equal(HttpStatusCode.MethodNotAllowed, getProtected.StatusCode);
+            getProtected.StatusCode.ShouldBe(HttpStatusCode.MethodNotAllowed);
 
             // 4. Oversized body (> 16 KiB) returns 413 PayloadTooLarge SOAP 1.2 Fault with 0 dispatches
             string oversized = new string('A', 20_000);
             using HttpResponseMessage bigResp = await SendSoapAsync(http, new Uri(baseUri, "/generated"), oversized);
-            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, bigResp.StatusCode);
+            bigResp.StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);
             string bigBody = await bigResp.Content.ReadAsStringAsync();
-            Assert.Contains("wsse:InvalidSecurity", bigBody, StringComparison.Ordinal);
-            Assert.Equal(0, recorder.Calls);
+            bigBody.ShouldContain("wsse:InvalidSecurity",Case.Sensitive);
+            recorder.Calls.ShouldBe(0);
 
             // 5. Downstream XmlSecurityException propagates cleanly without emitting a second XUA "preflight" audit
             while (audits.TryDequeue(out _)) { }
             string validDownstreamEnv = BuildSoapEnvelope(new Uri(baseUri, "/downstream"), "urn:uuid:down-1",
                 "<Read xmlns=\"urn:example:xua:service\"><ResourceId>down-1</ResourceId></Read>", intactAssertion, "intact", extraNs: false);
             using HttpResponseMessage downResp = await SendSoapAsync(http, new Uri(baseUri, "/downstream"), validDownstreamEnv);
-            Assert.Equal((HttpStatusCode)StatusCodes.Status418ImATeapot, downResp.StatusCode);
+            downResp.StatusCode.ShouldBe((HttpStatusCode)StatusCodes.Status418ImATeapot);
             SoapSecurityAuditEvent[] downAudits = audits.ToArray();
-            Assert.Single(downAudits);
-            Assert.True(downAudits[0].Succeeded);
-            Assert.Equal("accepted", downAudits[0].Stage);
+            downAudits.ShouldHaveSingleItem();
+            downAudits[0].Succeeded.ShouldBeTrue();
+            downAudits[0].Stage.ShouldBe("accepted");
         }
         finally
         {

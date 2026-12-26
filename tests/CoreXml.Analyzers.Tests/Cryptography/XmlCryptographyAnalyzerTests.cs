@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.Cryptography;
 using CoreXml.CodeFixes.Cryptography;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Cryptography;
 
@@ -13,7 +13,7 @@ public sealed class XmlCryptographyAnalyzerTests
         AnalyzerTestHarness.XPathXmlReference,
     ];
 
-    [Fact]
+    [Test]
     public async Task STX6001_And_STX6002_UndisposedSelectionAndUntrustedInputReuse_ReportWarnings()
     {
         const string source = """
@@ -42,7 +42,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6003_And_STX6004_WeakenedTrustAndInvalidIdRule_ReportAndFixWsuId()
     {
         const string source = """
@@ -70,7 +70,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6005_VerifiedSelectionDeserialize_SwitchesToContextOverload()
     {
         const string source = """
@@ -121,7 +121,7 @@ public sealed class XmlCryptographyAnalyzerTests
             globalOptions: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["build_property.PublishAot"] = "true" });
     }
 
-    [Fact]
+    [Test]
     public async Task STX6006_HashDataOverCanonicalizeToUtf8Bytes_RewritesToComputeDigest()
     {
         const string source = """
@@ -159,7 +159,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6007_SyncSignStreamInAsyncMethod_RewritesToXmlStreamingSignature()
     {
         const string source = """
@@ -201,7 +201,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6008_And_STX6009_LegacySignedXmlAndC14nMigration_ReportAndFixUri()
     {
         const string source = """
@@ -239,7 +239,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6005_VerifiedSelectionDeserializeWithXmlTypeInfo_DoesNotReport()
     {
         const string source = """
@@ -262,7 +262,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6005_NamedRequiredArgsBeforeOptions_InsertsContextAtOptionsSlot()
     {
         const string source = """
@@ -314,7 +314,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6008_SignedXmlAlgorithmUri_PositionalArgumentAndUsingStaticMemberAccess_RewritesCleanly()
     {
         const string sourceArg = """
@@ -399,7 +399,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6002_DetectsAdditionalUntrustedParseAndWrappedInputs()
     {
         const string source = """
@@ -464,7 +464,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: refs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6001_DetectsCompanionDisposablesIncludingGenericImfVerifiedDocument()
     {
         const string source = """
@@ -559,7 +559,7 @@ public sealed class XmlCryptographyAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX6002_DetectsAsicRawZipBypassAndIso20022EnvelopeReparse()
     {
         const string source = """

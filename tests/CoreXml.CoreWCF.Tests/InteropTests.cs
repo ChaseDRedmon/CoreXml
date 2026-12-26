@@ -23,11 +23,13 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests
 {
-    [Collection(ConfiguredOperationsCollection.Name)]
+    [NonParallelizable]
     public class SystemTextXmlCoreWcfInteropTests : IDisposable
     {
         private readonly IWebHost _host;
@@ -54,105 +56,105 @@ namespace CoreXml.CoreWCF.Tests
         }
 
         // ---- Body round-trips: standard client -> adapter (STX) server ----
-        [Fact] public void ByteRoundTrip()      => Assert.Equal((byte)7, _bodyClient.GetByte((byte)7));
-        [Fact] public void ShortRoundTrip()     => Assert.Equal((short)321, _bodyClient.GetShort((short)321));
-        [Fact] public void IntRoundTrip()       => Assert.Equal(42, _bodyClient.GetInt(42));
-        [Fact] public void LongRoundTrip()      => Assert.Equal(1234567890L, _bodyClient.GetLong(1234567890L));
-        [Fact] public void FloatRoundTrip()     => Assert.Equal(1.5f, _bodyClient.GetFloat(1.5f));
-        [Fact] public void DoubleRoundTrip()    => Assert.Equal(2.75, _bodyClient.GetDouble(2.75));
-        [Fact] public void DecimalRoundTrip()   => Assert.Equal(3.14159m, _bodyClient.GetDecimal(3.14159m));
-        [Fact] public void StringRoundTrip()    => Assert.Equal("hello world", _bodyClient.GetString("hello world"));
-        [Fact] public void WhitespaceStringRoundTrip()
+        [Test] public void ByteRoundTrip()      => _bodyClient.GetByte((byte)7).ShouldBe((byte)7);
+        [Test] public void ShortRoundTrip()     => _bodyClient.GetShort((short)321).ShouldBe((short)321);
+        [Test] public void IntRoundTrip()       => _bodyClient.GetInt(42).ShouldBe(42);
+        [Test] public void LongRoundTrip()      => _bodyClient.GetLong(1234567890L).ShouldBe(1234567890L);
+        [Test] public void FloatRoundTrip()     => _bodyClient.GetFloat(1.5f).ShouldBe(1.5f);
+        [Test] public void DoubleRoundTrip()    => _bodyClient.GetDouble(2.75).ShouldBe(2.75);
+        [Test] public void DecimalRoundTrip()   => _bodyClient.GetDecimal(3.14159m).ShouldBe(3.14159m);
+        [Test] public void StringRoundTrip()    => _bodyClient.GetString("hello world").ShouldBe("hello world");
+        [Test] public void WhitespaceStringRoundTrip()
         {
             // A whitespace-padded string: the STX inbound copier must preserve the leading and
             // trailing whitespace so the service receives the exact value.
             const string value = "  hello  ";
-            Assert.Equal(value, _bodyClient.GetString(value));
+            _bodyClient.GetString(value).ShouldBe(value);
         }
-        [Fact] public void BoolRoundTrip()      => Assert.True(_bodyClient.GetBool(true));
-        [Fact] public void DateTimeRoundTrip()  => Assert.Equal(new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc), _bodyClient.GetDateTime(new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc)));
-        [Fact] public void TimeSpanRoundTrip()  => Assert.Equal(new TimeSpan(1, 2, 3, 4, 5, 6), _bodyClient.GetTimeSpan(new TimeSpan(1, 2, 3, 4, 5, 6)));
+        [Test] public void BoolRoundTrip()      => _bodyClient.GetBool(true).ShouldBeTrue();
+        [Test] public void DateTimeRoundTrip()  => _bodyClient.GetDateTime(new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc)).ShouldBe(new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc));
+        [Test] public void TimeSpanRoundTrip()  => _bodyClient.GetTimeSpan(new TimeSpan(1, 2, 3, 4, 5, 6)).ShouldBe(new TimeSpan(1, 2, 3, 4, 5, 6));
 
-        [Fact] public void SimpleComplexRoundTrip()
+        [Test] public void SimpleComplexRoundTrip()
         {
             var result = _bodyClient.GetSimple(new SimpleComplex { A = 3, B = "hi" });
-            Assert.Equal(3, result.A);
-            Assert.Equal("hi", result.B);
+            result.A.ShouldBe(3);
+            result.B.ShouldBe("hi");
         }
 
-        [Fact] public void AllPrimitivesRoundTrip()
+        [Test] public void AllPrimitivesRoundTrip()
         {
             var expected = BuildAllPrimitives();
             var result = _bodyClient.GetAllPrimitives(expected);
-            Assert.Equal(expected.Byte, result.Byte);
-            Assert.Equal(expected.Short, result.Short);
-            Assert.Equal(expected.Int, result.Int);
-            Assert.Equal(expected.Long, result.Long);
-            Assert.Equal(expected.Float, result.Float);
-            Assert.Equal(expected.Double, result.Double);
-            Assert.Equal(expected.Decimal, result.Decimal);
-            Assert.Equal(expected.String, result.String);
-            Assert.Equal(expected.Bool, result.Bool);
-            Assert.Equal(expected.DateTime, result.DateTime);
-            Assert.Equal(expected.TimeSpan, result.TimeSpan);
+            result.Byte.ShouldBe(expected.Byte);
+            result.Short.ShouldBe(expected.Short);
+            result.Int.ShouldBe(expected.Int);
+            result.Long.ShouldBe(expected.Long);
+            result.Float.ShouldBe(expected.Float);
+            result.Double.ShouldBe(expected.Double);
+            result.Decimal.ShouldBe(expected.Decimal);
+            result.String.ShouldBe(expected.String);
+            result.Bool.ShouldBe(expected.Bool);
+            result.DateTime.ShouldBe(expected.DateTime);
+            result.TimeSpan.ShouldBe(expected.TimeSpan);
         }
 
-        [Fact] public void NestedComplexRoundTrip()
+        [Test] public void NestedComplexRoundTrip()
         {
             var expected = new NestedComplex { Inner = new SimpleComplex { A = 3, B = "hi" }, Label = "nested", Count = 7, Ratio = 1.25 };
             var result = _bodyClient.GetNested(expected);
-            Assert.Equal(expected.Inner.A, result.Inner.A);
-            Assert.Equal(expected.Inner.B, result.Inner.B);
-            Assert.Equal(expected.Label, result.Label);
-            Assert.Equal(expected.Count, result.Count);
-            Assert.Equal(expected.Ratio, result.Ratio);
+            result.Inner.A.ShouldBe(expected.Inner.A);
+            result.Inner.B.ShouldBe(expected.Inner.B);
+            result.Label.ShouldBe(expected.Label);
+            result.Count.ShouldBe(expected.Count);
+            result.Ratio.ShouldBe(expected.Ratio);
         }
 
-        [Fact] public void CombinedParamsRoundTrip()
+        [Test] public void CombinedParamsRoundTrip()
         {
-            Assert.Equal("3hi5", _bodyClient.GetCombined(new SimpleComplex { A = 3, B = "hi" }, 5));
+            _bodyClient.GetCombined(new SimpleComplex { A = 3, B = "hi" }, 5).ShouldBe("3hi5");
         }
 
         // ---- Scalar wire-format regressions (stock-oracle-aligned) ----
-        [Fact] public void PingRoundTrip() => Assert.Equal("pong", _bodyClient.Ping());
-        [Fact] public void CharRoundTrip() => Assert.Equal('\u00C9', _bodyClient.GetChar('\u00C9'));
-        [Fact] public void UShortRoundTrip() => Assert.Equal(ushort.MaxValue, _bodyClient.GetUShort(ushort.MaxValue));
-        [Fact] public void UIntRoundTrip() => Assert.Equal(uint.MaxValue, _bodyClient.GetUInt(uint.MaxValue));
-        [Fact] public void ULongRoundTrip() => Assert.Equal(ulong.MaxValue, _bodyClient.GetULong(ulong.MaxValue));
-        [Fact] public void SByteRoundTrip() => Assert.Equal(sbyte.MinValue, _bodyClient.GetSByte(sbyte.MinValue));
-        [Fact] public void EnumRoundTrip() => Assert.Equal(WireColor.Green, _bodyClient.GetColor(WireColor.Green));
-        [Fact] public void NullableIntRoundTripWithValue() => Assert.Equal(7, _bodyClient.GetNullableInt(7));
+        [Test] public void PingRoundTrip() => _bodyClient.Ping().ShouldBe("pong");
+        [Test] public void CharRoundTrip() => _bodyClient.GetChar('\u00C9').ShouldBe('\u00C9');
+        [Test] public void UShortRoundTrip() => _bodyClient.GetUShort(ushort.MaxValue).ShouldBe(ushort.MaxValue);
+        [Test] public void UIntRoundTrip() => _bodyClient.GetUInt(uint.MaxValue).ShouldBe(uint.MaxValue);
+        [Test] public void ULongRoundTrip() => _bodyClient.GetULong(ulong.MaxValue).ShouldBe(ulong.MaxValue);
+        [Test] public void SByteRoundTrip() => _bodyClient.GetSByte(sbyte.MinValue).ShouldBe(sbyte.MinValue);
+        [Test] public void EnumRoundTrip() => _bodyClient.GetColor(WireColor.Green).ShouldBe(WireColor.Green);
+        [Test] public void NullableIntRoundTripWithValue() => _bodyClient.GetNullableInt(7).ShouldBe(7);
 
-        [Fact] public void NullableIntRoundTripWithNull() => Assert.Null(_bodyClient.GetNullableInt(null));
+        [Test] public void NullableIntRoundTripWithNull() => _bodyClient.GetNullableInt(null).ShouldBeNull();
 
-        [Fact] public void NullStringPartArrivesAsStockEmptyElement()
+        [Test] public void NullStringPartArrivesAsStockEmptyElement()
         {
             // CoreWCF's parameter writer emits an empty element (not xsi:nil) for a null
             // string, and the stock-compatible unbinding of an empty element into string is
             // "" (stock oracle O4). Nil handling - for when nil IS present on the wire (typed
             // messages, hand-built clients) - is pinned by NilRoundTripsThroughBodyAndHeaders.
-            Assert.Equal(string.Empty, _bodyClient.GetString(null));
+            _bodyClient.GetString(null).ShouldBe(string.Empty);
         }
 
-        [Fact] public void NullHeaderArrivesAsStockEmptyElement()
+        [Test] public void NullHeaderArrivesAsStockEmptyElement()
         {
             // Same stock-compatible shape as the body case above for headers.
             var req = new Client.HeaderRequest { Text = "hello", APIKey = null };
             var resp = _headerClient.EchoHeader(req);
-            Assert.Equal("hello", resp.Text);
-            Assert.Equal(string.Empty, resp.EchoKey);
+            resp.Text.ShouldBe("hello");
+            resp.EchoKey.ShouldBe(string.Empty);
         }
 
-        [Fact] public void OffsetDateTimeRoundTripsPreservingInstant()
+        [Test] public void OffsetDateTimeRoundTripsPreservingInstant()
         {
             // Regression (finding #8): offset-bearing values previously passed through Utc
             // conversion mode; RoundtripKind must preserve the instant exactly.
             DateTime sent = XmlConvert.ToDateTime("2026-12-08T10:30:00+02:00", XmlDateTimeSerializationMode.RoundtripKind);
             DateTime received = _bodyClient.GetDateTime(sent);
-            Assert.Equal(sent.Ticks, received.Ticks);
+            received.Ticks.ShouldBe(sent.Ticks);
         }
 
-        [Fact] public async System.Threading.Tasks.Task TaskOperationHostStartsAndRoundTrips()
+        [Test] public async System.Threading.Tasks.Task TaskOperationHostStartsAndRoundTrips()
         {
             // Regression (finding #5): a TAP operation carries [XmlSerializerFormat] on its
             // TaskMethod (SyncMethod is null); format discovery must inspect all method shapes.
@@ -168,7 +170,7 @@ namespace CoreXml.CoreWCF.Tests
                 using (ChannelFactory<TaskClient.ITaskService> factory = CreateFactory<TaskClient.ITaskService>("/TaskService/task.svc", taskHost))
                 {
                     TaskClient.ITaskService client = factory.CreateChannel();
-                    Assert.Equal(84, await client.GetIntAsync(42));
+                    (await client.GetIntAsync(42)).ShouldBe(84);
                 }
             }
             finally
@@ -180,15 +182,15 @@ namespace CoreXml.CoreWCF.Tests
         // ---- Header round-trip: standard client -> adapter (STX) server ----
         // Regression test for reading received headers via headers.GetReaderAtHeader(i)
         // (the received header is a MessageHeaderInfo, not a MessageHeader).
-        [Fact] public void HeaderRoundTrip_EchoKey()
+        [Test] public void HeaderRoundTrip_EchoKey()
         {
             var req = new Client.HeaderRequest { Text = "hello", APIKey = "secret" };
             var resp = _headerClient.EchoHeader(req);
-            Assert.Equal("hello", resp.Text);
-            Assert.Equal("secret", resp.EchoKey);
+            resp.Text.ShouldBe("hello");
+            resp.EchoKey.ShouldBe("secret");
         }
 
-        [Fact] public void MustUnderstandHeaderSettingIsAccepted()
+        [Test] public void MustUnderstandHeaderSettingIsAccepted()
         {
             var behavior = new UseCoreXmlAttribute();
             behavior.Validate(BuildOperationWithMustUnderstandHeader());
@@ -208,38 +210,38 @@ namespace CoreXml.CoreWCF.Tests
             return operationDescription;
         }
 
-        [Fact] public void RelayHeaderSettingIsAccepted() =>
+        [Test] public void RelayHeaderSettingIsAccepted() =>
             new UseCoreXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Relay = true));
 
-        [Fact] public void AbsoluteActorHeaderSettingIsAccepted() =>
+        [Test] public void AbsoluteActorHeaderSettingIsAccepted() =>
             new UseCoreXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Actor = "urn:receiver"));
 
-        [Fact] public void NonReceivingRoleIsRejected() =>
-            Assert.Throws<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(
+        [Test] public void NonReceivingRoleIsRejected() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(
                 BuildOperationWithNonDefaultHeader(h => h.Actor = "http://www.w3.org/2003/05/soap-envelope/role/none")));
 
-        [Fact] public void DynamicHeaderOptionsAreRejected() =>
-            Assert.Throws<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(
+        [Test] public void DynamicHeaderOptionsAreRejected() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(
                 BuildOperationWithNonDefaultHeader(h => h.TypedHeader = true)));
 
-        [Fact] public void ApplicationCannotClaimAddressingHeaders()
+        [Test] public void ApplicationCannotClaimAddressingHeaders()
         {
             var operation = BuildOperationWithNonDefaultHeader(h => h.MustUnderstand = true);
             operation.Messages[0].Headers.Add(new MessageHeaderDescription("Action", "http://www.w3.org/2005/08/addressing"));
-            Assert.Throws<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(operation));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(operation));
         }
 
-        [Fact] public void ActorHeaderSettingIsRejected() =>
-            Assert.Throws<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Actor = "act")));
+        [Test] public void ActorHeaderSettingIsRejected() =>
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => new UseCoreXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Actor = "act")));
 
-        [Fact] public void RepeatedBodyPartIsRejected()
+        [Test] public void RepeatedBodyPartIsRejected()
         {
             var behavior = new UseCoreXmlAttribute();
             var operationDescription = BuildOperationWithRepeatedBodyPart();
-            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
-        [Fact] public void CharBodyPartIsAccepted()
+        [Test] public void CharBodyPartIsAccepted()
         {
             // Since the BCL code-point char change, STX and BCL write char with the same
             // wire form, so the adapter accepts (and round-trips) char body parts.
@@ -248,33 +250,33 @@ namespace CoreXml.CoreWCF.Tests
             behavior.Validate(operationDescription);
         }
 
-        [Fact] public void RepeatedHeaderIsRejected()
+        [Test] public void RepeatedHeaderIsRejected()
         {
             var behavior = new UseCoreXmlAttribute();
             var operationDescription = BuildOperationWithRepeatedHeader();
-            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
-        [Fact] public void CharHeaderIsAccepted()
+        [Test] public void CharHeaderIsAccepted()
         {
             var behavior = new UseCoreXmlAttribute();
             var operationDescription = BuildOperationWithCharHeader();
             behavior.Validate(operationDescription);
         }
 
-        [Fact] public void EncodedOperationIsRejected()
+        [Test] public void EncodedOperationIsRejected()
         {
             // The encoded use is exposed by the attribute's surface but not implemented, so
             // validation must reject it at host start rather than silently mis-serializing.
             var behavior = new UseCoreXmlAttribute();
             var operationDescription = BuildEncodedOperation();
-            NotSupportedException ex = Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
-            Assert.Contains("encoded", ex.Message);
+            NotSupportedException ex = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => behavior.Validate(operationDescription));
+            ex.Message.ShouldContain("encoded",Case.Sensitive);
         }
 
         // The invalid relative actor still exercises real startup validation.
         // The ordinary mandatory-header setting now has a positive wire test.
-        [Fact] public void AdapterIsAppliedByCoreWcf()
+        [Test] public void AdapterIsAppliedByCoreWcf()
         {
             var host = new WebHostBuilder()
                 .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
@@ -282,8 +284,8 @@ namespace CoreXml.CoreWCF.Tests
                 .Build();
             try
             {
-                var error = Assert.Throws<NotSupportedException>(() => host.Start());
-                Assert.Contains("DevKey", error.Message);
+                var error = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => host.Start());
+                error.Message.ShouldContain("DevKey",Case.Sensitive);
             }
             finally
             {
@@ -296,7 +298,7 @@ namespace CoreXml.CoreWCF.Tests
         // formatter the adapter assigned on the running dispatch operations (it fails if the
         // dispatch.Formatter assignment is removed, or if the opt-in leaks to the stock
         // operation) and then calls both operations through the standard WCF client.
-        [Fact] public void FormatterSelectedPerOperation()
+        [Test] public void FormatterSelectedPerOperation()
         {
             UseCoreXmlAttribute.ClearConfiguredOperations();
 
@@ -312,15 +314,12 @@ namespace CoreXml.CoreWCF.Tests
 
                 // The adapter configures exactly the opted-in operation; the stock operation
                 // is not in the list, so the opt-in did not leak onto it.
-                Assert.True(configured.Count == 1,
-                    "Only the opted-in operation should be configured by the adapter (no leak to the stock operation).");
+                (configured.Count == 1).ShouldBeTrue(                    "Only the opted-in operation should be configured by the adapter (no leak to the stock operation).");
 
                 // The configured operation is the opted-in one and uses the STX formatter.
                 var dispatch = configured[0];
-                Assert.True(dispatch.Action.Contains("GetOptedIn"),
-                    "The configured operation should be the opted-in one (GetOptedIn).");
-                Assert.True(dispatch.Formatter is CoreXmlOperationFormatter,
-                    "The opted-in operation must use the STX formatter.");
+                dispatch.Action.Contains("GetOptedIn").ShouldBeTrue(                    "The configured operation should be the opted-in one (GetOptedIn).");
+                (dispatch.Formatter is CoreXmlOperationFormatter).ShouldBeTrue(                    "The opted-in operation must use the STX formatter.");
 
                 // Call both operations through the standard WCF client and verify the values.
                 var port = GetHttpPort(host);
@@ -331,8 +330,8 @@ namespace CoreXml.CoreWCF.Tests
                 try
                 {
                     var client = factory.CreateChannel();
-                    Assert.Equal(42, client.GetOptedIn(42)); // routed through the STX adapter
-                    Assert.Equal(7, client.GetStock(7));     // routed through the stock formatter
+                    client.GetOptedIn(42).ShouldBe(42); // routed through the STX adapter
+                    client.GetStock(7).ShouldBe(7);     // routed through the stock formatter
                 }
                 finally
                 {
@@ -497,7 +496,7 @@ namespace CoreXml.CoreWCF.Tests
     {
         // The wrapper is only written when the message declares one (WrapperName). When
         // there is no wrapper the body parts are written at the top level.
-        [Fact] public void UnwrappedMessageHasNoWrapper()
+        [Test] public void UnwrappedMessageHasNoWrapper()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("n", typeof(int), 0, "http://tempuri.org/", "http://tempuri.org/");
             var serializer = new CoreXmlWcfSerializer(null, "http://tempuri.org/", false, new[] { part }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
@@ -514,13 +513,13 @@ namespace CoreXml.CoreWCF.Tests
                 xml = new StreamReader(ms).ReadToEnd();
             }
 
-            Assert.False(xml.Contains("GetInt"), "An unwrapped message must not contain a wrapper element.");
-            Assert.True(xml.Contains("<n xmlns=\"http://tempuri.org/\">42</n>"), "The body part must be written.");
+            xml.Contains("GetInt").ShouldBeFalse("An unwrapped message must not contain a wrapper element.");
+            xml.Contains("<n xmlns=\"http://tempuri.org/\">42</n>").ShouldBeTrue("The body part must be written.");
         }
 
         // A body part keeps its own namespace even when it differs from the wrapper's
         // namespace; the part is not forced into the wrapper namespace.
-        [Fact] public void PartUsesOwnNamespace()
+        [Test] public void PartUsesOwnNamespace()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("n", typeof(int), 0, "http://other.org/", "http://other.org/");
             var serializer = new CoreXmlWcfSerializer("GetInt", "http://tempuri.org/", false, new[] { part }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
@@ -538,13 +537,13 @@ namespace CoreXml.CoreWCF.Tests
             }
 
             // The wrapper is in the contract namespace; the part carries its own namespace.
-            Assert.True(xml.Contains("<GetInt xmlns=\"http://tempuri.org/\">"), "The wrapper must use its own namespace.");
-            Assert.True(xml.Contains("<n xmlns=\"http://other.org/\">42</n>"), "The part must use its own namespace.");
+            xml.Contains("<GetInt xmlns=\"http://tempuri.org/\">").ShouldBeTrue("The wrapper must use its own namespace.");
+            xml.Contains("<n xmlns=\"http://other.org/\">42</n>").ShouldBeTrue("The part must use its own namespace.");
         }
 
         // Inbound: a body part whose element name does not match the declared part is
         // rejected instead of being deserialized into the wrong part.
-        [Fact] public void InboundMisnamedScalarPartIsRejected()
+        [Test] public void InboundMisnamedScalarPartIsRejected()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("n", typeof(int), 0, "http://tempuri.org/", "http://tempuri.org/");
             var serializer = new CoreXmlWcfSerializer("GetInt", "http://tempuri.org/", false, new[] { part }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
@@ -558,7 +557,7 @@ namespace CoreXml.CoreWCF.Tests
 
         // Inbound: the XML copier preserves the attribute's namespace. A prefix-only copy
         // (without the namespace URI) would drop the namespace.
-        [Fact] public void InboundCopierPreservesAttributeNamespace()
+        [Test] public void InboundCopierPreservesAttributeNamespace()
         {
             const string xml = "<n xmlns:foo=\"http://example.com/\" foo:attr=\"value\">42</n>";
             using (var reader = CreateReaderAtRoot(xml))
@@ -575,12 +574,12 @@ namespace CoreXml.CoreWCF.Tests
                         break;
                     }
                 }
-                Assert.True(preserved, "The attribute's namespace must be preserved by the copier.");
+                preserved.ShouldBeTrue("The attribute's namespace must be preserved by the copier.");
             }
         }
 
         // Inbound: the XML copier preserves CDATA text content.
-        [Fact] public void InboundCopierPreservesContent()
+        [Test] public void InboundCopierPreservesContent()
         {
             const string xml = "<n><![CDATA[<hello>]]></n>";
             using (var reader = CreateReaderAtRoot(xml))
@@ -588,27 +587,24 @@ namespace CoreXml.CoreWCF.Tests
                 var copied = LegacyElementCopy.ReadElementToString(reader);
                 var doc = new XmlDocument();
                 doc.Load(new StringReader(copied));
-                Assert.Equal("<hello>", doc.DocumentElement.InnerText);
+                doc.DocumentElement.InnerText.ShouldBe("<hello>");
             }
         }
 
         // Inbound: the XML copier preserves whitespace text, including the xml:space="preserve"
         // case (a SignificantWhitespace node) and plain whitespace (a Whitespace node), so a
         // whitespace-only or whitespace-padded string value is not truncated by the copy.
-        [Fact] public void InboundCopierPreservesWhitespace()
+        [Test] public void InboundCopierPreservesWhitespace()
         {
-            Assert.True("<n xml:space=\"preserve\">   </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>")), StringComparison.Ordinal),
-                "The copier must preserve xml:space=\"preserve\" whitespace content.");
-            Assert.True("<n>   </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n>   </n>")), StringComparison.Ordinal),
-                "The copier must preserve plain whitespace content.");
-            Assert.True("<n>  hello  </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>")), StringComparison.Ordinal),
-                "The copier must preserve leading and trailing whitespace around content.");
+            "<n xml:space=\"preserve\">   </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>")), StringComparison.Ordinal).ShouldBeTrue(                "The copier must preserve xml:space=\"preserve\" whitespace content.");
+            "<n>   </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n>   </n>")), StringComparison.Ordinal).ShouldBeTrue(                "The copier must preserve plain whitespace content.");
+            "<n>  hello  </n>".Equals(LegacyElementCopy.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>")), StringComparison.Ordinal).ShouldBeTrue(                "The copier must preserve leading and trailing whitespace around content.");
         }
 
         // Outbound/inbound fidelity through the adapter's rebuilt part options: lifecycle
         // callbacks declared by the contract type must survive the namespace rebuild in
         // CreatePartOptions (finding #7 regression - the legacy 5-arg metadata dropped them).
-        [Fact] public void ComplexPartPreservesLifecycleCallbacks()
+        [Test] public void ComplexPartPreservesLifecycleCallbacks()
         {
             LifecycleComplex.CallbackTotal = 0;
             var part = new CoreXmlWcfSerializer.PartInfo("c", typeof(LifecycleComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
@@ -625,27 +621,27 @@ namespace CoreXml.CoreWCF.Tests
                 ms.Position = 0;
                 xml = new StreamReader(ms).ReadToEnd();
             }
-            Assert.Equal(2, LifecycleComplex.CallbackTotal); // OnSerializing + OnSerialized ran.
+            LifecycleComplex.CallbackTotal.ShouldBe(2); // OnSerializing + OnSerialized ran.
 
             var doc = new XmlDocument();
             doc.LoadXml(xml);
             XmlElement partElement = doc.DocumentElement!.FirstChild as XmlElement
                 ?? throw new InvalidOperationException("The body must contain the complex part.");
-            Assert.Contains(">7<", partElement.OuterXml);
+            partElement.OuterXml.ShouldContain(">7<",Case.Sensitive);
 
             using (XmlDictionaryReader reader = CreateReaderAtRoot(partElement.OuterXml))
             {
                 object[] parameters = new object[1];
                 serializer.DeserializeBody(reader, parameters);
                 var value = (LifecycleComplex)parameters[0];
-                Assert.Equal(7, value.Value);
+                value.Value.ShouldBe(7);
             }
-            Assert.Equal(4, LifecycleComplex.CallbackTotal); // + OnDeserializing + OnDeserialized.
+            LifecycleComplex.CallbackTotal.ShouldBe(4); // + OnDeserializing + OnDeserialized.
         }
 
         // Finding #7 second leg: the creator plan must survive the metadata rebuild - a
         // parameterized constructor with member-matching parameters binds on read.
-        [Fact] public void ComplexPartPreservesCreatorPlan()
+        [Test] public void ComplexPartPreservesCreatorPlan()
         {
             var part = new CoreXmlWcfSerializer.PartInfo("c", typeof(CtorComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
             var serializer = new CoreXmlWcfSerializer(null, "http://tempuri.org/", false, new[] { part }, Array.Empty<CoreXmlWcfSerializer.PartInfo>(), false);
@@ -671,8 +667,8 @@ namespace CoreXml.CoreWCF.Tests
                 object[] parameters = new object[1];
                 serializer.DeserializeBody(reader, parameters);
                 var value = (CtorComplex)parameters[0];
-                Assert.Equal(7, value.Known);
-                Assert.Equal("x", value.Label);
+                value.Known.ShouldBe(7);
+                value.Label.ShouldBe("x");
             }
         }
 
@@ -680,7 +676,7 @@ namespace CoreXml.CoreWCF.Tests
         // metadata rebuild. The engine default is lenient, so the discriminating pair is an
         // explicitly Skip-typed reader (ignores unknown members) against a Disallow-typed one
         // (rejects them); if the rebuild dropped the attributes, Disallow would go silent.
-        [Fact] public void ComplexPartPreservesUnmappedPolicy()
+        [Test] public void ComplexPartPreservesUnmappedPolicy()
         {
             const string withUnknown = """<c xmlns="http://tempuri.org/"><Known>7</Known><Extra>x</Extra></c>""";
 
@@ -690,7 +686,7 @@ namespace CoreXml.CoreWCF.Tests
             {
                 object[] parameters = new object[1];
                 lenient.DeserializeBody(reader, parameters);
-                Assert.Equal(7, ((LenientComplex)parameters[0]).Known);
+                ((LenientComplex)parameters[0]).Known.ShouldBe(7);
             }
 
             var strictPart = new CoreXmlWcfSerializer.PartInfo("c", typeof(StrictComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
@@ -698,13 +694,13 @@ namespace CoreXml.CoreWCF.Tests
             using (XmlDictionaryReader reader = CreateReaderAtRoot(withUnknown))
             {
                 object[] parameters = new object[1];
-                Assert.ThrowsAny<Exception>(() => strict.DeserializeBody(reader, parameters));
+                Should.Throw<Exception>(() => strict.DeserializeBody(reader, parameters));
             }
         }
 
         // Finding #4 regression: re-emitting a header must carry the element's own attributes -
         // xsi:nil marks a null value and namespaced attributes survive prefix rebinding.
-        [Fact] public void HeaderReEmitPreservesElementAttributes()
+        [Test] public void HeaderReEmitPreservesElementAttributes()
         {
             var doc = new XmlDocument();
             doc.LoadXml("""<DevKey xmlns="http://tempuri.org/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:a="http://contoso.org/a" xsi:nil="true" a:Tag="v"/>""");
@@ -735,8 +731,8 @@ namespace CoreXml.CoreWCF.Tests
                     sawTag = true;
                 }
             }
-            Assert.True(sawNil, "The re-emitted header lost xsi:nil.");
-            Assert.True(sawTag, "The re-emitted header lost the namespaced attribute.");
+            sawNil.ShouldBeTrue("The re-emitted header lost xsi:nil.");
+            sawTag.ShouldBeTrue("The re-emitted header lost the namespaced attribute.");
         }
 
         private static XmlDictionaryReader CreateReaderAtRoot(string xml)

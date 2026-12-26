@@ -12,8 +12,10 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
@@ -76,32 +78,32 @@ public sealed class XmlContentAndExtensionsTests
         };
     }
 
-    [Fact]
+    [Test]
     public async Task XmlContent_uses_default_utf8_media_type_and_streams_both_reflection_and_sourcegen()
     {
         HttpOrderDto sample = CreateSample();
 
         using XmlContent reflContent = XmlContent.Create(sample);
-        Assert.Equal("application/xml", reflContent.Headers.ContentType?.MediaType);
-        Assert.Equal("utf-8", reflContent.Headers.ContentType?.CharSet);
-        Assert.Null(reflContent.Headers.ContentLength); // TryComputeLength returns false
+        (reflContent.Headers.ContentType?.MediaType).ShouldBe("application/xml");
+        (reflContent.Headers.ContentType?.CharSet).ShouldBe("utf-8");
+        reflContent.Headers.ContentLength.ShouldBeNull(); // TryComputeLength returns false
 
         using XmlContent genContent = XmlContent.Create(sample, HttpXmlTestContext.Default);
-        Assert.Equal("application/xml", genContent.Headers.ContentType?.MediaType);
-        Assert.Equal("utf-8", genContent.Headers.ContentType?.CharSet);
+        (genContent.Headers.ContentType?.MediaType).ShouldBe("application/xml");
+        (genContent.Headers.ContentType?.CharSet).ShouldBe("utf-8");
 
         byte[] reflBytes = await reflContent.ReadAsByteArrayAsync();
         byte[] genBytes = await genContent.ReadAsByteArrayAsync();
-        Assert.Equal(Serializer.SerializeToUtf8Bytes(sample), reflBytes);
-        Assert.Equal(reflBytes, genBytes);
+        reflBytes.ShouldBe(Serializer.SerializeToUtf8Bytes(sample));
+        genBytes.ShouldBe(reflBytes);
 
         // Synchronous CopyTo path
         using var syncMs = new MemoryStream();
         reflContent.CopyTo(syncMs, context: null, CancellationToken.None);
-        Assert.Equal(reflBytes, syncMs.ToArray());
+        syncMs.ToArray().ShouldBe(reflBytes);
     }
 
-    [Fact]
+    [Test]
     public async Task XmlContent_supports_custom_media_type_and_utf16_and_iso8859_1_charsets()
     {
         HttpOrderDto sample = CreateSample(1);
@@ -111,35 +113,35 @@ public sealed class XmlContentAndExtensionsTests
         var utf16MediaType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-16" };
         using XmlContent utf16Content = XmlContent.Create(sample, utf16MediaType);
         byte[] utf16Bytes = await utf16Content.ReadAsByteArrayAsync();
-        Assert.True(utf16Bytes.Length >= 2 && utf16Bytes[0] == 0xFF && utf16Bytes[1] == 0xFE); // UTF-16LE BOM
+        (utf16Bytes.Length >= 2 && utf16Bytes[0] == 0xFF && utf16Bytes[1] == 0xFE).ShouldBeTrue(); // UTF-16LE BOM
 
         HttpOrderDto? fromUtf16 = await utf16Content.ReadFromXmlAsync<HttpOrderDto>();
-        Assert.NotNull(fromUtf16);
-        Assert.Equal("Café", fromUtf16.Customer);
+        fromUtf16.ShouldNotBeNull();
+        fromUtf16.Customer.ShouldBe("Café");
 
         // ISO-8859-1
         var latin1MediaType = new MediaTypeHeaderValue("application/vnd.stx+xml") { CharSet = "iso-8859-1" };
         using XmlContent latin1Content = XmlContent.Create(sample, latin1MediaType);
         HttpOrderDto? fromLatin1 = await latin1Content.ReadFromXmlAsync<HttpOrderDto>();
-        Assert.NotNull(fromLatin1);
-        Assert.Equal("Café", fromLatin1.Customer);
-        Assert.Equal("application/vnd.stx+xml", latin1Content.Headers.ContentType?.MediaType);
+        fromLatin1.ShouldNotBeNull();
+        fromLatin1.Customer.ShouldBe("Café");
+        (latin1Content.Headers.ContentType?.MediaType).ShouldBe("application/vnd.stx+xml");
     }
 
-    [Fact]
+    [Test]
     public async Task XmlContent_validates_type_assignability_and_invalid_charset()
     {
-        Assert.Throws<ArgumentNullException>(() => XmlContent.Create("x", (Type)null!));
-        Assert.Throws<ArgumentException>(() => XmlContent.Create("not-an-order", typeof(HttpOrderDto)));
-        Assert.Throws<ArgumentNullException>(() => XmlContent.Create(CreateSample(), (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlContent.Create("x", (Type)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlContent.Create("not-an-order", typeof(HttpOrderDto)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlContent.Create(CreateSample(), (XmlSerializerContext)null!));
 
         using var badCharsetContent = new ByteArrayContent("<HttpOrder xmlns=\"urn:stx:http:v1\" id=\"1\" />"u8.ToArray());
         badCharsetContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "definitely-not-a-charset" };
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(async () =>
             await badCharsetContent.ReadFromXmlAsync<HttpOrderDto>());
     }
 
-    [Fact]
+    [Test]
     public async Task HttpContent_ReadFromXmlAsync_handles_reflection_sourcegen_untyped_and_malformed_xml()
     {
         HttpOrderDto sample = CreateSample(2);
@@ -152,18 +154,18 @@ public sealed class XmlContentAndExtensionsTests
 
         using var content2 = new ByteArrayContent(utf8);
         object? r2 = await content2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default);
-        AssertOrderEqual(sample, Assert.IsType<HttpOrderDto>(r2));
+        AssertOrderEqual(sample, r2.ShouldBeOfType<HttpOrderDto>());
 
         using var content3 = new ByteArrayContent(utf8);
         HttpOrderDto? r3 = await content3.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
         AssertOrderEqual(sample, r3);
 
         using var badContent = new ByteArrayContent("<broken>"u8.ToArray());
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await badContent.ReadFromXmlAsync<HttpOrderDto>());
     }
 
-    [Fact]
+    [Test]
     public async Task HttpClient_GetFromXmlAsAsyncEnumerable_streams_items_and_disposes_response()
     {
         const string xml = "<List><Item>10</Item><Item>20</Item><Item>30</Item></List>";
@@ -186,11 +188,11 @@ public sealed class XmlContentAndExtensionsTests
             received.Add(item);
         }
 
-        Assert.Equal([10, 20, 30], received);
-        Assert.True(trackedStream.IsDisposed);
+        received.ShouldBe([10, 20, 30]);
+        trackedStream.IsDisposed.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task HttpClient_extensions_propagate_non_2xx_errors_and_dispose_response()
     {
         var trackedStream = new TrackingMemoryStream("<Error>boom</Error>"u8.ToArray());
@@ -204,12 +206,12 @@ public sealed class XmlContentAndExtensionsTests
         });
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
 
-        await Assert.ThrowsAsync<HttpRequestException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<HttpRequestException>(async () =>
             await client.GetFromXmlAsync<HttpOrderDto>("/fail"));
-        Assert.True(trackedStream.IsDisposed);
+        trackedStream.IsDisposed.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task XmlContent_supports_custom_media_type_utf16be_quoted_charset_and_does_not_mutate_caller_header()
     {
         HttpOrderDto sample = CreateSample(1);
@@ -219,43 +221,41 @@ public sealed class XmlContentAndExtensionsTests
         var callerMediaType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-16be" };
         using XmlContent utf16BeContent = XmlContent.Create(sample, callerMediaType);
         callerMediaType.CharSet = "us-ascii";
-        Assert.Equal("utf-16be", utf16BeContent.Headers.ContentType?.CharSet);
+        (utf16BeContent.Headers.ContentType?.CharSet).ShouldBe("utf-16be");
 
         byte[] utf16BeBytes = await utf16BeContent.ReadAsByteArrayAsync();
-        Assert.Equal(Encoding.BigEndianUnicode.GetBytes(Serializer.Serialize(sample)), utf16BeBytes);
+        utf16BeBytes.ShouldBe(Encoding.BigEndianUnicode.GetBytes(Serializer.Serialize(sample)));
 
         HttpOrderDto? fromUtf16Be = await utf16BeContent.ReadFromXmlAsync<HttpOrderDto>();
-        Assert.NotNull(fromUtf16Be);
-        Assert.Equal("Café", fromUtf16Be.Customer);
+        fromUtf16Be.ShouldNotBeNull();
+        fromUtf16Be.Customer.ShouldBe("Café");
 
         // Quoted charset="utf-8"
         byte[] utf8Bytes = Serializer.SerializeToUtf8Bytes(sample);
         using var quotedContent = new ByteArrayContent(utf8Bytes);
         quotedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "\"utf-8\"" };
         HttpOrderDto? fromQuoted = await quotedContent.ReadFromXmlAsync<HttpOrderDto>();
-        Assert.NotNull(fromQuoted);
-        Assert.Equal("Café", fromQuoted.Customer);
+        fromQuoted.ShouldNotBeNull();
+        fromQuoted.Customer.ShouldBe("Café");
 
         // Strict lossy charset rejection on XmlContent (unrepresentable non-ASCII char under us-ascii)
         using XmlContent asciiContent = XmlContent.Create(sample, new MediaTypeHeaderValue("application/xml") { CharSet = "us-ascii" });
-        await Assert.ThrowsAsync<EncoderFallbackException>(async () => await asciiContent.ReadAsByteArrayAsync());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<EncoderFallbackException>(async () => await asciiContent.ReadAsByteArrayAsync());
     }
-
-    [Theory]
-    [InlineData("utf-16", 1200, true)]
-    [InlineData("\"UtF-16\"", 1200, true)]
-    [InlineData("utf-16le", 1200, false)]
-    [InlineData("\"UTF-16Le\"", 1200, false)]
-    [InlineData("utf-16be", 1201, false)]
-    [InlineData("\"uTf-16BE\"", 1201, false)]
-    [InlineData("\"uTf-8\"", 65001, false)]
+    [TestCase("utf-16",1200,true)]
+    [TestCase("\"UtF-16\"",1200,true)]
+    [TestCase("utf-16le",1200,false)]
+    [TestCase("\"UTF-16Le\"",1200,false)]
+    [TestCase("utf-16be",1201,false)]
+    [TestCase("\"uTf-16BE\"",1201,false)]
+    [TestCase("\"uTf-8\"",65001,false)]
     public async Task XmlContent_writes_exact_bytes_for_each_utf_charset(string charset, int codePage, bool includeBom)
     {
         HttpOrderDto sample = CreateSample(1);
         sample.Customer = "Café🚀";
         string xml = Serializer.Serialize(sample);
-        Assert.StartsWith("<HttpOrder", xml, StringComparison.Ordinal);
-        Assert.Contains(sample.Customer, xml, StringComparison.Ordinal);
+        xml.ShouldStartWith("<HttpOrder",Case.Sensitive);
+        xml.ShouldContain(sample.Customer,Case.Sensitive);
         byte[] body = Encoding.GetEncoding(codePage).GetBytes(xml);
         byte[] expected = includeBom ? [0xFF, 0xFE, .. body] : body;
         var mediaType = new MediaTypeHeaderValue("text/xml") { CharSet = charset };
@@ -267,29 +267,27 @@ public sealed class XmlContentAndExtensionsTests
             using XmlContent content = generated
                 ? XmlContent.Create(sample, HttpXmlTestContext.Default, mediaType)
                 : XmlContent.Create(sample, mediaType);
-            Assert.NotSame(mediaType, content.Headers.ContentType);
+            content.Headers.ContentType.ShouldNotBeSameAs(mediaType);
             using var sync = new MemoryStream();
             content.CopyTo(sync, context: null, CancellationToken.None);
-            Assert.Equal(expected, sync.ToArray());
+            sync.ToArray().ShouldBe(expected);
             using var asyncSink = new MemoryStream();
             await content.CopyToAsync(asyncSink);
-            Assert.Equal(expected, asyncSink.ToArray());
-            Assert.Equal(original, content.Headers.ContentType?.ToString());
-            Assert.Equal(original, mediaType.ToString());
+            asyncSink.ToArray().ShouldBe(expected);
+            (content.Headers.ContentType?.ToString()).ShouldBe(original);
+            mediaType.ToString().ShouldBe(original);
         }
     }
 
     // A fixed legacy body independent of the HTTP writer and serializer.
     private const string Utf16ReadDocument = "<HttpOrder xmlns=\"urn:stx:http:v1\" id=\"1\"><Customer>Café🚀</Customer></HttpOrder>";
-
-    [Theory]
-    [InlineData("utf-16", true, true)]
-    [InlineData("utf-16", false, true)]
-    [InlineData("utf-16", false, false)]
-    [InlineData("utf-16le", false, false)]
-    [InlineData("utf-16le", false, true)]
-    [InlineData("utf-16be", true, false)]
-    [InlineData("utf-16be", true, true)]
+    [TestCase("utf-16",true,true)]
+    [TestCase("utf-16",false,true)]
+    [TestCase("utf-16",false,false)]
+    [TestCase("utf-16le",false,false)]
+    [TestCase("utf-16le",false,true)]
+    [TestCase("utf-16be",true,false)]
+    [TestCase("utf-16be",true,true)]
     public async Task Utf16_reads_use_the_declared_or_bom_byte_order(string charset, bool bigEndian, bool includeBom)
     {
         byte[] body = (bigEndian ? Encoding.BigEndianUnicode : Encoding.Unicode).GetBytes(Utf16ReadDocument);
@@ -298,30 +296,28 @@ public sealed class XmlContentAndExtensionsTests
         content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
 
         var result = await content.ReadFromXmlAsync<HttpOrderDto>();
-        Assert.Equal("Café🚀", result?.Customer);
+        (result?.Customer).ShouldBe("Café🚀");
     }
 
-    [Fact]
+    [Test]
     public async Task Generic_utf16_without_a_bom_assumes_little_endian()
     {
         using var content = new ByteArrayContent(Encoding.BigEndianUnicode.GetBytes(Utf16ReadDocument));
         content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-16" };
-        await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
     }
-
-    [Theory]
-    [InlineData("utf-16le", true)]
-    [InlineData("utf-16be", false)]
+    [TestCase("utf-16le",true)]
+    [TestCase("utf-16be",false)]
     public async Task Utf16_reads_reject_conflicting_bom(string charset, bool bigEndian)
     {
         using var content = new ByteArrayContent(new UnicodeEncoding(bigEndian, byteOrderMark: true).GetPreamble());
         content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
 
-        var error = await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
-        Assert.Contains("BOM conflicts", error.Message, StringComparison.Ordinal);
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+        error.Message.ShouldContain("BOM conflicts",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task I01_ReadFromXmlAsync_AllFourContiguousReadOverloads_SucceedWithClearOnReturn()
     {
         byte[] payload = XmlSerializer.SerializeToUtf8Bytes(CreateSample(), HttpXmlTestContext.Default);
@@ -334,16 +330,16 @@ public sealed class XmlContentAndExtensionsTests
         }
 
         using (HttpContent c1 = MakeContent())
-            Assert.Equal(CreateSample().Id, (await c1.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Id);
+            ((await c1.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Id).ShouldBe(CreateSample().Id);
         using (HttpContent c2 = MakeContent())
-            Assert.Equal(CreateSample().Id, ((HttpOrderDto?)await c2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default))?.Id);
+            (((HttpOrderDto?)await c2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default))?.Id).ShouldBe(CreateSample().Id);
         using (HttpContent c3 = MakeContent())
-            Assert.Equal(CreateSample().Id, (await c3.ReadFromXmlAsync<HttpOrderDto>())?.Id);
+            ((await c3.ReadFromXmlAsync<HttpOrderDto>())?.Id).ShouldBe(CreateSample().Id);
         using (HttpContent c4 = MakeContent())
-            Assert.Equal(CreateSample().Id, ((HttpOrderDto?)await c4.ReadFromXmlAsync(typeof(HttpOrderDto)))?.Id);
+            (((HttpOrderDto?)await c4.ReadFromXmlAsync(typeof(HttpOrderDto)))?.Id).ShouldBe(CreateSample().Id);
     }
 
-    [Fact]
+    [Test]
     public async Task XmlContent_and_HttpClient_extensions_support_application_fhir_xml()
     {
         var sample = new HttpOrderDto { Id = "FHIR-1", Customer = "Synthetic Directory Clinic", Total = 12.5m };
@@ -369,20 +365,20 @@ public sealed class XmlContentAndExtensionsTests
         // POST with XmlContent(..., application/fhir+xml) + ReadFromXmlAsync
         using XmlContent content = XmlContent.Create(sample, HttpXmlTestContext.Default, fhirMediaType);
         using HttpResponseMessage postResp = await client.PostAsync("/fhir/Bundle", content);
-        Assert.Equal("application/fhir+xml; charset=utf-8", capturedContentType);
-        Assert.Contains("application/fhir+xml", capturedAccept, StringComparison.Ordinal);
+        capturedContentType.ShouldBe("application/fhir+xml; charset=utf-8");
+        capturedAccept!.ShouldContain("application/fhir+xml",Case.Sensitive);
         HttpOrderDto? echoed = await postResp.Content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
-        Assert.NotNull(echoed);
-        Assert.Equal(sample.Id, echoed.Id);
-        Assert.Equal(sample.Customer, echoed.Customer);
+        echoed.ShouldNotBeNull();
+        echoed.Id.ShouldBe(sample.Id);
+        echoed.Customer.ShouldBe(sample.Customer);
 
         // GET with GetFromXmlAsync receiving application/fhir+xml
         HttpOrderDto? fetched = await client.GetFromXmlAsync<HttpOrderDto>("/fhir/Organization", HttpXmlTestContext.Default);
-        Assert.NotNull(fetched);
-        Assert.Equal(sample.Id, fetched.Id);
+        fetched.ShouldNotBeNull();
+        fetched.Id.ShouldBe(sample.Id);
     }
 
-    [Fact]
+    [Test]
     public async Task ReadFromXmlAsync_contiguous_ContentLength_fast_path_handles_bom_and_mismatched_length_fallback()
     {
         HttpOrderDto sample = CreateSample(3);
@@ -396,7 +392,7 @@ public sealed class XmlContentAndExtensionsTests
         using var fixedContent2 = new ByteArrayContent(utf8);
         fixedContent2.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
         object? r2 = await fixedContent2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default);
-        AssertOrderEqual(sample, Assert.IsType<HttpOrderDto>(r2));
+        AssertOrderEqual(sample, r2.ShouldBeOfType<HttpOrderDto>());
 
         // 2. UTF-16LE BOM without explicit charset header must fall back cleanly instead of failing UTF-8 span parse
         byte[] utf16WithBom = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes(Serializer.Serialize(sample))];
@@ -412,23 +408,23 @@ public sealed class XmlContentAndExtensionsTests
 
         // 4. Async security/contract parity: AllowDtd=true must still throw NotSupportedException on Content-Length <= 128 KiB
         using var dtdContent = new ByteArrayContent(utf8);
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() =>
             dtdContent.ReadFromXmlAsync<HttpOrderDto>(new XmlSerializerOptions { AllowDtd = true }));
 
         // 5. Payload exceeding MaxCharactersInDocument falls back to streaming and rejects cleanly
         using var overQuotaContent = new ByteArrayContent(utf8);
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             overQuotaContent.ReadFromXmlAsync<HttpOrderDto>(new XmlSerializerOptions { MaxCharactersInDocument = 32 }));
 
         // 6. Canceled token is honored on contiguous Content-Length path
         using var canceledContent = new ByteArrayContent(utf8);
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        await Should.ThrowAsync<OperationCanceledException>(() =>
             canceledContent.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default, cts.Token));
     }
 
-    [Fact]
+    [Test]
     public async Task ReadFromXmlAsync_rejects_unpaired_utf16_surrogate_and_disposes_stream_on_failure()
     {
         // UTF-16LE BOM + unpaired high surrogate 0xD800
@@ -436,24 +432,24 @@ public sealed class XmlContentAndExtensionsTests
         var badUtf16Stream = new TrackingMemoryStream(badUtf16);
         using var badUtf16Content = new StreamContent(badUtf16Stream);
         badUtf16Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-16" };
-        await Assert.ThrowsAsync<DecoderFallbackException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<DecoderFallbackException>(async () =>
             await badUtf16Content.ReadFromXmlAsync<HttpOrderDto>());
-        Assert.True(badUtf16Stream.IsDisposed);
+        badUtf16Stream.IsDisposed.ShouldBeTrue();
 
         // Malformed UTF-8 XML still disposes stream
         var badXmlStream = new TrackingMemoryStream("<broken"u8.ToArray());
         using var badXmlContent = new StreamContent(badXmlStream);
         badXmlContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             await badXmlContent.ReadFromXmlAsync<HttpOrderDto>());
-        Assert.True(badXmlStream.IsDisposed);
+        badXmlStream.IsDisposed.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task AsyncEnumerable_validates_null_eagerly_defers_send_and_disposes_on_early_break_and_cancellation()
     {
         // Eager null check before enumeration starts
-        Assert.Throws<ArgumentNullException>(() => ((HttpContent)null!).ReadFromXmlAsAsyncEnumerable<int>());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ((HttpContent)null!).ReadFromXmlAsAsyncEnumerable<int>());
 
         int sendCount = 0;
         TrackingMemoryStream? lastStream = null;
@@ -470,32 +466,32 @@ public sealed class XmlContentAndExtensionsTests
 
         // Creating the enumerable must NOT send the HTTP request eagerly
         IAsyncEnumerable<int> deferred = client.GetFromXmlAsAsyncEnumerable<int>("/deferred");
-        Assert.Equal(0, sendCount);
+        sendCount.ShouldBe(0);
 
         // Early break disposes response & stream
         await foreach (int value in deferred)
         {
-            Assert.Equal(1, value);
+            value.ShouldBe(1);
             break;
         }
 
-        Assert.Equal(1, sendCount);
-        Assert.NotNull(lastStream);
-        Assert.True(lastStream.IsDisposed);
+        sendCount.ShouldBe(1);
+        lastStream.ShouldNotBeNull();
+        lastStream.IsDisposed.ShouldBeTrue();
 
         // .WithCancellation(ct) cancels the deferred send
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
         {
             await foreach (int _ in client.GetFromXmlAsAsyncEnumerable<int>("/cancelled").WithCancellation(cts.Token))
             {
             }
         });
-        Assert.Equal(1, sendCount);
+        sendCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Context_overloads_support_synchronous_non_utf8_XmlContent_and_AsyncEnumerable_reads()
     {
         HttpOrderDto sample1 = CreateSample(1);
@@ -526,7 +522,7 @@ public sealed class XmlContentAndExtensionsTests
         {
             fromContent.Add(item);
         }
-        Assert.Equal(2, fromContent.Count);
+        fromContent.Count.ShouldBe(2);
         AssertOrderEqual(sample1, fromContent[0]);
         AssertOrderEqual(sample2, fromContent[1]);
 
@@ -543,7 +539,7 @@ public sealed class XmlContentAndExtensionsTests
         {
             fromStringUri.Add(item);
         }
-        Assert.Equal(2, fromStringUri.Count);
+        fromStringUri.Count.ShouldBe(2);
         AssertOrderEqual(sample2, fromStringUri[1]);
 
         var fromUri = new List<HttpOrderDto?>();
@@ -551,16 +547,16 @@ public sealed class XmlContentAndExtensionsTests
         {
             fromUri.Add(item);
         }
-        Assert.Equal(2, fromUri.Count);
+        fromUri.Count.ShouldBe(2);
         AssertOrderEqual(sample1, fromUri[0]);
 
         Assert.Throws<ArgumentNullException>(() => ((HttpContent)null!).ReadFromXmlAsAsyncEnumerable<HttpOrderDto>(HttpXmlTestContext.Default));
-        Assert.Throws<ArgumentNullException>(() => listContent.ReadFromXmlAsAsyncEnumerable<HttpOrderDto>((XmlSerializerContext)null!));
-        Assert.Throws<ArgumentNullException>(() => client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>("/orders", (XmlSerializerContext)null!));
-        Assert.Throws<ArgumentNullException>(() => client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>(new Uri("/orders", UriKind.Relative), (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => listContent.ReadFromXmlAsAsyncEnumerable<HttpOrderDto>((XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>("/orders", (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => client.GetFromXmlAsAsyncEnumerable<HttpOrderDto>(new Uri("/orders", UriKind.Relative), (XmlSerializerContext)null!));
     }
 
-    [Fact]
+    [Test]
     public async Task HttpClient_extensions_honor_cancellation_before_sending()
     {
         using var cts = new CancellationTokenSource();
@@ -573,14 +569,12 @@ public sealed class XmlContentAndExtensionsTests
         });
         using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await client.PostAsXmlAsync("/cancel", CreateSample(1), cancellationToken: cts.Token));
     }
-
-    [Theory]
-    [InlineData(false, 4)]
-    [InlineData(true, 4)]
-    [InlineData(true, 7000)] // >1 MiB end-to-end streaming over real Kestrel (AllowSynchronousIO = false)
+    [TestCase(false,4)]
+    [TestCase(true,4)]
+    [TestCase(true,7000)] // >1 MiB end-to-end streaming over real Kestrel (AllowSynchronousIO = false)
     public async Task HttpClient_verbs_round_trip_against_live_kestrel_aspnetcore_server(bool useSourceGen, int lineCount)
     {
         await using WebApplication app = await StartKestrelServerAsync(useSourceGen);
@@ -621,15 +615,15 @@ public sealed class XmlContentAndExtensionsTests
         HttpOrderDto? got = useSourceGen
             ? await client.GetFromXmlAsync<HttpOrderDto>("/api/http-orders/sample", HttpXmlTestContext.Default)
             : await client.GetFromXmlAsync<HttpOrderDto>("/api/http-orders/sample");
-        Assert.NotNull(got);
-        Assert.Equal("GET-1", got.Id);
+        got.ShouldNotBeNull();
+        got.Id.ShouldBe("GET-1");
 
         // 5. DELETE
         HttpOrderDto? deleted = useSourceGen
             ? await client.DeleteFromXmlAsync<HttpOrderDto>("/api/http-orders/42", HttpXmlTestContext.Default)
             : await client.DeleteFromXmlAsync<HttpOrderDto>("/api/http-orders/42");
-        Assert.NotNull(deleted);
-        Assert.Equal("DEL-42", deleted.Id);
+        deleted.ShouldNotBeNull();
+        deleted.Id.ShouldBe("DEL-42");
     }
 
     private static async Task<WebApplication> StartKestrelServerAsync(bool useSourceGen)
@@ -662,16 +656,16 @@ public sealed class XmlContentAndExtensionsTests
 
     private static void AssertOrderEqual(HttpOrderDto expected, HttpOrderDto? actual)
     {
-        Assert.NotNull(actual);
-        Assert.Equal(expected.Id, actual.Id);
-        Assert.Equal(expected.Customer, actual.Customer);
-        Assert.Equal(expected.Total, actual.Total);
-        Assert.Equal(expected.Lines.Count, actual.Lines.Count);
+        actual.ShouldNotBeNull();
+        actual.Id.ShouldBe(expected.Id);
+        actual.Customer.ShouldBe(expected.Customer);
+        actual.Total.ShouldBe(expected.Total);
+        actual.Lines.Count.ShouldBe(expected.Lines.Count);
         for (int i = 0; i < expected.Lines.Count; i++)
         {
-            Assert.Equal(expected.Lines[i].Sequence, actual.Lines[i].Sequence);
-            Assert.Equal(expected.Lines[i].Sku, actual.Lines[i].Sku);
-            Assert.Equal(expected.Lines[i].Price, actual.Lines[i].Price);
+            actual.Lines[i].Sequence.ShouldBe(expected.Lines[i].Sequence);
+            actual.Lines[i].Sku.ShouldBe(expected.Lines[i].Sku);
+            actual.Lines[i].Price.ShouldBe(expected.Lines[i].Price);
         }
     }
 

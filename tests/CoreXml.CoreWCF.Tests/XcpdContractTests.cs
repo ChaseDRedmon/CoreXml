@@ -2,8 +2,10 @@ using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml;
 using System.Xml.Linq;
 using CoreWCF;
-using Xunit;
 using static CoreXml.CoreWCF.Tests.XcpdWire;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -68,10 +70,9 @@ public sealed class XcpdService : IXcpdStock, IXcpdReflection, IXcpdGenerated
 
 public sealed class XcpdContractTests
 {
-    [Theory]
-    [InlineData("stock")]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("stock")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public async Task Soap12_returns_targeted_match_no_match_and_application_errors(string mode)
     {
         using var host = Start((builder, binding) =>
@@ -92,7 +93,7 @@ public sealed class XcpdContractTests
         {
             string key = $"000{seed}";
             var query = Write(XcpdFixtures.Request(seed, target), "stock");
-            Assert.Equal(Hl7 + "PRPA_IN201305UV02", query.Name);
+            query.Name.ShouldBe(Hl7 + "PRPA_IN201305UV02");
             Endpoint(query, "receiver", "RCV", target);
             Endpoint(query, "sender", "SND", XcpdFixtures.Initiator);
             var act = One(query, "controlActProcess");
@@ -103,45 +104,45 @@ public sealed class XcpdContractTests
             XElement response = await PostAsync(http, mode, "urn:hl7-org:v3:PRPA_IN201305UV02:CrossGatewayPatientDiscovery",
                 "urn:hl7-org:v3:PRPA_IN201306UV02:CrossGatewayPatientDiscovery", $"sync-{mode}-{seed}",
                 query, $"urn:uuid:{Guid.NewGuid():D}");
-            Assert.Equal(Hl7 + "PRPA_IN201306UV02", response.Name);
+            response.Name.ShouldBe(Hl7 + "PRPA_IN201306UV02");
             Endpoint(response, "receiver", "RCV", XcpdFixtures.Initiator);
             Endpoint(response, "sender", "SND", XcpdFixtures.Responder);
-            Assert.Empty(response.DescendantsAndSelf().Attributes(Xsi + "nil"));
-            Assert.DoesNotContain(response.DescendantsAndSelf().Attributes(), a =>
-                a.Name.LocalName is "root" or "code" && string.IsNullOrWhiteSpace(a.Value));
+            response.DescendantsAndSelf().Attributes(Xsi + "nil").ShouldBeEmpty();
+            response.DescendantsAndSelf().Attributes().Any(a =>
+                a.Name.LocalName is "root" or "code" && string.IsNullOrWhiteSpace(a.Value)).ShouldBeFalse();
             var ack = One(response, "acknowledgement");
-            Assert.Equal(detail is null ? "AA" : "AE", Code(ack, "typeCode"));
+            Code(ack, "typeCode").ShouldBe(detail is null ? "AA" : "AE");
             Identifier(One(ack, "targetMessage", "id"), XcpdFixtures.Initiator + ".100", "MSG-" + key);
             var reply = One(response, "controlActProcess");
             var queryAck = One(reply, "queryAck");
             Identifier(One(queryAck, "queryId"), XcpdFixtures.Initiator + ".200", "QRY-" + key);
-            Assert.Equal(code, Code(queryAck, "queryResponseCode"));
-            Assert.Equal(detail is null ? "deliveredResponse" : "aborted", Code(queryAck, "statusCode"));
+            Code(queryAck, "queryResponseCode").ShouldBe(code);
+            Code(queryAck, "statusCode").ShouldBe(detail is null ? "deliveredResponse" : "aborted");
             foreach (string forbidden in new[] { "resultTotalQuantity", "resultCurrentQuantity", "resultRemainingQuantity" })
-                Assert.Empty(queryAck.Elements(Hl7 + forbidden));
-            var echo = Assert.Single(queryAck.ElementsAfterSelf());
-            Assert.Equal(Hl7 + "queryByParameter", echo.Name);
+                queryAck.Elements(Hl7 + forbidden).ShouldBeEmpty();
+            var echo = queryAck.ElementsAfterSelf().ShouldHaveSingleItem();
+            echo.Name.ShouldBe(Hl7 + "queryByParameter");
             Query(echo, key);
             if (code is "OK") Match(One(reply, "subject", "registrationEvent"), key);
-            else Assert.Empty(reply.Descendants(Hl7 + "registrationEvent"));
+            else reply.Descendants(Hl7 + "registrationEvent").ShouldBeEmpty();
             if (detail is null)
             {
-                Assert.Empty(reply.Elements(Hl7 + "reasonOf"));
-                Assert.Empty(ack.Elements(Hl7 + "acknowledgementDetail"));
+                reply.Elements(Hl7 + "reasonOf").ShouldBeEmpty();
+                ack.Elements(Hl7 + "acknowledgementDetail").ShouldBeEmpty();
             }
             else
             {
                 var error = One(ack, "acknowledgementDetail");
-                Assert.Equal("E", (string)error.Attribute("typeCode"));
-                Assert.Equal(seed == 3 ? "Unknown responding community" : "Service busy", One(error, "text").Value);
-                if (seed == 3) Assert.Equal("receiver/device/asAgent/representedOrganization/id/@root", One(error, "location").Value);
+                ((string)error.Attribute("typeCode")).ShouldBe("E");
+                One(error, "text").Value.ShouldBe(seed == 3 ? "Unknown responding community" : "Service busy");
+                if (seed == 3) One(error, "location").Value.ShouldBe("receiver/device/asAgent/representedOrganization/id/@root");
                 var issue = One(reply, "reasonOf", "detectedIssueEvent", "mitigatedBy", "detectedIssueManagement", "code");
-                Assert.Equal(detail, (string)issue.Attribute("code"));
-                Assert.Equal("1.3.6.1.4.1.19376.1.2.27.3", (string)issue.Attribute("codeSystem"));
+                ((string)issue.Attribute("code")).ShouldBe(detail);
+                ((string)issue.Attribute("codeSystem")).ShouldBe("1.3.6.1.4.1.19376.1.2.27.3");
             }
             var typed = Read<XcpdResponse>(response, mode);
-            Assert.Equal(code, typed.ControlActProcess.QueryAck.QueryResponseCode.Code);
-            Assert.Equal(90, typed.ControlActProcess.QueryByParameter.MatchCriterionList.MinimumDegreeMatch.Value.Value);
+            typed.ControlActProcess.QueryAck.QueryResponseCode.Code.ShouldBe(code);
+            typed.ControlActProcess.QueryByParameter.MatchCriterionList.MinimumDegreeMatch.Value.Value.ShouldBe(90);
             if (code is "OK")
                 Match(One(Write(typed, mode), "controlActProcess", "subject", "registrationEvent"), key);
         }
@@ -153,82 +154,79 @@ public sealed class XcpdContractTests
         Integer(One(parameter, "matchCriterionList", "minimumDegreeMatch", "value"), "90");
         var list = One(parameter, "parameterList");
         var names = list.Elements(Hl7 + "livingSubjectName").ToArray();
-        Assert.Equal(2, names.Length);
+        names.Length.ShouldBe(2);
         Name(One(names[0], "value"), "Alex", "Search" + key);
         Name(One(names[1], "value"), "Alexandra", "Search" + key);
-        Assert.Equal("UNK", (string)One(list, "mothersMaidenName", "value").Attribute("nullFlavor"));
+        ((string)One(list, "mothersMaidenName", "value").Attribute("nullFlavor")).ShouldBe("UNK");
         Identifier(One(list, "principalCareProviderId", "value"), XcpdFixtures.Initiator + ".4", "CARE-" + key);
-        Assert.Equal(new[] { "11", "12" }, One(list, "patientAddress").Elements(Hl7 + "value")
-            .Select(e => One(e, "houseNumber").Value), StringComparer.Ordinal);
-        Assert.Equal(new[] { "tel:+1-555-010-0000", "mailto:alex@example.invalid" },
-            One(list, "patientTelecom").Elements(Hl7 + "value").Select(e => (string)e.Attribute("value")), StringComparer.Ordinal);
-        Assert.Equal("AssignedProvider.id", One(list, "principalCareProviderId", "semanticsText").Value);
-        Assert.Equal("Person.MothersMaidenName", One(list, "mothersMaidenName", "semanticsText").Value);
+        NUnit.Framework.Assert.That(One(list, "patientAddress").Elements(Hl7 + "value")
+            .Select(e => One(e, "houseNumber").Value), Is.EqualTo(new[] { "11", "12" }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(One(list, "patientTelecom").Elements(Hl7 + "value").Select(e => (string)e.Attribute("value")), Is.EqualTo(new[] { "tel:+1-555-010-0000", "mailto:alex@example.invalid" }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        One(list, "principalCareProviderId", "semanticsText").Value.ShouldBe("AssignedProvider.id");
+        One(list, "mothersMaidenName", "semanticsText").Value.ShouldBe("Person.MothersMaidenName");
     }
 
     private static void Match(XElement registration, string key)
     {
         XElement entity = One(registration, "custodian", "assignedEntity");
         Identifier(One(entity, "id"), "2.16.840.1.113883.3.99999.2", null);
-        Assert.Equal("NotHealthDataLocator", Code(entity, "code"));
-        Assert.Equal("1.3.6.1.4.1.19376.1.2.27.2", (string)One(entity, "code").Attribute("codeSystem"));
+        Code(entity, "code").ShouldBe("NotHealthDataLocator");
+        ((string)One(entity, "code").Attribute("codeSystem")).ShouldBe("1.3.6.1.4.1.19376.1.2.27.2");
         var patient = One(registration, "subject1", "patient");
         Identifier(One(patient, "id"), "2.16.840.1.113883.3.99999.10", "MPI-" + key);
-        Assert.Equal("true", (string)One(patient, "id").Attribute("displayable"));
+        ((string)One(patient, "id").Attribute("displayable")).ShouldBe("true");
         var person = One(patient, "patientPerson");
         var names = person.Elements(Hl7 + "name").ToArray();
-        Assert.Equal(2, names.Length);
+        names.Length.ShouldBe(2);
         Name(names[0], "Alexandra", "Record" + key);
         Name(names[1], "Alex", "Record" + key);
         var addresses = person.Elements(Hl7 + "addr").ToArray();
-        Assert.Equal(2, addresses.Length);
-        Assert.Equal("Test", One(addresses[0], "county").Value);
-        Assert.Equal("4", One(addresses[0], "unitID").Value);
-        Assert.Equal("UNK", (string)addresses[1].Attribute("nullFlavor"));
+        addresses.Length.ShouldBe(2);
+        One(addresses[0], "county").Value.ShouldBe("Test");
+        One(addresses[0], "unitID").Value.ShouldBe("4");
+        ((string)addresses[1].Attribute("nullFlavor")).ShouldBe("UNK");
         Identifier(One(person, "asOtherIDs", "id"), XcpdFixtures.Responder + ".9", "LOCAL-" + key);
         Integer(One(patient, "subjectOf1", "queryMatchObservation", "value"), "98");
     }
 
     private static void Integer(XElement element, string number)
     {
-        Assert.Equal(number, (string)element.Attribute("value"));
+        ((string)element.Attribute("value")).ShouldBe(number);
         var parts = element.Attribute(Xsi + "type").Value.Split(':');
-        Assert.Equal("INT", parts[^1]);
-        Assert.Equal(Hl7, parts.Length == 1 ? element.GetDefaultNamespace() : element.GetNamespaceOfPrefix(Assert.Single(parts[..^1])));
+        parts[^1].ShouldBe("INT");
+        (parts.Length == 1 ? element.GetDefaultNamespace() : element.GetNamespaceOfPrefix(parts[..^1].ShouldHaveSingleItem())).ShouldBe(Hl7);
     }
 
     private static void Name(XElement name, string given, string family)
     {
-        Assert.Equal(new[] { "prefix", "given", "family", "delimiter", "family", "suffix" }
-            .Select(n => Hl7 + n), name.Elements().Select(n => n.Name));
-        Assert.Equal(new[] { "Dr", given, family, "-", "Sample", "PhD" }, name.Elements().Select(n => n.Value), StringComparer.Ordinal);
-        Assert.Equal(new[] { "PR", "BR", "AC" }, name.Elements().Attributes("qualifier").Select(a => a.Value), StringComparer.Ordinal);
+        name.Elements().Select(n => n.Name).ShouldBe(new[] { "prefix", "given", "family", "delimiter", "family", "suffix" }
+            .Select(n => Hl7 + n));
+        NUnit.Framework.Assert.That(name.Elements().Select(n => n.Value), Is.EqualTo(new[] { "Dr", given, family, "-", "Sample", "PhD" }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(name.Elements().Attributes("qualifier").Select(a => a.Value), Is.EqualTo(new[] { "PR", "BR", "AC" }).Using((IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
     private static XElement One(XElement root, params string[] path)
     {
-        foreach (string tag in path) root = Assert.Single(root.Elements(Hl7 + tag));
+        foreach (string tag in path) root = root.Elements(Hl7 + tag).ShouldHaveSingleItem();
         return root;
     }
 
     private static void Endpoint(XElement root, string name, string role, string community)
     {
-        Assert.Equal(role, (string)One(root, name).Attribute("typeCode"));
+        ((string)One(root, name).Attribute("typeCode")).ShouldBe(role);
         Identifier(One(root, name, "device", "asAgent", "representedOrganization", "id"), community, null);
     }
 
     private static void Identifier(XElement id, string root, string extension)
     {
-        Assert.Equal(root, (string)id.Attribute("root"));
-        Assert.Equal(extension, (string)id.Attribute("extension"));
+        ((string)id.Attribute("root")).ShouldBe(root);
+        ((string)id.Attribute("extension")).ShouldBe(extension);
     }
 
     private static string Code(XElement parent, string tag) => (string)One(parent, tag).Attribute("code");
-
-    [Theory]
-    [InlineData("stock")]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("stock")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public void Data_types_preserve_nulls_translations_and_ordered_parts(string mode)
     {
         var request = XcpdFixtures.Request();
@@ -248,74 +246,68 @@ public sealed class XcpdContractTests
         request.ProcessingCode = new() { NullFlavor = "UNK" };
         var result = Write(Read<XcpdRequest>(Write(request, mode), mode), mode);
         var receivers = result.Elements(Hl7 + "receiver").ToArray();
-        Assert.Equal(2, receivers.Length);
+        receivers.Length.ShouldBe(2);
         var unknown = One(receivers[1], "device", "id");
-        Assert.Null(unknown.Attribute("root"));
-        Assert.Equal("UNK", (string)unknown.Attribute("nullFlavor"));
-        Assert.Null(One(result, "processingCode").Attribute("code"));
+        unknown.Attribute("root").ShouldBeNull();
+        ((string)unknown.Attribute("nullFlavor")).ShouldBe("UNK");
+        One(result, "processingCode").Attribute("code").ShouldBeNull();
         var parameters = One(result, "controlActProcess", "queryByParameter", "parameterList");
         var gender = One(parameters, "livingSubjectAdministrativeGender", "value");
-        Assert.Equal("1", (string)gender.Attribute("codeSystemVersion"));
-        Assert.Equal("AdministrativeGender", (string)gender.Attribute("codeSystemName"));
-        Assert.Equal("synthetic & example", One(gender, "originalText").Value);
+        ((string)gender.Attribute("codeSystemVersion")).ShouldBe("1");
+        ((string)gender.Attribute("codeSystemName")).ShouldBe("AdministrativeGender");
+        One(gender, "originalText").Value.ShouldBe("synthetic & example");
         var translations = gender.Elements(Hl7 + "translation").ToArray();
-        Assert.Equal(2, translations.Length);
-        Assert.Equal("F1", (string)translations[0].Attribute("code"));
-        Assert.Equal("UNK", (string)translations[1].Attribute("nullFlavor"));
+        translations.Length.ShouldBe(2);
+        ((string)translations[0].Attribute("code")).ShouldBe("F1");
+        ((string)translations[1].Attribute("nullFlavor")).ShouldBe("UNK");
         var name = One(parameters.Elements(Hl7 + "livingSubjectName").First(), "value");
-        Assert.Equal("Sample, Alex", name.Value);
-        Assert.Equal("UNK", (string)name.Elements().Last().Attribute("nullFlavor"));
+        name.Value.ShouldBe("Sample, Alex");
+        ((string)name.Elements().Last().Attribute("nullFlavor")).ShouldBe("UNK");
     }
-
-    [Theory]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public void Stock_query_with_an_unknown_name_can_be_echoed_by_the_callback_writer(string mode)
     {
         var request = Read<XcpdRequest>(Write(XcpdFixtures.Request(), "stock"), "stock");
         var unknown = request.ControlActProcess.QueryByParameter.ParameterList.MothersMaidenNames[0].Value;
-        Assert.Empty(unknown.Parts);
+        unknown.Parts.ShouldBeEmpty();
 
         var response = Write(XcpdFixtures.Response(request), mode);
         var echo = One(response, "controlActProcess", "queryByParameter");
         Query(echo, "0001");
-        Assert.Empty(One(echo, "parameterList", "mothersMaidenName", "value").Nodes());
+        One(echo, "parameterList", "mothersMaidenName", "value").Nodes().ShouldBeEmpty();
     }
-
-    [Theory]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public void Absent_parts_preserve_name_attributes_but_unknown_components_are_rejected(string mode)
     {
         var request = XcpdFixtures.Request();
         var name = request.ControlActProcess.QueryByParameter.ParameterList.LivingSubjectNames[0].Value;
         name.Parts = null;
-        Assert.Empty(name.Parts);
+        name.Parts.ShouldBeEmpty();
         var parameters = One(Write(request, mode), "controlActProcess", "queryByParameter", "parameterList");
         var value = One(parameters.Elements(Hl7 + "livingSubjectName").First(), "value");
-        Assert.Equal("L", (string)value.Attribute("use"));
-        Assert.Null(value.Attribute("nullFlavor"));
-        Assert.Empty(value.Nodes());
+        ((string)value.Attribute("use")).ShouldBe("L");
+        value.Attribute("nullFlavor").ShouldBeNull();
+        value.Nodes().ShouldBeEmpty();
 
         name.Parts = [new object()];
-        Assert.Throws<XmlException>(() => Write(request, mode));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Write(request, mode));
     }
-
-    [Theory]
-    [InlineData("reflection")]
-    [InlineData("generated")]
+    [TestCase("reflection")]
+    [TestCase("generated")]
     public void Integer_type_is_a_qualified_name_in_scope(string mode)
     {
         XElement xml = Write(XcpdFixtures.Request(), mode);
         var value = One(xml, "controlActProcess", "queryByParameter", "matchCriterionList", "minimumDegreeMatch", "value");
         value.SetAttributeValue(XNamespace.Xmlns + "v", Hl7.NamespaceName);
         value.SetAttributeValue(Xsi + "type", "v:INT");
-        Assert.Equal(90, Read<XcpdRequest>(xml, mode).ControlActProcess.QueryByParameter.MatchCriterionList.MinimumDegreeMatch.Value.Value);
+        Read<XcpdRequest>(xml, mode).ControlActProcess.QueryByParameter.MatchCriterionList.MinimumDegreeMatch.Value.Value.ShouldBe(90);
         value.SetAttributeValue(XNamespace.Xmlns + "v", "urn:unrelated");
         foreach (string invalid in new[] { "v:INT", "missing:INT", "REAL", null })
         {
             value.SetAttributeValue(Xsi + "type", invalid);
-            Assert.Throws<XmlException>(() => Read<XcpdRequest>(xml, mode));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read<XcpdRequest>(xml, mode));
         }
     }
 }

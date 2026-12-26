@@ -1,121 +1,117 @@
 using CoreXml.Healthcare.Contracts.Fhir;
 using System.Xml.Linq;
-using Xunit;
 using static CoreXml.Healthcare.Contracts.Fhir.FhirDirectoryFixtures;
 using static CoreXml.Healthcare.Contracts.Fhir.FhirNamespaces;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Integration.Tests;
 
 public sealed partial class FhirDirectoryHealthcareTests
 {
     private static readonly string? CaptureDirectory = Environment.GetEnvironmentVariable("STX_DIRECTORY_WIRE_DIR");
-
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(1, 1)]
-    [InlineData(3, 2)]
-    [InlineData(10, 5)]
+    [TestCase(0,0)]
+    [TestCase(1,1)]
+    [TestCase(3,2)]
+    [TestCase(10,5)]
     public async Task Search_results_count_only_matches(int size, int total)
     {
         var bundle = CreateDirectoryBundle(size);
         await VerifyFullParityAsync(bundle, (_, actual) =>
         {
-            Assert.Equal(total, actual.Total!.Value);
-            Assert.Equal(size, actual.Entries?.Count ?? 0);
-            Assert.Equal("2026-04-01T12:00:00Z", actual.Timestamp!.Value);
+            actual.Total!.Value.ShouldBe(total);
+            (actual.Entries?.Count ?? 0).ShouldBe(size);
+            actual.Timestamp!.Value.ShouldBe("2026-04-01T12:00:00Z");
             for (int i = 0; i < size; i++)
             {
                 var entry = actual.Entries![i];
                 if ((i & 1) == 0)
                 {
-                    Assert.Equal("match", entry.Search!.Mode!.Value);
+                    entry.Search!.Mode!.Value.ShouldBe("match");
                     var org = entry.Resource!.Organization!;
-                    var location = Assert.Single(org.Contained!).Location!;
-                    var ext = Assert.Single(Assert.Single(org.Addresses!).Extensions!);
-                    Assert.Equal(SequoiaLocationExt, ext.Url);
-                    Assert.Equal("#" + location.Id!.Value, ext.ValueReference!.Reference!.Value);
+                    var location = (org.Contained!).ShouldHaveSingleItem().Location!;
+                    var ext = ((org.Addresses!).ShouldHaveSingleItem().Extensions!).ShouldHaveSingleItem();
+                    ext.Url.ShouldBe(SequoiaLocationExt);
+                    ext.ValueReference!.Reference!.Value.ShouldBe("#" + location.Id!.Value);
                 }
                 else
                 {
-                    Assert.Equal("include", entry.Search!.Mode!.Value);
+                    entry.Search!.Mode!.Value.ShouldBe("include");
                     var org = actual.Entries[i - 1].Resource!.Organization!;
                     var endpoint = entry.Resource!.Endpoint!;
-                    Assert.Equal("Endpoint/" + endpoint.Id!.Value, Assert.Single(org.Endpoints!).Reference!.Value);
-                    Assert.Equal("Organization/" + org.Id!.Value, endpoint.ManagingOrganization!.Reference!.Value);
+                    (org.Endpoints!).ShouldHaveSingleItem().Reference!.Value.ShouldBe("Endpoint/" + endpoint.Id!.Value);
+                    endpoint.ManagingOrganization!.Reference!.Value.ShouldBe("Organization/" + org.Id!.Value);
                 }
             }
         });
     }
-
-    [Theory]
-    [InlineData(0, ConnectionType, "ihe-xcpd", "XCPD ITI-55")]
-    [InlineData(1, ConnectionType, "ihe-xca", "XCA ITI-38")]
-    [InlineData(2, ConnectionType, "ihe-xca", "XCA ITI-39")]
-    [InlineData(3, SequoiaConnectionType, "ihe-xcdr", "XCDR ITI-80")]
-    [InlineData(4, ConnectionType, "hl7-fhir-rest", "FHIR REST")]
+    [TestCase(0,ConnectionType,"ihe-xcpd","XCPD ITI-55")]
+    [TestCase(1,ConnectionType,"ihe-xca","XCA ITI-38")]
+    [TestCase(2,ConnectionType,"ihe-xca","XCA ITI-39")]
+    [TestCase(3,SequoiaConnectionType,"ihe-xcdr","XCDR ITI-80")]
+    [TestCase(4,ConnectionType,"hl7-fhir-rest","FHIR REST")]
     public void Endpoint_codes_match_their_system_and_keep_the_transaction_distinct(int index, string system, string protocol, string transaction)
     {
         var ep = CreateEndpoint(index);
-        Assert.Equal(system, ep.ConnectionType!.System!.Value);
-        Assert.Equal(protocol, ep.ConnectionType.Code!.Value);
+        ep.ConnectionType!.System!.Value.ShouldBe(system);
+        ep.ConnectionType.Code!.Value.ShouldBe(protocol);
         if (protocol is "hl7-fhir-rest")
-            Assert.Equal("4.0.1", ep.Extensions!.Single(x => x.Url is SequoiaVersionExt).ValueString!.Value);
+            ep.Extensions!.Single(x => x.Url is SequoiaVersionExt).ValueString!.Value.ShouldBe("4.0.1");
         foreach (var extensions in new[] { ep.Extensions!, CreateOrganization(index).Extensions! })
         {
-            var coding = Assert.Single(extensions.Single(x => x.Url is SequoiaTransactionExt).ValueCodeableConcept!.Codings!);
-            Assert.Equal(SequoiaTransactionCode, coding.System!.Value);
-            Assert.Equal(transaction, coding.Code!.Value);
-            var purpose = Assert.Single(extensions.Single(x => x.Url is SequoiaPurposesOfUseExt).ValueCodeableConcept!.Codings!);
-            Assert.Equal(SequoiaPurposeCode, purpose.System!.Value);
-            Assert.Equal("T-TREAT", purpose.Code!.Value);
+            var coding = (extensions.Single(x => x.Url is SequoiaTransactionExt).ValueCodeableConcept!.Codings!).ShouldHaveSingleItem();
+            coding.System!.Value.ShouldBe(SequoiaTransactionCode);
+            coding.Code!.Value.ShouldBe(transaction);
+            var purpose = (extensions.Single(x => x.Url is SequoiaPurposesOfUseExt).ValueCodeableConcept!.Codings!).ShouldHaveSingleItem();
+            purpose.System!.Value.ShouldBe(SequoiaPurposeCode);
+            purpose.Code!.Value.ShouldBe("T-TREAT");
         }
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Directory_nodes_distinguish_assigned_from_new_entities(bool assigned)
     {
         var org = CreateDirectoryNode(1, assigned);
         await VerifyFullParityAsync(org, (_, actual) =>
         {
-            Assert.Equal(assigned ? 3 : 2, actual.Identifiers!.Count);
+            actual.Identifiers!.Count.ShouldBe(assigned ? 3 : 2);
             var hcid = actual.Identifiers.Single(x => x.Type?.Codings?[0].Code?.Value is "HCID");
-            Assert.Equal("urn:oid:" + actual.Id!.Value, hcid.Value!.Value);
-            Assert.Equal(10, actual.Identifiers.Single(x => x.System?.Value is UsNpi).Value!.Value!.Length);
+            hcid.Value!.Value.ShouldBe("urn:oid:" + actual.Id!.Value);
+            actual.Identifiers.Single(x => x.System?.Value is UsNpi).Value!.Value!.Length.ShouldBe(10);
             var tefca = actual.Identifiers.Where(x => x.Type?.Codings?[0].Code?.Value is "TEFCAID");
-            if (!assigned) Assert.Empty(tefca);
+            if (!assigned) tefca.ShouldBeEmpty();
             else
             {
-                var id = Assert.Single(tefca);
-                Assert.Equal("urn:ietf:rfc:3986", id.System!.Value);
-                Assert.Equal(SyntheticOidPrefix + "2.2", id.Value!.Value);
-                var coding = Assert.Single(id.Type!.Codings!);
-                Assert.Equal(SequoiaIdentifierCode, coding.System!.Value);
-                Assert.Equal("TEFCAID", coding.Code!.Value);
+                var id = tefca.ShouldHaveSingleItem();
+                id.System!.Value.ShouldBe("urn:ietf:rfc:3986");
+                id.Value!.Value.ShouldBe(SyntheticOidPrefix + "2.2");
+                var coding = (id.Type!.Codings!).ShouldHaveSingleItem();
+                coding.System!.Value.ShouldBe(SequoiaIdentifierCode);
+                coding.Code!.Value.ShouldBe("TEFCAID");
             }
             var endpoint = actual.Contained![1].Endpoint!;
-            Assert.Equal("#" + endpoint.Id!.Value, Assert.Single(actual.Endpoints!).Reference!.Value);
-            Assert.Equal("#", endpoint.ManagingOrganization!.Reference!.Value);
-            Assert.Equal(actual.Name!.Value, actual.Text!.Div);
-            Assert.Equal("2026-01-01", endpoint.Period!.Start!.Value);
-            Assert.Equal("2027-01-01", endpoint.Period.End!.Value);
-            Assert.Equal("X-Example: synthetic", Assert.Single(endpoint.Headers!).Value);
-            Assert.Equal("service@example.invalid", Assert.Single(endpoint.Contacts!).Value!.Value);
-            var contact = Assert.Single(actual.Contacts!);
-            Assert.Equal("ADMIN", Assert.Single(contact.Purpose!.Codings!).Code!.Value);
-            Assert.Equal("Example, Alex", contact.Name!.Text!.Value);
-            Assert.Equal(["phone", "email"], contact.Telecoms!.Select(t => t.System!.Value!), StringComparer.Ordinal);
-            var address = Assert.Single(actual.Addresses!);
-            Assert.Contains("Suite 100", Assert.Single(address.Lines!).Value, StringComparison.Ordinal);
-            Assert.Contains("Testville", address.Text!.Value, StringComparison.Ordinal);
+            (actual.Endpoints!).ShouldHaveSingleItem().Reference!.Value.ShouldBe("#" + endpoint.Id!.Value);
+            endpoint.ManagingOrganization!.Reference!.Value.ShouldBe("#");
+            actual.Text!.Div.ShouldBe(actual.Name!.Value);
+            endpoint.Period!.Start!.Value.ShouldBe("2026-01-01");
+            endpoint.Period.End!.Value.ShouldBe("2027-01-01");
+            (endpoint.Headers!).ShouldHaveSingleItem().Value.ShouldBe("X-Example: synthetic");
+            (endpoint.Contacts!).ShouldHaveSingleItem().Value!.Value.ShouldBe("service@example.invalid");
+            var contact = (actual.Contacts!).ShouldHaveSingleItem();
+            (contact.Purpose!.Codings!).ShouldHaveSingleItem().Code!.Value.ShouldBe("ADMIN");
+            contact.Name!.Text!.Value.ShouldBe("Example, Alex");
+            NUnit.Framework.Assert.That(contact.Telecoms!.Select(t => t.System!.Value!), Is.EqualTo(["phone", "email"]).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+            var address = (actual.Addresses!).ShouldHaveSingleItem();
+            (address.Lines!).ShouldHaveSingleItem().Value!.ShouldContain("Suite 100",Case.Sensitive);
+            address.Text!.Value!.ShouldContain("Testville",Case.Sensitive);
         });
         CheckAndCapture(assigned ? "published" : "new", org);
     }
 
-    [Fact]
+    [Test]
     public async Task Primitive_id_and_absent_reason_survive_without_inventing_false_zero_or_empty_values()
     {
         var org = CreateOrganization(1);
@@ -126,24 +122,24 @@ public sealed partial class FhirDirectoryHealthcareTests
         position.Latitude = new() { Value = 0 };
         await VerifyFullParityAsync(org, (_, actual) =>
         {
-            Assert.Null(actual.Active!.Value);
-            Assert.Equal("flag", actual.Active.Id);
-            Assert.Equal("unknown", Assert.Single(actual.Active.Extensions!).ValueCode!.Value);
-            var alias = Assert.Single(actual.Aliases!);
-            Assert.Null(alias.Value);
-            Assert.Equal("alias", alias.Id);
-            Assert.Equal(DataAbsentReason, Assert.Single(alias.Extensions!).Url);
+            actual.Active!.Value.ShouldBeNull();
+            actual.Active.Id.ShouldBe("flag");
+            (actual.Active.Extensions!).ShouldHaveSingleItem().ValueCode!.Value.ShouldBe("unknown");
+            var alias = (actual.Aliases!).ShouldHaveSingleItem();
+            alias.Value.ShouldBeNull();
+            alias.Id.ShouldBe("alias");
+            (alias.Extensions!).ShouldHaveSingleItem().Url.ShouldBe(DataAbsentReason);
             var point = actual.Contained![0].Location!.Position!;
-            Assert.Null(point.Longitude!.Value);
-            Assert.Equal(0m, point.Latitude!.Value);
+            point.Longitude!.Value.ShouldBeNull();
+            point.Latitude!.Value.ShouldBe(0m);
         });
         CheckAndCapture("absent", org);
         var bundle = CreateDirectoryBundle(0);
         bundle.Total = new() { Id = "total", Extensions = Missing() };
         await VerifyFullParityAsync(bundle, (_, actual) =>
         {
-            Assert.Null(actual.Total!.Value);
-            Assert.Equal("unknown", Assert.Single(actual.Total.Extensions!).ValueCode!.Value);
+            actual.Total!.Value.ShouldBeNull();
+            (actual.Total.Extensions!).ShouldHaveSingleItem().ValueCode!.Value.ShouldBe("unknown");
         });
         var endpoint = CreateEndpoint(0);
         endpoint.Address = new() { Extensions = Missing() };
@@ -153,18 +149,18 @@ public sealed partial class FhirDirectoryHealthcareTests
         endpoint.Identifiers![0].System = new() { Extensions = Missing() };
         await VerifyFullParityAsync(endpoint, (_, actual) =>
         {
-            Assert.Null(actual.Id!.Value);
-            Assert.Null(actual.Address!.Value);
-            Assert.Null(actual.Status!.Value);
-            Assert.Null(actual.Meta!.LastUpdated!.Value);
-            Assert.Null(Assert.Single(actual.Identifiers!).System!.Value);
+            actual.Id!.Value.ShouldBeNull();
+            actual.Address!.Value.ShouldBeNull();
+            actual.Status!.Value.ShouldBeNull();
+            actual.Meta!.LastUpdated!.Value.ShouldBeNull();
+            (actual.Identifiers!).ShouldHaveSingleItem().System!.Value.ShouldBeNull();
         });
 
         static List<FhirPrimitiveExtension> Missing() =>
             [new() { Url = DataAbsentReason, ValueCode = new() { Value = "unknown" } }];
     }
 
-    [Fact]
+    [Test]
     public async Task Nested_extensions_and_explicit_false_round_trip()
     {
         var org = CreateOrganization(0);
@@ -184,21 +180,21 @@ public sealed partial class FhirDirectoryHealthcareTests
         });
         await VerifyFullParityAsync(org, (_, actual) =>
         {
-            Assert.False(actual.Active!.Value);
+            actual.Active!.Value.ShouldBe(false);
             var children = actual.Extensions![^1].Extensions!;
-            Assert.Equal("RCE", children[0].ValueCode!.Value);
-            Assert.Equal("A & B", Assert.Single(children[1].Extensions!).ValueString!.Value);
+            children[0].ValueCode!.Value.ShouldBe("RCE");
+            (children[1].Extensions!).ShouldHaveSingleItem().ValueString!.Value.ShouldBe("A & B");
         });
     }
 
-    [Fact]
+    [Test]
     public void Reject_empty_attribute_values_and_negative_unsigned_numbers()
     {
-        Assert.Throws<ArgumentException>(() => new FhirString { Value = "" });
-        Assert.Throws<ArgumentException>(() => new FhirId { Value = "  " });
-        Assert.Throws<ArgumentException>(() => new FhirCode { Id = "\t" });
-        Assert.Throws<ArgumentException>(() => new FhirPrimitiveExtension { Url = " " });
-        Assert.Throws<ArgumentOutOfRangeException>(() => new FhirUnsignedInt { Value = -1 });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new FhirString { Value = "" });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new FhirId { Value = "  " });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new FhirCode { Id = "\t" });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new FhirPrimitiveExtension { Url = " " });
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new FhirUnsignedInt { Value = -1 });
     }
 
     private static void CheckAndCapture<T>(string scenario, T value) where T : class
@@ -213,14 +209,14 @@ public sealed partial class FhirDirectoryHealthcareTests
         {
             using var source = new MemoryStream(data, writable: false);
             var node = XElement.Load(source);
-            Assert.DoesNotContain(node.DescendantsAndSelf().Attributes(), a => string.IsNullOrWhiteSpace(a.Value));
+            node.DescendantsAndSelf().Attributes().Any(a => string.IsNullOrWhiteSpace(a.Value)).ShouldBeFalse();
             if (scenario is "absent")
             {
                 var missing = node.Descendants().Where(x => (string?)x.Attribute("id") is "alias" or "flag" or "lng").ToArray();
-                Assert.Equal(3, missing.Length);
-                Assert.All(missing, x => Assert.Null(x.Attribute("value")));
+                missing.Length.ShouldBe(3);
+                missing.ShouldAllMatch(x => x.Attribute("value").ShouldBeNull());
             }
-            else Assert.Single(node.Descendants(XName.Get("div", Xhtml)));
+            else node.Descendants(XName.Get("div", Xhtml)).ShouldHaveSingleItem();
             Capture(mode, scenario, data);
         }
     }

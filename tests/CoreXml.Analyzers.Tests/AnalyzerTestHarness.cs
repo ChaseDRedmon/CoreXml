@@ -4,13 +4,15 @@ using System.IO.Pipelines;
 using System.Runtime.Serialization;
 using System.Xml;
 using System.Xml.Linq;
+using CoreXml.TestSupport;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests;
 
@@ -67,29 +69,32 @@ internal static class AnalyzerTestHarness
 
     private static ImmutableArray<MetadataReference> BuildBclReferences()
     {
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        ImmutableArray<MetadataReference>.Builder builder = ImmutableArray.CreateBuilder<MetadataReference>();
 
-        if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)
+        foreach (MetadataReference reference in RoslynTestReferences.WithoutCore)
         {
-            foreach (string rawPath in tpa.Split(Path.PathSeparator))
+            if (reference is not PortableExecutableReference { FilePath: { } rawPath } || !File.Exists(rawPath))
             {
-                if (string.IsNullOrWhiteSpace(rawPath) || !File.Exists(rawPath))
-                {
-                    continue;
-                }
+                continue;
+            }
 
-                string fileName = Path.GetFileName(rawPath);
-                if (fileName.StartsWith("CoreXml", StringComparison.OrdinalIgnoreCase)
-                    || fileName.StartsWith("CoreXml.Http", StringComparison.OrdinalIgnoreCase)
-                    || fileName.StartsWith("xunit", StringComparison.OrdinalIgnoreCase)
-                    || fileName.StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase)
-                    || fileName.StartsWith("Microsoft.TestPlatform", StringComparison.OrdinalIgnoreCase)
-                    || fileName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
+            string fileName = Path.GetFileName(rawPath);
+            if (fileName.StartsWith("CoreXml", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("xunit", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("nunit", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("Shouldly", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("Microsoft.Testing", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("Microsoft.TestPlatform", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
 
-                paths.Add(rawPath);
+            if (seen.Add(rawPath))
+            {
+                builder.Add(reference);
             }
         }
 
@@ -109,13 +114,13 @@ internal static class AnalyzerTestHarness
         foreach (Type anchor in anchorTypes)
         {
             string location = anchor.Assembly.Location;
-            if (!string.IsNullOrEmpty(location) && File.Exists(location))
+            if (!string.IsNullOrEmpty(location) && File.Exists(location) && seen.Add(location))
             {
-                paths.Add(location);
+                builder.Add(RoslynTestReferences.GetCachedFileReference(location));
             }
         }
 
-        return [.. paths.Select(static p => (MetadataReference)MetadataReference.CreateFromFile(p))];
+        return builder.ToImmutable();
     }
 
     public static ImmutableArray<MetadataReference> GetReferences(
@@ -249,7 +254,7 @@ internal static class AnalyzerTestHarness
         AssertDiagnosticsMatch(expectedDiagnostics, diagnostics);
 
         var codeFixProvider = new TCodeFix();
-        Assert.NotEmpty(diagnostics);
+        diagnostics.ShouldNotBeEmpty();
         Diagnostic targetDiagnostic = diagnostics.FirstOrDefault(d => codeFixProvider.FixableDiagnosticIds.Contains(d.Id, StringComparer.Ordinal)) ?? diagnostics[0];
         var actions = new List<CodeAction>();
         var context = new CodeFixContext(
@@ -261,15 +266,15 @@ internal static class AnalyzerTestHarness
         await codeFixProvider.RegisterCodeFixesAsync(context).ConfigureAwait(false);
 
         CodeAction selectedAction = equivalenceKey is null
-            ? Assert.Single(actions)
-            : Assert.Single(actions, a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal));
+            ? actions.ShouldHaveSingleItem()
+            : actions.Where(a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal)).ShouldHaveSingleItem();
 
         ImmutableArray<CodeActionOperation> operations = await selectedAction.GetOperationsAsync(CancellationToken.None).ConfigureAwait(false);
-        ApplyChangesOperation applyOp = Assert.Single(operations.OfType<ApplyChangesOperation>());
+        ApplyChangesOperation applyOp = operations.OfType<ApplyChangesOperation>().ShouldHaveSingleItem();
         Document updatedDocument = applyOp.ChangedSolution.GetDocument(document.Id)!;
         SourceText updatedText = await updatedDocument.GetTextAsync().ConfigureAwait(false);
 
-        Assert.Equal(NormalizeLineEndings(expectedFixedSource), NormalizeLineEndings(updatedText.ToString()));
+        NormalizeLineEndings(updatedText.ToString()).ShouldBe(NormalizeLineEndings(expectedFixedSource));
 
         if (assertNoCompilerErrors)
         {
@@ -314,8 +319,8 @@ internal static class AnalyzerTestHarness
 
         var codeFixProvider = new TCodeFix();
         FixAllProvider? fixAllProvider = codeFixProvider.GetFixAllProvider();
-        Assert.NotNull(fixAllProvider);
-        Assert.NotEmpty(diagnostics);
+        fixAllProvider.ShouldNotBeNull();
+        diagnostics.ShouldNotBeEmpty();
 
         string? resolvedEquivalenceKey = equivalenceKey;
         if (resolvedEquivalenceKey is null)
@@ -327,7 +332,7 @@ internal static class AnalyzerTestHarness
                 (action, _) => discoveredActions.Add(action),
                 CancellationToken.None);
             await codeFixProvider.RegisterCodeFixesAsync(probeContext).ConfigureAwait(false);
-            resolvedEquivalenceKey = Assert.Single(discoveredActions).EquivalenceKey;
+            resolvedEquivalenceKey = discoveredActions.ShouldHaveSingleItem().EquivalenceKey;
         }
 
         var diagnosticProvider = new StaticFixAllDiagnosticProvider(diagnostics);
@@ -341,14 +346,14 @@ internal static class AnalyzerTestHarness
             CancellationToken.None);
 
         CodeAction? fixAllAction = await fixAllProvider.GetFixAsync(fixAllContext).ConfigureAwait(false);
-        Assert.NotNull(fixAllAction);
+        fixAllAction.ShouldNotBeNull();
 
         ImmutableArray<CodeActionOperation> operations = await fixAllAction.GetOperationsAsync(CancellationToken.None).ConfigureAwait(false);
-        ApplyChangesOperation applyOp = Assert.Single(operations.OfType<ApplyChangesOperation>());
+        ApplyChangesOperation applyOp = operations.OfType<ApplyChangesOperation>().ShouldHaveSingleItem();
         Document updatedDocument = applyOp.ChangedSolution.GetDocument(document.Id)!;
         SourceText updatedText = await updatedDocument.GetTextAsync().ConfigureAwait(false);
 
-        Assert.Equal(NormalizeLineEndings(expectedFixedSource), NormalizeLineEndings(updatedText.ToString()));
+        NormalizeLineEndings(updatedText.ToString()).ShouldBe(NormalizeLineEndings(expectedFixedSource));
 
         if (assertNoCompilerErrors)
         {
@@ -377,7 +382,7 @@ internal static class AnalyzerTestHarness
 
         diagnostics = [.. diagnostics.OrderBy(static d => d.Location.SourceSpan.Start).ThenBy(static d => d.Id, StringComparer.Ordinal)];
         AssertDiagnosticsMatch(expectedDiagnostics, diagnostics);
-        Assert.NotEmpty(diagnostics);
+        diagnostics.ShouldNotBeEmpty();
 
         var codeFixProvider = new TCodeFix();
         var actions = new List<CodeAction>();
@@ -390,15 +395,15 @@ internal static class AnalyzerTestHarness
         await codeFixProvider.RegisterCodeFixesAsync(context).ConfigureAwait(false);
 
         CodeAction selectedAction = equivalenceKey is null
-            ? Assert.Single(actions)
-            : Assert.Single(actions, a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal));
+            ? actions.ShouldHaveSingleItem()
+            : actions.Where(a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal)).ShouldHaveSingleItem();
 
         ImmutableArray<CodeActionOperation> operations = await selectedAction.GetOperationsAsync(CancellationToken.None).ConfigureAwait(false);
-        ApplyChangesOperation applyOp = Assert.Single(operations.OfType<ApplyChangesOperation>());
+        ApplyChangesOperation applyOp = operations.OfType<ApplyChangesOperation>().ShouldHaveSingleItem();
         Document updatedDocument = applyOp.ChangedSolution.GetDocument(document.Id)!;
         SourceText updatedText = await updatedDocument.GetTextAsync().ConfigureAwait(false);
 
-        Assert.Equal(NormalizeLineEndings(expectedFixedSource), NormalizeLineEndings(updatedText.ToString()));
+        NormalizeLineEndings(updatedText.ToString()).ShouldBe(NormalizeLineEndings(expectedFixedSource));
     }
 
     private static Document CreateDocument(
@@ -437,7 +442,7 @@ internal static class AnalyzerTestHarness
         if (errors.Length > 0)
         {
             string formatted = string.Join(Environment.NewLine, errors.Select(static e => e.ToString()));
-            Assert.Fail($"Unexpected compiler errors in test compilation:{Environment.NewLine}{formatted}");
+            NUnit.Framework.Assert.Fail($"Unexpected compiler errors in test compilation:{Environment.NewLine}{formatted}");
         }
     }
 
@@ -451,18 +456,18 @@ internal static class AnalyzerTestHarness
             string expectedList = expected.Length == 0
                 ? "<none>"
                 : string.Join(Environment.NewLine, expected.Select(static e => $"{e.Id}@{e.Line}:{e.Column}"));
-            Assert.Fail($"Diagnostic count mismatch. Expected {expected.Length}, got {actual.Length}.{Environment.NewLine}Expected:{Environment.NewLine}{expectedList}{Environment.NewLine}Actual:{Environment.NewLine}{actualList}");
+            NUnit.Framework.Assert.Fail($"Diagnostic count mismatch. Expected {expected.Length}, got {actual.Length}.{Environment.NewLine}Expected:{Environment.NewLine}{expectedList}{Environment.NewLine}Actual:{Environment.NewLine}{actualList}");
         }
 
         for (int i = 0; i < expected.Length; i++)
         {
             ExpectedDiagnostic exp = expected[i];
             Diagnostic act = actual[i];
-            Assert.Equal(exp.Id, act.Id);
+            act.Id.ShouldBe(exp.Id);
 
             if (exp.Severity.HasValue)
             {
-                Assert.Equal(exp.Severity.Value, act.Severity);
+                act.Severity.ShouldBe(exp.Severity.Value);
             }
 
             if (exp.Line.HasValue || exp.Column.HasValue)
@@ -470,18 +475,18 @@ internal static class AnalyzerTestHarness
                 FileLinePositionSpan span = act.Location.GetLineSpan();
                 if (exp.Line.HasValue)
                 {
-                    Assert.Equal(exp.Line.Value, span.StartLinePosition.Line + 1);
+                    (span.StartLinePosition.Line + 1).ShouldBe(exp.Line.Value);
                 }
 
                 if (exp.Column.HasValue)
                 {
-                    Assert.Equal(exp.Column.Value, span.StartLinePosition.Character + 1);
+                    (span.StartLinePosition.Character + 1).ShouldBe(exp.Column.Value);
                 }
             }
 
             if (exp.MessageContains is not null)
             {
-                Assert.Contains(exp.MessageContains, act.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                act.GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain(exp.MessageContains,Case.Sensitive);
             }
         }
     }

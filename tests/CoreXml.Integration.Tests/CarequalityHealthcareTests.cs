@@ -13,9 +13,11 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Integration.Tests;
 
@@ -69,71 +71,65 @@ public sealed class CarequalityHealthcareTests
         DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull,
     };
 
-    [Fact]
+    [Test]
     public async Task Xua_WsseSecurity_Saml2_Assertion_round_trips_and_matches_native_BCL()
     {
         var header = CarequalitySyntheticFixtures.CreateXuaSecurityHeader();
         await VerifyFullParityAsync(header, (expected, actual) =>
         {
-            Assert.Equal(expected.Timestamp!.Id, actual.Timestamp!.Id);
-            Assert.Equal(expected.Assertion!.Id, actual.Assertion!.Id);
-            Assert.Equal(expected.Assertion.Issuer!.Value, actual.Assertion.Issuer!.Value);
-            Assert.Equal(expected.Assertion.Signature!.SignatureValue, actual.Assertion.Signature!.SignatureValue);
-            Assert.Equal(expected.Assertion.Subject!.NameId!.Value, actual.Assertion.Subject!.NameId!.Value);
-            var attributes = Assert.Single(actual.Assertion.AttributeStatements!).Attributes!;
-            Assert.Equal(7, attributes.Count);
-            SamlAttributeValue Claim(string name) => Assert.Single(Assert.Single(attributes,
-                a => string.Equals(a.Name, name, StringComparison.Ordinal)).AttributeValues!);
-            Assert.Equal(CarequalitySyntheticFixtures.SyntheticNpi, Claim("urn:oasis:names:tc:xspa:2.0:subject:npi").StringValue);
-            Assert.Equal("307969004", Claim("urn:oasis:names:tc:xacml:2.0:subject:role").Role!.Code);
-            Assert.Equal("TREATMENT", Claim("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse").PurposeOfUse!.Code);
+            actual.Timestamp!.Id.ShouldBe(expected.Timestamp!.Id);
+            actual.Assertion!.Id.ShouldBe(expected.Assertion!.Id);
+            actual.Assertion.Issuer!.Value.ShouldBe(expected.Assertion.Issuer!.Value);
+            actual.Assertion.Signature!.SignatureValue.ShouldBe(expected.Assertion.Signature!.SignatureValue);
+            actual.Assertion.Subject!.NameId!.Value.ShouldBe(expected.Assertion.Subject!.NameId!.Value);
+            var attributes = (actual.Assertion.AttributeStatements!).ShouldHaveSingleItem().Attributes!;
+            attributes.Count.ShouldBe(7);
+            SamlAttributeValue Claim(string name) => (attributes.Where(a => string.Equals(a.Name, name, StringComparison.Ordinal)).ShouldHaveSingleItem().AttributeValues!).ShouldHaveSingleItem();
+            Claim("urn:oasis:names:tc:xspa:2.0:subject:npi").StringValue.ShouldBe(CarequalitySyntheticFixtures.SyntheticNpi);
+            Claim("urn:oasis:names:tc:xacml:2.0:subject:role").Role!.Code.ShouldBe("307969004");
+            Claim("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse").PurposeOfUse!.Code.ShouldBe("TREATMENT");
         }, expectSourceGenFastPath: false);
     }
 
-    [Fact]
+    [Test]
     public async Task Legacy_nested_value_preserves_fast_and_segmented_paths()
     {
         var legacy = LegacyWsseSecurityHeader.From(CarequalitySyntheticFixtures.CreateXuaSecurityHeader());
         await VerifyFullParityAsync(legacy, (expected, actual) =>
         {
-            Assert.Equal(expected.Timestamp!.Id, actual.Timestamp!.Id);
-            Assert.Equal(expected.Assertion!.Id, actual.Assertion!.Id);
-            Assert.Equal(expected.Assertion.Issuer!.Value, actual.Assertion.Issuer!.Value);
-            Assert.Equal(expected.Assertion.Signature!.SignatureValue, actual.Assertion.Signature!.SignatureValue);
-            Assert.Equal(expected.Assertion.Subject!.NameId!.Value, actual.Assertion.Subject!.NameId!.Value);
-            Assert.Equal(7, actual.Assertion.AttributeStatement!.Attributes!.Count);
-            LegacySamlAttributeValue Claim(string name) => Assert.Single(Assert.Single(actual.Assertion.AttributeStatement.Attributes,
-                a => string.Equals(a.Name, name, StringComparison.Ordinal)).AttributeValues!);
-            Assert.Equal(CarequalitySyntheticFixtures.SyntheticNpi, Claim("urn:oasis:names:tc:xspa:2.0:subject:npi").StringValue);
-            Assert.Equal("307969004", Claim("urn:oasis:names:tc:xacml:2.0:subject:role").Role!.Code);
-            Assert.Equal("TREATMENT", Claim("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse").PurposeOfUse!.Code);
+            actual.Timestamp!.Id.ShouldBe(expected.Timestamp!.Id);
+            actual.Assertion!.Id.ShouldBe(expected.Assertion!.Id);
+            actual.Assertion.Issuer!.Value.ShouldBe(expected.Assertion.Issuer!.Value);
+            actual.Assertion.Signature!.SignatureValue.ShouldBe(expected.Assertion.Signature!.SignatureValue);
+            actual.Assertion.Subject!.NameId!.Value.ShouldBe(expected.Assertion.Subject!.NameId!.Value);
+            actual.Assertion.AttributeStatement!.Attributes!.Count.ShouldBe(7);
+            LegacySamlAttributeValue Claim(string name) => (actual.Assertion.AttributeStatement.Attributes.Where(a => string.Equals(a.Name, name, StringComparison.Ordinal)).ShouldHaveSingleItem().AttributeValues!).ShouldHaveSingleItem();
+            Claim("urn:oasis:names:tc:xspa:2.0:subject:npi").StringValue.ShouldBe(CarequalitySyntheticFixtures.SyntheticNpi);
+            Claim("urn:oasis:names:tc:xacml:2.0:subject:role").Role!.Code.ShouldBe("307969004");
+            Claim("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse").PurposeOfUse!.Code.ShouldBe("TREATMENT");
         }, expectSourceGenFastPath: true, LegacyXuaContext.Default);
     }
-
-    [Theory]
-    [InlineData(10, 28_000)]      // ~30 KB small CCD
-    [InlineData(92, 240_000)]     // ~250 KB medium CCD
-    [InlineData(580, 1_500_000)]  // ~1.5 MiB large clinical history CCD
+    [TestCase(10,28_000)]      // ~30 KB small CCD
+    [TestCase(92,240_000)]     // ~250 KB medium CCD
+    [TestCase(580,1_500_000)]  // ~1.5 MiB large clinical history CCD
     public async Task Ccda_R21_ClinicalDocument_round_trips_and_matches_native_BCL(int entriesPerSection, int minExpectedBytes)
     {
         var doc = CarequalitySyntheticFixtures.CreateCcdaDocument(entriesPerSection);
         byte[] bytes = StxSerializer.SerializeToUtf8Bytes(doc, CarequalityXmlContext.Default);
-        Assert.True(bytes.Length >= minExpectedBytes, $"Expected >= {minExpectedBytes:N0} B C-CDA XML, got {bytes.Length:N0} B.");
+        (bytes.Length >= minExpectedBytes).ShouldBeTrue($"Expected >= {minExpectedBytes:N0} B C-CDA XML, got {bytes.Length:N0} B.");
 
         await VerifyFullParityAsync(doc, (expected, actual) =>
         {
-            Assert.Equal(expected.Id!.Extension, actual.Id!.Extension);
-            Assert.Equal(expected.RecordTarget!.PatientRole!.Patient!.Name!.Family, actual.RecordTarget!.PatientRole!.Patient!.Name!.Family);
-            Assert.Equal(5, actual.Component!.StructuredBody!.Components!.Count);
+            actual.Id!.Extension.ShouldBe(expected.Id!.Extension);
+            actual.RecordTarget!.PatientRole!.Patient!.Name!.Family.ShouldBe(expected.RecordTarget!.PatientRole!.Patient!.Name!.Family);
+            actual.Component!.StructuredBody!.Components!.Count.ShouldBe(5);
             for (int i = 0; i < 5; i++)
-                Assert.Equal(entriesPerSection, actual.Component.StructuredBody.Components[i].Section!.Entries!.Count);
+                actual.Component.StructuredBody.Components[i].Section!.Entries!.Count.ShouldBe(entriesPerSection);
         }, expectSourceGenFastPath: true);
     }
-
-    [Theory]
-    [InlineData("native")]
-    [InlineData("stx-reflection")]
-    [InlineData("stx-sourcegen")]
+    [TestCase("native")]
+    [TestCase("stx-reflection")]
+    [TestCase("stx-sourcegen")]
     public async Task AspNetCore_Carequality_raw_xml_and_Iti39_unwrap_to_Ccda_pipeline_succeeds(string mode)
     {
         var builder = WebApplication.CreateBuilder();
@@ -171,15 +167,15 @@ public sealed class CarequalityHealthcareTests
         var ccda = CarequalitySyntheticFixtures.CreateCcdaDocument(entriesPerSection: 6);
         byte[] ccdaResp = await PostXmlAsync(client, "carequality/ccda", StxSerializer.SerializeToUtf8Bytes(ccda, CarequalityXmlContext.Default));
         var parsedCcda = StxSerializer.Deserialize<CcdaClinicalDocument>(ccdaResp.AsSpan(), CarequalityXmlContext.Default);
-        Assert.Equal(5, parsedCcda!.Component!.StructuredBody!.Components!.Count);
-        Assert.Equal(6, parsedCcda.Component.StructuredBody.Components[3].Section!.Entries!.Count);
+        parsedCcda!.Component!.StructuredBody!.Components!.Count.ShouldBe(5);
+        parsedCcda.Component.StructuredBody.Components[3].Section!.Entries!.Count.ShouldBe(6);
 
         // 2. End-to-end unwrap ITI-39 Base64 -> deserialize inner C-CDA ClinicalDocument -> return C-CDA XML
         var iti39 = CarequalitySyntheticFixtures.CreateQbdxIti39ResponseWithCcda(entriesPerSection: 6);
         byte[] unwrapped = await PostXmlAsync(client, $"carequality/unwrap-iti39/{mode}", StxSerializer.SerializeToUtf8Bytes(iti39, CarequalityXmlContext.Default));
         var parsedUnwrapped = StxSerializer.Deserialize<CcdaClinicalDocument>(unwrapped.AsSpan(), CarequalityXmlContext.Default);
-        Assert.Equal(ccda.Id!.Extension, parsedUnwrapped!.Id!.Extension);
-        Assert.Equal(6, parsedUnwrapped.Component!.StructuredBody!.Components![0].Section!.Entries!.Count);
+        parsedUnwrapped!.Id!.Extension.ShouldBe(ccda.Id!.Extension);
+        parsedUnwrapped.Component!.StructuredBody!.Components![0].Section!.Entries!.Count.ShouldBe(6);
     }
 
     private static async Task<byte[]> PostXmlAsync(HttpClient client, string path, byte[] payload)
@@ -187,7 +183,7 @@ public sealed class CarequalityHealthcareTests
         using var req = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent(payload) };
         req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
         using HttpResponseMessage resp = await client.SendAsync(req);
-        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        resp.StatusCode.ShouldBe(HttpStatusCode.OK);
         return await resp.Content.ReadAsByteArrayAsync();
     }
 
@@ -197,16 +193,16 @@ public sealed class CarequalityHealthcareTests
     {
         XName typeName = XName.Get("type", "http://www.w3.org/2001/XMLSchema-instance");
         var timestamp = root.Element(XName.Get("Timestamp", CarequalityNamespaces.Wsu))!;
-        Assert.Null(timestamp.Attribute("Id"));
-        Assert.Equal("TS-SYNTH-0001", (string?)timestamp.Attribute(XName.Get("Id", CarequalityNamespaces.Wsu)));
+        timestamp.Attribute("Id").ShouldBeNull();
+        ((string?)timestamp.Attribute(XName.Get("Id", CarequalityNamespaces.Wsu))).ShouldBe("TS-SYNTH-0001");
         foreach (string name in new[] { "Role", "PurposeOfUse" })
         {
-            var code = Assert.Single(root.Descendants(XName.Get(name, CarequalityNamespaces.Hl7V3)));
+            var code = root.Descendants(XName.Get(name, CarequalityNamespaces.Hl7V3)).ShouldHaveSingleItem();
             var type = code.Attribute(typeName)!;
             string[] parts = type.Value.Split(':');
-            Assert.Equal("CE", parts[^1]);
-            XNamespace? ns = parts.Length == 1 ? code.GetDefaultNamespace() : code.GetNamespaceOfPrefix(Assert.Single(parts[..^1]));
-            Assert.Equal(CarequalityNamespaces.Hl7V3, ns?.NamespaceName);
+            parts[^1].ShouldBe("CE");
+            XNamespace? ns = parts.Length == 1 ? code.GetDefaultNamespace() : code.GetNamespaceOfPrefix(parts[..^1].ShouldHaveSingleItem());
+            (ns?.NamespaceName).ShouldBe(CarequalityNamespaces.Hl7V3);
             type.Value = XName.Get("CE", ns!.NamespaceName).ToString();
         }
         root.DescendantsAndSelf().Attributes().Where(a => a.IsNamespaceDeclaration).Remove();
@@ -230,28 +226,26 @@ public sealed class CarequalityHealthcareTests
 
         string reflXml = StxSerializer.Serialize(sample, s_stxOptions);
         byte[] reflBytes = StxSerializer.SerializeToUtf8Bytes(sample, s_stxOptions);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(reflBytes));
+        Encoding.UTF8.GetString(reflBytes).ShouldBe(reflXml);
         XElement reflected = XElement.Parse(reflXml);
         if (sample is WsseSecurityHeader)
         {
             NormalizeHeader(bclDoc.Root!);
             NormalizeHeader(reflected);
         }
-        Assert.True(XNode.DeepEquals(bclDoc.Root, reflected), $"Reflection XML mismatch for {typeof(T).Name}");
+        XNode.DeepEquals(bclDoc.Root, reflected).ShouldBeTrue($"Reflection XML mismatch for {typeof(T).Name}");
 
         string sgXml = StxSerializer.Serialize(sample, context);
         byte[] sgBytes = StxSerializer.SerializeToUtf8Bytes(sample, context);
-        Assert.Equal(reflXml, sgXml);
-        Assert.Equal(reflBytes, sgBytes);
+        sgXml.ShouldBe(reflXml);
+        sgBytes.ShouldBe(reflBytes);
 
         if (expectSourceGenFastPath)
         {
-            Assert.True(context.TrySerialize(typeof(T), sample, out byte[]? fastBytes),
-                $"Expected {typeof(T).Name} to hit SourceGen fast write.");
-            Assert.Equal(sgBytes, fastBytes);
-            Assert.True(context.TryDeserialize(typeof(T), sgBytes, out object? fastObj),
-                $"Expected {typeof(T).Name} to hit SourceGen fast read.");
-            assertEqual(sample, Assert.IsType<T>(fastObj));
+            context.TrySerialize(typeof(T), sample, out byte[]? fastBytes).ShouldBeTrue(                $"Expected {typeof(T).Name} to hit SourceGen fast write.");
+            fastBytes.ShouldBe(sgBytes);
+            context.TryDeserialize(typeof(T), sgBytes, out object? fastObj).ShouldBeTrue(                $"Expected {typeof(T).Name} to hit SourceGen fast read.");
+            assertEqual(sample, fastObj.ShouldBeOfType<T>());
         }
 
         // PipeWriter async serialize + chunked PipeReader async deserialize
@@ -277,7 +271,7 @@ public sealed class CarequalityHealthcareTests
         await writePipe.Reader.CopyToAsync(pipeOut);
         await writePipe.Reader.CompleteAsync();
         await writeTask;
-        Assert.Equal(reflBytes, pipeOut.ToArray());
+        pipeOut.ToArray().ShouldBe(reflBytes);
 
         var readPipe = new Pipe();
         Task feedTask = Task.Run(async () =>
@@ -309,10 +303,10 @@ public sealed class CarequalityHealthcareTests
             {
                 // Custom converters are synchronous on read. Preserve the explicit
                 // streaming rejection instead of implicitly staging the document.
-                var failure = await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                var failure = await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                     await StxSerializer.DeserializeAsync<T>(readPipe.Reader, s_stxOptions));
-                Assert.Contains("converter", failure.Message, StringComparison.OrdinalIgnoreCase);
-                await Assert.ThrowsAsync<NotSupportedException>(async () =>
+                failure.Message.ShouldContain("converter",Case.Insensitive);
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                     await StxSerializer.DeserializeAsync<T>(ms, context));
             }
             else

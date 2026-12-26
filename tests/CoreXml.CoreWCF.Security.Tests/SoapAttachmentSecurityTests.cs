@@ -16,7 +16,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -123,14 +125,13 @@ public sealed class AttDispatchService(IHttpContextAccessor accessor, AttRecorde
 
 public sealed class SoapAttachmentSecurityTests
 {
-    [Theory]
-    [InlineData(SoapAttachmentSecurityModel.SwaContentOnly, WsSecurityProtectionMode.SignedOnly, false, false, SoapAttachmentTransferEncoding.Binary)]
-    [InlineData(SoapAttachmentSecurityModel.SwaContentOnly, WsSecurityProtectionMode.SignThenEncrypt, true, false, SoapAttachmentTransferEncoding.Binary)]
-    [InlineData(SoapAttachmentSecurityModel.SwaComplete, WsSecurityProtectionMode.SignedOnly, true, false, SoapAttachmentTransferEncoding.Base64)]
-    [InlineData(SoapAttachmentSecurityModel.SwaComplete, WsSecurityProtectionMode.SignThenEncrypt, true, true, SoapAttachmentTransferEncoding.Binary)]
-    [InlineData(SoapAttachmentSecurityModel.MtomXopBinaryOptimized, WsSecurityProtectionMode.SignedOnly, true, false, SoapAttachmentTransferEncoding.Binary)]
-    [InlineData(SoapAttachmentSecurityModel.MtomXopBinaryOptimized, WsSecurityProtectionMode.SignedOnly, false, true, SoapAttachmentTransferEncoding.EightBit)]
-    [InlineData(SoapAttachmentSecurityModel.MtomXopBinaryOptimized, WsSecurityProtectionMode.SignThenEncrypt, true, true, SoapAttachmentTransferEncoding.Binary)]
+    [TestCase(SoapAttachmentSecurityModel.SwaContentOnly,WsSecurityProtectionMode.SignedOnly,false,false,SoapAttachmentTransferEncoding.Binary)]
+    [TestCase(SoapAttachmentSecurityModel.SwaContentOnly,WsSecurityProtectionMode.SignThenEncrypt,true,false,SoapAttachmentTransferEncoding.Binary)]
+    [TestCase(SoapAttachmentSecurityModel.SwaComplete,WsSecurityProtectionMode.SignedOnly,true,false,SoapAttachmentTransferEncoding.Base64)]
+    [TestCase(SoapAttachmentSecurityModel.SwaComplete,WsSecurityProtectionMode.SignThenEncrypt,true,true,SoapAttachmentTransferEncoding.Binary)]
+    [TestCase(SoapAttachmentSecurityModel.MtomXopBinaryOptimized,WsSecurityProtectionMode.SignedOnly,true,false,SoapAttachmentTransferEncoding.Binary)]
+    [TestCase(SoapAttachmentSecurityModel.MtomXopBinaryOptimized,WsSecurityProtectionMode.SignedOnly,false,true,SoapAttachmentTransferEncoding.EightBit)]
+    [TestCase(SoapAttachmentSecurityModel.MtomXopBinaryOptimized,WsSecurityProtectionMode.SignThenEncrypt,true,true,SoapAttachmentTransferEncoding.Binary)]
     public async Task TwoDocument_AllModels_Reordered_NonSeekable_TextAndBinary_RoundTrip(
         SoapAttachmentSecurityModel model,
         WsSecurityProtectionMode mode,
@@ -217,8 +218,8 @@ public sealed class SoapAttachmentSecurityTests
         if (mode == WsSecurityProtectionMode.SignThenEncrypt)
         {
             string wireText = Encoding.UTF8.GetString(wireBytes);
-            Assert.Contains("CipherReference", wireText, StringComparison.Ordinal);
-            Assert.DoesNotContain(doc1Marker, wireText, StringComparison.Ordinal);
+            wireText.ShouldContain("CipherReference",Case.Sensitive);
+            wireText.ShouldNotContain(doc1Marker,Case.Sensitive);
         }
 
         // Validate from a strictly NON-SEEKABLE chunked stream (512-byte chunks)!
@@ -238,40 +239,38 @@ public sealed class SoapAttachmentSecurityTests
                 AllowedActions = [AttTestNames.ProvideAction],
             });
 
-        Assert.Equal(2, pkg.Attachments.Count);
-        Assert.True(pkg.SoapContext.SoapBodyIsProtected);
-        Assert.Equal(AttTestNames.ProvideAction, pkg.SoapContext.VerifiedAction);
+        pkg.Attachments.Count.ShouldBe(2);
+        pkg.SoapContext.SoapBodyIsProtected.ShouldBeTrue();
+        pkg.SoapContext.VerifiedAction.ShouldBe(AttTestNames.ProvideAction);
 
-        Assert.True(pkg.TryGetAttachmentByContentId("doc-1@example.invalid", out VerifiedSoapAttachment? v1));
-        Assert.True(pkg.TryGetAttachmentByContentId("cid:doc-2@example.invalid", out VerifiedSoapAttachment? v2));
-        Assert.NotNull(v1);
-        Assert.NotNull(v2);
+        pkg.TryGetAttachmentByContentId("doc-1@example.invalid", out VerifiedSoapAttachment? v1).ShouldBeTrue();
+        pkg.TryGetAttachmentByContentId("cid:doc-2@example.invalid", out VerifiedSoapAttachment? v2).ShouldBeTrue();
+        v1.ShouldNotBeNull();
+        v2.ShouldNotBeNull();
 
-        Assert.Equal(doc1, v1!.ToArray());
-        Assert.Equal(doc2, v2!.ToArray());
-        Assert.Equal(SHA256.HashData(doc1), v1.PayloadSha256.ToArray());
-        Assert.Equal(SHA256.HashData(doc2), v2.PayloadSha256.ToArray());
-        Assert.Equal(mode == WsSecurityProtectionMode.SignThenEncrypt, v1.WasEncrypted);
+        v1!.ToArray().ShouldBe(doc1);
+        v2!.ToArray().ShouldBe(doc2);
+        v1.PayloadSha256.ToArray().ShouldBe(SHA256.HashData(doc1));
+        v2.PayloadSha256.ToArray().ShouldBe(SHA256.HashData(doc2));
+        v1.WasEncrypted.ShouldBe(mode == WsSecurityProtectionMode.SignThenEncrypt);
 
         if (model == SoapAttachmentSecurityModel.SwaComplete)
         {
-            Assert.Equal("text/xml; charset=utf-8", v1.ContentType);
-            Assert.Equal("attachment; filename=\"ccda-1.xml\"", v1.Headers["Content-Disposition"]);
-            Assert.Equal("Synthetic Document 2", v2.Headers["Content-Description"]);
+            v1.ContentType.ShouldBe("text/xml; charset=utf-8");
+            v1.Headers["Content-Disposition"].ShouldBe("attachment; filename=\"ccda-1.xml\"");
+            v2.Headers["Content-Description"].ShouldBe("Synthetic Document 2");
         }
 
         if (model == SoapAttachmentSecurityModel.MtomXopBinaryOptimized)
         {
-            Assert.True(pkg.TryGetAttachmentByDocumentId("urn:uuid:doc-1", out VerifiedSoapAttachment? byDoc1));
-            Assert.True(pkg.TryGetAttachmentByDocumentId("urn:uuid:doc-2", out VerifiedSoapAttachment? byDoc2));
-            Assert.Same(v1, byDoc1);
-            Assert.Same(v2, byDoc2);
+            pkg.TryGetAttachmentByDocumentId("urn:uuid:doc-1", out VerifiedSoapAttachment? byDoc1).ShouldBeTrue();
+            pkg.TryGetAttachmentByDocumentId("urn:uuid:doc-2", out VerifiedSoapAttachment? byDoc2).ShouldBeTrue();
+            byDoc1.ShouldBeSameAs(v1);
+            byDoc2.ShouldBeSameAs(v2);
         }
     }
-
-    [Theory]
-    [InlineData(WsSecurityProtectionMode.SignedOnly)]
-    [InlineData(WsSecurityProtectionMode.SignThenEncrypt)]
+    [TestCase(WsSecurityProtectionMode.SignedOnly)]
+    [TestCase(WsSecurityProtectionMode.SignThenEncrypt)]
     public async Task CoreWcf_StockReflectionAndGenerated_MtomXop_EndToEnd(WsSecurityProtectionMode mode)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -314,7 +313,7 @@ public sealed class SoapAttachmentSecurityTests
         string xopBodyXml = rawBodyXml
             .Replace(b64Doc1, "<xop:Include xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" href=\"cid:xds-doc-1@example.invalid\"/>", StringComparison.Ordinal)
             .Replace(b64Doc2, "<xop:Include xmlns:xop=\"http://www.w3.org/2004/08/xop/include\" href=\"cid:xds-doc-2@example.invalid\"/>", StringComparison.Ordinal);
-        Assert.DoesNotContain(b64Doc1, xopBodyXml, StringComparison.Ordinal);
+        xopBodyXml.ShouldNotContain(b64Doc1,Case.Sensitive);
 
         foreach (string dispatchMode in new[] { "stock", "reflection", "generated" })
         {
@@ -350,11 +349,11 @@ public sealed class SoapAttachmentSecurityTests
             req.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(ct);
             using HttpResponseMessage resp = await http.SendAsync(req);
             string respText = await resp.Content.ReadAsStringAsync();
-            Assert.True(resp.StatusCode == HttpStatusCode.OK, $"dispatchMode={dispatchMode} status={resp.StatusCode} body={respText}");
-            Assert.Equal(1, recorder.Calls);
-            Assert.Equal(2, recorder.LastDtoDocCount);
-            Assert.Equal(2, recorder.LastVerifiedAttCount);
-            Assert.Contains("ok:2", respText, StringComparison.Ordinal);
+            (resp.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"dispatchMode={dispatchMode} status={resp.StatusCode} body={respText}");
+            recorder.Calls.ShouldBe(1);
+            recorder.LastDtoDocCount.ShouldBe(2);
+            recorder.LastVerifiedAttCount.ShouldBe(2);
+            respText.ShouldContain("ok:2",Case.Sensitive);
         }
 
         // Negative over Kestrel: tamper 1 byte in attachment #2 -> 401 SOAP 1.2 fault, 0 dispatches!
@@ -389,11 +388,11 @@ public sealed class SoapAttachmentSecurityTests
         using var badReq = new HttpRequestMessage(HttpMethod.Post, genEp) { Content = new ByteArrayContent(tamperedWire) };
         badReq.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(negCt);
         using HttpResponseMessage badResp = await http.SendAsync(badReq);
-        Assert.Equal(HttpStatusCode.Unauthorized, badResp.StatusCode);
-        Assert.Equal(0, recorder.Calls);
+        badResp.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        recorder.Calls.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task NegativeMatrix_Holdback_DiskSpillCleanup_And_CancellationRecovery()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -476,11 +475,11 @@ public sealed class SoapAttachmentSecurityTests
             using (ValidatedSoapAttachmentPackage spilledPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new NonSeekableChunkedStream(validMtom, 512), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)))
             {
-                Assert.True(spilledPkg.DiskStagingBytes > 0);
-                Assert.All(spilledPkg.Attachments, a => Assert.True(a.WasSpilledToDisk));
-                Assert.Equal(2, Directory.GetFiles(stagingDir).Length);
+                (spilledPkg.DiskStagingBytes > 0).ShouldBeTrue();
+                spilledPkg.Attachments.ShouldAllMatch(a => a.WasSpilledToDisk.ShouldBeTrue());
+                Directory.GetFiles(stagingDir).Length.ShouldBe(2);
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 2. Swapped bytes between Document 1 and Document 2 -> rejected + 0 staging files left!
             string mtomStr = Encoding.UTF8.GetString(validMtom);
@@ -488,82 +487,82 @@ public sealed class SoapAttachmentSecurityTests
                 .Replace("Content-ID: <doc-1@example.invalid>", "Content-ID: <TEMP_SWAP>", StringComparison.Ordinal)
                 .Replace("Content-ID: <doc-2@example.invalid>", "Content-ID: <doc-1@example.invalid>", StringComparison.Ordinal)
                 .Replace("Content-ID: <TEMP_SWAP>", "Content-ID: <doc-2@example.invalid>", StringComparison.Ordinal);
-            await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(swapped)), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 3. Duplicate Content-ID -> CXML_ATT_DUPLICATE_CONTENT_ID + 0 staging files!
             string dupCid = mtomStr.Replace("Content-ID: <doc-2@example.invalid>", "Content-ID: <doc-1@example.invalid>", StringComparison.Ordinal);
-            XmlSecurityException dupEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException dupEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(dupCid)), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Equal("CXML_ATT_DUPLICATE_CONTENT_ID", dupEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            dupEx.FailureCode.ShouldBe("CXML_ATT_DUPLICATE_CONTENT_ID");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 4. Missing Content-ID header -> CXML_ATT_MISSING_CONTENT_ID + 0 staging files!
             string noCid = mtomStr.Replace("Content-ID: <doc-2@example.invalid>\r\n", "", StringComparison.Ordinal);
-            XmlSecurityException noCidEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException noCidEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(noCid)), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Equal("CXML_ATT_MISSING_CONTENT_ID", noCidEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            noCidEx.FailureCode.ShouldBe("CXML_ATT_MISSING_CONTENT_ID");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 5. Altered protected MIME header under SwaComplete -> rejected + 0 staging files!
             (byte[] swaComplete, string swaCompleteCt) = await BuildWireAsync(SoapAttachmentSecurityProfile.SwaCompleteSignedV1);
             string tamperedHdr = Encoding.UTF8.GetString(swaComplete).Replace("filename=\"d1.xml\"", "filename=\"evil.exe\"", StringComparison.Ordinal);
-            await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(tamperedHdr)), swaCompleteCt, MakeValOpts(SoapAttachmentSecurityProfile.SwaCompleteSignedV1)));
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 6. Invalid AES-256-GCM tag on encrypted attachment #2 (holdback: attachment #1 never published, 0 staging files!)
             (byte[] encWire, string encCt) = await BuildWireAsync(SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1);
             byte[] badTag = encWire.ToArray();
             badTag[^40] ^= 0x80;
-            XmlSecurityException gcmEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException gcmEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(badTag), encCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1)));
-            Assert.Equal("CXML_SEC_DECRYPTION_FAILED", gcmEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            gcmEx.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 7. Late truncation (cut off closing boundary mid-part #2 -> holdback + 0 staging files!)
             byte[] truncated = validMtom[..(validMtom.Length - 200)];
-            XmlSecurityException truncEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException truncEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new NonSeekableChunkedStream(truncated, 512), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Equal("CXML_ATT_TRUNCATED_MULTIPART", truncEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            truncEx.FailureCode.ShouldBe("CXML_ATT_TRUNCATED_MULTIPART");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 8. Over-budget limits: MaxParts & MaxDecodedBytesPerPart -> LimitExceeded + 0 staging files!
             var tinyParts = new SoapAttachmentLimits { MaxParts = 2, StagingDirectory = stagingDir };
-            XmlSecurityException partsEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException partsEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(validMtom), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, tinyParts)));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, partsEx.FailureKind);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            partsEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             var tinyPartSize = new SoapAttachmentLimits { MaxDecodedBytesPerPart = 2048, MaxAggregateDecodedBytes = 4096, StagingDirectory = stagingDir };
-            XmlSecurityException sizeEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException sizeEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(validMtom), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1, tinyPartSize)));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, sizeEx.FailureKind);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            sizeEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 9. Cancellation mid-stream -> OperationCanceledException + 0 staging files left!
             using var cts = new CancellationTokenSource();
             using var cancelStream = new CancellingChunkedStream(validMtom, 512, cancelAfterBytes: validMtom.Length / 2, cts);
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await Should.ThrowAsync<OperationCanceledException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(cancelStream, validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1), cts.Token));
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 10. External CipherReference URI (http://...) -> rejected with ZERO outbound fetch!
             string externalRef = Encoding.UTF8.GetString(encWire).Replace("URI=\"cid:doc-1@example.invalid\"", "URI=\"http://127.0.0.1:1/secret\"", StringComparison.Ordinal);
-            XmlSecurityException extEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException extEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(externalRef)), encCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1)));
-            Assert.Equal("CXML_ATT_EXTERNAL_CIPHER_REF", extEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            extEx.FailureCode.ShouldBe("CXML_ATT_EXTERNAL_CIPHER_REF");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 11. cid: still rejected on non-attachment XmlSignatureProfile!
             XmlDetachedResource cidRes = XmlDetachedResource.ForAttachmentContentId("cid:doc-1@example.invalid", new byte[] { 1, 2, 3 });
-            XmlSecurityException cidGateEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException cidGateEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await XmlStreamingSignature.SignDetachedAsync(
                     [cidRes],
                     XmlSigningCredentials.FromCertificate(senderCert),
                     new XmlSigningOptions { Profile = XmlSignatureProfile.DetachedRsaSha256V1 }));
-            Assert.Equal("CXML_SEC_CID_REQUIRES_ATTACHMENT_PROFILE", cidGateEx.FailureCode);
+            cidGateEx.FailureCode.ShouldBe("CXML_SEC_CID_REQUIRES_ATTACHMENT_PROFILE");
 
             // 12. EncryptSoapBody = true full round-trip AND plaintext-body downgrade rejection!
             var encBodyAndAttProfile = new SoapAttachmentSecurityProfile(
@@ -573,48 +572,48 @@ public sealed class SoapAttachmentSecurityTests
                 encryptSoapBody: true);
             (byte[] encBothWire, string encBothCt) = await BuildWireAsync(encBodyAndAttProfile);
             string encBothText = Encoding.UTF8.GetString(encBothWire);
-            Assert.DoesNotContain("urn:uuid:doc-1", encBothText, StringComparison.Ordinal); // <s:Body> itself is encrypted!
+            encBothText.ShouldNotContain("urn:uuid:doc-1",Case.Sensitive); // <s:Body> itself is encrypted!
             using (ValidatedSoapAttachmentPackage bothPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new NonSeekableChunkedStream(encBothWire, 512), encBothCt, MakeValOpts(encBodyAndAttProfile)))
             {
-                Assert.True(bothPkg.SoapContext.WasEncrypted);
-                Assert.Equal(2, bothPkg.Attachments.Count);
-                Assert.True(bothPkg.TryGetAttachmentByDocumentId("urn:uuid:doc-1", out VerifiedSoapAttachment? b1));
-                Assert.Equal(doc1, b1!.ToArray());
+                bothPkg.SoapContext.WasEncrypted.ShouldBeTrue();
+                bothPkg.Attachments.Count.ShouldBe(2);
+                bothPkg.TryGetAttachmentByDocumentId("urn:uuid:doc-1", out VerifiedSoapAttachment? b1).ShouldBeTrue();
+                b1!.ToArray().ShouldBe(doc1);
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // Plaintext <s:Body> with encrypted attachments rejected when EncryptSoapBody = true
-            XmlSecurityException bodyDowngradeEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException bodyDowngradeEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(encWire), encCt, MakeValOpts(encBodyAndAttProfile)));
-            Assert.Equal("CXML_WSSEC_ENCRYPTION_REQUIRED", bodyDowngradeEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            bodyDowngradeEx.FailureCode.ShouldBe("CXML_WSSEC_ENCRYPTION_REQUIRED");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 13. Strict EncryptedData descriptor allowlist: OAEPparams and duplicate CipherReference rejected!
             string withOaepParams = Encoding.UTF8.GetString(encWire).Replace(
                 "<ds:DigestMethod",
                 "<xenc:OAEPparams>AAAA</xenc:OAEPparams><ds:DigestMethod",
                 StringComparison.Ordinal);
-            XmlSecurityException oaepEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException oaepEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(withOaepParams)), encCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1)));
-            Assert.Equal("CXML_SEC_UNEXPECTED_ENC_STRUCTURE", oaepEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            oaepEx.FailureCode.ShouldBe("CXML_SEC_UNEXPECTED_ENC_STRUCTURE");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             string dupCipherRef = Encoding.UTF8.GetString(encWire).Replace(
                 "<xenc:CipherReference URI=\"cid:doc-1@example.invalid\"/>",
                 "<xenc:CipherReference URI=\"http://127.0.0.1:1/evil\"/><xenc:CipherReference URI=\"cid:doc-1@example.invalid\"/>",
                 StringComparison.Ordinal);
-            XmlSecurityException dupRefEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException dupRefEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(dupCipherRef)), encCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignThenEncryptV1)));
-            Assert.Equal("CXML_SEC_UNEXPECTED_ENC_STRUCTURE", dupRefEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            dupRefEx.FailureCode.ShouldBe("CXML_SEC_UNEXPECTED_ENC_STRUCTURE");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 14. Duplicate routing header (<a:Action>) rejected fail-closed!
             string dupAction = mtomStr.Replace("</s:Header>", "<a:Action>urn:evil/Action</a:Action></s:Header>", StringComparison.Ordinal);
-            XmlSecurityException dupActEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException dupActEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(dupAction)), validMtomCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Equal("CXML_WSSEC_DUPLICATE_ACTION", dupActEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            dupActEx.FailureCode.ShouldBe("CXML_WSSEC_DUPLICATE_ACTION");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 15. SwaComplete with empty ProtectedMimeHeaders round-trips cleanly when encrypted!
             var emptyHdrCompleteProfile = new SoapAttachmentSecurityProfile(
@@ -626,10 +625,10 @@ public sealed class SoapAttachmentSecurityTests
             using (ValidatedSoapAttachmentPackage emptyHdrPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new MemoryStream(emptyHdrWire), emptyHdrCt, MakeValOpts(emptyHdrCompleteProfile)))
             {
-                Assert.Equal(doc1, emptyHdrPkg.Attachments[0].ToArray());
-                Assert.Equal(doc2, emptyHdrPkg.Attachments[1].ToArray());
+                emptyHdrPkg.Attachments[0].ToArray().ShouldBe(doc1);
+                emptyHdrPkg.Attachments[1].ToArray().ShouldBe(doc2);
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 16. Nested/non-empty <xop:Include> rejected!
             byte[] nestedXopSoap = Encoding.UTF8.GetBytes(
@@ -652,13 +651,13 @@ public sealed class SoapAttachmentSecurityTests
                     SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
                     TimeProvider = clock,
                 });
-            XmlSecurityException nestedEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException nestedEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(nestedMs.ToArray()), nestedCt, MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Equal("CXML_ATT_INVALID_XOP_INCLUDE", nestedEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            nestedEx.FailureCode.ShouldBe("CXML_ATT_INVALID_XOP_INCLUDE");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 17. Outbound WriteProtectedMultipartAsync maps reader depth/attribute limits to XmlSecurityException (never raw XmlProcessingException)
-            XmlSecurityException depthOutEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException depthOutEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
                     BuildTwoDocSoap12Envelope("https://gw.invalid/docs", AttTestNames.ProvideAction, "urn:uuid:depth-out", includeXop: true),
                     [
@@ -673,10 +672,10 @@ public sealed class SoapAttachmentSecurityTests
                         Limits = new SoapAttachmentLimits { XmlLimits = new XmlSecurityLimits { MaxDepth = 2 } },
                         TimeProvider = clock,
                     }));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, depthOutEx.FailureKind);
-            Assert.Equal("CXML_SEC_LIMIT_DEPTH", depthOutEx.FailureCode);
+            depthOutEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            depthOutEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_DEPTH");
 
-            XmlSecurityException attrOutEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException attrOutEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
                     BuildTwoDocSoap12Envelope("https://gw.invalid/docs", AttTestNames.ProvideAction, "urn:uuid:attr-out", includeXop: true),
                     [
@@ -691,8 +690,8 @@ public sealed class SoapAttachmentSecurityTests
                         Limits = new SoapAttachmentLimits { XmlLimits = new XmlSecurityLimits { MaxAttributesPerElement = 1 } },
                         TimeProvider = clock,
                     }));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, attrOutEx.FailureKind);
-            Assert.Equal("CXML_SEC_LIMIT_ATTRIBUTES", attrOutEx.FailureCode);
+            attrOutEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            attrOutEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_ATTRIBUTES");
 
             // 18. Signed MTOM <s:Body> right at MaxAttributesPerElement survives C14N ancestor xmlns hoisting in VerifyMtomXopBindings
             byte[] boundaryBodySoap = Encoding.UTF8.GetBytes(
@@ -723,10 +722,10 @@ public sealed class SoapAttachmentSecurityTests
             using (ValidatedSoapAttachmentPackage hoistPkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new MemoryStream(hoistMs.ToArray()), hoistCt, tightAttrValOpts))
             {
-                Assert.Single(hoistPkg.Attachments);
-                Assert.Equal(doc1, hoistPkg.Attachments[0].ToArray());
+                hoistPkg.Attachments.ShouldHaveSingleItem();
+                hoistPkg.Attachments[0].ToArray().ShouldBe(doc1);
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 19. Post-C14N leaf reader exceeding secondary MaxAttributes (32) maps to XmlSecurityException (never raw XmlProcessingException)
             string extraAttrs = string.Concat(Enumerable.Range(0, 35).Select(i => $" p{i}=\"v\""));
@@ -747,14 +746,14 @@ public sealed class SoapAttachmentSecurityTests
                     SigningCredentials = XmlSigningCredentials.FromCertificate(senderCert),
                     TimeProvider = clock,
                 });
-            XmlSecurityException leafAttrEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException leafAttrEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(
                     new MemoryStream(manyAttrMs.ToArray()),
                     manyAttrCt,
                     MakeValOpts(SoapAttachmentSecurityProfile.MtomXopBinarySignedV1)));
-            Assert.Equal(XmlSecurityFailureKind.LimitExceeded, leafAttrEx.FailureKind);
-            Assert.Equal("CXML_SEC_LIMIT_ATTRIBUTES", leafAttrEx.FailureCode);
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            leafAttrEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+            leafAttrEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_ATTRIBUTES");
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
 
             // 20. Repeated <xop:Include> amplification during CoreWCF text rehydration is strictly bounded (#862)
             byte[] ampPayload = new byte[4096];
@@ -793,7 +792,7 @@ public sealed class SoapAttachmentSecurityTests
                     ampPkg.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true),
                     ampPkg,
                     tightRehydrateLimits);
-                Assert.Contains(Convert.ToBase64String(ampPayload), Encoding.UTF8.GetString(validRehydrated), StringComparison.Ordinal);
+                Encoding.UTF8.GetString(validRehydrated).ShouldContain(Convert.ToBase64String(ampPayload),Case.Sensitive);
 
                 // Defense-in-depth: even if multiple <xop:Include> elements reference the same attachment, output is strictly bounded
                 string ampIncludes = string.Concat(Enumerable.Repeat("<xdsb:Item><xop:Include href=\"cid:amp@example.invalid\"/></xdsb:Item>", 20));
@@ -804,10 +803,10 @@ public sealed class SoapAttachmentSecurityTests
                     "</xdsb:Req></s:Body></s:Envelope>");
                 XmlSecurityException ampEx = Assert.Throws<XmlSecurityException>(() =>
                     SoapAttachmentMiddleware.ReconstructVerifiedXopIncludesForCoreWcf(amplifiedSoap, ampPkg, tightRehydrateLimits));
-                Assert.Equal(XmlSecurityFailureKind.LimitExceeded, ampEx.FailureKind);
-                Assert.Equal("CXML_ATT_LIMIT_AGGREGATE_BYTES", ampEx.FailureCode);
+                ampEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+                ampEx.FailureCode.ShouldBe("CXML_ATT_LIMIT_AGGREGATE_BYTES");
             }
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
         }
         finally
         {
@@ -816,7 +815,7 @@ public sealed class SoapAttachmentSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task P30_M01_SpilledDecryptedAttachment_UsesPrivateUnixPermissionsAndCleansUp()
     {
         if (OperatingSystem.IsWindows())
@@ -858,10 +857,8 @@ public sealed class SoapAttachmentSecurityTests
                     TimeProvider = clock,
                 });
 
-            Assert.True(Directory.Exists(stagingDir));
-            Assert.Equal(
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
-                File.GetUnixFileMode(stagingDir));
+            Directory.Exists(stagingDir).ShouldBeTrue();
+            File.GetUnixFileMode(stagingDir).ShouldBe(                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
             using (ValidatedSoapAttachmentPackage pkg = await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new MemoryStream(wire.ToArray()),
@@ -876,17 +873,15 @@ public sealed class SoapAttachmentSecurityTests
                     TimeProvider = clock,
                 }))
             {
-                VerifiedSoapAttachment att = Assert.Single(pkg.Attachments);
-                Assert.True(att.WasEncrypted);
-                Assert.True(att.WasSpilledToDisk);
-                string spillPath = Assert.Single(Directory.GetFiles(stagingDir));
-                Assert.Equal(
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite,
-                    File.GetUnixFileMode(spillPath));
-                Assert.Equal(payload, att.ToArray());
+                VerifiedSoapAttachment att = pkg.Attachments.ShouldHaveSingleItem();
+                att.WasEncrypted.ShouldBeTrue();
+                att.WasSpilledToDisk.ShouldBeTrue();
+                string spillPath = Directory.GetFiles(stagingDir).ShouldHaveSingleItem();
+                File.GetUnixFileMode(spillPath).ShouldBe(                    UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                att.ToArray().ShouldBe(payload);
             }
 
-            Assert.Empty(Directory.GetFiles(stagingDir));
+            Directory.GetFiles(stagingDir).ShouldBeEmpty();
         }
         finally
         {
@@ -895,7 +890,7 @@ public sealed class SoapAttachmentSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task P30_M03_UnsignedOptionalHeaders_ResidualEncryption_EncryptionProfile_AndExtendedFlags()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -906,7 +901,7 @@ public sealed class SoapAttachmentSecurityTests
         using X509Certificate2 serverCert2048 = CreateSelfSigned(serverRsa2048, "CN=m03-server2048.invalid", now);
 
         // (d) Unsupported extended header flags on SoapProfile fail closed in constructor.
-        Assert.Throws<ArgumentException>(() => new SoapAttachmentSecurityProfile(
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new SoapAttachmentSecurityProfile(
             "stx-m03-ext/v1",
             SoapAttachmentSecurityModel.MtomXopBinaryOptimized,
             WsSecurityProtectionMode.SignedOnly,
@@ -960,31 +955,31 @@ public sealed class SoapAttachmentSecurityTests
         };
 
         string injectedTo = replyWire.Replace("</s:Header>", "<a:To>https://forged.invalid/</a:To></s:Header>", StringComparison.Ordinal);
-        XmlSecurityException toEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException toEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedTo)), replyCt, MakeReplyValOpts()));
-        Assert.Equal("CXML_WSSEC_MISSING_SIGNED_TO", toEx.FailureCode);
+        toEx.FailureCode.ShouldBe("CXML_WSSEC_MISSING_SIGNED_TO");
 
         string injectedMid = replyWire.Replace("</s:Header>", "<a:MessageID>urn:uuid:forged</a:MessageID></s:Header>", StringComparison.Ordinal);
-        XmlSecurityException midEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException midEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedMid)), replyCt, MakeReplyValOpts()));
-        Assert.Equal("CXML_WSSEC_MISSING_SIGNED_MESSAGE_ID", midEx.FailureCode);
+        midEx.FailureCode.ShouldBe("CXML_WSSEC_MISSING_SIGNED_MESSAGE_ID");
 
         // (b) SignedOnly rejects inline <xenc:EncryptedData> and <xenc:EncryptedKey>.
         string injectedEncData = replyWire.Replace(
             "</s:Body>",
             "<xenc:EncryptedData xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></s:Body>",
             StringComparison.Ordinal);
-        XmlSecurityException encDataEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException encDataEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedEncData)), replyCt, MakeReplyValOpts()));
-        Assert.Equal("CXML_ATT_UNEXPECTED_ENCRYPTION", encDataEx.FailureCode);
+        encDataEx.FailureCode.ShouldBe("CXML_ATT_UNEXPECTED_ENCRYPTION");
 
         string injectedEncKey = replyWire.Replace(
             "</s:Header>",
             "<xenc:EncryptedKey xmlns:xenc=\"http://www.w3.org/2001/04/xmlenc#\"><xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedKey></s:Header>",
             StringComparison.Ordinal);
-        XmlSecurityException encKeyEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException encKeyEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(new MemoryStream(Encoding.UTF8.GetBytes(injectedEncKey)), replyCt, MakeReplyValOpts()));
-        Assert.Equal("CXML_ATT_UNEXPECTED_ENCRYPTION", encKeyEx.FailureCode);
+        encKeyEx.FailureCode.ShouldBe("CXML_ATT_UNEXPECTED_ENCRYPTION");
 
         // (c) Custom 3072-bit EncryptionProfile on SoapProfile is enforced for SOAP body encryption.
         var rsa3072EncProfile = new XmlEncryptionProfile(
@@ -1005,7 +1000,7 @@ public sealed class SoapAttachmentSecurityTests
             soapProfile: strictSoapProfile);
 
         byte[] reqSoap = BuildTwoDocSoap12Envelope("https://gw.invalid/docs", AttTestNames.ProvideAction, "urn:uuid:m03-3072", includeXop: true);
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
                 reqSoap,
                 [
@@ -1022,7 +1017,7 @@ public sealed class SoapAttachmentSecurityTests
                 }));
     }
 
-    [Fact]
+    [Test]
     public async Task P30_M05b_SoapAttachmentMiddleware_XopRehydrationFailure_EmitsFaultWithoutAcceptedAudit()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -1095,14 +1090,14 @@ public sealed class SoapAttachmentSecurityTests
             if (audits.Any(a => !a.Succeeded && string.Equals(a.Stage, "xop-rehydration", StringComparison.Ordinal)))
             {
                 sawXopRehydrationFailure = true;
-                Assert.False(nextCalled);
-                Assert.Equal(StatusCodes.Status413PayloadTooLarge, ctx.Response.StatusCode);
-                Assert.Contains("s:Fault", Encoding.UTF8.GetString(respBody.ToArray()), StringComparison.Ordinal);
-                Assert.DoesNotContain(audits, a => a.Succeeded && string.Equals(a.Stage, "accepted", StringComparison.Ordinal));
+                nextCalled.ShouldBeFalse();
+                ctx.Response.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
+                Encoding.UTF8.GetString(respBody.ToArray()).ShouldContain("s:Fault",Case.Sensitive);
+                audits.Any(a => a.Succeeded && string.Equals(a.Stage, "accepted", StringComparison.Ordinal)).ShouldBeFalse();
                 break;
             }
         }
-        Assert.True(sawXopRehydrationFailure, "Expected to trigger xop-rehydration failure via tight MaxNamespaceBindings.");
+        sawXopRehydrationFailure.ShouldBeTrue("Expected to trigger xop-rehydration failure via tight MaxNamespaceBindings.");
     }
 
     private static byte[] BuildTwoDocSoap12Envelope(string toUri, string action, string msgId, bool includeXop)
@@ -1171,12 +1166,10 @@ public sealed class SoapAttachmentSecurityTests
     {
         public XmlReplayCheckResult CheckAndRecord(string replayKey, DateTimeOffset expiresAtUtc, DateTimeOffset nowUtc) => XmlReplayCheckResult.Accepted;
     }
-
-    [Theory]
-    [InlineData(int.MaxValue, int.MaxValue, int.MaxValue)]
-    [InlineData(int.MaxValue - 1, int.MaxValue, int.MaxValue)]
-    [InlineData(int.MaxValue - 7, int.MaxValue, int.MaxValue - 5)]
-    [InlineData(16, 24, 18)]
+    [TestCase(int.MaxValue,int.MaxValue,int.MaxValue)]
+    [TestCase(int.MaxValue - 1,int.MaxValue,int.MaxValue)]
+    [TestCase(int.MaxValue - 7,int.MaxValue,int.MaxValue - 5)]
+    [TestCase(16,24,18)]
     public void SoapAttachmentLimits_BoundaryMaxParts_DoesNotOverflowDerivedCryptoLimits(
         int maxParts,
         int expectedMinRefs,
@@ -1190,13 +1183,13 @@ public sealed class SoapAttachmentSecurityTests
         };
 
         XmlSecurityLimits descriptorLimits = SoapAttachmentProcessor.CreateAttachmentDescriptorLimits(limits);
-        Assert.Equal(expectedMinEncrypted, descriptorLimits.MaxEncryptedNodes);
+        descriptorLimits.MaxEncryptedNodes.ShouldBe(expectedMinEncrypted);
 
         XmlSecurityLimits cryptoLimits = SoapAttachmentProcessor.CreateAttachmentCryptoLimits(limits);
-        Assert.Equal(expectedMinRefs, cryptoLimits.MaxReferences);
-        Assert.Equal(expectedMinEncrypted, cryptoLimits.MaxEncryptedNodes);
-        Assert.Equal(int.MaxValue, cryptoLimits.MaxInputBytes);
-        Assert.Equal(int.MaxValue, cryptoLimits.MaxDecodedBase64Bytes);
+        cryptoLimits.MaxReferences.ShouldBe(expectedMinRefs);
+        cryptoLimits.MaxEncryptedNodes.ShouldBe(expectedMinEncrypted);
+        cryptoLimits.MaxInputBytes.ShouldBe(int.MaxValue);
+        cryptoLimits.MaxDecodedBase64Bytes.ShouldBe(int.MaxValue);
     }
 
     private sealed class NonSeekableChunkedStream(byte[] data, int maxChunk) : Stream

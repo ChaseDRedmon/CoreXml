@@ -4,7 +4,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
@@ -55,13 +57,13 @@ public sealed class MtomHttpExtensionsTests
 
     private static byte[] ReadAllBytes(Stream? stream)
     {
-        Assert.NotNull(stream);
+        stream.ShouldNotBeNull();
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
         return copy.ToArray();
     }
 
-    [Fact]
+    [Test]
     public void MtomXmlContent_precomputes_matching_headers_and_clones_limits()
     {
         var limits = new XmlXopLimits
@@ -83,76 +85,76 @@ public sealed class MtomHttpExtensionsTests
         limits.MaxParts = 1;
         limits.MaxInMemoryPartBytes = 1;
 
-        Assert.Equal("custom-bound-01", content.Boundary);
-        Assert.Equal("root-part@example.org", content.StartContentId);
-        Assert.Equal("application/soap+xml", content.StartInfo);
-        Assert.Same(sample, content.Value);
-        Assert.Equal(typeof(MtomHttpDoc), content.ObjectType);
-        Assert.Same(MtomHttpDocContext.Default, content.Context);
-        Assert.Null(content.Options);
+        content.Boundary.ShouldBe("custom-bound-01");
+        content.StartContentId.ShouldBe("root-part@example.org");
+        content.StartInfo.ShouldBe("application/soap+xml");
+        content.Value.ShouldBeSameAs(sample);
+        content.ObjectType.ShouldBe(typeof(MtomHttpDoc));
+        content.Context.ShouldBeSameAs(MtomHttpDocContext.Default);
+        content.Options.ShouldBeNull();
 
         XmlXopLimits? snapshot = content.Limits;
-        Assert.NotNull(snapshot);
-        Assert.Equal(16, snapshot.MaxParts);
-        Assert.Equal(512, snapshot.MaxInMemoryPartBytes);
+        snapshot.ShouldNotBeNull();
+        snapshot.MaxParts.ShouldBe(16);
+        snapshot.MaxInMemoryPartBytes.ShouldBe(512);
 
         // Mutating snapshot must not affect internal limits
         snapshot.MaxParts = 2;
-        Assert.Equal(16, content.Limits!.MaxParts);
+        content.Limits!.MaxParts.ShouldBe(16);
 
-        Assert.True(content.IsMtomContent());
+        content.IsMtomContent().ShouldBeTrue();
         MediaTypeHeaderValue? ct = content.Headers.ContentType;
-        Assert.NotNull(ct);
-        Assert.Equal("multipart/related", ct.MediaType);
-        Assert.Contains(ct.Parameters, p => string.Equals(p.Name, "type", StringComparison.Ordinal) && string.Equals(p.Value, "\"application/xop+xml\"", StringComparison.Ordinal));
-        Assert.Contains(ct.Parameters, p => string.Equals(p.Name, "boundary", StringComparison.Ordinal) && string.Equals(p.Value, "\"custom-bound-01\"", StringComparison.Ordinal));
-        Assert.Contains(ct.Parameters, p => string.Equals(p.Name, "start", StringComparison.Ordinal) && string.Equals(p.Value, "\"<root-part@example.org>\"", StringComparison.Ordinal));
-        Assert.Contains(ct.Parameters, p => string.Equals(p.Name, "start-info", StringComparison.Ordinal) && string.Equals(p.Value, "\"application/soap+xml\"", StringComparison.Ordinal));
+        ct.ShouldNotBeNull();
+        ct.MediaType.ShouldBe("multipart/related");
+        ct.Parameters.Any(p => string.Equals(p.Name, "type", StringComparison.Ordinal) && string.Equals(p.Value, "\"application/xop+xml\"", StringComparison.Ordinal)).ShouldBeTrue();
+        ct.Parameters.Any(p => string.Equals(p.Name, "boundary", StringComparison.Ordinal) && string.Equals(p.Value, "\"custom-bound-01\"", StringComparison.Ordinal)).ShouldBeTrue();
+        ct.Parameters.Any(p => string.Equals(p.Name, "start", StringComparison.Ordinal) && string.Equals(p.Value, "\"<root-part@example.org>\"", StringComparison.Ordinal)).ShouldBeTrue();
+        ct.Parameters.Any(p => string.Equals(p.Name, "start-info", StringComparison.Ordinal) && string.Equals(p.Value, "\"application/soap+xml\"", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void MtomXmlContent_defaults_and_argument_validation()
     {
         MtomHttpDoc sample = CreateSample();
 
         using (MtomXmlContent defaultContent = MtomXmlContent.Create(sample, MtomHttpDocContext.Default))
         {
-            Assert.Equal("application/xml", defaultContent.StartInfo);
-            Assert.False(string.IsNullOrEmpty(defaultContent.Boundary));
-            Assert.False(string.IsNullOrEmpty(defaultContent.StartContentId));
-            Assert.Null(defaultContent.Limits);
-            Assert.True(defaultContent.IsMtomContent());
+            defaultContent.StartInfo.ShouldBe("application/xml");
+            string.IsNullOrEmpty(defaultContent.Boundary).ShouldBeFalse();
+            string.IsNullOrEmpty(defaultContent.StartContentId).ShouldBeFalse();
+            defaultContent.Limits.ShouldBeNull();
+            defaultContent.IsMtomContent().ShouldBeTrue();
         }
 
         using (MtomXmlContent fallbackContent = MtomXmlContent.Create(sample, MtomHttpDocContext.Default, startInfo: ""))
         {
-            Assert.Equal("application/xml", fallbackContent.StartInfo);
+            fallbackContent.StartInfo.ShouldBe("application/xml");
         }
 
-        Assert.Throws<ArgumentNullException>(() => MtomXmlContent.Create(sample, (XmlSerializerContext)null!));
-        Assert.Throws<ArgumentNullException>(() => MtomXmlContent.Create(sample, typeof(MtomHttpDoc), (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => MtomXmlContent.Create(sample, (XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => MtomXmlContent.Create(sample, typeof(MtomHttpDoc), (XmlSerializerContext)null!));
         Assert.Throws<ArgumentNullException>(() => MtomXmlContent.Create(sample, (Type)null!, MtomHttpDocContext.Default));
         Assert.Throws<ArgumentException>(() => MtomXmlContent.Create("wrong", typeof(MtomHttpDoc), MtomHttpDocContext.Default));
         Assert.Throws<ArgumentException>(() => MtomXmlContent.Create(sample, MtomHttpDocContext.Default, boundary: "bad\r\nboundary"));
         Assert.Throws<ArgumentException>(() => MtomXmlContent.Create(sample, MtomHttpDocContext.Default, startInfo: "bad\r\ninfo"));
     }
 
-    [Fact]
+    [Test]
     public async Task MtomXmlContent_unregistered_context_type_fails_before_writing_bytes()
     {
         var unregistered = new UnregisteredMtomDoc { Name = "x" };
         using MtomXmlContent content = MtomXmlContent.Create(unregistered, MtomHttpDocContext.Default);
 
         using var syncOut = new MemoryStream();
-        Assert.Throws<InvalidOperationException>(() => content.CopyTo(syncOut, context: null, CancellationToken.None));
-        Assert.Equal(0, syncOut.Length);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => content.CopyTo(syncOut, context: null, CancellationToken.None));
+        syncOut.Length.ShouldBe(0);
 
         using var asyncOut = new MemoryStream();
-        await Assert.ThrowsAsync<InvalidOperationException>(() => content.CopyToAsync(asyncOut));
-        Assert.Equal(0, asyncOut.Length);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => content.CopyToAsync(asyncOut));
+        asyncOut.Length.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task MtomXmlContent_reflection_and_context_roundtrip_sync_and_async_with_xop_externalization()
     {
         byte[] streamedBytes = MakeBytes(4096, 9);
@@ -169,13 +171,13 @@ public sealed class MtomHttpExtensionsTests
             respContent.Headers.ContentType = MediaTypeHeaderValue.Parse(content.Headers.ContentType!.ToString());
             using XmlMtomDeserializationResult<MtomHttpDoc> result = await respContent.ReadFromMtomXmlAsync<MtomHttpDoc>();
 
-            Assert.NotNull(result.Value);
-            Assert.Equal("REF-1", result.Value.Id);
-            Assert.Equal(doc.SmallNote, result.Value.SmallNote);
-            Assert.Equal(doc.Payload, result.Value.Payload);
-            Assert.Equal(streamedBytes, ReadAllBytes(result.Value.StreamedAttachment));
-            Assert.Equal("application/soap+xml", result.Package.StartInfo);
-            Assert.True(result.Package.AttachmentContentIds.Count >= 2);
+            result.Value.ShouldNotBeNull();
+            result.Value.Id.ShouldBe("REF-1");
+            result.Value.SmallNote.ShouldBe(doc.SmallNote);
+            result.Value.Payload.ShouldBe(doc.Payload);
+            ReadAllBytes(result.Value.StreamedAttachment).ShouldBe(streamedBytes);
+            result.Package.StartInfo.ShouldBe("application/soap+xml");
+            (result.Package.AttachmentContentIds.Count >= 2).ShouldBeTrue();
         }
 
         // Reflection non-generic sync
@@ -190,11 +192,11 @@ public sealed class MtomHttpExtensionsTests
             respContent.Headers.ContentType = MediaTypeHeaderValue.Parse(content.Headers.ContentType!.ToString());
             using XmlMtomDeserializationResult<MtomHttpDoc> result = await respContent.ReadFromMtomXmlAsync<MtomHttpDoc>();
 
-            Assert.NotNull(result.Value);
-            Assert.Equal("REF-SYNC", result.Value.Id);
-            Assert.Equal(doc.Payload, result.Value.Payload);
-            Assert.Equal(streamedBytes, ReadAllBytes(result.Value.StreamedAttachment));
-            Assert.True(result.Package.AttachmentContentIds.Count >= 2);
+            result.Value.ShouldNotBeNull();
+            result.Value.Id.ShouldBe("REF-SYNC");
+            result.Value.Payload.ShouldBe(doc.Payload);
+            ReadAllBytes(result.Value.StreamedAttachment).ShouldBe(streamedBytes);
+            (result.Package.AttachmentContentIds.Count >= 2).ShouldBeTrue();
         }
 
         // Context generic async
@@ -210,11 +212,11 @@ public sealed class MtomHttpExtensionsTests
             using XmlMtomDeserializationResult<MtomHttpDoc> result =
                 await respContent.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default);
 
-            Assert.NotNull(result.Value);
-            Assert.Equal("CTX-ASYNC", result.Value.Id);
-            Assert.Equal(doc.Payload, result.Value.Payload);
-            Assert.Equal(streamedBytes, ReadAllBytes(result.Value.StreamedAttachment));
-            Assert.True(result.Package.AttachmentContentIds.Count >= 2);
+            result.Value.ShouldNotBeNull();
+            result.Value.Id.ShouldBe("CTX-ASYNC");
+            result.Value.Payload.ShouldBe(doc.Payload);
+            ReadAllBytes(result.Value.StreamedAttachment).ShouldBe(streamedBytes);
+            (result.Package.AttachmentContentIds.Count >= 2).ShouldBeTrue();
         }
 
         // Context non-generic sync
@@ -230,15 +232,15 @@ public sealed class MtomHttpExtensionsTests
             using XmlMtomDeserializationResult<MtomHttpDoc> result =
                 await respContent.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default);
 
-            Assert.NotNull(result.Value);
-            Assert.Equal("CTX-SYNC", result.Value.Id);
-            Assert.Equal(doc.Payload, result.Value.Payload);
-            Assert.Equal(streamedBytes, ReadAllBytes(result.Value.StreamedAttachment));
-            Assert.True(result.Package.AttachmentContentIds.Count >= 2);
+            result.Value.ShouldNotBeNull();
+            result.Value.Id.ShouldBe("CTX-SYNC");
+            result.Value.Payload.ShouldBe(doc.Payload);
+            ReadAllBytes(result.Value.StreamedAttachment).ShouldBe(streamedBytes);
+            (result.Package.AttachmentContentIds.Count >= 2).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task MtomPackageContent_supports_async_sync_explicit_complete_and_error_cases()
     {
         byte[] pdfBytes = MakeBytes(3072, 11);
@@ -252,11 +254,11 @@ public sealed class MtomHttpExtensionsTests
                    writer.RegisterAttachment(new MemoryStream(pdfBytes, writable: false), "application/pdf");
                }))
         {
-            Assert.Equal("application/soap+xml", asyncPkg.StartInfo);
-            Assert.True(asyncPkg.IsMtomContent());
+            asyncPkg.StartInfo.ShouldBe("application/soap+xml");
+            asyncPkg.IsMtomContent().ShouldBeTrue();
 
             using var syncStream = new MemoryStream();
-            Assert.Throws<NotSupportedException>(() => asyncPkg.CopyTo(syncStream, context: null, CancellationToken.None));
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => asyncPkg.CopyTo(syncStream, context: null, CancellationToken.None));
 
             using var wire = new MemoryStream();
             await asyncPkg.CopyToAsync(wire);
@@ -265,13 +267,13 @@ public sealed class MtomHttpExtensionsTests
             using var incoming = new StreamContent(wire);
             incoming.Headers.ContentType = MediaTypeHeaderValue.Parse(asyncPkg.Headers.ContentType!.ToString());
             using XmlMtomPackageReader pkg = await incoming.ReadMtomPackageAsync();
-            Assert.Equal("application/soap+xml", pkg.StartInfo);
-            Assert.Equal(soapEnvelope, Encoding.UTF8.GetString(pkg.RootXmlBytes.Span));
-            string cid = Assert.Single(pkg.AttachmentContentIds);
-            Assert.True(pkg.Resolver.TryOpenAttachment(cid, out Stream? attStream));
+            pkg.StartInfo.ShouldBe("application/soap+xml");
+            Encoding.UTF8.GetString(pkg.RootXmlBytes.Span).ShouldBe(soapEnvelope);
+            string cid = pkg.AttachmentContentIds.ShouldHaveSingleItem();
+            pkg.Resolver.TryOpenAttachment(cid, out Stream? attStream).ShouldBeTrue();
             using (attStream)
             {
-                Assert.Equal(pdfBytes, ReadAllBytes(attStream));
+                ReadAllBytes(attStream).ShouldBe(pdfBytes);
             }
         }
 
@@ -293,10 +295,10 @@ public sealed class MtomHttpExtensionsTests
             using var incomingSync = new StreamContent(wireSync);
             incomingSync.Headers.ContentType = MediaTypeHeaderValue.Parse(syncPkg.Headers.ContentType!.ToString());
             using XmlMtomPackageReader pkgSync = await incomingSync.ReadMtomPackageAsync();
-            Assert.Equal(soapEnvelope, Encoding.UTF8.GetString(pkgSync.RootXmlBytes.Span));
-            string cidSync = Assert.Single(pkgSync.AttachmentContentIds);
-            Assert.True(pkgSync.Resolver.TryReadAttachmentBytes(cidSync, out ReadOnlyMemory<byte> rawBytes));
-            Assert.Equal(pdfBytes, rawBytes.ToArray());
+            Encoding.UTF8.GetString(pkgSync.RootXmlBytes.Span).ShouldBe(soapEnvelope);
+            string cidSync = pkgSync.AttachmentContentIds.ShouldHaveSingleItem();
+            pkgSync.Resolver.TryReadAttachmentBytes(cidSync, out ReadOnlyMemory<byte> rawBytes).ShouldBeTrue();
+            rawBytes.ToArray().ShouldBe(pdfBytes);
 
             using var wireAsync = new MemoryStream();
             await syncPkg.CopyToAsync(wireAsync);
@@ -305,7 +307,7 @@ public sealed class MtomHttpExtensionsTests
             using var incomingAsync = new StreamContent(wireAsync);
             incomingAsync.Headers.ContentType = MediaTypeHeaderValue.Parse(syncPkg.Headers.ContentType!.ToString());
             using XmlMtomPackageReader pkgAsync = await incomingAsync.ReadMtomPackageAsync();
-            Assert.Equal(soapEnvelope, Encoding.UTF8.GetString(pkgAsync.RootXmlBytes.Span));
+            Encoding.UTF8.GetString(pkgAsync.RootXmlBytes.Span).ShouldBe(soapEnvelope);
         }
 
         // Explicit CompleteAsync is idempotent
@@ -323,21 +325,21 @@ public sealed class MtomHttpExtensionsTests
             using var incoming = new StreamContent(wire);
             incoming.Headers.ContentType = MediaTypeHeaderValue.Parse(explicitComplete.Headers.ContentType!.ToString());
             using XmlMtomPackageReader pkg = await incoming.ReadMtomPackageAsync();
-            Assert.Equal("<Root/>", Encoding.UTF8.GetString(pkg.RootXmlBytes.Span));
+            Encoding.UTF8.GetString(pkg.RootXmlBytes.Span).ShouldBe("<Root/>");
         }
 
         // Forgetting OpenRootXmlStream throws InvalidOperationException
         using (var missingRoot = new MtomPackageContent(static _ => { }))
         {
             using var wire = new MemoryStream();
-            Assert.Throws<InvalidOperationException>(() => missingRoot.CopyTo(wire, context: null, CancellationToken.None));
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => missingRoot.CopyTo(wire, context: null, CancellationToken.None));
         }
 
-        Assert.Throws<ArgumentNullException>(() => new MtomPackageContent((Func<XmlMtomPackageWriter, CancellationToken, ValueTask>)null!));
-        Assert.Throws<ArgumentNullException>(() => new MtomPackageContent((Action<XmlMtomPackageWriter>)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new MtomPackageContent((Func<XmlMtomPackageWriter, CancellationToken, ValueTask>)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new MtomPackageContent((Action<XmlMtomPackageWriter>)null!));
     }
 
-    [Fact]
+    [Test]
     public async Task HttpClientMtomExtensions_roundtrip_all_overloads_stream_headers_read_and_spill_after_response_dispose()
     {
         var handler = new EchoMtomHandler();
@@ -350,129 +352,127 @@ public sealed class MtomHttpExtensionsTests
         using (HttpResponseMessage r1 = await client.PostAsMtomXmlAsync("doc", CreateSample("POST-STR-REF", streamedBytes), new XmlSerializerOptions(), spillLimits, "application/soap+xml"))
         {
             r1.EnsureSuccessStatusCode();
-            Assert.False(handler.LastResponseStreamRead, "POST must use HttpCompletionOption.ResponseHeadersRead.");
+            handler.LastResponseStreamRead.ShouldBeFalse("POST must use HttpCompletionOption.ResponseHeadersRead.");
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await r1.Content.ReadFromMtomXmlAsync<MtomHttpDoc>(limits: spillLimits);
-            Assert.True(handler.LastResponseStreamRead);
-            Assert.Equal("POST-STR-REF", res.Value!.Id);
-            Assert.Equal(streamedBytes, ReadAllBytes(res.Value.StreamedAttachment));
+            handler.LastResponseStreamRead.ShouldBeTrue();
+            res.Value!.Id.ShouldBe("POST-STR-REF");
+            ReadAllBytes(res.Value.StreamedAttachment).ShouldBe(streamedBytes);
         }
 
         using (HttpResponseMessage r2 = await client.PostAsMtomXmlAsync(new Uri("https://mtom.local/doc"), CreateSample("POST-URI-REF", streamedBytes), options: null))
         {
             r2.EnsureSuccessStatusCode();
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await r2.Content.ReadFromMtomXmlAsync<MtomHttpDoc>();
-            Assert.Equal("POST-URI-REF", res.Value!.Id);
+            res.Value!.Id.ShouldBe("POST-URI-REF");
         }
 
         using (HttpResponseMessage r3 = await client.PostAsMtomXmlAsync("doc", CreateSample("POST-STR-CTX", streamedBytes), MtomHttpDocContext.Default, spillLimits, "application/soap+xml"))
         {
             r3.EnsureSuccessStatusCode();
-            Assert.False(handler.LastResponseStreamRead);
+            handler.LastResponseStreamRead.ShouldBeFalse();
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await r3.Content.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default, spillLimits);
-            Assert.Equal("POST-STR-CTX", res.Value!.Id);
-            Assert.Equal(streamedBytes, ReadAllBytes(res.Value.StreamedAttachment));
+            res.Value!.Id.ShouldBe("POST-STR-CTX");
+            ReadAllBytes(res.Value.StreamedAttachment).ShouldBe(streamedBytes);
         }
 
         using (HttpResponseMessage r4 = await client.PostAsMtomXmlAsync(new Uri("https://mtom.local/doc"), CreateSample("POST-URI-CTX", streamedBytes), MtomHttpDocContext.Default))
         {
             r4.EnsureSuccessStatusCode();
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await r4.Content.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default);
-            Assert.Equal("POST-URI-CTX", res.Value!.Id);
+            res.Value!.Id.ShouldBe("POST-URI-CTX");
         }
 
         // PUT (string + Uri, reflection + context)
         using (HttpResponseMessage p1 = await client.PutAsMtomXmlAsync("doc", CreateSample("PUT-STR-REF", streamedBytes), new XmlSerializerOptions(), spillLimits))
         {
             p1.EnsureSuccessStatusCode();
-            Assert.False(handler.LastResponseStreamRead, "PUT must use HttpCompletionOption.ResponseHeadersRead.");
+            handler.LastResponseStreamRead.ShouldBeFalse("PUT must use HttpCompletionOption.ResponseHeadersRead.");
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await p1.Content.ReadFromMtomXmlAsync<MtomHttpDoc>();
-            Assert.Equal("PUT-STR-REF", res.Value!.Id);
+            res.Value!.Id.ShouldBe("PUT-STR-REF");
         }
 
         using (HttpResponseMessage p2 = await client.PutAsMtomXmlAsync(new Uri("https://mtom.local/doc"), CreateSample("PUT-URI-REF", streamedBytes), options: null))
         {
             p2.EnsureSuccessStatusCode();
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await p2.Content.ReadFromMtomXmlAsync<MtomHttpDoc>();
-            Assert.Equal("PUT-URI-REF", res.Value!.Id);
+            res.Value!.Id.ShouldBe("PUT-URI-REF");
         }
 
         using (HttpResponseMessage p3 = await client.PutAsMtomXmlAsync("doc", CreateSample("PUT-STR-CTX", streamedBytes), MtomHttpDocContext.Default))
         {
             p3.EnsureSuccessStatusCode();
-            Assert.False(handler.LastResponseStreamRead);
+            handler.LastResponseStreamRead.ShouldBeFalse();
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await p3.Content.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default);
-            Assert.Equal("PUT-STR-CTX", res.Value!.Id);
+            res.Value!.Id.ShouldBe("PUT-STR-CTX");
         }
 
         using (HttpResponseMessage p4 = await client.PutAsMtomXmlAsync(new Uri("https://mtom.local/doc"), CreateSample("PUT-URI-CTX", streamedBytes), MtomHttpDocContext.Default))
         {
             p4.EnsureSuccessStatusCode();
             using XmlMtomDeserializationResult<MtomHttpDoc> res = await p4.Content.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default);
-            Assert.Equal("PUT-URI-CTX", res.Value!.Id);
+            res.Value!.Id.ShouldBe("PUT-URI-CTX");
         }
 
         // GET (string + Uri, reflection + context + package) — survives response disposal with temp-file spill
         using (XmlMtomDeserializationResult<MtomHttpDoc> g1 = await client.GetFromMtomXmlAsync<MtomHttpDoc>("doc", new XmlSerializerOptions(), spillLimits))
         {
-            Assert.True(handler.LastResponseDisposed, "GET should dispose HttpResponseMessage after reading/spilling.");
-            Assert.Equal("PUT-URI-CTX", g1.Value!.Id);
-            Assert.Equal(streamedBytes, ReadAllBytes(g1.Value.StreamedAttachment));
+            handler.LastResponseDisposed.ShouldBeTrue("GET should dispose HttpResponseMessage after reading/spilling.");
+            g1.Value!.Id.ShouldBe("PUT-URI-CTX");
+            ReadAllBytes(g1.Value.StreamedAttachment).ShouldBe(streamedBytes);
         }
 
         using (XmlMtomDeserializationResult<MtomHttpDoc> g2 = await client.GetFromMtomXmlAsync<MtomHttpDoc>(new Uri("https://mtom.local/doc"), options: null, limits: spillLimits))
         {
-            Assert.Equal("PUT-URI-CTX", g2.Value!.Id);
-            Assert.Equal(streamedBytes, ReadAllBytes(g2.Value.StreamedAttachment));
+            g2.Value!.Id.ShouldBe("PUT-URI-CTX");
+            ReadAllBytes(g2.Value.StreamedAttachment).ShouldBe(streamedBytes);
         }
 
         using (XmlMtomDeserializationResult<MtomHttpDoc> g3 = await client.GetFromMtomXmlAsync<MtomHttpDoc>("doc", MtomHttpDocContext.Default, spillLimits))
         {
-            Assert.True(handler.LastResponseDisposed);
-            Assert.Equal("PUT-URI-CTX", g3.Value!.Id);
-            Assert.Equal(streamedBytes, ReadAllBytes(g3.Value.StreamedAttachment));
+            handler.LastResponseDisposed.ShouldBeTrue();
+            g3.Value!.Id.ShouldBe("PUT-URI-CTX");
+            ReadAllBytes(g3.Value.StreamedAttachment).ShouldBe(streamedBytes);
         }
 
         using (XmlMtomDeserializationResult<MtomHttpDoc> g4 = await client.GetFromMtomXmlAsync<MtomHttpDoc>(new Uri("https://mtom.local/doc"), MtomHttpDocContext.Default, spillLimits))
         {
-            Assert.Equal("PUT-URI-CTX", g4.Value!.Id);
-            Assert.Equal(streamedBytes, ReadAllBytes(g4.Value.StreamedAttachment));
+            g4.Value!.Id.ShouldBe("PUT-URI-CTX");
+            ReadAllBytes(g4.Value.StreamedAttachment).ShouldBe(streamedBytes);
         }
 
         using (XmlMtomPackageReader pkg1 = await client.GetMtomPackageAsync("doc", spillLimits))
         {
-            Assert.True(handler.LastResponseDisposed);
-            Assert.True(pkg1.AttachmentContentIds.Count >= 2);
+            handler.LastResponseDisposed.ShouldBeTrue();
+            (pkg1.AttachmentContentIds.Count >= 2).ShouldBeTrue();
             foreach (string cid in pkg1.AttachmentContentIds)
             {
-                Assert.True(pkg1.Resolver.TryOpenAttachment(cid, out Stream? s));
+                pkg1.Resolver.TryOpenAttachment(cid, out Stream? s).ShouldBeTrue();
                 using (s)
                 {
-                    Assert.True(ReadAllBytes(s).Length > 0);
+                    (ReadAllBytes(s).Length > 0).ShouldBeTrue();
                 }
             }
         }
 
         using (XmlMtomPackageReader pkg2 = await client.GetMtomPackageAsync(new Uri("https://mtom.local/doc"), spillLimits))
         {
-            Assert.True(pkg2.AttachmentContentIds.Count >= 2);
+            (pkg2.AttachmentContentIds.Count >= 2).ShouldBeTrue();
         }
 
         // Non-success status throws HttpRequestException
         handler.StatusCode = HttpStatusCode.InternalServerError;
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetFromMtomXmlAsync<MtomHttpDoc>("doc", MtomHttpDocContext.Default));
-        await Assert.ThrowsAsync<HttpRequestException>(() => client.GetMtomPackageAsync("doc"));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<HttpRequestException>(() => client.GetMtomPackageAsync("doc"));
     }
-
-    [Theory]
-    [InlineData("multipart/related; type=\"application/xop+xml\"; boundary=\"b1\"", true)]
-    [InlineData("MULTIPART/RELATED; TYPE=\"APPLICATION/XOP+XML\"; boundary=\"b1\"", true)]
-    [InlineData("multipart/related; type=\"application/xop+xml\"; boundary=b1", true)]
-    [InlineData("multipart/related; type=\"application/dicom\"; boundary=\"b1\"", false)]
-    [InlineData("multipart/related; boundary=\"b1\"", false)]
-    [InlineData("multipart/related; type=\"application/xop+xml\"; type=\"application/xop+xml\"; boundary=\"b1\"", false)]
-    [InlineData("application/xml; charset=utf-8", false)]
-    [InlineData("application/soap+xml; charset=utf-8", false)]
-    [InlineData(null, false)]
+    [TestCase("multipart/related; type=\"application/xop+xml\"; boundary=\"b1\"",true)]
+    [TestCase("MULTIPART/RELATED; TYPE=\"APPLICATION/XOP+XML\"; boundary=\"b1\"",true)]
+    [TestCase("multipart/related; type=\"application/xop+xml\"; boundary=b1",true)]
+    [TestCase("multipart/related; type=\"application/dicom\"; boundary=\"b1\"",false)]
+    [TestCase("multipart/related; boundary=\"b1\"",false)]
+    [TestCase("multipart/related; type=\"application/xop+xml\"; type=\"application/xop+xml\"; boundary=\"b1\"",false)]
+    [TestCase("application/xml; charset=utf-8",false)]
+    [TestCase("application/soap+xml; charset=utf-8",false)]
+    [TestCase(null,false)]
     public void IsMtomContent_matches_w3c_xop_media_type(string? headerValue, bool expected)
     {
         using var content = new ByteArrayContent([]);
@@ -480,10 +480,10 @@ public sealed class MtomHttpExtensionsTests
         {
             content.Headers.ContentType = MediaTypeHeaderValue.Parse(headerValue);
         }
-        Assert.Equal(expected, content.IsMtomContent());
+        content.IsMtomContent().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task ReadAsMultipartReaderAsync_streams_wado_rs_dicom_parts_closes_stream_and_enforces_quotas()
     {
         byte[] frame1 = MakeBytes(1024, 3);
@@ -500,24 +500,24 @@ public sealed class MtomHttpExtensionsTests
         using (var content = new StreamContent(trackingAsync))
         {
             content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/related; type=\"application/dicom\"; boundary=\"{boundary}\"");
-            Assert.False(content.IsMtomContent());
+            content.IsMtomContent().ShouldBeFalse();
 
             await using XmlMultipartReader reader = await content.ReadAsMultipartReaderAsync();
-            Assert.False(trackingAsync.Disposed);
+            trackingAsync.Disposed.ShouldBeFalse();
 
             XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s1);
-            Assert.Equal("application/dicom", s1.ContentType);
-            Assert.Equal(frame1, ReadAllBytes(s1.Body));
+            s1.ShouldNotBeNull();
+            s1.ContentType.ShouldBe("application/dicom");
+            ReadAllBytes(s1.Body).ShouldBe(frame1);
 
             XmlMultipartSection? s2 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s2);
-            Assert.Equal("application/dicom", s2.ContentType);
-            Assert.Equal(frame2, ReadAllBytes(s2.Body));
+            s2.ShouldNotBeNull();
+            s2.ContentType.ShouldBe("application/dicom");
+            ReadAllBytes(s2.Body).ShouldBe(frame2);
 
-            Assert.Null(await reader.ReadNextSectionAsync());
+            (await reader.ReadNextSectionAsync()).ShouldBeNull();
         }
-        Assert.True(trackingAsync.Disposed, "DisposeAsync on XmlMultipartReader must dispose the underlying HTTP stream.");
+        trackingAsync.Disposed.ShouldBeTrue("DisposeAsync on XmlMultipartReader must dispose the underlying HTTP stream.");
 
         // Unquoted boundary + synchronous Dispose closes stream
         var trackingSync = new TrackingReadStream(payload);
@@ -525,9 +525,9 @@ public sealed class MtomHttpExtensionsTests
         {
             content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/mixed; boundary={boundary}");
             using XmlMultipartReader reader = await content.ReadAsMultipartReaderAsync();
-            Assert.NotNull(reader.ReadNextSection());
+            reader.ReadNextSection().ShouldNotBeNull();
         }
-        Assert.True(trackingSync.Disposed, "Dispose on XmlMultipartReader must dispose the underlying HTTP stream.");
+        trackingSync.Disposed.ShouldBeTrue("Dispose on XmlMultipartReader must dispose the underlying HTTP stream.");
 
         // Escaped quoted boundary
         const string escapedBoundary = "a\"b\\c";
@@ -537,8 +537,8 @@ public sealed class MtomHttpExtensionsTests
             content.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/related; boundary=\"a\\\"b\\\\c\"");
             await using XmlMultipartReader reader = await content.ReadAsMultipartReaderAsync();
             XmlMultipartSection? section = await reader.ReadNextSectionAsync();
-            Assert.NotNull(section);
-            Assert.Equal(frame1, ReadAllBytes(section.Body));
+            section.ShouldNotBeNull();
+            ReadAllBytes(section.Body).ShouldBe(frame1);
         }
 
         // Quota enforcement (MaxPartBodyBytes & MaxParts)
@@ -547,8 +547,8 @@ public sealed class MtomHttpExtensionsTests
             content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/related; type=\"application/dicom\"; boundary=\"{boundary}\"");
             await using XmlMultipartReader reader = await content.ReadAsMultipartReaderAsync(new XmlMultipartReaderOptions { MaxPartBodyBytes = 512 });
             XmlMultipartSection? section = await reader.ReadNextSectionAsync();
-            Assert.NotNull(section);
-            Assert.Throws<XmlProcessingException>(() => ReadAllBytes(section.Body));
+            section.ShouldNotBeNull();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAllBytes(section.Body));
         }
 
         using (var content = new ByteArrayContent(payload))
@@ -556,13 +556,13 @@ public sealed class MtomHttpExtensionsTests
             content.Headers.ContentType = MediaTypeHeaderValue.Parse($"multipart/related; type=\"application/dicom\"; boundary=\"{boundary}\"");
             await using XmlMultipartReader reader = await content.ReadAsMultipartReaderAsync(new XmlMultipartReaderOptions { MaxParts = 1 });
             XmlMultipartSection? s1 = await reader.ReadNextSectionAsync();
-            Assert.NotNull(s1);
+            s1.ShouldNotBeNull();
             _ = ReadAllBytes(s1.Body);
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await reader.ReadNextSectionAsync());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await reader.ReadNextSectionAsync());
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Invalid_headers_fail_fast_without_reading_stream_and_quotas_and_cancellation_are_enforced()
     {
         // Missing Content-Type
@@ -612,9 +612,9 @@ public sealed class MtomHttpExtensionsTests
         using var validContent = new ByteArrayContent([]);
         validContent.Headers.ContentType = MediaTypeHeaderValue.Parse("multipart/related; type=\"application/xop+xml\"; boundary=\"b1\"");
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validContent.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default, cancellationToken: cts.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validContent.ReadMtomPackageAsync(cancellationToken: cts.Token));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => validContent.ReadAsMultipartReaderAsync(cancellationToken: cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => validContent.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default, cancellationToken: cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => validContent.ReadMtomPackageAsync(cancellationToken: cts.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => validContent.ReadAsMultipartReaderAsync(cancellationToken: cts.Token));
     }
 
     private static MediaTypeHeaderValue CreateDuplicateParamHeader(string mediaType, params (string Name, string Value)[] parameters)
@@ -637,14 +637,14 @@ public sealed class MtomHttpExtensionsTests
         {
             if (expectMtom)
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadMtomPackageAsync());
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadMtomPackageAsync());
                 await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromMtomXmlAsync<MtomHttpDoc>(MtomHttpDocContext.Default));
             }
             else
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadAsMultipartReaderAsync());
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => content.ReadAsMultipartReaderAsync());
             }
-            Assert.False(content.StreamRequested, "Invalid Content-Type header must fail before reading the body stream.");
+            content.StreamRequested.ShouldBeFalse("Invalid Content-Type header must fail before reading the body stream.");
         }
     }
 

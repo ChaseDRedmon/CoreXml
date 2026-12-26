@@ -4,7 +4,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -70,7 +72,7 @@ public sealed class CryptoLifecycleAndXuaProfileTests
             signOptions);
     }
 
-    [Fact]
+    [Test]
     public async Task WsSecurity_and_Attachment_StrictClassical_roundtrip_with_KeyMaterialResolver()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -99,12 +101,12 @@ public sealed class CryptoLifecycleAndXuaProfileTests
             TimeProvider = new FixedClock(now),
         }))
         {
-            Assert.True(validated.Context.WasEncrypted);
-            Assert.Equal("urn:example:echo", validated.Context.VerifiedAction);
+            validated.Context.WasEncrypted.ShouldBeTrue();
+            validated.Context.VerifiedAction.ShouldBe("urn:example:echo");
         }
 
         // Weak RSA-2048 rejected by StrictClassical WS-Security profile
-        await Assert.ThrowsAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ProtectAsync(soap, new WsSecuritySoapProtectionOptions
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ProtectAsync(soap, new WsSecuritySoapProtectionOptions
         {
             Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampStrictClassicalV1,
             SigningCredentials = XmlSigningCredentials.FromCertificate(weakRsa2048),
@@ -136,15 +138,15 @@ public sealed class CryptoLifecycleAndXuaProfileTests
                 KeyMaterialResolver = StaticKeyMaterialResolver.FromCertificate(recipient, "att-rec"),
                 TimeProvider = new FixedClock(now),
             });
-        Assert.Single(pkg.Attachments);
-        Assert.Equal(attPayload, pkg.Attachments[0].ToArray());
-        Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, WsSecuritySoapProfile.WsSecuritySignatureStrictClassicalV1.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Active, WsSecuritySoapProfile.WsSecuritySignatureStrictClassicalV1.LifecycleStage);
-        Assert.Equal(XmlAlgorithmSecurityTier.ClassicalStrong, SoapAttachmentSecurityProfile.AttachmentSignatureStrictClassicalV1.SecurityTier);
-        Assert.Equal(XmlCryptoLifecycleStage.Active, SoapAttachmentSecurityProfile.AttachmentSignatureStrictClassicalV1.LifecycleStage);
+        pkg.Attachments.ShouldHaveSingleItem();
+        pkg.Attachments[0].ToArray().ShouldBe(attPayload);
+        WsSecuritySoapProfile.WsSecuritySignatureStrictClassicalV1.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
+        WsSecuritySoapProfile.WsSecuritySignatureStrictClassicalV1.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Active);
+        SoapAttachmentSecurityProfile.AttachmentSignatureStrictClassicalV1.SecurityTier.ShouldBe(XmlAlgorithmSecurityTier.ClassicalStrong);
+        SoapAttachmentSecurityProfile.AttachmentSignatureStrictClassicalV1.LifecycleStage.ShouldBe(XmlCryptoLifecycleStage.Active);
     }
 
-    [Fact]
+    [Test]
     public void XuaSamlAssertionValidator_enforces_SignatureProfile_custom_provider_and_DualVerify_fail_closed()
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -154,7 +156,7 @@ public sealed class CryptoLifecycleAndXuaProfileTests
         using X509Certificate2 rsa2048 = CreateRsaCert("CN=xua-2048", 2048);
 
         // Invalid SignatureProfile (not SamlId) rejected
-        Assert.Throws<ArgumentException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
             SignerTrustPolicy = new PinnedCertificateTrustPolicy([rsa3072], clock),
             ValidIssuers = ["https://issuer.example.invalid/xua"],
@@ -175,7 +177,7 @@ public sealed class CryptoLifecycleAndXuaProfileTests
             TimeProvider = clock,
         });
         AuthenticatedXuaContext ctxRsa = strictValidator.Validate(signedStrictRsa);
-        Assert.Equal("_xua_rsa3072", ctxRsa.AssertionId);
+        ctxRsa.AssertionId.ShouldBe("_xua_rsa3072");
 
         // StrictClassical P-384 succeeds in SingleVerify
         byte[] signedP384 = BuildSignedXuaSoapEnvelope(p384, XmlSignatureProfile.Saml2EnvelopedStrictClassicalV1, now, "_xua_p384");
@@ -188,7 +190,7 @@ public sealed class CryptoLifecycleAndXuaProfileTests
             VerificationMode = XuaVerificationMode.SingleVerify,
             TimeProvider = clock,
         });
-        Assert.Equal("_xua_p384", ecValidator.Validate(signedP384).AssertionId);
+        ecValidator.Validate(signedP384).AssertionId.ShouldBe("_xua_p384");
 
         // Custom provider succeeds in SingleVerify and fails closed with CXML_XUA_DUAL_VERIFY_UNSUPPORTED_ALG in DualVerify
         XmlCryptoProviderSet customProviders = XmlCryptoProviderSet.Empty
@@ -209,7 +211,7 @@ public sealed class CryptoLifecycleAndXuaProfileTests
             VerificationMode = XuaVerificationMode.SingleVerify,
             TimeProvider = clock,
         });
-        Assert.Equal("_xua_custom", customSingle.Validate(signedCustom).AssertionId);
+        customSingle.Validate(signedCustom).AssertionId.ShouldBe("_xua_custom");
 
         var customDual = new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
@@ -220,8 +222,8 @@ public sealed class CryptoLifecycleAndXuaProfileTests
             VerificationMode = XuaVerificationMode.DualVerify,
             TimeProvider = clock,
         });
-        XmlSecurityException dualEx = Assert.Throws<XmlSecurityException>(() => customDual.Validate(signedCustom));
-        Assert.Equal("CXML_XUA_DUAL_VERIFY_UNSUPPORTED_ALG", dualEx.FailureCode);
+        XmlSecurityException dualEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => customDual.Validate(signedCustom));
+        dualEx.FailureCode.ShouldBe("CXML_XUA_DUAL_VERIFY_UNSUPPORTED_ALG");
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
@@ -243,7 +245,7 @@ public sealed class CryptoLifecycleAndXuaProfileTests
         {
             RSA? rsa = credentials.RsaPrivateKey ?? credentials.Certificate?.GetRSAPrivateKey();
             bool dispose = credentials.RsaPrivateKey is null;
-            Assert.NotNull(rsa);
+            rsa.ShouldNotBeNull();
             try { return rsa!.SignData(canonicalSignedInfo, HashAlgorithmName.SHA384, RSASignaturePadding.Pss); }
             finally { if (dispose) rsa!.Dispose(); }
         }

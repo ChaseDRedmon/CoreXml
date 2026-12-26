@@ -1,5 +1,6 @@
 using CoreXml.TestSupport;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Json.Tests;
 
@@ -7,7 +8,7 @@ public sealed partial class StreamingTests
 {
     private static partial void AssertJsonAsyncLowering(AsyncMetadataInspector.Summary summary)
     {
-        Assert.Equal(0, summary.RuntimeAsyncMethodCount);
-        Assert.True(summary.CompilerAsyncStateMachineCount > 0, "Expected compiler async state machines on net10.0 in CoreXml.Json.");
+        summary.RuntimeAsyncMethodCount.ShouldBe(0);
+        (summary.CompilerAsyncStateMachineCount > 0).ShouldBeTrue("Expected compiler async state machines on net10.0 in CoreXml.Json.");
     }
 }

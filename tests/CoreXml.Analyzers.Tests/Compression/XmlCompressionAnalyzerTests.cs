@@ -2,7 +2,9 @@
 using CoreXml.Analyzers.Compression;
 using CoreXml.CodeFixes.Compression;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using CoreXml.TestSupport;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests.Compression;
 
@@ -10,7 +12,7 @@ public sealed class XmlCompressionAnalyzerTests
 {
     private static readonly MetadataReference[] s_compRefs = [AnalyzerTestHarness.CompressionXmlReference];
 
-    [Fact]
+    [Test]
     public async Task STX4060_UnboundedZstandardPipeReader_AddsFiniteMaxDecompressedBytes()
     {
         const string source = """
@@ -46,7 +48,7 @@ public sealed class XmlCompressionAnalyzerTests
             additionalReferences: s_compRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4061_SyncUsingOnZstandardPipeWriterInAsyncMethod_UpgradesToAwaitUsing()
     {
         const string source = """
@@ -90,7 +92,7 @@ public sealed class XmlCompressionAnalyzerTests
             additionalReferences: s_compRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4062_DirectSerializeAsyncWithoutCompleteAsync_InsertsCompleteAsync()
     {
         const string source = """
@@ -137,7 +139,7 @@ public sealed class XmlCompressionAnalyzerTests
             additionalReferences: s_compRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4063_ZstandardPipeWriterSerializeAsync_SwitchesToContextOverload()
     {
         const string source = """
@@ -200,7 +202,7 @@ public sealed class XmlCompressionAnalyzerTests
             globalOptions: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["build_property.PublishAot"] = "true" });
     }
 
-    [Fact]
+    [Test]
     public async Task STX4064_STX4065_STX4066_DirectoryStoreAndRequestPathChecks_ReportWarnings()
     {
         const string source = """
@@ -232,7 +234,7 @@ public sealed class XmlCompressionAnalyzerTests
             additionalReferences: s_compRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4060_MaxWindowLog2Bounds_ReportsWithoutPipeReaderCodeFix()
     {
         const string source = """
@@ -268,10 +270,10 @@ public sealed class XmlCompressionAnalyzerTests
         var diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<XmlCompressionAnalyzer>(
             source,
             additionalReferences: s_compRefs);
-        Assert.All(diagnostics, d =>
+        diagnostics.ShouldAllMatch(d =>
         {
-            Assert.True(d.Properties.TryGetValue(XmlCompressionAnalyzer.TargetKindProperty, out string? kind));
-            Assert.Equal(XmlCompressionAnalyzer.TargetKindMaxWindowLog2, kind);
+            d.Properties.TryGetValue(XmlCompressionAnalyzer.TargetKindProperty, out string? kind).ShouldBeTrue();
+            kind.ShouldBe(XmlCompressionAnalyzer.TargetKindMaxWindowLog2);
         });
     }
 }

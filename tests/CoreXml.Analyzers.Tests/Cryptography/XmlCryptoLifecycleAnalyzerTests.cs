@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using CoreXml.Analyzers.Cryptography;
 using CoreXml.CodeFixes.Cryptography;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Cryptography;
 
@@ -19,7 +19,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             ["CXML9008"] = ReportDiagnostic.Info,
         };
 
-    [Fact]
+    [Test]
     public async Task STX9001_DeprecatedPreset_ReportsWarning_WithTargetEviction_AndFixesToReplacement()
     {
         const string source = """
@@ -53,7 +53,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_TwoPathLegacyMirror_OfferedOnlyWhenLegacyReferenced_AndAddsUsingIfMissing()
     {
         const string sourceWithoutLegacy = """
@@ -180,7 +180,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_MethodSymbol_And_AllFiveLifecycleStages_WorkWithoutDoubleReports()
     {
         const string source = """
@@ -275,7 +275,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_MethodInvocation_CodeFix_And_STX9007_CodeFix()
     {
         const string methodSource = """
@@ -371,7 +371,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9002_Rsa2048_And_P256_ReportWarning_AndFixToStrictClassical()
     {
         const string source = """
@@ -461,7 +461,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9002_ImplicitObjectCreation_ObjectInitializer_Factories_And_AsicEpubUsings()
     {
         const string source = """
@@ -599,7 +599,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9003_MetadataDrivenEnum_And_XmlEcCurveReportsSTX9002Only()
     {
         const string source = """
@@ -654,7 +654,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9004_LegacyCompatTier_And_EvictedSymbols_ReportInfo_WithoutDoubleReport()
     {
         const string source = """
@@ -700,7 +700,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9005_RsaPkcs1_ReportsInfo_AndFixesToRsaPss()
     {
         const string source = """
@@ -733,7 +733,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9006_UnauthenticatedLegacyCbc_ReportsWarning_WhenUnguarded_OrDisabled()
     {
         const string source = """
@@ -794,7 +794,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9006_UnauthenticatedLegacyCbc_Suppressed_WhenGuardedInEnclosingMethod()
     {
         const string source = """
@@ -845,7 +845,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9008_DisabledByDefault_And_ReportsWhenEnabled()
     {
         const string source = """
@@ -877,7 +877,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             specificDiagnosticOptions: s_enableStx9008);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9009_EvictedAlgorithmUri_FlaggedOutsideLegacy_AndSuppressedInsideLegacy()
     {
         const string source = """
@@ -924,7 +924,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task ZeroOverheadGating_NoCryptoReferences_EmitsZeroDiagnostics()
     {
         const string source = """
@@ -946,7 +946,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_ImplicitObjectCreation_ReportsOnceOnTypeDeclaration_NotDoubleReportOnNew()
     {
         const string source = """
@@ -977,7 +977,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9009_ObjectInitializer_And_SpreadElement_Detected()
     {
         const string source = """
@@ -1003,7 +1003,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9004_EvictedProperty_InObjectInitializer_ReportsInfo()
     {
         const string source = """
@@ -1029,7 +1029,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_LegacyMirror_CodeFix_RejectsNonLegacyProfilesPrefix_AndNonCallableMethodMirror()
     {
         const string source = """
@@ -1095,7 +1095,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_DeprecatedCtor_OnActiveType_TargetTypedNew_ReportsWarning()
     {
         const string source = """
@@ -1149,7 +1149,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_LegacyMirror_CodeFix_RejectsNonLegacyProfilesPrefix()
     {
         const string source = """
@@ -1224,7 +1224,7 @@ public sealed class XmlCryptoLifecycleAnalyzerTests
             additionalReferences: s_cryptoRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX9001_LegacyMirror_CodeFix_RejectsMultiSegmentSuffix()
     {
         const string source = """

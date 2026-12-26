@@ -5,27 +5,26 @@ using CoreXml;
 using CoreXml.Json;
 using CoreXml.Serialization;
 using CoreXml.TestSupport;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Json.Tests;
 
 public sealed partial class StreamingTests
 {
-    [Fact]
+    [Test]
     public void Json_assembly_uses_ConfigureAwaitOptions_for_Task_awaits()
     {
         var summary = AsyncMetadataInspector.InspectFile(typeof(XmlJsonTranscoder).Assembly.Location);
-        Assert.True(summary.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.Json.");
-        Assert.Equal(0, summary.BoolTaskConfigureAwaitCount);
-        Assert.Empty(summary.BoolTaskConfigureAwaitEntries);
+        (summary.OptionsTaskConfigureAwaitCount > 0).ShouldBeTrue("Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.Json.");
+        summary.BoolTaskConfigureAwaitCount.ShouldBe(0);
+        summary.BoolTaskConfigureAwaitEntries.ShouldBeEmpty();
         AssertJsonAsyncLowering(summary);
     }
 
     private static partial void AssertJsonAsyncLowering(AsyncMetadataInspector.Summary summary);
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Every_byte_boundary_preserves_tokens_in_both_directions(bool schema)
     {
         var map = schema ? XmlJsonTranscoder.FromContext<Order>(WireContext.Default) : new XmlJsonTranscoder();
@@ -36,16 +35,14 @@ public sealed partial class StreamingTests
         byte[] restored = Encoding.UTF8.GetBytes(Wire.ToXml(map, json));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         for (int split = 1; split < input.Length; split++)
-            Assert.Equal(expected, await Transcode(map, input, split, true, timeout.Token));
+            (await Transcode(map, input, split, true, timeout.Token)).ShouldBe(expected);
         for (int split = 1; split < expected.Length; split++)
-            Assert.Equal(restored, await Transcode(map, expected, split, false, timeout.Token));
+            (await Transcode(map, expected, split, false, timeout.Token)).ShouldBe(restored);
     }
-
-    [Theory]
-    [InlineData("<Code>abc</Code><Name>A &amp; B&#33;</Name><Flag>1</Flag>", "abc", "A & B!")]
-    [InlineData("<Code></Code><Name>A<![CDATA[ & ]]>B<!--name--></Name><Flag>true</Flag>", "", "A & B")]
-    [InlineData("<Code>abc</Code><Name>é😃&#xD;</Name><Flag>true</Flag>", "abc", "é😃\r")]
-    [InlineData("<Code>abc</Code><Flag>true</Flag><Name>last</Name>", "abc", "last")]
+    [TestCase("<Code>abc</Code><Name>A &amp; B&#33;</Name><Flag>1</Flag>","abc","A & B!")]
+    [TestCase("<Code></Code><Name>A<![CDATA[ & ]]>B<!--name--></Name><Flag>true</Flag>","","A & B")]
+    [TestCase("<Code>abc</Code><Name>é😃&#xD;</Name><Flag>true</Flag>","abc","é😃\r")]
+    [TestCase("<Code>abc</Code><Flag>true</Flag><Name>last</Name>","abc","last")]
     public async Task Complete_scalars_and_fallback_tokens_agree_at_every_boundary(string body, string code, string name)
     {
         var map = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default);
@@ -53,60 +50,58 @@ public sealed partial class StreamingTests
         string json = Wire.ToJson(map, xml);
         using var document = System.Text.Json.JsonDocument.Parse(json);
         var record = document.RootElement.GetProperty("Record");
-        Assert.Equal(code, record.GetProperty("Code").GetString());
-        Assert.Equal(name, record.GetProperty("Name").GetString());
-        Assert.True(record.GetProperty("Flag").GetBoolean());
+        record.GetProperty("Code").GetString().ShouldBe(code);
+        record.GetProperty("Name").GetString().ShouldBe(name);
+        record.GetProperty("Flag").GetBoolean().ShouldBeTrue();
         // A namespace binding on the parent forces the ordinary token path.
-        Assert.Equal(json, Wire.ToJson(map, "<Record xmlns:p='urn:unused'>" + body + "</Record>"));
+        Wire.ToJson(map, "<Record xmlns:p='urn:unused'>" + body + "</Record>").ShouldBe(json);
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
         byte[] expected = Encoding.UTF8.GetBytes(json);
         string restored = Wire.ToXml(map, json);
         var independent = System.Xml.Linq.XElement.Parse(restored);
-        Assert.Equal(code, independent.Element("Code")!.Value);
-        Assert.Equal(name, independent.Element("Name")!.Value);
-        Assert.Equal("true", independent.Element("Flag")!.Value);
+        independent.Element("Code")!.Value.ShouldBe(code);
+        independent.Element("Name")!.Value.ShouldBe(name);
+        independent.Element("Flag")!.Value.ShouldBe("true");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         for (int split = 1; split < bytes.Length; split++)
-            Assert.Equal(expected, await Transcode(map, bytes, split, true, timeout.Token));
+            (await Transcode(map, bytes, split, true, timeout.Token)).ShouldBe(expected);
         byte[] emitted = Encoding.UTF8.GetBytes(restored);
         for (int split = 1; split < expected.Length; split++)
-            Assert.Equal(emitted, await Transcode(map, expected, split, false, timeout.Token));
+            (await Transcode(map, expected, split, false, timeout.Token)).ShouldBe(emitted);
     }
-
-    [Theory]
-    [InlineData("<Code>abc</Code><Code>abc</Code>")]
-    [InlineData("<Code>abc</Wrong>")]
-    [InlineData("<Code>abc]]></Code>")]
-    [InlineData("<Code>abc&bad;</Code>")]
-    [InlineData("<Code>abc&#0;</Code>")]
-    [InlineData("<Code>abc</Code><Name xmlns='urn:other'>bad</Name>")]
-    [InlineData("<Code>abc</Code><Flag>untrue</Flag>")]
-    [InlineData("<Code>abc</Code><Name>bad\u0001</Name>")]
+    [TestCase("<Code>abc</Code><Code>abc</Code>")]
+    [TestCase("<Code>abc</Wrong>")]
+    [TestCase("<Code>abc]]></Code>")]
+    [TestCase("<Code>abc&bad;</Code>")]
+    [TestCase("<Code>abc&#0;</Code>")]
+    [TestCase("<Code>abc</Code><Name xmlns='urn:other'>bad</Name>")]
+    [TestCase("<Code>abc</Code><Flag>untrue</Flag>")]
+    [TestCase("<Code>abc</Code><Name>bad\u0001</Name>")]
     public void Scalar_matching_preserves_validation(string body)
     {
         var map = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default);
-        var error = Xunit.Record.Exception(() => Wire.ToJson(map, "<Record>" + body + "</Record>"));
-        Assert.True(error is InvalidDataException or FormatException, error?.ToString());
+        var error = TestRecord.Exception(() => Wire.ToJson(map, "<Record>" + body + "</Record>"));
+        (error is InvalidDataException or FormatException).ShouldBeTrue(error?.ToString());
     }
 
-    [Fact]
+    [Test]
     public void Scalar_limits_apply_to_text_depth_and_encoded_output()
     {
         const string Xml = "<Record><Code>1234567</Code></Record>";
         const string Json = """{"Record":{"Code":"1234567"}}""";
         var text = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxTokenBytes = 6 });
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(text, Xml));
-        Assert.Throws<InvalidDataException>(() => Wire.ToJson(text, "<Record><Code>abc&amp;</Code></Record>"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(text, Xml));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToJson(text, "<Record><Code>abc&amp;</Code></Record>"));
         var depth = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDepth = 1 });
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, Assert.Throws<XmlProcessingException>(() => Wire.ToJson(depth, Xml)).FailureKind);
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(depth, Json));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Wire.ToJson(depth, Xml)).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(depth, Json));
         var small = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length - 1 });
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(small, Json));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(small, Json));
         var exact = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default, new() { MaxDocumentBytes = Xml.Length });
-        Assert.Equal(Xml, Wire.ToXml(exact, Json));
+        Wire.ToXml(exact, Json).ShouldBe(Xml);
     }
 
-    [Fact]
+    [Test]
     public async Task A_token_larger_than_the_pipe_pause_threshold_makes_progress()
     {
         var map = new XmlJsonTranscoder();
@@ -114,11 +109,11 @@ public sealed partial class StreamingTests
         byte[] original = Encoding.UTF8.GetBytes(xml);
         byte[] expected = Encoding.UTF8.GetBytes(Wire.ToJson(map, xml));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        Assert.Equal(expected, await Transcode(map, original, 71_000, true, timeout.Token));
-        Assert.Equal(original, await Transcode(map, expected, 71_000, false, timeout.Token));
+        (await Transcode(map, original, 71_000, true, timeout.Token)).ShouldBe(expected);
+        (await Transcode(map, expected, 71_000, false, timeout.Token)).ShouldBe(original);
     }
 
-    [Fact]
+    [Test]
     public async Task Results_are_available_while_source_is_open_and_backpressure_can_be_canceled()
     {
         var map = XmlJsonTranscoder.FromContext<Order>(WireContext.Default);
@@ -129,10 +124,10 @@ public sealed partial class StreamingTests
         Task pump = map.XmlToJsonAsync(input.Reader, output.Writer, canceled.Token);
         await input.Writer.WriteAsync("<r:Order xmlns:r='urn:order'><Tag>1</Tag>"u8.ToArray(), timeout.Token);
         ReadResult first = await output.Reader.ReadAsync(timeout.Token);
-        Assert.Contains("\"Tag\":[1", Encoding.UTF8.GetString(first.Buffer.ToArray()), StringComparison.Ordinal);
-        Assert.False(pump.IsCompleted);
+        Encoding.UTF8.GetString(first.Buffer.ToArray()).ShouldContain("\"Tag\":[1",Case.Sensitive);
+        pump.IsCompleted.ShouldBeFalse();
         canceled.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pump.WaitAsync(timeout.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => pump.WaitAsync(timeout.Token));
         output.Reader.AdvanceTo(first.Buffer.End);
         await input.Writer.CompleteAsync();
         await input.Reader.CompleteAsync();
@@ -140,7 +135,7 @@ public sealed partial class StreamingTests
         await output.Reader.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public async Task Streams_remain_usable_after_one_byte_reads()
     {
         var map = new XmlJsonTranscoder();
@@ -148,17 +143,17 @@ public sealed partial class StreamingTests
         await using var xml = new FragmentStream(input);
         await using var json = new MemoryStream();
         await map.XmlToJsonAsync(xml, json);
-        Assert.True(xml.CanRead);
-        Assert.True(json.CanWrite);
+        xml.CanRead.ShouldBeTrue();
+        json.CanWrite.ShouldBeTrue();
         await using var next = new FragmentStream(json.ToArray());
         await using var result = new MemoryStream();
         await map.JsonToXmlAsync(next, result);
-        Assert.True(next.CanRead);
-        Assert.True(result.CanWrite);
-        Assert.Equal("<r a=\"q\">😀&amp;x</r>", Encoding.UTF8.GetString(result.ToArray()));
+        next.CanRead.ShouldBeTrue();
+        result.CanWrite.ShouldBeTrue();
+        Encoding.UTF8.GetString(result.ToArray()).ShouldBe("<r a=\"q\">😀&amp;x</r>");
     }
 
-    [Fact]
+    [Test]
     public async Task One_mapping_supports_concurrent_conversions_without_shared_state()
     {
         var map = XmlJsonTranscoder.FromContext<Order>(WireContext.Default);
@@ -166,27 +161,25 @@ public sealed partial class StreamingTests
         byte[] expected = Encoding.UTF8.GetBytes(Wire.ToJson(map, SchemaTests.Input));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await Task.WhenAll(Enumerable.Range(1, 24).Select(async split =>
-            Assert.Equal(expected, await Transcode(map, input, split, true, timeout.Token))));
+            (await Transcode(map, input, split, true, timeout.Token)).ShouldBe(expected)));
     }
 
-    [Fact]
+    [Test]
     public async Task Resource_limits_apply_before_and_across_stream_boundaries()
     {
         var shallow = new XmlJsonTranscoder(new() { MaxDepth = 1 });
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, Assert.Throws<XmlProcessingException>(() => Wire.ToJson(shallow, "<x><y/></x>")).FailureKind);
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Wire.ToJson(shallow, "<x><y/></x>")).FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(shallow, """{"x":{"y":1}}"""));
         var small = new XmlJsonTranscoder(new() { MaxTokenBytes = 20 });
         await using var input = new FragmentStream(Encoding.UTF8.GetBytes("<r>" + new string('x', 50) + "</r>"));
         await using var output = new MemoryStream();
-        await Assert.ThrowsAsync<InvalidDataException>(() => small.XmlToJsonAsync(input, output));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => small.XmlToJsonAsync(input, output));
         var limited = new XmlJsonTranscoder(new() { MaxDocumentBytes = 16 });
         await using var json = new FragmentStream("""{"r":"12345678901234567890"}"""u8.ToArray());
-        await Assert.ThrowsAsync<InvalidDataException>(() => limited.JsonToXmlAsync(json, output));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => limited.JsonToXmlAsync(json, output));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Adjacent_records_match_the_token_path_and_every_split(bool wrapped)
     {
         var map = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default);
@@ -196,57 +189,55 @@ public sealed partial class StreamingTests
         string xml = "<Report>" + (wrapped ? "<Records>" + Rows + "</Records>" : Rows) + "</Report>";
         string json = Wire.ToJson(map, xml);
         string slow = xml.Replace("<Report>", "<Report xmlns:x='urn:unused'>", StringComparison.Ordinal);
-        Assert.Equal(Wire.ToJson(map, slow), json);
-        Assert.Equal(xml, Wire.ToXml(map, json));
+        json.ShouldBe(Wire.ToJson(map, slow));
+        Wire.ToXml(map, json).ShouldBe(xml);
         byte[] input = Encoding.UTF8.GetBytes(xml);
         byte[] encoded = Encoding.UTF8.GetBytes(json);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         for (int split = 1; split < input.Length; split++)
-            Assert.Equal(encoded, await Transcode(map, input, split, true, timeout.Token));
+            (await Transcode(map, input, split, true, timeout.Token)).ShouldBe(encoded);
         for (int split = 1; split < encoded.Length; split++)
-            Assert.Equal(input, await Transcode(map, encoded, split, false, timeout.Token));
+            (await Transcode(map, encoded, split, false, timeout.Token)).ShouldBe(input);
     }
-
-    [Theory]
-    [InlineData("<R><Name>missing</Name></R>")]
-    [InlineData("<R><Id>2</Id><Id>3</Id></R>")]
-    [InlineData("<R><Id>2</Id><Name>x</Name><Cost>3</Cost><Name>duplicate</Name></R>")]
-    [InlineData("<R xmlns='urn:unrelated'><Id>2</Id></R>")]
-    [InlineData("<R><Id>2</Id></Wrong>")]
-    [InlineData("<R><Id>2</Id><Cost>bad</Cost></R>")]
+    [TestCase("<R><Name>missing</Name></R>")]
+    [TestCase("<R><Id>2</Id><Id>3</Id></R>")]
+    [TestCase("<R><Id>2</Id><Name>x</Name><Cost>3</Cost><Name>duplicate</Name></R>")]
+    [TestCase("<R xmlns='urn:unrelated'><Id>2</Id></R>")]
+    [TestCase("<R><Id>2</Id></Wrong>")]
+    [TestCase("<R><Id>2</Id><Cost>bad</Cost></R>")]
     public void Later_records_still_require_unique_valid_members(string bad)
     {
         var map = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default);
         const string Start = "<Report><R><Id>1</Id><Name>ok</Name><Cost>0.1</Cost></R>";
-        var error = Xunit.Record.Exception(() => Wire.ToJson(map, Start + bad + "</Report>"));
-        Assert.True(error is InvalidDataException or FormatException, error?.ToString());
+        var error = TestRecord.Exception(() => Wire.ToJson(map, Start + bad + "</Report>"));
+        (error is InvalidDataException or FormatException).ShouldBeTrue(error?.ToString());
     }
 
-    [Fact]
+    [Test]
     public void Ordered_JSON_members_keep_type_duplicate_and_escaping_checks()
     {
         var map = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default);
         const string Json = """{"Report":{"R":[{"Id":1,"Name":"A\u0026B","Cost":1.25e2},{"Id":2,"Name":"a\rb","Cost":-2.5}]}}""";
-        Assert.Equal("<Report><R><Id>1</Id><Name>A&amp;B</Name><Cost>125</Cost></R>" +
-            "<R><Id>2</Id><Name>a&#xD;b</Name><Cost>-2.5</Cost></R></Report>", Wire.ToXml(map, Json));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, """{"Report":{"R":[{"Id":1,"Id":2}]}}"""));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map, """{"Report":{"R":[{"Id":1,"Name":true}]}}"""));
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(map,
+        Wire.ToXml(map, Json).ShouldBe("<Report><R><Id>1</Id><Name>A&amp;B</Name><Cost>125</Cost></R>" +
+            "<R><Id>2</Id><Name>a&#xD;b</Name><Cost>-2.5</Cost></R></Report>");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(map, """{"Report":{"R":[{"Id":1,"Id":2}]}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(map, """{"Report":{"R":[{"Id":1,"Name":true}]}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(map,
             """{"Report":{"R":[{"Id":1,"Name":"ok","Cost":79228162514264337593543950336}]}}"""));
         var shortToken = XmlJsonTranscoder.FromContext<Report>(SimpleContext.Default, new() { MaxTokenBytes = 6 });
-        Assert.Throws<InvalidDataException>(() => Wire.ToXml(shortToken, """{"Report":{"R":[{"Id":1,"Name":"1234567"}]}}"""));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Wire.ToXml(shortToken, """{"Report":{"R":[{"Id":1,"Name":"1234567"}]}}"""));
     }
 
-    [Fact]
+    [Test]
     public async Task Invalid_string_bytes_are_rejected_consistently_after_a_split()
     {
         var map = XmlJsonTranscoder.FromContext<SimpleRow>(SimpleContext.Default);
         byte[] json = """{"Record":{"Code":"x"}}"""u8.ToArray();
         json[Array.IndexOf(json, (byte)'x')] = 0xff;
-        Assert.Throws<InvalidDataException>(() => map.JsonToXml(json, new ArrayBufferWriter<byte>()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => map.JsonToXml(json, new ArrayBufferWriter<byte>()));
         await using var source = new FragmentStream(json);
         await using var sink = new MemoryStream();
-        await Assert.ThrowsAsync<InvalidDataException>(() => map.JsonToXmlAsync(source, sink));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => map.JsonToXmlAsync(source, sink));
     }
 
     private static async Task<byte[]> Transcode(XmlJsonTranscoder map, byte[] bytes, int split, bool fromXml,

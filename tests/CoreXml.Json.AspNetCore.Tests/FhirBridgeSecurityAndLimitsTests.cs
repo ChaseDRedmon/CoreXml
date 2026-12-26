@@ -17,7 +17,9 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Json.AspNetCore.Tests;
 
@@ -29,7 +31,7 @@ public sealed class FhirBridgeSecurityAndLimitsTests
     private const string SampleJson = """{"resourceType":"Location","id":"loc-1"}""";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
-    [Fact]
+    [Test]
     public async Task Payload_size_limits_enforce_exact_content_length_unknown_length_and_output_expansion()
     {
         // 1. Exact Content-Length == MaxDocumentBytes succeeds (XML -> JSON where XML is larger than JSON).
@@ -38,8 +40,8 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         DefaultHttpContext exactCtx = CreateContext(FhirXml, FhirJson, xmlBytes);
         exactCtx.Request.ContentLength = xmlBytes.Length;
         await exactBridge.TranscodeAsync(exactCtx);
-        Assert.Equal(StatusCodes.Status200OK, exactCtx.Response.StatusCode);
-        Assert.Equal(SampleJson, Encoding.UTF8.GetString(((MemoryStream)exactCtx.Response.Body).ToArray()));
+        exactCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        Encoding.UTF8.GetString(((MemoryStream)exactCtx.Response.Body).ToArray()).ShouldBe(SampleJson);
 
         // 2. Content-Length == MaxDocumentBytes + 1 returns 413 without touching request body.
         var unreadBody = new ThrowingReadStream();
@@ -50,15 +52,15 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         tooLargeCtx.Request.Body = unreadBody;
         tooLargeCtx.Response.Body = new MemoryStream();
         await exactBridge.TranscodeAsync(tooLargeCtx);
-        Assert.Equal(StatusCodes.Status413PayloadTooLarge, tooLargeCtx.Response.StatusCode);
-        Assert.Equal(0L, tooLargeCtx.Response.ContentLength);
-        Assert.False(unreadBody.ReadAttempted);
+        tooLargeCtx.Response.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
+        tooLargeCtx.Response.ContentLength.ShouldBe(0L);
+        unreadBody.ReadAttempted.ShouldBeFalse();
 
         // 3. Unknown Content-Length (null) with oversized JSON body throws InvalidDataException.
         string oversizedJson = """{"resourceType":"Organization","name":""" + "\"" + new string('a', 200) + "\"}";
         DefaultHttpContext unknownLenCtx = CreateContext(FhirJson, FhirXml, Encoding.UTF8.GetBytes(oversizedJson));
         unknownLenCtx.Request.ContentLength = null;
-        await Assert.ThrowsAsync<InvalidDataException>(() => exactBridge.TranscodeAsync(unknownLenCtx));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => exactBridge.TranscodeAsync(unknownLenCtx));
 
         // 4. Output expansion exceeding MaxDocumentBytes:
         //    (a) Small valid JSON expanding to larger XML > MaxDocumentBytes.
@@ -67,13 +69,13 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         var probeCtx = CreateContext(FhirJson, FhirXml, expandingJsonBytes);
         await new FhirDirectoryBridge().TranscodeAsync(probeCtx);
         int expandedXmlLen = ((MemoryStream)probeCtx.Response.Body).ToArray().Length;
-        Assert.True(expandedXmlLen > expandingJsonBytes.Length);
+        (expandedXmlLen > expandingJsonBytes.Length).ShouldBeTrue();
 
         var jsonExpandBridge = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxDocumentBytes = expandingJsonBytes.Length + 5 });
         DefaultHttpContext jsonExpandCtx = CreateContext(FhirJson, FhirXml, expandingJsonBytes);
         jsonExpandCtx.Request.ContentLength = expandingJsonBytes.Length;
-        Exception? jsonExpandErr = await Record.ExceptionAsync(() => jsonExpandBridge.TranscodeAsync(jsonExpandCtx));
-        Assert.True(jsonExpandErr is InvalidDataException or InvalidOperationException, jsonExpandErr?.ToString());
+        Exception? jsonExpandErr = await TestRecord.ExceptionAsync(() => jsonExpandBridge.TranscodeAsync(jsonExpandCtx));
+        (jsonExpandErr is InvalidDataException or InvalidOperationException).ShouldBeTrue(jsonExpandErr?.ToString());
 
         //    (b) Small valid XML expanding to larger JSON > MaxDocumentBytes (&lt; is 4 bytes in XML, \u003C is 6 bytes in JSON).
         string expandingXml = "<Location xmlns='http://hl7.org/fhir'><name value='" + string.Concat(Enumerable.Repeat("&lt;", 30)) + "'/></Location>";
@@ -81,50 +83,46 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         var probeXmlCtx = CreateContext(FhirXml, FhirJson, expandingXmlBytes);
         await new FhirDirectoryBridge().TranscodeAsync(probeXmlCtx);
         int expandedJsonLen = ((MemoryStream)probeXmlCtx.Response.Body).ToArray().Length;
-        Assert.True(expandedJsonLen > expandingXmlBytes.Length);
+        (expandedJsonLen > expandingXmlBytes.Length).ShouldBeTrue();
 
         var xmlExpandBridge = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxDocumentBytes = expandingXmlBytes.Length + 5 });
         DefaultHttpContext xmlExpandCtx = CreateContext(FhirXml, FhirJson, expandingXmlBytes);
         xmlExpandCtx.Request.ContentLength = expandingXmlBytes.Length;
-        await Assert.ThrowsAsync<InvalidDataException>(() => xmlExpandBridge.TranscodeAsync(xmlExpandCtx));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => xmlExpandBridge.TranscodeAsync(xmlExpandCtx));
     }
-
-    [Theory]
-    [InlineData("identity", StatusCodes.Status200OK)]
-    [InlineData("IDENTITY", StatusCodes.Status200OK)]
-    [InlineData("Identity", StatusCodes.Status200OK)]
-    [InlineData("br", StatusCodes.Status415UnsupportedMediaType)]
-    [InlineData("identity, gzip", StatusCodes.Status415UnsupportedMediaType)]
+    [TestCase("identity",StatusCodes.Status200OK)]
+    [TestCase("IDENTITY",StatusCodes.Status200OK)]
+    [TestCase("Identity",StatusCodes.Status200OK)]
+    [TestCase("br",StatusCodes.Status415UnsupportedMediaType)]
+    [TestCase("identity, gzip",StatusCodes.Status415UnsupportedMediaType)]
     public async Task Content_encoding_negotiation_accepts_only_identity(string encoding, int expectedStatus)
     {
         DefaultHttpContext ctx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(SampleXml));
         ctx.Request.Headers.ContentEncoding = encoding;
         await new FhirDirectoryBridge().TranscodeAsync(ctx);
-        Assert.Equal(expectedStatus, ctx.Response.StatusCode);
+        ctx.Response.StatusCode.ShouldBe(expectedStatus);
     }
-
-    [Theory]
     // Duplicate / unknown Content-Type parameters -> 415.
-    [InlineData(FhirXml + "; charset=utf-8; charset=utf-8", FhirJson, StatusCodes.Status415UnsupportedMediaType)]
-    [InlineData(FhirXml + "; fhirVersion=4.0; fhirVersion=4.0", FhirJson, StatusCodes.Status415UnsupportedMediaType)]
-    [InlineData(FhirXml + "; unknown=1", FhirJson, StatusCodes.Status415UnsupportedMediaType)]
-    [InlineData(FhirJson + "; profile=\"urn:test\"", FhirXml, StatusCodes.Status415UnsupportedMediaType)]
+    [TestCase(FhirXml + "; charset=utf-8; charset=utf-8",FhirJson,StatusCodes.Status415UnsupportedMediaType)]
+    [TestCase(FhirXml + "; fhirVersion=4.0; fhirVersion=4.0",FhirJson,StatusCodes.Status415UnsupportedMediaType)]
+    [TestCase(FhirXml + "; unknown=1",FhirJson,StatusCodes.Status415UnsupportedMediaType)]
+    [TestCase(FhirJson + "; profile=\"urn:test\"",FhirXml,StatusCodes.Status415UnsupportedMediaType)]
     // Unknown / duplicate Accept parameters -> 406.
-    [InlineData(FhirXml, FhirJson + "; custom=1", StatusCodes.Status406NotAcceptable)]
-    [InlineData(FhirXml, FhirJson + "; charset=utf-8; charset=utf-8", StatusCodes.Status406NotAcceptable)]
-    [InlineData(FhirXml, FhirJson + "; fhirVersion=4.0; fhirVersion=4.0", StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + "; custom=1",StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + "; charset=utf-8; charset=utf-8",StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + "; fhirVersion=4.0; fhirVersion=4.0",StatusCodes.Status406NotAcceptable)]
     // Equal-specificity lower q tie-breaking -> 406 when any equal-specificity entry has q=0.
-    [InlineData(FhirXml, FhirJson + ";q=0.8, " + FhirJson + ";q=0", StatusCodes.Status406NotAcceptable)]
-    [InlineData(FhirXml, FhirJson + ";q=0, " + FhirJson + ";q=0.8", StatusCodes.Status406NotAcceptable)]
-    [InlineData(FhirXml, FhirJson + ";q=0.8, " + FhirJson + ";q=0.2", StatusCodes.Status200OK)]
+    [TestCase(FhirXml,FhirJson + ";q=0.8, " + FhirJson + ";q=0",StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + ";q=0, " + FhirJson + ";q=0.8",StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + ";q=0.8, " + FhirJson + ";q=0.2",StatusCodes.Status200OK)]
     // RFC 9110 qvalue edges.
-    [InlineData(FhirXml, FhirJson + ";q=1.000", StatusCodes.Status200OK)]
-    [InlineData(FhirXml, FhirJson + ";q=1.", StatusCodes.Status200OK)]
-    [InlineData(FhirXml, FhirJson + ";q=0.", StatusCodes.Status406NotAcceptable)]
-    [InlineData(FhirXml, FhirJson + ";q=0.000", StatusCodes.Status406NotAcceptable)]
-    [InlineData(FhirXml, FhirJson + ";q=1.001", StatusCodes.Status400BadRequest)]
-    [InlineData(FhirXml, FhirJson + ";q=.5", StatusCodes.Status400BadRequest)]
-    [InlineData(FhirXml, FhirJson + ";q=1.0000", StatusCodes.Status400BadRequest)]
+    [TestCase(FhirXml,FhirJson + ";q=1.000",StatusCodes.Status200OK)]
+    [TestCase(FhirXml,FhirJson + ";q=1.",StatusCodes.Status200OK)]
+    [TestCase(FhirXml,FhirJson + ";q=0.",StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + ";q=0.000",StatusCodes.Status406NotAcceptable)]
+    [TestCase(FhirXml,FhirJson + ";q=1.001",StatusCodes.Status400BadRequest)]
+    [TestCase(FhirXml,FhirJson + ";q=.5",StatusCodes.Status400BadRequest)]
+    [TestCase(FhirXml,FhirJson + ";q=1.0000",StatusCodes.Status400BadRequest)]
     public async Task Http_negotiation_handles_parameter_and_qvalue_edge_cases(string contentType, string accept, int expectedStatus)
     {
         byte[] body = contentType.StartsWith(FhirJson, StringComparison.OrdinalIgnoreCase)
@@ -132,15 +130,15 @@ public sealed class FhirBridgeSecurityAndLimitsTests
             : Encoding.UTF8.GetBytes(SampleXml);
         DefaultHttpContext ctx = CreateContext(contentType, accept, body);
         await new FhirDirectoryBridge().TranscodeAsync(ctx);
-        Assert.Equal(expectedStatus, ctx.Response.StatusCode);
+        ctx.Response.StatusCode.ShouldBe(expectedStatus);
         if (expectedStatus != StatusCodes.Status200OK)
         {
-            Assert.Equal(0, ctx.Request.Body.Position);
-            Assert.Equal(0L, ctx.Response.ContentLength);
+            ctx.Request.Body.Position.ShouldBe(0);
+            ctx.Response.ContentLength.ShouldBe(0L);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Multiple_accept_header_lines_are_combined_for_negotiation()
     {
         var bridge = new FhirDirectoryBridge();
@@ -148,99 +146,95 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         DefaultHttpContext okCtx = CreateContext(FhirXml, "", Encoding.UTF8.GetBytes(SampleXml));
         okCtx.Request.Headers.Accept = new StringValues(["text/html;q=0.9", FhirJson + ";q=0.5"]);
         await bridge.TranscodeAsync(okCtx);
-        Assert.Equal(StatusCodes.Status200OK, okCtx.Response.StatusCode);
+        okCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
 
         DefaultHttpContext excludedCtx = CreateContext(FhirXml, "", Encoding.UTF8.GetBytes(SampleXml));
         excludedCtx.Request.Headers.Accept = new StringValues([FhirJson + ";q=0.8", FhirJson + ";q=0"]);
         await bridge.TranscodeAsync(excludedCtx);
-        Assert.Equal(StatusCodes.Status406NotAcceptable, excludedCtx.Response.StatusCode);
+        excludedCtx.Response.StatusCode.ShouldBe(StatusCodes.Status406NotAcceptable);
     }
 
-    [Fact]
+    [Test]
     public async Task Lifecycle_guards_reject_null_context_and_already_started_response()
     {
         var bridge = new FhirDirectoryBridge();
-        await Assert.ThrowsAsync<ArgumentNullException>(() => bridge.TranscodeAsync(null!));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentNullException>(() => bridge.TranscodeAsync(null!));
 
         var ctx = new DefaultHttpContext();
         ctx.Features.Set<IHttpResponseFeature>(new StartedResponseFeature());
         ctx.Request.ContentType = FhirXml;
         ctx.Request.Headers.Accept = FhirJson;
         ctx.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(SampleXml));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => bridge.TranscodeAsync(ctx));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidOperationException>(() => bridge.TranscodeAsync(ctx));
     }
-
-    [Theory]
     // Empty and truncated XML.
-    [InlineData("")]
-    [InlineData("   \r\n  ")]
-    [InlineData("<Bundle xmlns='http://hl7.org/fhir'><type value='searchset'/><entry><resource><Organization>")]
+    [TestCase("")]
+    [TestCase("   \r\n  ")]
+    [TestCase("<Bundle xmlns='http://hl7.org/fhir'><type value='searchset'/><entry><resource><Organization>")]
     // Unknown XML root.
-    [InlineData("<Patient xmlns='http://hl7.org/fhir'><id value='p1'/></Patient>")]
+    [TestCase("<Patient xmlns='http://hl7.org/fhir'><id value='p1'/></Patient>")]
     // Invalid FHIR signed, unsigned, and decimal primitives.
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:i'><valueInteger value='2147483648'/></extension></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:i'><valueInteger value='1.5'/></extension></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:i'><valueInteger value='+1'/></extension></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:u'><valueUnsignedInt value='-1'/></extension></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:u'><valueUnsignedInt value='-0'/></extension></Organization>")]
-    [InlineData("<Bundle xmlns='http://hl7.org/fhir'><total value='-1'/></Bundle>")]
-    [InlineData("<Bundle xmlns='http://hl7.org/fhir'><total value='2147483648'/></Bundle>")]
-    [InlineData("<Bundle xmlns='http://hl7.org/fhir'><total value='1.0'/></Bundle>")]
-    [InlineData("<Location xmlns='http://hl7.org/fhir'><position><longitude value='NaN'/></position></Location>")]
-    [InlineData("<Location xmlns='http://hl7.org/fhir'><position><longitude value='Infinity'/></position></Location>")]
-    [InlineData("<Location xmlns='http://hl7.org/fhir'><position><longitude value='1.2.3'/></position></Location>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:i'><valueInteger value='2147483648'/></extension></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:i'><valueInteger value='1.5'/></extension></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:i'><valueInteger value='+1'/></extension></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:u'><valueUnsignedInt value='-1'/></extension></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><extension url='urn:u'><valueUnsignedInt value='-0'/></extension></Organization>")]
+    [TestCase("<Bundle xmlns='http://hl7.org/fhir'><total value='-1'/></Bundle>")]
+    [TestCase("<Bundle xmlns='http://hl7.org/fhir'><total value='2147483648'/></Bundle>")]
+    [TestCase("<Bundle xmlns='http://hl7.org/fhir'><total value='1.0'/></Bundle>")]
+    [TestCase("<Location xmlns='http://hl7.org/fhir'><position><longitude value='NaN'/></position></Location>")]
+    [TestCase("<Location xmlns='http://hl7.org/fhir'><position><longitude value='Infinity'/></position></Location>")]
+    [TestCase("<Location xmlns='http://hl7.org/fhir'><position><longitude value='1.2.3'/></position></Location>")]
     // Malformed XHTML narrative.
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'><iframe/>text</div></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml' style='color:red'>text</div></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml' class=' '>text</div></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><p xmlns='http://www.w3.org/1999/xhtml'>wrong root</p></text></Organization>")]
-    [InlineData("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'><b>unclosed</div></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'><iframe/>text</div></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml' style='color:red'>text</div></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml' class=' '>text</div></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><p xmlns='http://www.w3.org/1999/xhtml'>wrong root</p></text></Organization>")]
+    [TestCase("<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'><b>unclosed</div></text></Organization>")]
     public async Task Malformed_fhir_xml_payloads_are_rejected(string badXml)
     {
         var bridge = new FhirDirectoryBridge();
         DefaultHttpContext ctx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(badXml));
-        Exception? err = await Record.ExceptionAsync(() => bridge.TranscodeAsync(ctx));
-        Assert.True(err is InvalidDataException or FormatException or XmlProcessingException, err?.ToString());
+        Exception? err = await TestRecord.ExceptionAsync(() => bridge.TranscodeAsync(ctx));
+        (err is InvalidDataException or FormatException or XmlProcessingException).ShouldBeTrue(err?.ToString());
     }
-
-    [Theory]
     // Empty and truncated JSON.
-    [InlineData("")]
-    [InlineData("   \r\n  ")]
-    [InlineData("""{"resourceType":"Bundle","entry":[{"resource":{"resourceType":"Organization""")]
+    [TestCase("")]
+    [TestCase("   \r\n  ")]
+    [TestCase("""{"resourceType":"Bundle","entry":[{"resource":{"resourceType":"Organization""")]
     // Missing or wrong resourceType.
-    [InlineData("""{"id":"a"}""")]
-    [InlineData("""{"resourceType":"Patient","id":"a"}""")]
-    [InlineData("""{"resourceType":123,"id":"a"}""")]
+    [TestCase("""{"id":"a"}""")]
+    [TestCase("""{"resourceType":"Patient","id":"a"}""")]
+    [TestCase("""{"resourceType":123,"id":"a"}""")]
     // entry on non-Bundle Organization & duplicate entry.
-    [InlineData("""{"resourceType":"Organization","entry":[{"resource":{"resourceType":"Location","id":"a"}}]}""")]
-    [InlineData("""{"resourceType":"Bundle","entry":[{"fullUrl":"urn:1"}],"entry":[{"fullUrl":"urn:2"}]}""")]
+    [TestCase("""{"resourceType":"Organization","entry":[{"resource":{"resourceType":"Location","id":"a"}}]}""")]
+    [TestCase("""{"resourceType":"Bundle","entry":[{"fullUrl":"urn:1"}],"entry":[{"fullUrl":"urn:2"}]}""")]
     // Invalid FHIR signed, unsigned, and decimal primitives.
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"urn:i","valueInteger":2147483648}]}""")]
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"urn:i","valueInteger":1.5}]}""")]
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"urn:i","valueInteger":"1"}]}""")]
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"urn:u","valueUnsignedInt":-1}]}""")]
-    [InlineData("""{"resourceType":"Organization","extension":[{"url":"urn:u","valueUnsignedInt":-0}]}""")]
-    [InlineData("""{"resourceType":"Bundle","total":2147483648}""")]
-    [InlineData("""{"resourceType":"Bundle","total":1.5}""")]
-    [InlineData("""{"resourceType":"Location","position":{"longitude":"1.0"}}""")]
-    [InlineData("""{"resourceType":"Location","position":{"longitude":true}}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"urn:i","valueInteger":2147483648}]}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"urn:i","valueInteger":1.5}]}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"urn:i","valueInteger":"1"}]}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"urn:u","valueUnsignedInt":-1}]}""")]
+    [TestCase("""{"resourceType":"Organization","extension":[{"url":"urn:u","valueUnsignedInt":-0}]}""")]
+    [TestCase("""{"resourceType":"Bundle","total":2147483648}""")]
+    [TestCase("""{"resourceType":"Bundle","total":1.5}""")]
+    [TestCase("""{"resourceType":"Location","position":{"longitude":"1.0"}}""")]
+    [TestCase("""{"resourceType":"Location","position":{"longitude":true}}""")]
     // Malformed XHTML narrative.
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><b>unclosed</div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><svg/>text</div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml' style='x'>text</div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml' id=' '>text</div>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<span xmlns='http://www.w3.org/1999/xhtml'>text</span>"}}""")]
-    [InlineData("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'>a</div><div xmlns='http://www.w3.org/1999/xhtml'>b</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><b>unclosed</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'><svg/>text</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml' style='x'>text</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml' id=' '>text</div>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<span xmlns='http://www.w3.org/1999/xhtml'>text</span>"}}""")]
+    [TestCase("""{"resourceType":"Organization","text":{"status":"generated","div":"<div xmlns='http://www.w3.org/1999/xhtml'>a</div><div xmlns='http://www.w3.org/1999/xhtml'>b</div>"}}""")]
     public async Task Malformed_fhir_json_payloads_are_rejected(string badJson)
     {
         var bridge = new FhirDirectoryBridge();
         DefaultHttpContext ctx = CreateContext(FhirJson, FhirXml, Encoding.UTF8.GetBytes(badJson));
-        Exception? err = await Record.ExceptionAsync(() => bridge.TranscodeAsync(ctx));
-        Assert.True(err is InvalidDataException or JsonException or FormatException or XmlProcessingException, err?.ToString());
+        Exception? err = await TestRecord.ExceptionAsync(() => bridge.TranscodeAsync(ctx));
+        (err is InvalidDataException or JsonException or FormatException or XmlProcessingException).ShouldBeTrue(err?.ToString());
     }
 
-    [Fact]
+    [Test]
     public async Task Fhir_max_depth_128_vs_129_and_max_buffered_bytes_boundaries_are_enforced()
     {
         var bridge128 = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxDepth = 128 });
@@ -249,43 +243,43 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         string okExtXml = BuildNestedExtensionXml(totalDepth: 128);
         DefaultHttpContext okExtXmlCtx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(okExtXml));
         await bridge128.TranscodeAsync(okExtXmlCtx);
-        Assert.Equal(StatusCodes.Status200OK, okExtXmlCtx.Response.StatusCode);
+        okExtXmlCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         byte[] okExtJsonBytes = ((MemoryStream)okExtXmlCtx.Response.Body).ToArray();
 
         DefaultHttpContext okExtJsonCtx = CreateContext(FhirJson, FhirXml, okExtJsonBytes);
         await bridge128.TranscodeAsync(okExtJsonCtx);
-        Assert.Equal(StatusCodes.Status200OK, okExtJsonCtx.Response.StatusCode);
+        okExtJsonCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
 
         string deepExtXml = BuildNestedExtensionXml(totalDepth: 129);
         DefaultHttpContext deepExtXmlCtx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(deepExtXml));
-        Exception? deepXmlErr = await Record.ExceptionAsync(() => bridge128.TranscodeAsync(deepExtXmlCtx));
-        Assert.True(deepXmlErr is XmlProcessingException or InvalidDataException, deepXmlErr?.ToString());
+        Exception? deepXmlErr = await TestRecord.ExceptionAsync(() => bridge128.TranscodeAsync(deepExtXmlCtx));
+        (deepXmlErr is XmlProcessingException or InvalidDataException).ShouldBeTrue(deepXmlErr?.ToString());
 
         string deepExtJson = BuildNestedExtensionJson(totalDepth: 129);
         DefaultHttpContext deepExtJsonCtx = CreateContext(FhirJson, FhirXml, Encoding.UTF8.GetBytes(deepExtJson));
-        Exception? deepJsonErr = await Record.ExceptionAsync(() => bridge128.TranscodeAsync(deepExtJsonCtx));
-        Assert.True(deepJsonErr is InvalidOperationException or InvalidDataException, deepJsonErr?.ToString());
+        Exception? deepJsonErr = await TestRecord.ExceptionAsync(() => bridge128.TranscodeAsync(deepExtJsonCtx));
+        (deepJsonErr is InvalidOperationException or InvalidDataException).ShouldBeTrue(deepJsonErr?.ToString());
 
         // 2. Nested XHTML narrative inside Organization: depth 128 succeeds, depth 129 fails in both directions.
         string okNarrXml = BuildNestedNarrativeXml(totalDepth: 128);
         DefaultHttpContext okNarrXmlCtx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(okNarrXml));
         await bridge128.TranscodeAsync(okNarrXmlCtx);
-        Assert.Equal(StatusCodes.Status200OK, okNarrXmlCtx.Response.StatusCode);
+        okNarrXmlCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
         byte[] okNarrJsonBytes = ((MemoryStream)okNarrXmlCtx.Response.Body).ToArray();
 
         DefaultHttpContext okNarrJsonCtx = CreateContext(FhirJson, FhirXml, okNarrJsonBytes);
         await bridge128.TranscodeAsync(okNarrJsonCtx);
-        Assert.Equal(StatusCodes.Status200OK, okNarrJsonCtx.Response.StatusCode);
+        okNarrJsonCtx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
 
         string deepNarrXml = BuildNestedNarrativeXml(totalDepth: 129);
         DefaultHttpContext deepNarrXmlCtx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(deepNarrXml));
-        Exception? deepNarrXmlErr = await Record.ExceptionAsync(() => bridge128.TranscodeAsync(deepNarrXmlCtx));
-        Assert.True(deepNarrXmlErr is XmlProcessingException or InvalidDataException or InvalidOperationException, deepNarrXmlErr?.ToString());
+        Exception? deepNarrXmlErr = await TestRecord.ExceptionAsync(() => bridge128.TranscodeAsync(deepNarrXmlCtx));
+        (deepNarrXmlErr is XmlProcessingException or InvalidDataException or InvalidOperationException).ShouldBeTrue(deepNarrXmlErr?.ToString());
 
         string deepNarrJson = BuildNestedNarrativeJson(totalDepth: 129);
         DefaultHttpContext deepNarrJsonCtx = CreateContext(FhirJson, FhirXml, Encoding.UTF8.GetBytes(deepNarrJson));
-        Exception? deepNarrJsonErr = await Record.ExceptionAsync(() => bridge128.TranscodeAsync(deepNarrJsonCtx));
-        Assert.True(deepNarrJsonErr is XmlProcessingException or InvalidOperationException or InvalidDataException, deepNarrJsonErr?.ToString());
+        Exception? deepNarrJsonErr = await TestRecord.ExceptionAsync(() => bridge128.TranscodeAsync(deepNarrJsonCtx));
+        (deepNarrJsonErr is XmlProcessingException or InvalidOperationException or InvalidDataException).ShouldBeTrue(deepNarrJsonErr?.ToString());
 
         // 3. MaxBufferedBytes enforced on FHIR narrative (XML -> JSON) and Bundle header/entry (JSON -> XML).
         var bufferedBridge = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxBufferedBytes = 128 });
@@ -293,24 +287,22 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         string bigNarrativeXml = "<Organization xmlns='http://hl7.org/fhir'><text><status value='generated'/><div xmlns='http://www.w3.org/1999/xhtml'>" +
             new string('x', 200) + "</div></text></Organization>";
         DefaultHttpContext bigNarrCtx = CreateContext(FhirXml, FhirJson, Encoding.UTF8.GetBytes(bigNarrativeXml));
-        Exception? bigNarrErr = await Record.ExceptionAsync(() => bufferedBridge.TranscodeAsync(bigNarrCtx));
-        Assert.True(bigNarrErr is InvalidDataException or InvalidOperationException, bigNarrErr?.ToString());
+        Exception? bigNarrErr = await TestRecord.ExceptionAsync(() => bufferedBridge.TranscodeAsync(bigNarrCtx));
+        (bigNarrErr is InvalidDataException or InvalidOperationException).ShouldBeTrue(bigNarrErr?.ToString());
 
         string bigEntryJson = """{"resourceType":"Bundle","entry":[{"resource":{"resourceType":"Organization","name":""" +
             "\"" + new string('y', 200) + "\"}}]}";
         DefaultHttpContext bigEntryCtx = CreateContext(FhirJson, FhirXml, Encoding.UTF8.GetBytes(bigEntryJson));
-        await Assert.ThrowsAsync<InvalidDataException>(() => bufferedBridge.TranscodeAsync(bigEntryCtx));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => bufferedBridge.TranscodeAsync(bigEntryCtx));
 
         // 4. L-09: Valid RFC 8259 JSON with XML-illegal control char or writer quota overflow normalizes to InvalidDataException.
         var bridge = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxDocumentBytes = 128 });
         DefaultHttpContext ctrlCtx = CreateContext(FhirJson, FhirXml, "{\"resourceType\":\"Organization\",\"name\":\"a\\u0001b\"}"u8.ToArray());
-        InvalidDataException ctrlEx = await Assert.ThrowsAsync<InvalidDataException>(() => bridge.TranscodeAsync(ctrlCtx));
-        Assert.DoesNotContain("(Parameter", ctrlEx.Message, StringComparison.Ordinal);
+        InvalidDataException ctrlEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<InvalidDataException>(() => bridge.TranscodeAsync(ctrlCtx));
+        ctrlEx.Message.ShouldNotContain("(Parameter",Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Mid_stream_request_aborted_cancels_live_pipe_transcode(bool fromXml)
     {
         var bridge = new FhirDirectoryBridge(new XmlJsonTranscodeOptions { MaxBufferedBytes = 128 });
@@ -337,11 +329,11 @@ public sealed class FhirBridgeSecurityAndLimitsTests
 
         // Observe streamed output arriving before EOF, confirming live pipe progress.
         ReadResult streamed = await responsePipe.Reader.ReadAsync(timeout.Token);
-        Assert.True(streamed.Buffer.Length > 0);
-        Assert.False(transcode.IsCompleted);
+        (streamed.Buffer.Length > 0).ShouldBeTrue();
+        transcode.IsCompleted.ShouldBeFalse();
 
         abortCts.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => transcode.WaitAsync(timeout.Token));
+        await Should.ThrowAsync<OperationCanceledException>(() => transcode.WaitAsync(timeout.Token));
 
         responsePipe.Reader.AdvanceTo(streamed.Buffer.End);
         await requestPipe.Writer.CompleteAsync();
@@ -350,7 +342,7 @@ public sealed class FhirBridgeSecurityAndLimitsTests
         await responsePipe.Reader.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public async Task Concurrent_live_pipe_requests_share_one_bridge_instance_without_interference()
     {
         var bridge = new FhirDirectoryBridge();
@@ -392,22 +384,22 @@ public sealed class FhirBridgeSecurityAndLimitsTests
             await reqPipe.Reader.CompleteAsync();
             await respPipe.Reader.CompleteAsync();
 
-            Assert.Equal(StatusCodes.Status200OK, ctx.Response.StatusCode);
+            ctx.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
             string output = Encoding.UTF8.GetString(captured.ToArray());
             if (fromXml)
             {
-                Assert.Equal(json, output);
+                output.ShouldBe(json);
             }
             else
             {
-                Assert.True(XNode.DeepEquals(XElement.Parse(xml), XElement.Parse(output)));
+                XNode.DeepEquals(XElement.Parse(xml), XElement.Parse(output)).ShouldBeTrue();
             }
         }).ToArray();
 
         await Task.WhenAll(workers).WaitAsync(timeout.Token);
     }
 
-    [Fact]
+    [Test]
     public async Task Real_kestrel_http_pipe_round_trip_negotiates_and_streams_both_directions()
     {
         var bridge = new FhirDirectoryBridge();
@@ -430,10 +422,10 @@ public sealed class FhirBridgeSecurityAndLimitsTests
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(FhirJson));
             request.Content = new StringContent(SampleXml, Encoding.UTF8, FhirXml);
             using HttpResponseMessage response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(FhirJson, response.Content.Headers.ContentType?.MediaType);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (response.Content.Headers.ContentType?.MediaType).ShouldBe(FhirJson);
             string body = await response.Content.ReadAsStringAsync();
-            Assert.Equal(SampleJson, body);
+            body.ShouldBe(SampleJson);
         }
 
         // JSON -> XML over Kestrel HTTP pipes.
@@ -442,10 +434,10 @@ public sealed class FhirBridgeSecurityAndLimitsTests
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(FhirXml));
             request.Content = new StringContent(SampleJson, Encoding.UTF8, FhirJson);
             using HttpResponseMessage response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            Assert.Equal(FhirXml, response.Content.Headers.ContentType?.MediaType);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK);
+            (response.Content.Headers.ContentType?.MediaType).ShouldBe(FhirXml);
             string body = await response.Content.ReadAsStringAsync();
-            Assert.True(XNode.DeepEquals(XElement.Parse(SampleXml), XElement.Parse(body)));
+            XNode.DeepEquals(XElement.Parse(SampleXml), XElement.Parse(body)).ShouldBeTrue();
         }
 
         // Unacceptable Accept -> 406 over Kestrel.
@@ -454,7 +446,7 @@ public sealed class FhirBridgeSecurityAndLimitsTests
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/plain"));
             request.Content = new StringContent(SampleXml, Encoding.UTF8, FhirXml);
             using HttpResponseMessage response = await client.SendAsync(request);
-            Assert.Equal(HttpStatusCode.NotAcceptable, response.StatusCode);
+            response.StatusCode.ShouldBe(HttpStatusCode.NotAcceptable);
         }
 
         await app.StopAsync();

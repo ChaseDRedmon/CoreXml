@@ -7,7 +7,8 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Http.Tests;
 
@@ -24,7 +25,7 @@ public sealed class ContextHttpPayload
     public string Text { get; set; } = string.Empty;
 }
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class XmlContentContextAndPreambleTests
 {
     static XmlContentContextAndPreambleTests()
@@ -32,18 +33,16 @@ public sealed class XmlContentContextAndPreambleTests
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
     }
 
-    public static TheoryData<string, int, string, bool> CharsetMatrix() => new()
+    public static IEnumerable<object[]> CharsetMatrix()
     {
-        { "utf-8", 65001, "Café 🚀 €", false },
-        { "utf-16", 1200, "Café 🚀 €", true },
-        { "utf-16le", 1200, "Café 🚀 €", false },
-        { "utf-16be", 1201, "Café 🚀 €", false },
-        { "iso-8859-1", 28591, "Café", false },
-        { "windows-1252", 1252, "Café €", false },
-    };
-
-    [Theory]
-    [MemberData(nameof(CharsetMatrix))]
+        yield return ["utf-8", 65001, "Café 🚀 €", false];
+        yield return ["utf-16", 1200, "Café 🚀 €", true];
+        yield return ["utf-16le", 1200, "Café 🚀 €", false];
+        yield return ["utf-16be", 1201, "Café 🚀 €", false];
+        yield return ["iso-8859-1", 28591, "Café", false];
+        yield return ["windows-1252", 1252, "Café €", false];
+    }
+    [TestCaseSource(nameof(CharsetMatrix))]
     public async Task SourceGen_context_preserves_exact_bytes_sync_and_async_across_charsets(
         string charset,
         int codePage,
@@ -73,19 +72,17 @@ public sealed class XmlContentContextAndPreambleTests
                 content.CopyTo(sink, context: null, CancellationToken.None);
             }
 
-            Assert.Equal(expected, sink.ToArray());
+            sink.ToArray().ShouldBe(expected);
 
             using var readBack = new ByteArrayContent(sink.ToArray());
             readBack.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
             ContextHttpPayload? roundTrip = await readBack.ReadFromXmlAsync<ContextHttpPayload>(SourceGenHttpPayloadContext.Default);
-            Assert.NotNull(roundTrip);
-            Assert.Equal(payload.Id, roundTrip.Id);
-            Assert.Equal(payload.Text, roundTrip.Text);
+            roundTrip.ShouldNotBeNull();
+            roundTrip.Id.ShouldBe(payload.Id);
+            roundTrip.Text.ShouldBe(payload.Text);
         }
     }
-
-    [Theory]
-    [MemberData(nameof(CharsetMatrix))]
+    [TestCaseSource(nameof(CharsetMatrix))]
     public async Task Sync_and_async_writes_preserve_context_without_reflection_fallback(
         string charset,
         int codePage,
@@ -116,22 +113,20 @@ public sealed class XmlContentContextAndPreambleTests
                 content.CopyTo(sink, context: null, CancellationToken.None);
             }
 
-            Assert.Equal(expected, sink.ToArray());
-            Assert.Equal(codePage == 65001 ? 0 : 1, trackingContext.StringCalls);
+            sink.ToArray().ShouldBe(expected);
+            trackingContext.StringCalls.ShouldBe(codePage == 65001 ? 0 : 1);
             if (asynchronous)
             {
-                Assert.Equal(1, trackingContext.GetTypeInfoCalls);
+                trackingContext.GetTypeInfoCalls.ShouldBe(1);
             }
             else
             {
-                Assert.Equal(1, trackingContext.StreamSerializeCalls);
-                Assert.Equal(0, trackingContext.GetTypeInfoCalls);
+                trackingContext.StreamSerializeCalls.ShouldBe(1);
+                trackingContext.GetTypeInfoCalls.ShouldBe(0);
             }
         }
     }
-
-    [Theory]
-    [MemberData(nameof(CharsetMatrix))]
+    [TestCaseSource(nameof(CharsetMatrix))]
     public async Task Pure_string_only_context_writes_sync_and_async_across_charsets(
         string charset,
         int codePage,
@@ -164,14 +159,12 @@ public sealed class XmlContentContextAndPreambleTests
                 content.CopyTo(sink, context: null, CancellationToken.None);
             }
 
-            Assert.Equal(expected, sink.ToArray());
-            Assert.Equal(0, context.GetTypeInfoCalls);
-            Assert.Equal(codePage == 65001 ? 0 : 1, context.StringCalls);
+            sink.ToArray().ShouldBe(expected);
+            context.GetTypeInfoCalls.ShouldBe(0);
+            context.StringCalls.ShouldBe(codePage == 65001 ? 0 : 1);
         }
     }
-
-    [Theory]
-    [MemberData(nameof(CharsetMatrix))]
+    [TestCaseSource(nameof(CharsetMatrix))]
     public async Task Handwritten_string_only_context_writes_sync_and_async_across_charsets(
         string charset,
         int codePage,
@@ -201,23 +194,23 @@ public sealed class XmlContentContextAndPreambleTests
                 content.CopyTo(sink, context: null, CancellationToken.None);
             }
 
-            Assert.Equal(expected, sink.ToArray());
-            Assert.Equal(0, context.GetTypeInfoCalls);
+            sink.ToArray().ShouldBe(expected);
+            context.GetTypeInfoCalls.ShouldBe(0);
             if (codePage == 65001)
             {
-                Assert.Equal(0, context.StringCalls);
-                Assert.Equal(1, context.StreamCalls + context.PipeCalls);
+                context.StringCalls.ShouldBe(0);
+                (context.StreamCalls + context.PipeCalls).ShouldBe(1);
             }
             else
             {
-                Assert.Equal(1, context.StringCalls);
-                Assert.Equal(0, context.StreamCalls);
-                Assert.Equal(0, context.PipeCalls);
+                context.StringCalls.ShouldBe(1);
+                context.StreamCalls.ShouldBe(0);
+                context.PipeCalls.ShouldBe(0);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public async Task WriteEncodedAsync_utf16_preamble_has_zero_heap_allocation()
     {
         const string xml = "<Custom>Café</Custom>";
@@ -237,31 +230,31 @@ public sealed class XmlContentContextAndPreambleTests
 
         // Warm up JIT, cached encoding resolution, and ArrayPool<byte>.Shared.
         await contentWithBom.CopyToAsync(sink);
-        Assert.Equal(expectedWithBom, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expectedWithBom);
         sink.Reset();
 
         await contentNoBom.CopyToAsync(sink);
-        Assert.Equal(expectedBody, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expectedBody);
         sink.Reset();
 
         long bomBefore = GC.GetAllocatedBytesForCurrentThread();
         await contentWithBom.CopyToAsync(sink);
         long bomAllocated = GC.GetAllocatedBytesForCurrentThread() - bomBefore;
-        Assert.Equal(expectedWithBom, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expectedWithBom);
         sink.Reset();
 
         long noBomBefore = GC.GetAllocatedBytesForCurrentThread();
         await contentNoBom.CopyToAsync(sink);
         long noBomAllocated = GC.GetAllocatedBytesForCurrentThread() - noBomBefore;
-        Assert.Equal(expectedBody, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expectedBody);
 
         // The UTF-16 preamble write must allocate zero additional bytes compared to preamble-free UTF-16LE.
-        Assert.Equal(noBomAllocated, bomAllocated);
+        bomAllocated.ShouldBe(noBomAllocated);
 
         DebuggableAttribute? debuggable = typeof(XmlContent).Assembly.GetCustomAttribute<DebuggableAttribute>();
         if (debuggable is not { IsJITOptimizerDisabled: true })
         {
-            Assert.Equal(0, bomAllocated);
+            bomAllocated.ShouldBe(0);
         }
     }
 

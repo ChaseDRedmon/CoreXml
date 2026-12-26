@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <IsTestProject>true</IsTestProject>
-    <IsPackable>false</IsPackable>
   </PropertyGroup>
+  <Import Project="../NUnitMtp.props" />
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
@@ -23,11 +22,9 @@
     <ProjectReference Include="../../src/CoreXml.Analyzers/CoreXml.Analyzers.csproj" />
     <ProjectReference Include="../../src/CoreXml.CodeFixes/CoreXml.CodeFixes.csproj" />
     <ProjectReference Include="../../tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj" />
+    <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" IncludeAssets="none" GeneratePathProperty="true" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
     <None Include="$(PkgMicrosoft_CodeAnalysis_BannedApiAnalyzers)/analyzers/dotnet/cs/Microsoft.CodeAnalysis.BannedApiAnalyzers.dll"
           Link="BannedApiAnalyzers/Microsoft.CodeAnalysis.BannedApiAnalyzers.dll"
           CopyToOutputDirectory="PreserveNewest" />

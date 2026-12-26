@@ -1,7 +1,9 @@
 using System.Net.Http.Headers;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Http.Tests;
 
@@ -15,29 +17,25 @@ public sealed class ByteDeclarationProfileTests
         content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
         return content;
     }
-
-    [Theory]
-    [InlineData(null, "utf8")]
-    [InlineData(null, "US-ASCII")]
-    [InlineData("utf8", "utf8")]
-    [InlineData("utf-8", "US-ASCII")]
+    [TestCase(null,"utf8")]
+    [TestCase(null,"US-ASCII")]
+    [TestCase("utf8","utf8")]
+    [TestCase("utf-8","US-ASCII")]
     public async Task Raw_UTF8_documents_use_the_strict_XML_declaration_profile(string? charset, string label)
     {
         using var reflection = Input(charset, label);
-        await Assert.ThrowsAsync<XmlProcessingException>(() => reflection.ReadFromXmlAsync<HttpOrderDto>());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => reflection.ReadFromXmlAsync<HttpOrderDto>());
         using var generated = Input(charset, label);
         await Assert.ThrowsAsync<XmlProcessingException>(() => generated.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default));
     }
-
-    [Theory]
-    [InlineData("utf8", "UTF-8")]
-    [InlineData("US-ASCII", "US-ASCII")]
-    [InlineData("ascii", "US-ASCII")]
+    [TestCase("utf8","UTF-8")]
+    [TestCase("US-ASCII","US-ASCII")]
+    [TestCase("ascii","US-ASCII")]
     public async Task MIME_charset_aliases_remain_supported(string charset, string label)
     {
         using var reflection = Input(charset, label);
-        Assert.Equal("Al", (await reflection.ReadFromXmlAsync<HttpOrderDto>())?.Customer);
+        ((await reflection.ReadFromXmlAsync<HttpOrderDto>())?.Customer).ShouldBe("Al");
         using var generated = Input(charset, label);
-        Assert.Equal("Al", (await generated.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Customer);
+        ((await generated.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default))?.Customer).ShouldBe("Al");
     }
 }

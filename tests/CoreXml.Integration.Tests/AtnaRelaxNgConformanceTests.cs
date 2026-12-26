@@ -2,9 +2,10 @@ using System.Text;
 using CoreXml.Healthcare.Contracts.Atna;
 using CoreXml.Healthcare.Contracts.Carequality;
 using CoreXml.RelaxNg;
-using Xunit;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Integration.Tests;
 
@@ -12,7 +13,7 @@ public sealed class AtnaRelaxNgConformanceTests
 {
     private static readonly RelaxNgSchema s_dicomSchema = CompileEmbeddedSchema();
 
-    [Fact]
+    [Test]
     public void All_positive_ATNA_fixtures_validate_against_DICOM_PS315_RNC_from_STX_and_BCL()
     {
         SamlAssertion xua = new()
@@ -67,27 +68,25 @@ public sealed class AtnaRelaxNgConformanceTests
         {
             byte[] stxBytes = StxSerializer.SerializeToUtf8Bytes(msg, AtnaXmlContext.Default);
             RelaxNgValidationResult stxResult = s_dicomSchema.Validate(stxBytes);
-            Assert.True(stxResult.IsValid, string.Join("; ", stxResult.Diagnostics.Select(static d => d.Message)));
+            stxResult.IsValid.ShouldBeTrue(string.Join("; ", stxResult.Diagnostics.Select(static d => d.Message)));
 
             using var ms = new MemoryStream();
             bcl.Serialize(ms, msg);
             RelaxNgValidationResult bclResult = s_dicomSchema.Validate(ms.ToArray());
-            Assert.True(bclResult.IsValid, string.Join("; ", bclResult.Diagnostics.Select(static d => d.Message)));
+            bclResult.IsValid.ShouldBeTrue(string.Join("; ", bclResult.Diagnostics.Select(static d => d.Message)));
         }
     }
-
-    [Theory]
-    [InlineData("wrong-order", "<AuditMessage><AuditSourceIdentification AuditSourceID=\"S\"/><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/></AuditMessage>")]
-    [InlineData("missing-outcome", "<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/></AuditMessage>")]
-    [InlineData("missing-userid", "<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/></AuditMessage>")]
-    [InlineData("bad-datetime", "<AuditMessage><EventIdentification EventDateTime=\"not-a-date\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/></AuditMessage>")]
-    [InlineData("bad-base64", "<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/><ParticipantObjectIdentification ParticipantObjectID=\"P\"><ParticipantObjectIDTypeCode csd-code=\"2\"/><ParticipantObjectDetail type=\"x\" value=\"!!!NOT_BASE64!!!\"/></ParticipantObjectIdentification></AuditMessage>")]
-    [InlineData("unexpected-child", "<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/><Surprise/></AuditMessage>")]
+    [TestCase("wrong-order","<AuditMessage><AuditSourceIdentification AuditSourceID=\"S\"/><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/></AuditMessage>")]
+    [TestCase("missing-outcome","<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/></AuditMessage>")]
+    [TestCase("missing-userid","<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/></AuditMessage>")]
+    [TestCase("bad-datetime","<AuditMessage><EventIdentification EventDateTime=\"not-a-date\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/></AuditMessage>")]
+    [TestCase("bad-base64","<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/><ParticipantObjectIdentification ParticipantObjectID=\"P\"><ParticipantObjectIDTypeCode csd-code=\"2\"/><ParticipantObjectDetail type=\"x\" value=\"!!!NOT_BASE64!!!\"/></ParticipantObjectIdentification></AuditMessage>")]
+    [TestCase("unexpected-child","<AuditMessage><EventIdentification EventDateTime=\"2026-04-01T12:00:00Z\" EventOutcomeIndicator=\"0\"><EventID csd-code=\"110112\"/></EventIdentification><ActiveParticipant UserID=\"u\" UserIsRequestor=\"true\"/><AuditSourceIdentification AuditSourceID=\"S\"/><Surprise/></AuditMessage>")]
     public void Negative_fixtures_are_rejected_by_DICOM_PS315_RNC(string caseName, string xml)
     {
         RelaxNgValidationResult result = s_dicomSchema.Validate(Encoding.UTF8.GetBytes(xml));
-        Assert.False(result.IsValid, $"Expected negative case '{caseName}' to fail RELAX NG validation.");
-        Assert.NotEmpty(result.Diagnostics);
+        result.IsValid.ShouldBeFalse($"Expected negative case '{caseName}' to fail RELAX NG validation.");
+        result.Diagnostics.ShouldNotBeEmpty();
     }
 
     private static RelaxNgSchema CompileEmbeddedSchema()
