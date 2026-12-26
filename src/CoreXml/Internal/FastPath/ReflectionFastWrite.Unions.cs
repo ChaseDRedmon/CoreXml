@@ -1667,7 +1667,7 @@ internal static partial class ReflectionFastWrite
     // Chunked Streaming Async Union Support
     // -------------------------------------------------------------------------
 
-    private static async Task WriteUnionStreamingRootAsync(
+    private static async ValueTask WriteUnionStreamingRootAsync(
         FastWritePlan unionPlan, object value, XmlSerializerOptions options,
         XmlSerializer.StreamingBufferSink sink, CancellationToken cancellationToken)
     {

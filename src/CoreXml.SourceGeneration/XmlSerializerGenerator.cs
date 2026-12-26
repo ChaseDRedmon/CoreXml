@@ -529,15 +529,6 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         {
             fastCandidateModels = models;
         }
-        else if (!hasMetadataRoot)
-        {
-            fastCandidateModels = new List<INamedTypeSymbol>(models.Count);
-            foreach (var m in models)
-            {
-                if (!(requests.TryGetValue(m, out int mMode) && mMode != 0))
-                    fastCandidateModels.Add(m);
-            }
-        }
         else
         {
             var defaultQueue = new List<INamedTypeSymbol>();

@@ -178,9 +178,17 @@ public sealed class P30CoreSecurityTests
         for (int d = 0; d < 260; d++)
             sb.Append("</P30CoreDeepNode>");
 
-        await using var ms = new MemoryStream(Encoding.UTF8.GetBytes(sb.ToString()), writable: false);
+        byte[] payload = Encoding.UTF8.GetBytes(sb.ToString());
+        var deepOptions = new XmlSerializerOptions { MaxDepth = 300 };
+
+        // Sync span path (FastXmlReader -> XmlByteReader fallback) must enforce the same 65,536 active binding cap.
+        XmlProcessingException syncEx = Assert.Throws<XmlProcessingException>(() =>
+            StxSerializer.Deserialize<P30CoreDeepNode>(payload.AsSpan(), deepOptions));
+        Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, syncEx.FailureKind);
+
+        await using var ms = new MemoryStream(payload, writable: false);
         XmlProcessingException ex = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
-            await StxSerializer.DeserializeAsync<P30CoreDeepNode>(ms, new XmlSerializerOptions { MaxDepth = 300 }));
+            await StxSerializer.DeserializeAsync<P30CoreDeepNode>(ms, deepOptions));
         Assert.Equal(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded, ex.FailureKind);
     }
 

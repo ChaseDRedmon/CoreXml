@@ -2843,8 +2843,22 @@ public sealed class GeneratorTests
     [InlineData("1", null)] [InlineData("1", "0")] [InlineData("1", "1")]
     public void Metadata_mode_uses_unchanged_read_write_graph_options_and_all_context_routes(string? classMode, string? registrationMode)
     {
-        var (_, baseline) = GenerateSources(ModeModels, ModeRegistration(null), ModeSettings(null));
+        bool effectiveMetadata = string.Equals(classMode, "1", StringComparison.Ordinal) || string.Equals(registrationMode, "1", StringComparison.Ordinal);
+        var (_, baseline) = effectiveMetadata
+            ? GenerateSources(ModeModels, ModeRegistration("1"), ModeSettings("1"))
+            : GenerateSources(ModeModels, ModeRegistration(null), ModeSettings(null));
         string expected = Assert.Single(Assert.Single(baseline.Results).GeneratedSources).SourceText.ToString();
+        if (effectiveMetadata)
+        {
+            Assert.DoesNotContain("SupportsFastDeserialize", expected, StringComparison.Ordinal);
+            Assert.DoesNotContain("TryDeserialize(", expected, StringComparison.Ordinal);
+            Assert.DoesNotContain("TrySerialize(", expected, StringComparison.Ordinal);
+            Assert.DoesNotContain("Pending", expected, StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Contains("Pendingglobal_003A_003AModel", expected, StringComparison.Ordinal);
+        }
         string[] sources = [ModeModels, ModeRegistration(registrationMode), ModeSettings(classMode), ModeConsumer];
         foreach (bool reverse in new[] { false, true })
         {

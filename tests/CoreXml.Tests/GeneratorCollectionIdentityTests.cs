@@ -134,7 +134,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableDictionary<TKey,TValue> : global::System.Collections.Generic.IEnumerable<TValue> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -345,7 +345,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableSet<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -551,7 +551,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableStack<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -757,7 +757,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableQueue<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -963,7 +963,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableList<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1178,7 +1178,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableSortedDictionary<TKey,TValue> : global::System.Collections.Generic.IEnumerable<TValue> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1372,7 +1372,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableSortedSet<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1561,7 +1561,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableArray<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -2582,7 +2582,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableList<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -2768,7 +2768,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableQueue<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -2955,7 +2955,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableStack<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -3142,7 +3142,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableHashSet<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -4246,6 +4246,19 @@ public class GeneratorCollectionIdentityTests
             rows.Add(label + " input-errors=[CS0534] generators=[" + string.Join(",", expected) + "] output=" + emitted.Success + " output-errors=[" + string.Join(",", expectedOutputErrors) + "]");
             return string.Join("\n", item.GeneratedSources.Select(s => s.SourceText.ToString()));
         }
+    }
+
+    private static void AssertGeneratedConsistentPerMode(List<string> generated)
+    {
+        Assert.Equal(6, generated.Count);
+        Assert.Equal(generated[0], generated[1]);
+        Assert.Equal(generated[0], generated[2]);
+        Assert.Equal(generated[3], generated[4]);
+        Assert.Equal(generated[3], generated[5]);
+        Assert.DoesNotContain("SupportsFastDeserialize", generated[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("TryDeserialize(", generated[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("TrySerialize(", generated[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("Pending", generated[3], StringComparison.Ordinal);
     }
 
     private static string Hash(string source) => Convert.ToHexString(global::System.Security.Cryptography.SHA256.HashData(global::System.Text.Encoding.UTF8.GetBytes(source)));

@@ -351,6 +351,7 @@ public ref partial struct FastXmlReader
                         else
                         {
                             PushPrefixEntry(_scopeDepth, pfxBytes, uri);
+                            if (StructuralError) return;
                         }
                         bool isXsi = string.Equals(uri, XsiNamespace, StringComparison.Ordinal);
                         bool prevIsXsi = false;
@@ -381,8 +382,16 @@ public ref partial struct FastXmlReader
         return hash.ToHashCode();
     }
 
+    private const int MaxActiveNamespaceBindings = 65_536;
+
     private void PushPrefixEntry(int depth, ReadOnlySpan<byte> prefixUtf8, string? uri)
     {
+        if ((_nsEntries?.Count ?? 0) + _prefixUriCount >= MaxActiveNamespaceBindings)
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return;
+        }
         int idx = _prefixUriCount;
         int nextCount = idx + 1;
         if (_prefixUriEntries is null || nextCount > _prefixUriEntries.Length)
@@ -560,13 +569,21 @@ public ref partial struct FastXmlReader
         if (!selfClosing) PushName(nameStart, nameLength);
         if (hasDefaultNs && !StructuralError)
         {
-            string? own = ReadOwnNamespace();
-            if (own is not null)
+            if ((_nsEntries?.Count ?? 0) + _prefixUriCount >= MaxActiveNamespaceBindings)
             {
-                _hasNamespaceState = true;
-                string? resolved = own.Length == 0 ? null : own;
-                (_nsEntries ??= new()).Add((_scopeDepth, resolved));
-                NamespaceUri = resolved;
+                StructuralError = true;
+                _i = _bytes.Length;
+            }
+            else
+            {
+                string? own = ReadOwnNamespace();
+                if (own is not null)
+                {
+                    _hasNamespaceState = true;
+                    string? resolved = own.Length == 0 ? null : own;
+                    (_nsEntries ??= new()).Add((_scopeDepth, resolved));
+                    NamespaceUri = resolved;
+                }
             }
         }
         if (hasPrefixedNs && !StructuralError)
@@ -1101,6 +1118,7 @@ public ref partial struct FastXmlReader
                     {
                         _hasNamespaceState = true;
                         PushPrefixEntry(_scopeDepth, pfxBytes, uri: null);
+                        if (StructuralError) return false;
                     }
                 }
                 i = next;

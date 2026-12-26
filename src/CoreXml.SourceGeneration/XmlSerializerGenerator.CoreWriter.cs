@@ -317,9 +317,7 @@ public sealed partial class XmlSerializerGenerator
                     if (isCyclic)
                         w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
                     w.WriteCall("writer.WriteStartElement", SourceWriter.Literal(rootName), SourceWriter.Literal(rootNs));
-                    b.Append("__WriteCore_").Append(FastMethodName(m)).Append("(writer, ").Append(valArg).Append(", 0, __ignoreNull, __ignoreDefault")
-                        .Append(isCyclic ? ", ref __activeCycles" : "")
-                        .Append(usesQName ? ", 0" : "").AppendLine(");");
+                    w.WriteLine($"__WriteCore_{FastMethodName(m)}(writer, {valArg}, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
                     w.WriteCall("writer.WriteEndElement");
                     w.WriteReturn("true");
                 }
@@ -342,9 +340,7 @@ public sealed partial class XmlSerializerGenerator
                         if (isCyclic)
                             w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
                         w.WriteCall("writer.WriteStartElement", SourceWriter.Literal(rootName), SourceWriter.Literal(rootNs));
-                        b.Append("__WriteCore_").Append(FastMethodName(m)).Append("(writer, ").Append(valArg).Append(", 0, __ignoreNull, __ignoreDefault")
-                            .Append(isCyclic ? ", ref __activeCycles" : "")
-                            .Append(usesQName ? ", 0" : "").AppendLine(");");
+                        w.WriteLine($"__WriteCore_{FastMethodName(m)}(writer, {valArg}, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
                         w.WriteCall("writer.WriteEndElement");
                         w.WriteReturn("true");
                     }
