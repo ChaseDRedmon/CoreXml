@@ -44,6 +44,8 @@ public sealed partial class ReflectionXmlTypeInfoResolver
     private static XmlTypeInfo AttachWildcards(XmlTypeInfo info, List<PropertyInfo>? wildcards)
     {
         if (wildcards is null) return info;
+        if (!info.Type.IsClass)
+            throw new InvalidOperationException("XML wildcards require an ordinary class without an extension-data member.");
         foreach (var property in wildcards)
         {
             if (property.PropertyType == typeof(List<XmlElementNode>))

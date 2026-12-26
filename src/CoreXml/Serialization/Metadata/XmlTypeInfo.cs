@@ -993,6 +993,48 @@ public partial class XmlTypeInfo
         return false;
     }
 
+    internal static bool IsSupportedStructType(Type type) =>
+        type.IsValueType &&
+        !type.IsPrimitive &&
+        !type.IsEnum &&
+        !type.IsByRefLike &&
+        type != typeof(void) &&
+        type != typeof(TypedReference) &&
+        type != typeof(ArgIterator) &&
+        type != typeof(RuntimeArgumentHandle) &&
+        type != typeof(RuntimeTypeHandle) &&
+        type != typeof(RuntimeMethodHandle) &&
+        type != typeof(RuntimeFieldHandle) &&
+        type != typeof(ModuleHandle) &&
+        type != typeof(CancellationToken) &&
+        type != typeof(ValueTask) &&
+        Nullable.GetUnderlyingType(type) is null &&
+        !type.ContainsGenericParameters &&
+        !IsExcludedBclStruct(type) &&
+        !Scalar.IsSupported(type) &&
+        !typeof(System.Collections.IEnumerable).IsAssignableFrom(type) &&
+        !IsAsyncEnumerableType(type);
+
+    private static bool IsExcludedBclStruct(Type type)
+    {
+        if (type.IsGenericType)
+        {
+            Type def = type.GetGenericTypeDefinition();
+            return def == typeof(Memory<>)
+                || def == typeof(ReadOnlyMemory<>)
+                || def == typeof(ValueTask<>)
+                || (string.Equals(def.Namespace, "System.Numerics", StringComparison.Ordinal) &&
+                    string.Equals(def.Name, "Complex`1", StringComparison.Ordinal))
+                || (string.Equals(def.Namespace, "System.Runtime.InteropServices", StringComparison.Ordinal) &&
+                    (string.Equals(def.Name, "GCHandle`1", StringComparison.Ordinal) ||
+                     string.Equals(def.Name, "WeakGCHandle`1", StringComparison.Ordinal) ||
+                     string.Equals(def.Name, "PinnedGCHandle`1", StringComparison.Ordinal)));
+        }
+
+        return string.Equals(type.Namespace, "System.Runtime.InteropServices", StringComparison.Ordinal) &&
+               string.Equals(type.Name, "GCHandle", StringComparison.Ordinal);
+    }
+
     /// <summary>Constructs parameterized object metadata with creator arguments and optional remaining writable members.</summary>
     /// <remarks>Parameter member identities and defaults are shallow snapshots in argument order, independent of output order.
     /// Supply null for createObject. Associate 1–32 distinct members with arguments; at most 32 total members are supported.
@@ -1009,10 +1051,10 @@ public partial class XmlTypeInfo
     {
         ArgumentNullException.ThrowIfNull(createObjectWithArgs);
         if (createObject is not null) throw new ArgumentException("Specify only one object creator.", nameof(createObject));
-        if (!type.IsClass || !type.IsVisible || type.IsAbstract || type == typeof(object) || type.ContainsGenericParameters ||
+        if ((!type.IsClass && !IsSupportedStructType(type)) || !type.IsVisible || type.IsAbstract || type == typeof(object) || type.ContainsGenericParameters ||
             Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             IsAsyncEnumerableType(type) || HasChoiceProperties)
-            throw new NotSupportedException("Parameterized metadata requires a visible concrete ordinary class without choice or IAsyncEnumerable members.");
+            throw new NotSupportedException("Parameterized metadata requires a visible concrete ordinary class or struct without choice or IAsyncEnumerable members.");
         for (int i = 0; i < PropertyArray.Length; i++)
         {
             XmlPropertyInfo p = PropertyArray[i];

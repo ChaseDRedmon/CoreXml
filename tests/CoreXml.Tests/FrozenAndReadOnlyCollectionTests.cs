@@ -606,12 +606,44 @@ public sealed class FrozenAndReadOnlyCollectionTests
         Assert.Equal(90, dcRootCopy["cpu"]);
         Assert.Equal(64, dcRootCopy["mem"]);
 
-        // Non-string scalar key: FrozenDictionary<int, string> (wire format, round-trip, and BCL DataContractSerializer interop)
+        // Non-string scalar key: FrozenDictionary<int, string> (wire format, direct root round-trip, and BCL DataContractSerializer interop)
         FrozenDictionary<int, string> rootIntStr = new Dictionary<int, string> { [1] = "one", [2] = "two" }.ToFrozenDictionary();
         string intKeyRootXml = S.Serialize(rootIntStr, dcOptions);
         XElement intKeyElem = XElement.Parse(intKeyRootXml);
         Assert.Equal(XName.Get("ArrayOfKeyValueOfintstring", DcArraysNs), intKeyElem.Name);
         Assert.Equal(2, intKeyElem.Elements(XName.Get("KeyValueOfintstring", DcArraysNs)).Count());
+
+        // Direct root Deserialize<FrozenDictionary<int, string>> across string, char span, UTF-8 span, and Stream (#1356 follow-up)
+        FrozenDictionary<int, string> rootIntStrCopy = S.Deserialize<FrozenDictionary<int, string>>(intKeyRootXml, dcOptions)!;
+        Assert.Equal(2, rootIntStrCopy.Count);
+        Assert.Equal("one", rootIntStrCopy[1]);
+        Assert.Equal("two", rootIntStrCopy[2]);
+        FrozenDictionary<int, string> rootIntStrFromSpan = S.Deserialize<FrozenDictionary<int, string>>(intKeyRootXml.AsSpan(), dcOptions)!;
+        Assert.Equal("one", rootIntStrFromSpan[1]);
+        Assert.Equal("two", rootIntStrFromSpan[2]);
+        byte[] intKeyRootUtf8 = Encoding.UTF8.GetBytes(intKeyRootXml);
+        FrozenDictionary<int, string> rootIntStrFromBytes = S.Deserialize<FrozenDictionary<int, string>>(intKeyRootUtf8.AsSpan(), dcOptions)!;
+        Assert.Equal("one", rootIntStrFromBytes[1]);
+        Assert.Equal("two", rootIntStrFromBytes[2]);
+        using (var intRootStream = new MemoryStream(intKeyRootUtf8))
+        {
+            FrozenDictionary<int, string> rootIntStrFromStream = S.Deserialize<FrozenDictionary<int, string>>(intRootStream, dcOptions)!;
+            Assert.Equal("one", rootIntStrFromStream[1]);
+            Assert.Equal("two", rootIntStrFromStream[2]);
+        }
+
+        // Direct root empty, nil, and duplicate-key rejection for FrozenDictionary<int, string>
+        Assert.Same(FrozenDictionary<int, string>.Empty,
+            S.Deserialize<FrozenDictionary<int, string>>($"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}'/>", dcOptions)!);
+        Assert.Null(
+            S.Deserialize<FrozenDictionary<int, string>>($"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}' xmlns:i='{Xsi}' i:nil='true'/>", dcOptions));
+        string dupRootDcInt =
+            $"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}'>" +
+            "<KeyValueOfintstring><Key>5</Key><Value>a</Value></KeyValueOfintstring>" +
+            "<KeyValueOfintstring><Key>5</Key><Value>b</Value></KeyValueOfintstring>" +
+            "</ArrayOfKeyValueOfintstring>";
+        Assert.Contains("Duplicate dictionary key",
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<int, string>>(dupRootDcInt, dcOptions)).Message);
 
         var intMapHost = new DcIntMapHost { Entries = rootIntStr };
         string intMapHostXml = S.Serialize(intMapHost, dcOptions);
@@ -870,6 +902,8 @@ public sealed class FrozenAndReadOnlyCollectionTests
         // DataContract options recognize FrozenDictionary<int, string> and concrete internal FrozenDictionary runtime subclasses
         XmlSerializerOptions dcOptions = DataContractXmlTypeInfoResolver.CreateOptions();
         Assert.True(S.CanSerialize(typeof(FrozenDictionary<int, string>), dcOptions));
+        Assert.True(S.CanDeserialize(typeof(FrozenDictionary<int, string>), dcOptions));
+        Assert.False(S.CanDeserializeAsync(typeof(FrozenDictionary<int, string>), dcOptions));
         Assert.True(S.CanSerialize(typeof(FrozenDictionary<string, int>), strDict.GetType(), dcOptions));
         Assert.True(S.CanSerialize(strDict.GetType(), dcOptions));
         Assert.True(S.CanSerialize(typeof(FrozenSet<int>), intSet.GetType(), dcOptions));
@@ -1121,10 +1155,25 @@ public sealed class FrozenAndReadOnlyCollectionTests
         var host = new DcSharedFrozenDictHost { FirstInt = sharedIntMap, SecondInt = sharedIntMap };
 
         XmlSerializerOptions defaultDcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
+        using (var msRootInt = new MemoryStream())
+        {
+            await S.SerializeAsync(msRootInt, sharedIntMap, defaultDcOpts);
+            FrozenDictionary<int, string> rootIntSync = S.Deserialize<FrozenDictionary<int, string>>(msRootInt.ToArray().AsSpan(), defaultDcOpts)!;
+            Assert.Equal("one", rootIntSync[1]);
+            Assert.Equal("two", rootIntSync[2]);
+
+            // Root DataContract dictionary uses a root converter, so DeserializeAsync fails closed matching CanDeserializeAsync == false.
+            msRootInt.Position = 0;
+            NotSupportedException asyncRootEx = await Assert.ThrowsAsync<NotSupportedException>(() =>
+                S.DeserializeAsync<FrozenDictionary<int, string>>(msRootInt, defaultDcOpts).AsTask());
+            Assert.Contains("converter", asyncRootEx.Message, StringComparison.OrdinalIgnoreCase);
+        }
+
         using (var msDefault = new MemoryStream())
         {
             await S.SerializeAsync(msDefault, host, defaultDcOpts);
-            string xmlDefault = Encoding.UTF8.GetString(msDefault.ToArray());
+            byte[] defaultBytes = msDefault.ToArray();
+            string xmlDefault = Encoding.UTF8.GetString(defaultBytes);
             XElement rootDefault = XElement.Parse(xmlDefault);
             XName zId = XName.Get("Id", DcSerializationNs);
             Assert.Null(rootDefault.Element(XName.Get("FirstInt", "urn:dc:col"))!.Attribute(zId));
@@ -1132,6 +1181,12 @@ public sealed class FrozenAndReadOnlyCollectionTests
             Assert.NotSame(copyDefault.FirstInt, copyDefault.SecondInt);
             Assert.Equal("one", copyDefault.FirstInt![1]);
             Assert.Equal("two", copyDefault.SecondInt![2]);
+
+            using var asyncReadDefault = new MemoryStream(defaultBytes);
+            DcSharedFrozenDictHost asyncCopyDefault = (await S.DeserializeAsync<DcSharedFrozenDictHost>(asyncReadDefault, defaultDcOpts))!;
+            Assert.NotSame(asyncCopyDefault.FirstInt, asyncCopyDefault.SecondInt);
+            Assert.Equal("one", asyncCopyDefault.FirstInt![1]);
+            Assert.Equal("two", asyncCopyDefault.SecondInt![2]);
         }
 
         XmlSerializerOptions preserveDcOpts = DataContractXmlTypeInfoResolver.CreateOptions(
@@ -1139,7 +1194,8 @@ public sealed class FrozenAndReadOnlyCollectionTests
         using (var msPreserve = new MemoryStream())
         {
             await S.SerializeAsync(msPreserve, host, preserveDcOpts);
-            string xmlPreserve = Encoding.UTF8.GetString(msPreserve.ToArray());
+            byte[] preserveBytes = msPreserve.ToArray();
+            string xmlPreserve = Encoding.UTF8.GetString(preserveBytes);
             XElement rootPreserve = XElement.Parse(xmlPreserve);
             Assert.NotNull(rootPreserve.Element(XName.Get("FirstInt", "urn:dc:col"))!.Attribute(XName.Get("Id", DcSerializationNs)));
             Assert.NotNull(rootPreserve.Element(XName.Get("SecondInt", "urn:dc:col"))!.Attribute(XName.Get("Ref", DcSerializationNs)));
@@ -1147,6 +1203,12 @@ public sealed class FrozenAndReadOnlyCollectionTests
             Assert.Same(copyPreserve.FirstInt, copyPreserve.SecondInt);
             Assert.Equal("one", copyPreserve.FirstInt![1]);
             Assert.Equal("two", copyPreserve.FirstInt[2]);
+
+            using var asyncReadPreserve = new MemoryStream(preserveBytes);
+            DcSharedFrozenDictHost asyncCopyPreserve = (await S.DeserializeAsync<DcSharedFrozenDictHost>(asyncReadPreserve, preserveDcOpts))!;
+            Assert.Same(asyncCopyPreserve.FirstInt, asyncCopyPreserve.SecondInt);
+            Assert.Equal("one", asyncCopyPreserve.FirstInt![1]);
+            Assert.Equal("two", asyncCopyPreserve.FirstInt[2]);
         }
 
         // Serializing with concrete internal BCL FrozenDictionary runtime type (.GetType()) works cleanly

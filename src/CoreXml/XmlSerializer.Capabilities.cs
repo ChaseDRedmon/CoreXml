@@ -130,10 +130,11 @@ public static partial class XmlSerializer
         if (collection == CapabilityCollectionStatus.Unsupported)
             return false;
 
+        Type actualType = Nullable.GetUnderlyingType(type) ?? type;
         XmlTypeInfo? info;
         try
         {
-            if (!options.TryGetTypeInfo(type, out info) || info is null)
+            if (!options.TryGetTypeInfo(actualType, out info) || info is null)
                 return false;
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)
@@ -231,10 +232,11 @@ public static partial class XmlSerializer
         if (collection == CapabilityCollectionStatus.Unsupported)
             return false;
 
+        Type actualType = Nullable.GetUnderlyingType(type) ?? type;
         XmlTypeInfo? info;
         try
         {
-            if (!options.TryGetTypeInfo(type, out info) || info is null)
+            if (!options.TryGetTypeInfo(actualType, out info) || info is null)
                 return false;
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)

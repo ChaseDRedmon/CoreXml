@@ -183,7 +183,7 @@ public static partial class XmlSerializer
         }
         else
         {
-            bool cycle = active is not null && active.Contains(value);
+            bool cycle = !actualType.IsValueType && active is not null && active.Contains(value);
             if (cycle && !options.EffectiveIgnoreReferenceCycles) ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
             bool addedToActive = false;
             try
@@ -371,7 +371,7 @@ public static partial class XmlSerializer
                     }
                     else
                     {
-                    if (info.HasNonScalarElement || info.HasMixedContent)
+                    if (!info.Type.IsValueType && (info.HasNonScalarElement || info.HasMixedContent))
                     {
                         active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                         addedToActive = active.Add(value);
