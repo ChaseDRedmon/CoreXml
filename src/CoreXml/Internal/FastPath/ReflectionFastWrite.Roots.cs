@@ -118,15 +118,16 @@ internal static partial class ReflectionFastWrite
         bool isDictionary,
         XmlSerializerOptions options,
         bool hasDcEnum,
-        bool hasDcDto)
+        bool hasDcDto,
+        bool optionsScoped = false)
     {
         var key = (type, hasDcEnum, hasDcDto);
         if (cache.TryGetValue(key, out object? cached))
             return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
 
         FastRootWriteEntry? built = isDictionary
-            ? BuildRootDictionaryWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out bool cacheable)
-            : BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out cacheable);
+            ? BuildRootDictionaryWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out bool cacheable, optionsScoped)
+            : BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out cacheable, optionsScoped);
         if (cacheable)
             cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
         return built;
@@ -495,6 +496,8 @@ internal static partial class ReflectionFastWrite
 
         bool needsOptionsScopedRootCol = options.UsesNestedDiscriminator ||
             options.InferClosedTypePolymorphism ||
+            options.UnionClassifiers.Count > 0 ||
+            options.PropertyNameCaseInsensitive ||
             hasCustomConverters ||
             options.UseCollectionPropertyNameAsItemName ||
             options.PropertyNamingPolicy is not null ||
@@ -513,7 +516,7 @@ internal static partial class ReflectionFastWrite
         if (canCacheOptionsScopedRootCol)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_optionsScopedRootCollectionWriteCache.GetOrCreateValue(options), type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto);
+                s_optionsScopedRootCollectionWriteCache.GetOrCreateValue(options), type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto, optionsScoped: true);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
         {
@@ -633,7 +636,8 @@ internal static partial class ReflectionFastWrite
         XmlTypeInfo? rootInfo,
         bool useDcEnums,
         bool useDcDto,
-        out bool cacheable)
+        out bool cacheable,
+        bool optionsScopedCache = false)
     {
         cacheable = true;
         if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
@@ -721,12 +725,14 @@ internal static partial class ReflectionFastWrite
             return null;
         }
         bool optionsScoped = !cacheable || options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0 ||
-            options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism;
+            options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism || options.UnionClassifiers.Count > 0 || childInfo.IsUnion;
         FastWritePlan? cp = optionsScoped
             ? BuildPlanEntry(childInfo, options, allowNested: true, prefixes: null, bodyDefaultNs: itemNs, isDocumentRoot: false, useDcEnums, useDcDto, optionsScoped: true)
             : GetOrBuildPlan(childInfo, options, allowNested: true, session: null, useDcEnums, useDcDto, isDocumentRoot: false);
         if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
+        if (!optionsScopedCache && (cp.HasUnionInGraph || cp.HasPolymorphismInGraph))
+            cacheable = false;
 
         if (RuntimeFeature.IsDynamicCodeSupported)
             PrecompileChildWritePlanTree(cp);

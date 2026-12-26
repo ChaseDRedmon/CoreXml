@@ -105,9 +105,12 @@ internal static partial class ReflectionFastWrite
         internal readonly Dictionary<(Type Type, string BodyDefaultNs, bool XsiPrebound), FastWritePlan> Completed = [];
         internal readonly Dictionary<(Type Type, string BodyDefaultNs, bool XsiPrebound), FastWritePlan> PolyInProgress = [];
         internal readonly Dictionary<(Type Type, string BodyDefaultNs, bool XsiPrebound), FastWritePlan> PolyCompleted = [];
+        internal readonly Dictionary<(Type Type, string BodyDefaultNs, bool XsiPrebound), FastWritePlan> UnionInProgress = [];
+        internal readonly Dictionary<(Type Type, string BodyDefaultNs, bool XsiPrebound), FastWritePlan> UnionCompleted = [];
         internal readonly List<FastWritePlan> AllPlans = [];
         internal bool HasCycles;
         internal int PolymorphicDepth;
+        internal int UnionDepth;
 
         internal void PropagateCycles()
         {
@@ -129,6 +132,10 @@ internal static partial class ReflectionFastWrite
                         for (int i = 0; i < entries.Length; i++)
                             changed |= PropagateWriteFlags(p, entries[i].DerivedPlan);
                     }
+                    if (p.UnionTable is { } unionTable)
+                    {
+                        changed |= PropagateUnionWriteFlags(p, unionTable, PropagateWriteFlags);
+                    }
                     FastWriteProp[] elems = p.Elements;
                     for (int i = 0; i < elems.Length; i++)
                     {
@@ -140,6 +147,8 @@ internal static partial class ReflectionFastWrite
                             if (cur.ChildPlan is { } vcp)
                                 changed |= PropagateWriteFlags(p, vcp);
                         }
+                        if (e.ChoiceInfo is not null || e.ArrayItemLevel is not null)
+                            changed |= PropagateChoiceAndRuleWriteFlags(p, e, PropagateWriteFlags);
                     }
                 }
             } while (changed);
@@ -167,6 +176,8 @@ internal static partial class ReflectionFastWrite
             if (!parent.HasQNameAttributes && child.HasQNameAttributes) { parent.HasQNameAttributes = true; changed = true; }
             if (!parent.HasNonEmptyChildElementNamespaces && child.HasNonEmptyChildElementNamespaces) { parent.HasNonEmptyChildElementNamespaces = true; changed = true; }
             if (!parent.HasPolymorphismInGraph && child.HasPolymorphismInGraph) { parent.HasPolymorphismInGraph = true; changed = true; }
+            if (!parent.HasUnionInGraph && child.HasUnionInGraph) { parent.HasUnionInGraph = true; changed = true; }
+            if (!parent.HasChoiceOrArrayItemRules && child.HasChoiceOrArrayItemRules) { parent.HasChoiceOrArrayItemRules = true; changed = true; }
             if (!parent.IsCyclicGraph && child.IsCyclicGraph) { parent.IsCyclicGraph = true; changed = true; }
             if (!parent.HasDiscriminatorCaseInsensitiveCollision && child.HasDiscriminatorCaseInsensitiveCollision) { parent.HasDiscriminatorCaseInsensitiveCollision = true; changed = true; }
             return changed;
@@ -373,7 +384,7 @@ internal static partial class ReflectionFastWrite
     /// </summary>
     internal static bool HasPolymorphicDeclinableCollisionRisk(FastWritePlan root)
     {
-        if (!root.HasPolymorphismInGraph)
+        if (!root.HasPolymorphismInGraph && !root.HasUnionInGraph)
             return false;
         HashSet<(FastWritePlan Plan, bool UnderSyntheticScope)>? visited = null;
         return Walk(root, underSyntheticScope: false, ref visited);
@@ -404,6 +415,40 @@ internal static partial class ReflectionFastWrite
                 return false;
             }
 
+            if (current.UnionTable is { } unionTable)
+            {
+                bool discCanBind = unionTable.Representation == XmlUnionRepresentation.DiscriminatorAttribute &&
+                    !unionTable.UseXsiType && unionTable.DiscriminatorNamespace.Length != 0;
+                bool unionUnderSynthetic = underSyntheticScope || discCanBind;
+                if (unionTable.IsFSharp)
+                {
+                    FastFSharpUnionWriteCase[] fsCases = unionTable.FSharpCases;
+                    for (int i = 0; i < fsCases.Length; i++)
+                    {
+                        if (unionUnderSynthetic && fsCases[i].HasPrefix && string.Equals(fsCases[i].CasePrefix, "d2p1", StringComparison.Ordinal))
+                            return true;
+                        FastFSharpUnionWriteField[] fields = fsCases[i].ElemFields;
+                        for (int f = 0; f < fields.Length; f++)
+                        {
+                            if (fields[f].ElementProp is { } fep && WalkProp(fep, unionUnderSynthetic, ref visited))
+                                return true;
+                        }
+                    }
+                }
+                else
+                {
+                    FastUnionWriteCase[] csCases = unionTable.CSharpCases;
+                    for (int i = 0; i < csCases.Length; i++)
+                    {
+                        if (csCases[i].TaggedElementProp is { } tp && WalkProp(tp, unionUnderSynthetic, ref visited))
+                            return true;
+                        if (csCases[i].DirectChildPlan is { } dp && Walk(dp, unionUnderSynthetic, ref visited))
+                            return true;
+                    }
+                }
+                return false;
+            }
+
             FastWriteProp[] elems = current.Elements;
             for (int i = 0; i < elems.Length; i++)
             {
@@ -422,7 +467,7 @@ internal static partial class ReflectionFastWrite
                 {
                     return true;
                 }
-                if (ep.Kind is not (FastPropKind.ScalarElement or FastPropKind.NestedElement) &&
+                if (ep.Kind is not (FastPropKind.ScalarElement or FastPropKind.NestedElement or FastPropKind.ChoiceElement or FastPropKind.ChoiceCollection) &&
                     (ep.NamespaceUri.Length != 0 || ep.ItemNamespace.Length != 0))
                 {
                     return true;
@@ -433,6 +478,31 @@ internal static partial class ReflectionFastWrite
             for (FastWriteProp? cur = ep.ValueProp; cur is not null; cur = cur.ValueProp)
             {
                 if (WalkProp(cur, underSyntheticScope, ref visited))
+                    return true;
+            }
+            if (ep.ChoiceInfo is { } choice)
+            {
+                FastWriteChoiceBranch[] branches = choice.Branches;
+                for (int b = 0; b < branches.Length; b++)
+                {
+                    if (WalkProp(branches[b].ElementProp, underSyntheticScope, ref visited))
+                        return true;
+                }
+            }
+            if (ep.ArrayItemLevel is { } level)
+            {
+                if (WalkArrayItemLevel(level, underSyntheticScope, ref visited))
+                    return true;
+            }
+            return false;
+        }
+
+        static bool WalkArrayItemLevel(FastWriteArrayItemLevel level, bool underSyntheticScope, ref HashSet<(FastWritePlan Plan, bool UnderSyntheticScope)>? visited)
+        {
+            FastWriteArrayItemBranch[] branches = level.Branches;
+            for (int b = 0; b < branches.Length; b++)
+            {
+                if (WalkProp(branches[b].ElementProp, underSyntheticScope, ref visited))
                     return true;
             }
             return false;

@@ -30,6 +30,7 @@ internal static partial class ReflectionFastRead
         internal readonly bool HasLeafConverters;
         internal readonly bool HasCaseInsensitiveCollisionInGraph;
         internal readonly bool HasPolymorphismInGraph;
+        internal readonly bool HasXsiTypeUnionInGraph;
         internal readonly bool IsCyclicGraph;
         internal readonly bool HasDiscriminatorCaseInsensitiveCollision;
         internal readonly FastReadProp Prop;
@@ -51,6 +52,7 @@ internal static partial class ReflectionFastRead
             bool hasLeafConverters = false,
             bool hasCaseInsensitiveCollisionInGraph = false,
             bool hasPolymorphismInGraph = false,
+            bool hasXsiTypeUnionInGraph = false,
             bool isCyclicGraph = false,
             bool hasDiscriminatorCaseInsensitiveCollision = false)
         {
@@ -67,6 +69,7 @@ internal static partial class ReflectionFastRead
             HasLeafConverters = hasLeafConverters;
             HasCaseInsensitiveCollisionInGraph = hasCaseInsensitiveCollisionInGraph;
             HasPolymorphismInGraph = hasPolymorphismInGraph;
+            HasXsiTypeUnionInGraph = hasXsiTypeUnionInGraph;
             IsCyclicGraph = isCyclicGraph;
             HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCaseInsensitiveCollision;
             Prop = prop;
@@ -193,7 +196,7 @@ internal static partial class ReflectionFastRead
         value = null;
         if (utf8Xml.Length > options.MaxCharactersFromEntities && utf8Xml.IndexOf((byte)'&') >= 0)
             return false;
-        if (!entry.HasPolymorphismInGraph && options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
+        if (!(entry.HasPolymorphismInGraph || entry.HasXsiTypeUnionInGraph) && options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
             return false;
         if (options.PreservesReferences &&
             (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
@@ -344,7 +347,9 @@ internal static partial class ReflectionFastRead
             options.UseCollectionPropertyNameAsItemName ||
             options.PreserveInitOnlyPropertyDefaults ||
             options.UsesNestedDiscriminator ||
-            options.InferClosedTypePolymorphism;
+            options.InferClosedTypePolymorphism ||
+            options.UnionClassifiers.Count > 0 ||
+            options.PropertyNameCaseInsensitive;
         bool canCacheBase = rootInfo is null &&
             options.PropertyNamingPolicy is null &&
             options.FindConverter(returnType, rootInfo: null) is null;
@@ -564,13 +569,12 @@ internal static partial class ReflectionFastRead
         }
 
         // Never insert ephemeral/uncached XmlTypeInfo instances into s_optionsScopedReadPlans.
-        // Also never cache a polymorphic nested item plan under s_optionsScopedReadPlans (which keys by XmlTypeInfo
-        // and assumes isDocumentRoot=true for root polymorphic plans).
-        bool isPolyChild = childInfo.PolymorphicBase is not null;
+        // Also never cache a polymorphic or union nested item plan under s_optionsScopedReadPlans.
+        bool isPolyOrUnionChild = childInfo.PolymorphicBase is not null || childInfo.IsUnion;
         FastReadPlan? cp = forceDeferred
             ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true, isDocumentRoot: false)
-            : (optionsScoped || isPolyChild)
-                ? (childInfoCached && !isPolyChild
+            : (optionsScoped || isPolyOrUnionChild)
+                ? (childInfoCached && !isPolyOrUnionChild
                     ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, isDocumentRoot: false)
                     : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, isDocumentRoot: false))
                 : (childInfoCached
@@ -578,6 +582,8 @@ internal static partial class ReflectionFastRead
                     : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false, isDocumentRoot: false));
         if (cp is null)
             return null;
+        if (!optionsScoped && (cp.HasUnionInGraph || cp.HasPolymorphismInGraph))
+            cacheable = false;
 
         if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported)
             PrecompileChildReadPlanTree(cp);
@@ -628,6 +634,7 @@ internal static partial class ReflectionFastRead
             hasLeafConverters: cp.HasLeafConverters,
             hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph,
             hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
+            hasXsiTypeUnionInGraph: cp.HasXsiTypeUnionInGraph,
             isCyclicGraph: cp.IsCyclicGraph,
             hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
     }

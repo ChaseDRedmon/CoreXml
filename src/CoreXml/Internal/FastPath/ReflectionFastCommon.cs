@@ -77,7 +77,21 @@ internal enum FastPropKind : byte
     ScalarDictionary,
     NestedDictionary,
     CollectionDictionary,
-    IgnoredWhenReading
+    IgnoredWhenReading,
+    ChoiceElement,
+    ChoiceCollection,
+    ArrayItemRulesCollection
+}
+
+internal enum FastChoiceTargetKind : byte
+{
+    None = 0,
+    Scalar = 1,
+    Nested = 2,
+    LeafConverter = 3,
+    Collection = 4,
+    Dictionary = 5,
+    NestedArrayItemLevel = 6,
 }
 
 internal enum FastCollectionKind : byte
@@ -545,14 +559,14 @@ internal static class ReflectionFastCommon
         XmlTypeInfo info,
         bool checkSerializeHandler = false,
         bool checkCallbacks = false,
-        bool allowPolymorphic = false) =>
+        bool allowPolymorphic = false,
+        bool allowUnion = false) =>
         (allowPolymorphic || info.PolymorphicBase is null) &&
-        !info.IsUnion &&
+        (allowUnion || !info.IsUnion) &&
         (!checkSerializeHandler || info.SerializeHandler is null) &&
         (!checkCallbacks || !info.HasCallbacks) &&
         info.Converter is null &&
         !info.HasOverflowMembers &&
-        !info.HasChoiceProperties &&
         !info.HasMixedContent;
 
     internal static bool IsEligibleFastTypeInfo(
@@ -563,9 +577,56 @@ internal static class ReflectionFastCommon
         bool checkSerializeHandler = false,
         bool checkCallbacks = false,
         bool skipRootConverterLookup = false,
-        bool allowPolymorphic = false) =>
-        IsEligibleFastTypeInfoCore(info, checkSerializeHandler, checkCallbacks, allowPolymorphic) &&
+        bool allowPolymorphic = false,
+        bool allowUnion = false) =>
+        IsEligibleFastTypeInfoCore(info, checkSerializeHandler, checkCallbacks, allowPolymorphic, allowUnion) &&
         (skipRootConverterLookup || TryHasNoRootConverter(type, options, converterLookupInfo));
+
+    /// <summary>
+    /// Resolves the default XML element name for a typed <c>[XmlArrayItem(typeof(...))]</c> rule without
+    /// an explicit <c>ElementName</c>, mirroring <c>XmlSerializer.RootName</c> exactly (arrays -> <c>"Array"</c>,
+    /// generic arity stripped, DataContract <c>GetRootName</c>, converter check before type info lookup, fail-closed
+    /// when child contract resolution returns <see langword="null"/>).
+    /// </summary>
+    [RequiresUnreferencedCode("Resolving default XML element names for [XmlArrayItem(typeof(...))] types may inspect metadata.")]
+    [RequiresDynamicCode("Resolving default XML element names for [XmlArrayItem(typeof(...))] types may inspect metadata.")]
+    internal static bool TryResolveCollectionRuleDefaultName(Type itemType, XmlSerializerOptions options, out string resolvedName)
+    {
+        resolvedName = string.Empty;
+        Type actual = Nullable.GetUnderlyingType(itemType) ?? itemType;
+
+        bool hasConverter;
+        try { hasConverter = options.FindConverter(itemType) is not null; }
+        catch { return false; }
+
+        bool isCollection = false;
+        if (!hasConverter && !Scalar.IsSupported(itemType))
+        {
+            try { isCollection = options.GetCollection(itemType).ItemType is not null; }
+            catch { isCollection = false; }
+        }
+
+        if (Scalar.IsSupported(itemType) || hasConverter || isCollection)
+        {
+            if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
+            {
+                resolvedName = dcProvider.GetRootName(itemType).Name;
+                return true;
+            }
+            string name = actual.Name;
+            if (itemType.IsArray) name = "Array";
+            int tick = name.IndexOf('`', StringComparison.Ordinal);
+            if (tick >= 0) name = name[..tick];
+            resolvedName = XmlNameCharacters.EncodeLocalName(name);
+            return true;
+        }
+
+        XmlTypeInfo? info = TryResolveChildTypeInfoNoSideEffects(actual, options, allowPreserveInitOnly: true);
+        if (info is null)
+            return false;
+        resolvedName = info.RootName.Name;
+        return true;
+    }
 
     internal static bool TryHasNoRootConverter(Type type, XmlSerializerOptions options, XmlTypeInfo? converterLookupInfo)
     {

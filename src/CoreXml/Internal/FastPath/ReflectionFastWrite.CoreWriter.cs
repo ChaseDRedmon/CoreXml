@@ -76,6 +76,11 @@ internal static partial class ReflectionFastWrite
             WritePolymorphicToCoreWriter(plan, elemName, elemNs, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             return;
         }
+        if (plan.UnionTable is not null)
+        {
+            WriteUnionToCoreWriter(plan, elemName, elemNs, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
         if (options is not null && depth >= options.MaxDepth)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         if (value.GetType() != plan.Type)
@@ -99,7 +104,7 @@ internal static partial class ReflectionFastWrite
         {
             writer.WriteStartElement(elemName, elemNs);
 
-            bool canUseCompiled = !plan.IsCyclicGraph && !plan.HasPolymorphismInGraph &&
+            bool canUseCompiled = !plan.IsCyclicGraph && !plan.HasPolymorphismInGraph && !plan.HasUnionInGraph && !plan.HasChoiceOrArrayItemRules &&
                 (options is null || (!options.RespectNullableAnnotations && options.XmlEdition == Xml10Edition.Fifth)) &&
                 !plan.HasDefaultValues && !plan.HasLeafConverters &&
                 (!legacyIgnoreNull || plan.AllAutoProperties);
@@ -249,72 +254,87 @@ internal static partial class ReflectionFastWrite
         {
             FastWriteProp p = elems[i];
             object? member = p.Getter(value);
-            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) continue;
-            if (member is null)
-            {
-                switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
-                {
-                    case NullWriteAction.Omit:
-                        continue;
-                    case NullWriteAction.ThrowNullable:
-                        ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
-                        continue;
-                    case NullWriteAction.ThrowValueNull:
-                        ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                        continue;
-                    default:
-                        if (options is not null && depth + 1 >= options.MaxDepth)
-                            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
-                        CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
-                        continue;
-                }
-            }
-
-            if (p.Kind == FastPropKind.LeafConverter)
-            {
-                if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                XmlSerializerOptions convOptions = options ?? XmlSerializer.DefaultOptions;
-                if (depth + 1 >= convOptions.MaxDepth)
-                    ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {convOptions.MaxDepth}."));
-                if (!p.ActualType.IsInstanceOfType(member))
-                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-                writer.WriteStartElement(p.Name, p.NamespaceUri);
-                XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
-                writer.WriteEndElement();
-                continue;
-            }
-
-            if (p.Kind == FastPropKind.ScalarElement)
-            {
-                if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
-                {
-                    ThrowHelper.ThrowValueNotAssignable(p.MemberType);
-                }
-                if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                if (options is not null && depth + 1 >= options.MaxDepth)
-                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
-                WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member, options);
-                continue;
-            }
-
-            if (p.Kind == FastPropKind.NestedElement)
-            {
-                if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                FastWritePlan child = p.ChildPlan!;
-                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
-                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-                WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, member, writer, depth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
-                continue;
-            }
-
-            if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-            if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
-                ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-            if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
-                WriteDictionaryToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
-            else
-                WriteCollectionToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            WriteSingleElementToCoreWriter(p, value, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
         }
+    }
+
+    private static void WriteSingleElementToCoreWriter(
+        FastWriteProp p, object owner, object? member, CoreXmlWriter writer, int depth,
+        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
+    {
+        if (p.Kind is FastPropKind.ChoiceElement or FastPropKind.ChoiceCollection)
+        {
+            WriteChoicePropertyToCoreWriter(p, owner, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
+        if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) return;
+        if (member is null)
+        {
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    if (options is not null && depth + 1 >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                    CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+                    return;
+            }
+        }
+
+        if (p.Kind == FastPropKind.LeafConverter)
+        {
+            if (p.ShouldOmitNonNull(member, ignoreDefault)) return;
+            XmlSerializerOptions convOptions = options ?? XmlSerializer.DefaultOptions;
+            if (depth + 1 >= convOptions.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {convOptions.MaxDepth}."));
+            if (!p.ActualType.IsInstanceOfType(member))
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+            writer.WriteStartElement(p.Name, p.NamespaceUri);
+            XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
+            writer.WriteEndElement();
+            return;
+        }
+
+        if (p.Kind == FastPropKind.ScalarElement)
+        {
+            if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
+            {
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType);
+            }
+            if (p.ShouldOmitNonNull(member, ignoreDefault)) return;
+            if (options is not null && depth + 1 >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member, options);
+            return;
+        }
+
+        if (p.Kind == FastPropKind.NestedElement)
+        {
+            if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) return;
+            FastWritePlan child = p.ChildPlan!;
+            if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+            WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, member, writer, depth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
+
+        if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) return;
+        if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
+            ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+            WriteArrayItemRulesCollectionToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+        else if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+            WriteDictionaryToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+        else
+            WriteCollectionToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
     }
 
     private static string FormatDataContractEnumToString(Type enumType, object value)
@@ -619,7 +639,7 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
             return plan.CompiledCoreWriter;
 
-        if (plan.Type.IsValueType || plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset || plan.HasDefaultValues || plan.HasLeafConverters || plan.HasDictionaries || plan.IsCyclicGraph || plan.HasPolymorphismInGraph) return null;
+        if (plan.Type.IsValueType || plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset || plan.HasDefaultValues || plan.HasLeafConverters || plan.HasDictionaries || plan.IsCyclicGraph || plan.HasPolymorphismInGraph || plan.HasUnionInGraph || plan.HasChoiceOrArrayItemRules) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
@@ -631,6 +651,7 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
+            if (!p.IsCollectionNullable) return null;
             if (p.AutoProp?.GetMethod is null && p.ClrField is null) return null;
             if (p.Kind == FastPropKind.ScalarElement)
             {
