@@ -117,6 +117,7 @@ internal static partial class AotGateProgram
             await VerifyExtendedScalarsFastPathAsync();
             await VerifyModernScalarsAndQNameFastPathAsync();
             await VerifyDictionariesAndModernCollectionsFastPathAsync();
+            await VerifyNestedParameterizedRecordsFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -582,6 +583,117 @@ internal static partial class AotGateProgram
             "DC dict/modern async pipe mismatch");
 
         Console.WriteLine("  OK dictionaries, FrozenSet<T>, FrozenDictionary<string, T>, and ReadOnlyCollection<T> AOT fast paths");
+    }
+
+    private static async Task VerifyNestedParameterizedRecordsFastPathAsync()
+    {
+        var defaultCtx = GateNestedCtorDefaultContext.Default;
+        var metaCtx = GateNestedCtorMetadataContext.Default;
+
+        var line1 = new GateRecOrderLine("SKU-A", 2, 14.50m);
+        var line2 = new GateRecOrderLine("SKU-B", 5, 3.25m);
+        var order = new GateRecOrder(
+            Id: "AOT-ORD-1",
+            Customer: new GateRecCustomer(
+                Id: "C-7",
+                Name: "Ada",
+                Billing: new GateRecAddress("10 Main", "London", "SW1"),
+                Shipping: new GateRecAddress("20 Side", "Oxford", "OX1")),
+            Lines: [line1, line2],
+            BySku: new Dictionary<string, GateRecOrderLine>(StringComparer.Ordinal) { ["SKU-A"] = line1, ["SKU-B"] = line2 },
+            Note: "aot-ok");
+
+        // 1. FastWrite + Metadata wire parity
+        Require(defaultCtx.TrySerialize(typeof(GateRecOrder), order, out byte[]? utf8) && utf8 is not null,
+            "Nested positional record TrySerialize did not engage fast path");
+        string fastXml = Encoding.UTF8.GetString(utf8!);
+        string metaXml = Serializer.Serialize(order, metaCtx);
+        Require(string.Equals(fastXml, metaXml, StringComparison.Ordinal),
+            "Nested positional record FastWrite vs Metadata XML mismatch");
+
+        // 2. CoreXmlWriter fast path
+        var cwBuf = new ArrayBufferWriter<byte>();
+        using (var coreWriter = new GateUtf8CoreXmlWriter(cwBuf))
+        {
+            Require(defaultCtx.TrySerialize(typeof(GateRecOrder), order, coreWriter),
+                "Nested positional record CoreXmlWriter fast path declined");
+            coreWriter.Flush();
+        }
+        GateRecOrder? cwBack = Serializer.Deserialize<GateRecOrder>(cwBuf.WrittenSpan, defaultCtx);
+        Require(cwBack is not null, "Nested positional record CoreXmlWriter output failed to deserialize");
+        AssertGateRecOrderEqual(order, cwBack!, "aot-core-writer");
+
+        // 3. PipeWriter fast path
+        var pipe = new Pipe();
+        Require(defaultCtx.TrySerializeAsync(typeof(GateRecOrder), order, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+            "Nested positional record PipeWriter fast path declined");
+        await pipeTask!;
+        await pipe.Writer.CompleteAsync();
+        GateRecOrder? pipeBack = await Serializer.DeserializeAsync<GateRecOrder>(pipe.Reader, defaultCtx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null, "Nested positional record PipeReader returned null");
+        AssertGateRecOrderEqual(order, pipeBack!, "aot-pipe");
+
+        // 4. FastRead + CoreReader + Metadata deserialization parity
+        Require(defaultCtx.TryDeserialize(typeof(GateRecOrder), utf8!, out object? fastObj) && fastObj is GateRecOrder,
+            "Nested positional record TryDeserialize(span) did not engage fast path");
+        AssertGateRecOrderEqual(order, (GateRecOrder)fastObj!, "aot-fast-read");
+
+        using (CoreXmlReader cr = defaultCtx.Options.CreateReader(new StringReader(fastXml)))
+        {
+            cr.MoveToContent();
+            Require(defaultCtx.TryDeserialize(typeof(GateRecOrder), cr, out object? coreObj) && coreObj is GateRecOrder,
+                "Nested positional record CoreXmlReader fast path declined");
+            AssertGateRecOrderEqual(order, (GateRecOrder)coreObj!, "aot-core-reader");
+        }
+
+        GateRecOrder? metaBack = Serializer.Deserialize<GateRecOrder>(metaXml, metaCtx);
+        Require(metaBack is not null, "Nested positional record Metadata deserialization returned null");
+        AssertGateRecOrderEqual(order, metaBack!, "aot-metadata");
+
+        // 5. Cyclic positional record TreeNode across FastRead, CoreReader, and Metadata under NativeAOT
+        var tree = new GateRecTreeNode(
+            "root",
+            new GateRecTreeNode("left", new GateRecTreeNode("leaf")),
+            [new GateRecTreeNode("c1"), new GateRecTreeNode("c2", new GateRecTreeNode("c2-sub"))]);
+        byte[] treeUtf8 = Serializer.SerializeToUtf8Bytes(tree, metaCtx);
+        Require(defaultCtx.TryDeserialize(typeof(GateRecTreeNode), treeUtf8, out object? treeFastObj) && treeFastObj is GateRecTreeNode,
+            "Cyclic TreeNode TryDeserialize(span) did not engage fast path");
+        var treeFast = (GateRecTreeNode)treeFastObj!;
+        Require(string.Equals(treeFast.Name, "root", StringComparison.Ordinal) &&
+                string.Equals(treeFast.Child?.Child?.Name, "leaf", StringComparison.Ordinal) &&
+                treeFast.Children is { Count: 2 } &&
+                string.Equals(treeFast.Children[1].Child?.Name, "c2-sub", StringComparison.Ordinal),
+            "Cyclic TreeNode FastRead mismatch");
+
+        using (CoreXmlReader tcr = defaultCtx.Options.CreateReader(new StringReader(Encoding.UTF8.GetString(treeUtf8))))
+        {
+            tcr.MoveToContent();
+            Require(defaultCtx.TryDeserialize(typeof(GateRecTreeNode), tcr, out object? treeCoreObj) && treeCoreObj is GateRecTreeNode treeCore &&
+                    string.Equals(treeCore.Child?.Child?.Name, "leaf", StringComparison.Ordinal) &&
+                    treeCore.Children is { Count: 2 },
+                "Cyclic TreeNode CoreXmlReader fast path mismatch");
+        }
+
+        GateRecTreeNode? treeMeta = Serializer.Deserialize<GateRecTreeNode>(treeUtf8, metaCtx);
+        Require(treeMeta is not null && string.Equals(treeMeta.Child?.Child?.Name, "leaf", StringComparison.Ordinal) && treeMeta.Children is { Count: 2 },
+            "Cyclic TreeNode Metadata mismatch");
+
+        Console.WriteLine("  OK nested positional records & cyclic TreeNode AOT fast paths");
+    }
+
+    private static void AssertGateRecOrderEqual(GateRecOrder expected, GateRecOrder actual, string stage)
+    {
+        Require(string.Equals(actual.Id, expected.Id, StringComparison.Ordinal) &&
+                actual.Customer == expected.Customer &&
+                actual.Lines.Count == expected.Lines.Count &&
+                actual.Lines[0] == expected.Lines[0] &&
+                actual.Lines[1] == expected.Lines[1] &&
+                actual.BySku is { Count: 2 } &&
+                actual.BySku["SKU-A"] == expected.BySku!["SKU-A"] &&
+                actual.BySku["SKU-B"] == expected.BySku!["SKU-B"] &&
+                string.Equals(actual.Note, expected.Note, StringComparison.Ordinal),
+            $"{stage}: nested positional record mismatch");
     }
 
     private static void AssertGateDictAndModernEqual(GateDictAndModernEnvelope expected, GateDictAndModernEnvelope actual, string stage)
@@ -2460,6 +2572,42 @@ public partial class GateDictAndModernMetadataContext : XmlSerializerContext;
 [XmlSourceGenerationOptions(UseDataContractAttributes = true)]
 [XmlSerializable(typeof(GateDcDictAndModernRecord))]
 public partial class GateDcDictAndModernContext : XmlSerializerContext;
+
+public sealed record GateRecAddress(string Street, string City, string Zip = "00000");
+
+public sealed record GateRecCustomer(
+    [property: XmlAttribute("id")] string Id,
+    string Name,
+    GateRecAddress Billing,
+    GateRecAddress? Shipping = null);
+
+public sealed record GateRecOrderLine(
+    [property: XmlAttribute("sku")] string Sku,
+    int Quantity,
+    decimal UnitPrice);
+
+public sealed record GateRecOrder(
+    [property: XmlAttribute("id")] string Id,
+    GateRecCustomer Customer,
+    List<GateRecOrderLine> Lines,
+    Dictionary<string, GateRecOrderLine>? BySku = null,
+    string Note = "default-note");
+
+public sealed record GateRecTreeNode(
+    string Name,
+    GateRecTreeNode? Child = null,
+    List<GateRecTreeNode>? Children = null);
+
+[XmlSerializable(typeof(GateRecOrder))]
+[XmlSerializable(typeof(GateRecTreeNode))]
+public partial class GateNestedCtorDefaultContext : XmlSerializerContext;
+
+#pragma warning disable CXML2051 // Explicitly verifies Metadata-mode AOT rooting for nested & cyclic positional records.
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GateRecOrder))]
+[XmlSerializable(typeof(GateRecTreeNode))]
+public partial class GateNestedCtorMetadataContext : XmlSerializerContext;
+#pragma warning restore CXML2051
 
 internal sealed class GateUtf8CoreXmlWriter(IBufferWriter<byte> sink) : CoreXmlWriter
 {

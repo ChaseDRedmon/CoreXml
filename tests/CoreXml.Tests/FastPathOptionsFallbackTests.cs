@@ -71,10 +71,13 @@ public sealed class FastPathOptionsFallbackTests
     }
 
     [Fact]
-    public void RespectRequiredConstructorParameters_ReadFallsBack()
+    public void RespectRequiredConstructorParameters_ReadEngagesFastPath()
     {
         var ctx = new OptionsFallbackContext(new XmlSerializerOptions { RespectRequiredConstructorParameters = true });
-        Assert.False(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out _));
+        Assert.True(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        var m = Assert.IsType<OptionsFallbackModel>(v);
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
     }
 
     [Fact]

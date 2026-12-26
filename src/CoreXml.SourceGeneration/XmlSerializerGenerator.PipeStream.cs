@@ -176,7 +176,7 @@ public sealed partial class XmlSerializerGenerator
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(writeInteropCheck)
                 .Append(supportIndentation ? "" : "Options.WriteIndented || ")
-                .Append("Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || Options.RespectRequiredConstructorParameters || ")
+                .Append("Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || ")
                 .Append(canDictKeyPolicy ? "" : "Options.DictionaryKeyPolicy is not null || ")
                 .AppendLine("Options.MaxDepth != 64) { task = null; return false; }");
             if (streamableList.Count > 0)

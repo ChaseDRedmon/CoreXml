@@ -773,7 +773,7 @@ public sealed class SourceGenCliffsParityTests
         // Parameterized record with scalar leaf converter + ApplyDefaultValuesOnRead
         byte[] recXml = "<SgConvertedRecord><Label>gold</Label></SgConvertedRecord>"u8.ToArray();
         var recOpts = new XmlSerializerOptions { ApplyDefaultValuesOnRead = true };
-        var (rr, mr, fr, cr) = ReadAllRoutes<SgConvertedRecord>(recXml, recOpts, expectFastRead: true, expectCoreReader: false);
+        var (rr, mr, fr, cr) = ReadAllRoutes<SgConvertedRecord>(recXml, recOpts, expectFastRead: true, expectCoreReader: true);
         foreach (var got in new[] { rr, mr, fr, cr })
         {
             Assert.Equal("C:gold", got.Label);
@@ -1051,11 +1051,11 @@ public sealed class SourceGenCliffsParityTests
 
         // Parameterized record with [DefaultValue]
         byte[] emptyRecXml = "<SgDefaultRecord></SgDefaultRecord>"u8.ToArray();
-        var (rrOn, mrOn, frOn, _) = ReadAllRoutes<SgDefaultRecord>(emptyRecXml, readOnOpts, expectFastRead: true, expectCoreReader: false);
-        foreach (var got in new[] { rrOn, mrOn, frOn })
+        var (rrOn, mrOn, frOn, crOn) = ReadAllRoutes<SgDefaultRecord>(emptyRecXml, readOnOpts, expectFastRead: true, expectCoreReader: true);
+        foreach (var got in new[] { rrOn, mrOn, frOn, crOn })
             Assert.Equal((12, "rec-def"), (got.A, got.B));
-        var (rrOff, mrOff, frOff, _) = ReadAllRoutes<SgDefaultRecord>(emptyRecXml, new XmlSerializerOptions { ApplyDefaultValuesOnRead = false }, expectFastRead: true, expectCoreReader: false);
-        foreach (var got in new[] { rrOff, mrOff, frOff })
+        var (rrOff, mrOff, frOff, crOff) = ReadAllRoutes<SgDefaultRecord>(emptyRecXml, new XmlSerializerOptions { ApplyDefaultValuesOnRead = false }, expectFastRead: true, expectCoreReader: true);
+        foreach (var got in new[] { rrOff, mrOff, frOff, crOff })
             Assert.Equal((3, "ctor-def"), (got.A, got.B));
 
         // 2. Write with DefaultIgnoreCondition = WhenWritingDefault:

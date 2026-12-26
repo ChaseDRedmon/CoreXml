@@ -876,11 +876,44 @@ public sealed partial class XmlSerializerGenerator
             return Validate(coreAssembly, module, binding, polyNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || !IsAccessibleTypeTree(named, contextType))
         { reason = $"unsupported type '{type}'"; return false; }
-        var scalarConstructor = ScalarConstructor(coreAssembly, module, named, out reason, preserveInitOnly);
-        if (reason is not null) return false;
-        if (scalarConstructor is not null)
-        { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
         return Validate(coreAssembly, module, binding, named, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
+    }
+
+    private static bool IsSupportedParameterizedMemberType(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ISymbol member,
+        ITypeSymbol type)
+    {
+        if (FindDirectAttributeOrSubclass(coreAssembly, member, ConverterAttr) is not null)
+            return !type.IsRefLikeType && type.TypeKind != TypeKind.Pointer && type.TypeKind != TypeKind.FunctionPointer && !TryAsyncEnumerable(module, type, out _);
+        return IsSupportedParameterizedElementType(coreAssembly, module, type, depth: 0);
+    }
+
+    private static bool IsSupportedParameterizedElementType(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol type,
+        int depth)
+    {
+        if (depth > 8)
+            return false;
+        if (type.IsRefLikeType || type.TypeKind == TypeKind.Pointer || type.TypeKind == TypeKind.FunctionPointer || TryAsyncEnumerable(module, type, out _))
+            return false;
+        ITypeSymbol unwrapped = UnwrapNullable(coreAssembly, type);
+        if (unwrapped is INamedTypeSymbol convNamed && FindDirectAttributeOrSubclass(coreAssembly, convNamed, ConverterAttr) is not null)
+            return true;
+        if (IsScalar(coreAssembly, type) || IsStreamType(type))
+            return true;
+        if (type is IArrayTypeSymbol array)
+            return array.Rank == 1 && array.IsSZArray && IsSupportedParameterizedElementType(coreAssembly, module, array.ElementType, depth + 1);
+        if (TryCollection(module, type, out var itemType, out _))
+            return itemType is not null && IsSupportedParameterizedElementType(coreAssembly, module, itemType, depth + 1);
+        if (unwrapped is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
+            return true;
+        if (unwrapped is INamedTypeSymbol { TypeKind: TypeKind.Struct })
+            return false;
+        return true;
     }
 
     private static bool ScalarHierarchy(INamedTypeSymbol model)
@@ -889,9 +922,11 @@ public sealed partial class XmlSerializerGenerator
         for (INamedTypeSymbol? current = model; current?.SpecialType != SpecialType.System_Object; current = current.BaseType)
         {
             // ponytail: PE symbols can omit private hiders; imported hierarchies need complete declaration facts first.
-            if (current is null || current.DeclaredAccessibility != Accessibility.Public || current.ContainingType is not null ||
-                current.IsGenericType || !current.Locations.Any(l => l.IsInSource)) return false;
-            foreach (string name in current.GetMembers().OfType<IPropertySymbol>().Select(p => p.MetadataName).Distinct(StringComparer.Ordinal))
+            if (current is null || IsOpenGeneric(current) || !IsPubliclyVisibleTypeTree(current) ||
+                !current.Locations.Any(l => l.IsInSource)) return false;
+            foreach (string name in current.GetMembers().OfType<IPropertySymbol>()
+                .Where(static p => !(p.IsImplicitlyDeclared && string.Equals(p.MetadataName, "EqualityContract", StringComparison.Ordinal)))
+                .Select(static p => p.MetadataName).Distinct(StringComparer.Ordinal))
                 if (!names.Add(name)) return false;
         }
         return true;
@@ -949,7 +984,7 @@ public sealed partial class XmlSerializerGenerator
         if (markedCount == 1 && (markedFirst!.IsVararg || IsErrorObsolete(markedFirst)))
         { reason = "XmlConstructor requires a supported constructor"; return null; }
         if (markedCount == 1 && markedFirst!.Parameters.All(IsOutParameter)) return null;
-        if (markedCount != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
+        if (markedCount != 0) reason = "the XmlConstructor argument plan is not a supported constructor contract";
         var zero = markedCount == 0 ? publicZero : null;
         var readableProps = ReadableProperties(coreAssembly, model);
         int propCount = 0;
@@ -964,10 +999,17 @@ public sealed partial class XmlSerializerGenerator
         }
         // Public zero without mapped INIT (or when PreserveInitOnlyPropertyDefaults is true) stays on the direct factory path.
         if (zero is not null && (preserveInitOnly || !hasInitOnlyProp)) return null;
-        if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
-            model.DeclaredAccessibility != Accessibility.Public ||
-            IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+        if (model.TypeKind != TypeKind.Class || model.IsAbstract ||
+            IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) ||
+            IsScalar(coreAssembly, model) ||
+            model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+            TryAsyncEnumerable(module, model, out _) ||
             AllFields(model).Any(f => f.IsRequired)) return null;
+        var coreFacts = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly);
+        if (coreFacts.ExtensionDataMembers.Length != 0 ||
+            coreFacts.NamespaceDeclarationsMembers.Length != 0 ||
+            coreFacts.MixedContentMembers.Length != 0 ||
+            coreFacts.WildcardMembers.Length != 0) return null;
         IMethodSymbol? candidateCtor = zero ?? (markedCount == 0 ? (publicCtorCount == 1 ? singlePublicCtor : null) : markedFirst);
         if (candidateCtor is null || candidateCtor.IsVararg || IsErrorObsolete(candidateCtor)) return null;
         var allRawParams = candidateCtor.Parameters;
@@ -981,11 +1023,17 @@ public sealed partial class XmlSerializerGenerator
         for (int i = 0; i < readableProps.Length; i++)
         {
             var p = readableProps[i];
-            if (GetKind(coreAssembly, p) is null) continue;
-            if (!IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) return null;
+            var kind = GetKind(coreAssembly, p);
+            if (kind is null) continue;
+            if (!IsSupportedParameterizedMemberType(coreAssembly, module, p, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly ||
+                GetCreationHandling(coreAssembly, p) == 1) return null;
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                (TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out var propChoice, out var propChoiceErr) && propChoice is not null || propChoiceErr is not null))
+                return null;
             properties[pWrite++] = p;
         }
-        if (includedFields.Any(f => f.IsReadOnly || !IsScalar(coreAssembly, f.Type)) ||
+        if (includedFields.Any(f => f.IsReadOnly || !IsSupportedParameterizedMemberType(coreAssembly, module, f, f.Type) ||
+                (TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out var fieldChoice, out var fieldChoiceErr) && fieldChoice is not null || fieldChoiceErr is not null)) ||
             allRawParams.Any(p => p.IsParams || (!IsOutParameter(p) && (p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)))) return null;
         if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
         var allModelProps = AllProperties(model);

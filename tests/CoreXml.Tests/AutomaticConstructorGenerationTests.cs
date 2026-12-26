@@ -82,12 +82,8 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model{public Model(int value){}public string Value{get;}=\"\";}",
             "public class Model{public Model(int VALUE,int value){}public int Value{get;}public int value{get;}}",
             "public class Model{public Model(int value){}public int Value{get;}public int Computed=>Value;}",
-            "public class Base<T>{}public class Model:Base<int>{public Model(int value){}public int Value{get;}}",
             "public class Model{public Model(int value){}public required int Value{get;init;}}",
             "public class Model{[System.Obsolete(\"no\",true)]public Model(int value){}public int Value{get;}}",
-            "public class Model{public Model(System.Collections.Generic.List<int> value){}public System.Collections.Generic.List<int> Value{get;}=new();}",
-            "public class Child{public Child(int value){}public int Value{get;}}public class Model{public Child? Child{get;set;}}",
-            "public class Child{public Child(int value){}public int Value{get;}}public class Model{public System.Collections.Generic.List<Child> Children{get;set;}=new();}",
             "public class Model{private Model(){}public int Value{get;}}",
             "public class Model{public int Value{get;private init;}}"
         };
@@ -95,6 +91,18 @@ public sealed class AutomaticConstructorGenerationTests
         {
             var (output, run) = Generate("using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");
             Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); var source = Assert.Single(Assert.Single(run.Results).GeneratedSources); Assert.Contains("partial class Healthy", source.SourceText.ToString()); Assert.DoesNotContain("partial class Broken", source.SourceText.ToString());
+        }
+        // Generic base, non-scalar collection ctor arg, and nested parameterized children/items are now supported (#1355).
+        var supportedCases = new[] {
+            "public class Base<T>{}public class Model:Base<int>{public Model(int value){Value=value;}public int Value{get;}}",
+            "public class Model{public Model(System.Collections.Generic.List<int> value){Value=value;}public System.Collections.Generic.List<int> Value{get;}}",
+            "public class Child{public Child(int value){Value=value;}public int Value{get;}}public class Model{public Child? Child{get;set;}}",
+            "public class Child{public Child(int value){Value=value;}public int Value{get;}}public class Model{public System.Collections.Generic.List<Child> Children{get;set;}=new();}"
+        };
+        foreach (var model in supportedCases)
+        {
+            var (output, run) = Generate("using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");
+            Assert.Empty(run.Diagnostics); Emit(output);
         }
     }
 
@@ -189,7 +197,7 @@ public sealed class AutomaticConstructorGenerationTests
                 if (!imported)
                 {
                     var model=assembly.GetType("Model",true)!;var edges=assembly.GetTypes().SelectMany(t=>t.GetMethods(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly)).SelectMany(Edges);
-                    Assert.Equal(2,edges.Count(e=>e.Op==OpCodes.Newobj&&e.Target is ConstructorInfo c&&c.DeclaringType==model&&c.GetParameters().Length==9));
+                    Assert.Equal(4,edges.Count(e=>e.Op==OpCodes.Newobj&&e.Target is ConstructorInfo c&&c.DeclaringType==model&&c.GetParameters().Length==9));
                 }
             }
             finally { load.Unload(); }
@@ -214,7 +222,7 @@ public sealed class AutomaticConstructorGenerationTests
             if(count==33){Assert.NotEmpty(run.Diagnostics);Assert.Empty(Assert.Single(run.Results).GeneratedSources);continue;}Assert.Empty(run.Diagnostics);
             var load=new AssemblyLoadContext("optional32",true);try{var a=load.LoadFromStream(new MemoryStream(Emit(output)));var c=(XmlSerializerContext)Activator.CreateInstance(a.GetType("C",true)!)!;var t=a.GetType("Model",true)!;var value=XmlSerializer.Deserialize("<Model/>",t,c)!;Assert.Equal(32,t.GetProperty("P31")!.GetValue(value));}finally{load.Unload();}
         }
-        var(_,nested)=Generate("using CoreXml.Serialization;public class Child(int value=7){public int Value{get;}=value;}public class Model{public Child? Value{get;set;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.NotEmpty(nested.Diagnostics);Assert.All(nested.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));Assert.Empty(Assert.Single(nested.Results).GeneratedSources);
+        var(nestedOut,nested)=Generate("using CoreXml.Serialization;public class Child(int value=7){public int Value{get;}=value;}public class Model{public Child? Value{get;set;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(nested.Diagnostics);Emit(nestedOut);
     }
 
     [Fact]
@@ -247,7 +255,7 @@ public sealed class AutomaticConstructorGenerationTests
             var refs=imported?References.Append(MetadataReference.CreateFromImage(image)):References;
             int at=consumer.IndexOf("[XmlSerializable",StringComparison.Ordinal);var(output,run)=Generate(imported?consumer:consumer[..at]+models+consumer[at..],refs);Assert.Empty(run.Diagnostics);Assert.Equal(2,Assert.Single(run.Results).GeneratedSources.Length);
             Assert.All(Assert.Single(run.Results).GeneratedSources,s=>{Assert.Contains("static __args => new global::Model",s.SourceText.ToString());Assert.DoesNotContain("new global::Model()",s.SourceText.ToString());});
-            var load=new AssemblyLoadContext("marked"+imported,true);try{if(imported)load.LoadFromStream(new MemoryStream(image));var a=load.LoadFromStream(new MemoryStream(Emit(output)));Assert.Equal("ok",a.GetType("Consumer",true)!.GetMethod("Run")!.Invoke(null,null));if(!imported){var model=a.GetType("Model",true)!;var edges=a.GetTypes().SelectMany(t=>t.GetMethods(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly)).SelectMany(Edges);Assert.Equal(3,edges.Count(e=>e.Op==OpCodes.Newobj&&e.Target is ConstructorInfo c&&c.DeclaringType==model&&c.GetParameters() is[{ParameterType:var type}]&&type==typeof(int)));}}finally{load.Unload();}
+            var load=new AssemblyLoadContext("marked"+imported,true);try{if(imported)load.LoadFromStream(new MemoryStream(image));var a=load.LoadFromStream(new MemoryStream(Emit(output)));Assert.Equal("ok",a.GetType("Consumer",true)!.GetMethod("Run")!.Invoke(null,null));if(!imported){var model=a.GetType("Model",true)!;var edges=a.GetTypes().SelectMany(t=>t.GetMethods(BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static|BindingFlags.DeclaredOnly)).SelectMany(Edges);Assert.Equal(4,edges.Count(e=>e.Op==OpCodes.Newobj&&e.Target is ConstructorInfo c&&c.DeclaringType==model&&c.GetParameters() is[{ParameterType:var type}]&&type==typeof(int)));}}finally{load.Unload();}
         }
     }
 
@@ -258,13 +266,16 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model{[XmlConstructor]public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}}",
             "public class Model{[XmlConstructor]public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;set;}}",
             "public class Model{public Model(){}[XmlConstructor]public Model(string unused){}public int Value{get;set;}}",
-            "public class Model{public Model(){}[XmlConstructor]public Model(System.Collections.Generic.List<int> values){}public System.Collections.Generic.List<int> Values{get;}=new();}",
-            "public class Base<T>{}public class Model:Base<int>{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;set;}}",
             "public class Model{public Model(){}[XmlConstructor]public Model([System.Runtime.InteropServices.Optional]int value){}public int Value{get;set;}}",
-            "public class Model{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}public int Extra=>Value;}",
-            "public class Child{public Child(){}[XmlConstructor]public Child(int value){}public int Value{get;}}public class Model{public Child? Value{get;set;}}"
+            "public class Model{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}public int Extra=>Value;}"
         };
         foreach(var model in cases){var(_,run)=Generate("using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));var text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);}
+        var supportedMarked=new[]{
+            "public class Model{public Model(){Values=new();}[XmlConstructor]public Model(System.Collections.Generic.List<int> values){Values=values;}public System.Collections.Generic.List<int> Values{get;}}",
+            "public class Base<T>{}public class Model:Base<int>{public Model(){}[XmlConstructor]public Model(int value){Value=value;}public int Value{get;set;}}",
+            "public class Child{public Child(){}[XmlConstructor]public Child(int value){Value=value;}public int Value{get;}}public class Model{public Child? Value{get;set;}}"
+        };
+        foreach(var model in supportedMarked){var(outComp,run)=Generate("using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(run.Diagnostics);Emit(outComp);}
     }
 
     [Fact]
@@ -331,12 +342,13 @@ public sealed class AutomaticConstructorGenerationTests
     [Fact]
     public void Invalid_remaining_setters_and_nested_plans_reject_without_losing_a_healthy_context()
     {
-        foreach(string extra in new[]{"public int Extra{get;}","public int Extra{get;private set;}","public int Extra{get;private init;}","public System.Collections.Generic.List<int> Extra{get;set;}=new();","public int Extra{get;[System.Obsolete(\"no\",true)]set;}"})
+        foreach(string extra in new[]{"public int Extra{get;}","public int Extra{get;private set;}","public int Extra{get;private init;}","public int Extra{get;[System.Obsolete(\"no\",true)]set;}"})
         {
             string code="using CoreXml.Serialization;public class Model{public Model(){}[XmlConstructor]public Model(int id){Id=id;}public int Id{get;}"+extra+"}[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}";
             var(_,run)=Generate(code);Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));string text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);
         }
-        var(_,nested)=Generate("using CoreXml.Serialization;public class Child(int id){public int Id{get;}=id;public int Extra{get;set;}}public class Parent{public Child? Child{get;set;}}[XmlSerializable(typeof(Parent))]public partial class C:XmlSerializerContext{}");Assert.NotEmpty(nested.Diagnostics);Assert.All(nested.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));Assert.Empty(Assert.Single(nested.Results).GeneratedSources);
+        var(listOut,listRun)=Generate("using CoreXml.Serialization;public class Model{public Model(){}[XmlConstructor]public Model(int id){Id=id;}public int Id{get;}public System.Collections.Generic.List<int> Extra{get;set;}=new();}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(listRun.Diagnostics);Emit(listOut);
+        var(nestedOut,nested)=Generate("using CoreXml.Serialization;public class Child(int id){public int Id{get;}=id;public int Extra{get;set;}}public class Parent{public Child? Child{get;set;}}[XmlSerializable(typeof(Parent))]public partial class C:XmlSerializerContext{}");Assert.Empty(nested.Diagnostics);Emit(nestedOut);
     }
 
     [Fact]
@@ -405,13 +417,12 @@ public sealed class AutomaticConstructorGenerationTests
             "public class B(int id){public int Id{get;}=id;}public class Model(int id):B(id){public static new int Id=>23;}",
             "public class B(int id){public int Id{get;}=id;}public class Model(int id):B(id){[XmlIgnore]public new int Id=>base.Id;}",
             "public class B(int id){public int Id{get;}=id;}public class Model(int id):B(id){[System.Runtime.CompilerServices.IndexerName(\"Id\")]public int this[int i]=>i;}",
-            "public class B<T>{}public class Model(int id):B<int>{public int Id{get;}=id;}",
-            "public class Outer{public class B(int id){public int Id{get;}=id;}}public class Model(int id):Outer.B(id);",
             "public class B(int id){public int Id{get;}=id;public required int Extra=23;}public class Model(int id):B(id);",
             "public class B(int id){public int Id{get;}=id;public int Extra{get;private init;}}public class Model(int id):B(id);"
         };
         foreach(string model in cases){var(_,run)=Generate("using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));string text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);}
-        var(_,nested)=Generate("using CoreXml.Serialization;public class B(int id){public int Id{get;}=id;}public class Child(int id):B(id);public class Parent{public Child? Child{get;set;}}[XmlSerializable(typeof(Parent))]public partial class C:XmlSerializerContext{}");Assert.NotEmpty(nested.Diagnostics);Assert.All(nested.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));Assert.Empty(Assert.Single(nested.Results).GeneratedSources);
+        foreach(string model in new[]{"public class B<T>{}public class Model(int id):B<int>{public int Id{get;}=id;}","public class Outer{public class B(int id){public int Id{get;}=id;}}public class Model(int id):Outer.B(id);"}){var(o,r)=Generate("using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(r.Diagnostics);Emit(o);}
+        var(nestedOut,nested)=Generate("using CoreXml.Serialization;public class B(int id){public int Id{get;}=id;}public class Child(int id):B(id);public class Parent{public Child? Child{get;set;}}[XmlSerializable(typeof(Parent))]public partial class C:XmlSerializerContext{}");Assert.Empty(nested.Diagnostics);Emit(nestedOut);
     }
 
     [Fact]
@@ -507,11 +518,11 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model(int id){public int Id{get;}=id;public int Extra{get;private init;}}",
             "public class Model(int id){public int Id{get;}=id;public required int Extra=23;}",
             "public class Model(int id){public int Id{get;}=id;public int Extra{get;[System.Obsolete(\"no\",true)]init;}}",
-            "public class B(int id){public int Id{get;}=id;public int Extra{get;init;}}public class Model(int id):B(id){public new int Extra;}",
-            "public class B<T>{}public class Model(int id):B<int>{public int Id{get;}=id;public int Extra{get;init;}}"
+            "public class B(int id){public int Id{get;}=id;public int Extra{get;init;}}public class Model(int id):B(id){public new int Extra;}"
         };
         foreach(string model in models){var(_,run)=Generate("using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));Assert.Contains("partial class Healthy",Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());}
-        var(_,nested)=Generate("using CoreXml.Serialization;public class Child(int id){public int Id{get;}=id;public int Extra{get;init;}}public class Parent{public Child? Child{get;set;}}[XmlSerializable(typeof(Parent))]public partial class C:XmlSerializerContext{}");Assert.NotEmpty(nested.Diagnostics);Assert.Empty(Assert.Single(nested.Results).GeneratedSources);
+        var(genBaseOut,genBaseRun)=Generate("using CoreXml.Serialization;public class B<T>{}public class Model(int id):B<int>{public int Id{get;}=id;public int Extra{get;init;}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(genBaseRun.Diagnostics);Emit(genBaseOut);
+        var(nestedOut,nested)=Generate("using CoreXml.Serialization;public class Child(int id){public int Id{get;}=id;public int Extra{get;init;}}public class Parent{public Child? Child{get;set;}}[XmlSerializable(typeof(Parent))]public partial class C:XmlSerializerContext{}");Assert.Empty(nested.Diagnostics);Emit(nestedOut);
         var(_,bound)=Generate("using CoreXml.Serialization;public class Model{private readonly int id;public Model(int id){this.id=id;}public int Id{get=>id;[System.Obsolete(\"unused\",true)]init=>throw new System.Exception();}}[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(bound.Diagnostics);
         const string imported="public class B(int id){public int Id{get;}=id;public int Extra{get;init;}}public class Model(int id):B(id);";var component=CSharpCompilation.Create("ImportedInitHierarchy",[CSharpSyntaxTree.ParseText(imported)],References,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));var refs=References.Append(MetadataReference.CreateFromImage(Emit(component)));var(_,pe)=Generate("using CoreXml.Serialization;[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}",refs);Assert.NotEmpty(pe.Diagnostics);Assert.All(pe.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));
     }
@@ -599,15 +610,17 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model{[SetsRequiredMembers]public Model(int id){Id=id;}public int Id{get;}public required int Value=0;}",
             "public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}[XmlIgnore]public required int Value{get;init;}}",
             "public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{private get;set;}}",
-            "public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=new();}public int Id{get;}public required System.Collections.Generic.List<int> Value{get;set;}}",
             "public class Model{[XmlConstructor,SetsRequiredMembers,Obsolete(\"user\",true)]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",
             "public class Model{[SetsRequiredMembers]public Model(){Value=0;}[XmlConstructor]public Model(int id){Id=id;}public int Id{get;}public required int Value=23;}",
-            "public class Child{[SetsRequiredMembers]public Child(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
             "namespace System.Diagnostics.CodeAnalysis{public sealed class SetsRequiredMembersAttribute:Attribute{}}public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",
-            "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",
-            "public class B<T>{}public class Model:B<int>{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}"
+            "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}"
         };
         foreach(string model in cases){var(_,run)=Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("CXMLG002",d.Id));string text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);}
+        foreach(string model in new[]{
+            "public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=new();}public int Id{get;}public required System.Collections.Generic.List<int> Value{get;set;}}",
+            "public class Child{[SetsRequiredMembers]public Child(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
+            "public class B<T>{}public class Model:B<int>{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}"
+        }){var(o,r)=Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}");Assert.Empty(r.Diagnostics);Emit(o);}
     }
 
     [Fact]
@@ -645,7 +658,7 @@ public sealed class AutomaticConstructorGenerationTests
                     var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType(name, true)!)!; var info = c.GetTypeInfo(type)!; Assert.Equal(2, info.ConstructorParameters.Count); Assert.True(info.Properties.Single(p => string.Equals(p.Name, member, StringComparison.Ordinal)).IsRequired); Assert.False(info.Properties.Single(p => string.Equals(p.Name, "Id", StringComparison.Ordinal)).IsRequired); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set));
                     Assert.Throws<CoreXml.XmlProcessingException>(() => XmlSerializer.Deserialize("<Model/>", type, c)); var value = XmlSerializer.Deserialize("<Model><Id>3</Id><" + member + ">0</" + member + "></Model>", type, c)!; Assert.Equal(3, type.GetProperty("Id")!.GetValue(value)); Assert.Equal(0, type.GetProperty(member)!.GetValue(value)); Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize("<Model/>", type));
                 }
-                var edges = a.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)).SelectMany(Edges).ToArray(); Assert.Equal(3, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == type && c.GetParameters().Length == 1)); Assert.Equal(3, edges.Count(e => e.Target == type.GetProperty(member)!.SetMethod)); Assert.DoesNotContain(edges, e => e.Target == type.GetProperty("Id")!.SetMethod || e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == type && c.GetParameters().Length == 0);
+                var edges = a.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)).SelectMany(Edges).ToArray(); Assert.Equal(4, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == type && c.GetParameters().Length == 1)); Assert.Equal(4, edges.Count(e => e.Target == type.GetProperty(member)!.SetMethod)); Assert.DoesNotContain(edges, e => e.Target == type.GetProperty("Id")!.SetMethod || e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == type && c.GetParameters().Length == 0);
             }
             finally { load.Unload(); }
         }
@@ -660,13 +673,9 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model(int id){public int Id{get;}=id;public required int Value=0;}",
             "public class Model(int id){public int Id{get;}=id;[XmlIgnore]public required int Value{get;init;}}",
             "public class Model(int id){public int Id{get;}=id;public required int Value{private get;init;}}",
-            "public class Model(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;init;}}",
             "public class Model{public required int Value=23;}",
             "public class Model{[XmlConstructor]public Model(){}public Model(int id){Id=id;}public int Id{get;}public required int Value{get;init;}}",
             "public class B{}public class Model(int id):B{public int Id{get;}=id;public required int Value=23;}",
-            "public class Model<T>(int id){public int Id{get;}=id;public required int Value{get;init;}}",
-            "public class Child(int id){public int Id{get;}=id;public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
-            "public class Outer{public class Model(int id){public int Id{get;}=id;public required int Value{get;init;}}}",
             "namespace System.Diagnostics.CodeAnalysis{public sealed class SetsRequiredMembersAttribute:Attribute{}}public class Model{[SetsRequiredMembers]public Model(int id){Id=id;}public int Id{get;}public required int Value{get;init;}}",
             "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class Model(int id){public int Id{get;}=id;public required int Value{get;init;}}",
             "public class Model{[Obsolete(\"user error\",true)]public Model(int id){Id=id;}public int Id{get;}public required int Value{get;init;}}",
@@ -674,9 +683,19 @@ public sealed class AutomaticConstructorGenerationTests
         };
         foreach (string model in models)
         {
-            string type = model.Contains("Model<T>", StringComparison.Ordinal) ? "Model<int>" : model.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model";
-            var (_, run) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(" + type + "))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");
+            var (_, run) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");
             Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
+        }
+        foreach (string model in new[] {
+            "public class Model(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;init;}}",
+            "public class Model<T>(int id){public int Id{get;}=id;public required int Value{get;init;}}",
+            "public class Child(int id){public int Id{get;}=id;public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
+            "public class Outer{public class Model(int id){public int Id{get;}=id;public required int Value{get;init;}}}"
+        })
+        {
+            string type = model.Contains("Model<T>", StringComparison.Ordinal) ? "Model<int>" : model.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model";
+            var (o, r) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(" + type + "))]public partial class C:XmlSerializerContext{}");
+            Assert.Empty(r.Diagnostics); Emit(o);
         }
     }
 
@@ -721,7 +740,7 @@ public sealed class AutomaticConstructorGenerationTests
         {
             string member = model.Contains("Extra", StringComparison.Ordinal) ? "Extra" : "Value";
             var (output, run) = Generate("using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)][XmlSerializable(typeof(Model))]public partial class D:XmlSerializerContext{}"); Assert.Empty(run.Diagnostics); var load = new AssemblyLoadContext("OriginalRequiredHierarchy" + member, true);
-            try { var a = load.LoadFromStream(new MemoryStream(Emit(output))); var t = a.GetType("Model", true)!; foreach (string name in new[] { "C", "D" }) { var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType(name, true)!)!; var info = c.GetTypeInfo(t)!; Assert.Equal(2, info.ConstructorParameters.Count); Assert.True(info.Properties.Single(p => string.Equals(p.Name, member, StringComparison.Ordinal)).IsRequired); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Throws<CoreXml.XmlProcessingException>(() => XmlSerializer.Deserialize("<Model/>", t, c)); var p = XmlSerializer.Deserialize("<Model><Id>3</Id><" + member + ">0</" + member + "></Model>", t, c)!; Assert.Equal(3, t.GetProperty("Id")!.GetValue(p)); Assert.Equal(0, t.GetProperty(member)!.GetValue(p)); Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize("<Model/>", t)); } if (string.Equals(member, "Extra", StringComparison.Ordinal)) Assert.False(t.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), false)); var edges = a.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)).SelectMany(Edges).ToArray(); Assert.Equal(3, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == t && c.GetParameters().Length == 1)); Assert.Equal(3, edges.Count(e => e.Target == t.GetProperty(member)!.DeclaringType!.GetProperty(member)!.SetMethod)); }
+            try { var a = load.LoadFromStream(new MemoryStream(Emit(output))); var t = a.GetType("Model", true)!; foreach (string name in new[] { "C", "D" }) { var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType(name, true)!)!; var info = c.GetTypeInfo(t)!; Assert.Equal(2, info.ConstructorParameters.Count); Assert.True(info.Properties.Single(p => string.Equals(p.Name, member, StringComparison.Ordinal)).IsRequired); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Throws<CoreXml.XmlProcessingException>(() => XmlSerializer.Deserialize("<Model/>", t, c)); var p = XmlSerializer.Deserialize("<Model><Id>3</Id><" + member + ">0</" + member + "></Model>", t, c)!; Assert.Equal(3, t.GetProperty("Id")!.GetValue(p)); Assert.Equal(0, t.GetProperty(member)!.GetValue(p)); Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize("<Model/>", t)); } if (string.Equals(member, "Extra", StringComparison.Ordinal)) Assert.False(t.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), false)); var edges = a.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)).SelectMany(Edges).ToArray(); Assert.Equal(4, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == t && c.GetParameters().Length == 1)); Assert.Equal(4, edges.Count(e => e.Target == t.GetProperty(member)!.DeclaringType!.GetProperty(member)!.SetMethod)); }
             finally { load.Unload(); }
         }
         const string code = """
@@ -747,11 +766,7 @@ public sealed class AutomaticConstructorGenerationTests
             "public class B(int id){public int Id{get;}=id;public required int Value;}public class Model(int id):B(id);",
             "public class B(int id){public int Id{get;}=id;[XmlIgnore]public required int Value{get;init;}}public class Model(int id):B(id);",
             "public class B(int id){public int Id{get;}=id;public required int Value{private get;init;}}public class Model(int id):B(id);",
-            "public class B(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;init;}}public class Model(int id):B(id);",
             "public class B{public required int Value{get;init;}}public class Model:B{}",
-            "public class B<T>{public required int Value{get;init;}}public class Model(int id):B<int>{public int Id{get;}=id;}",
-            "public class Outer{public class B{public required int Value{get;init;}}}public class Model(int id):Outer.B{public int Id{get;}=id;}",
-            "public class B(int id){public int Id{get;}=id;public required int Value{get;init;}}public class Child(int id):B(id);public class Model{public Child? Child{get;set;}}",
             "public class B(int id){public int Id{get;}=id;public virtual required int Value{get;init;}}public class Model(int id):B(id){public required override int Value{get;init;}}",
             "public class B(int id){public int Id{get;}=id;public int Shadow{get;set;}public required int Value{get;init;}}public class Model(int id):B(id){private new int Shadow=>0;}",
             "public class B(int id){public int Id{get;}=id;public int Shadow{get;set;}public required int Value{get;init;}}public class Model(int id):B(id){public static new int Shadow=>0;}",
@@ -760,6 +775,12 @@ public sealed class AutomaticConstructorGenerationTests
             "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class B{public required int Value{get;init;}}public class Model(int id):B{public int Id{get;}=id;}"
         };
         foreach (string model in cases) { var (_, run) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}"); Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); }
+        foreach (string model in new[] {
+            "public class B(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;init;}}public class Model(int id):B(id);",
+            "public class B<T>{public required int Value{get;init;}}public class Model(int id):B<int>{public int Id{get;}=id;}",
+            "public class Outer{public class B{public required int Value{get;init;}}}public class Model(int id):Outer.B{public int Id{get;}=id;}",
+            "public class B(int id){public int Id{get;}=id;public required int Value{get;init;}}public class Child(int id):B(id);public class Model{public Child? Child{get;set;}}"
+        }) { var (o, r) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}"); Assert.Empty(r.Diagnostics); Emit(o); }
     }
 
     [Fact]
@@ -805,7 +826,7 @@ public sealed class AutomaticConstructorGenerationTests
         {
             string member = model.Contains("Extra", StringComparison.Ordinal) ? "Extra" : "Value";
             var (output, run) = Generate("using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)][XmlSerializable(typeof(Model))]public partial class D:XmlSerializerContext{}"); Assert.Empty(run.Diagnostics); var load = new AssemblyLoadContext("OriginalRequiredHierarchy" + member, true);
-            try { var a = load.LoadFromStream(new MemoryStream(Emit(output))); var t = a.GetType("Model", true)!; foreach (string name in new[] { "C", "D" }) { var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType(name, true)!)!; var info = c.GetTypeInfo(t)!; Assert.Equal(2, info.ConstructorParameters.Count); Assert.True(info.Properties.Single(p => string.Equals(p.Name, member, StringComparison.Ordinal)).IsRequired); Assert.Null(info.ConstructorParameters[0].Set); Assert.NotNull(info.ConstructorParameters[1].Set); Assert.Throws<CoreXml.XmlProcessingException>(() => XmlSerializer.Deserialize("<Model/>", t, c)); var p = XmlSerializer.Deserialize("<Model><Id>3</Id><" + member + ">0</" + member + "></Model>", t, c)!; Assert.Equal(3, t.GetProperty("Id")!.GetValue(p)); Assert.Equal(0, t.GetProperty(member)!.GetValue(p)); Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize("<Model/>", t)); } if (t.GetProperty(member)!.DeclaringType != t) Assert.False(t.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), false)); var creators = a.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)).Where(m => Edges(m).Any(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo ctor && ctor.DeclaringType == t && ctor.GetParameters().Length == 1)).ToArray(); Assert.Equal(3, creators.Length); var edges = creators.SelectMany(Edges).ToArray(); Assert.Equal(3, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == t && c.GetParameters().Length == 1)); Assert.Equal(3, edges.Count(e => e.Target == t.GetProperty(member)!.DeclaringType!.GetProperty(member)!.SetMethod)); }
+            try { var a = load.LoadFromStream(new MemoryStream(Emit(output))); var t = a.GetType("Model", true)!; foreach (string name in new[] { "C", "D" }) { var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType(name, true)!)!; var info = c.GetTypeInfo(t)!; Assert.Equal(2, info.ConstructorParameters.Count); Assert.True(info.Properties.Single(p => string.Equals(p.Name, member, StringComparison.Ordinal)).IsRequired); Assert.Null(info.ConstructorParameters[0].Set); Assert.NotNull(info.ConstructorParameters[1].Set); Assert.Throws<CoreXml.XmlProcessingException>(() => XmlSerializer.Deserialize("<Model/>", t, c)); var p = XmlSerializer.Deserialize("<Model><Id>3</Id><" + member + ">0</" + member + "></Model>", t, c)!; Assert.Equal(3, t.GetProperty("Id")!.GetValue(p)); Assert.Equal(0, t.GetProperty(member)!.GetValue(p)); Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize("<Model/>", t)); } if (t.GetProperty(member)!.DeclaringType != t) Assert.False(t.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute), false)); var creators = a.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly)).Where(m => Edges(m).Any(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo ctor && ctor.DeclaringType == t && ctor.GetParameters().Length == 1)).ToArray(); Assert.Equal(4, creators.Length); var edges = creators.SelectMany(Edges).ToArray(); Assert.Equal(4, edges.Count(e => e.Op == OpCodes.Newobj && e.Target is ConstructorInfo c && c.DeclaringType == t && c.GetParameters().Length == 1)); Assert.Equal(4, edges.Count(e => e.Target == t.GetProperty(member)!.DeclaringType!.GetProperty(member)!.SetMethod)); }
             finally { load.Unload(); }
         }
         const string code = """
@@ -831,11 +852,7 @@ public sealed class AutomaticConstructorGenerationTests
             "public class B(int id){public int Id{get;}=id;public required int Value;}public class Model(int id):B(id);",
             "public class B(int id){public int Id{get;}=id;[XmlIgnore]public required int Value{get;set;}}public class Model(int id):B(id);",
             "public class B(int id){public int Id{get;}=id;public required int Value{private get;init;}}public class Model(int id):B(id);",
-            "public class B(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;set;}}public class Model(int id):B(id);",
             "public class B{public required int Value{get;set;}}public class Model:B{}",
-            "public class B<T>{public required int Value{get;set;}}public class Model(int id):B<int>{public int Id{get;}=id;}",
-            "public class Outer{public class B{public required int Value{get;set;}}}public class Model(int id):Outer.B{public int Id{get;}=id;}",
-            "public class B(int id){public int Id{get;}=id;public required int Value{get;set;}}public class Child(int id):B(id);public class Model{public Child? Child{get;set;}}",
             "public class B(int id){public int Id{get;}=id;public virtual required int Value{get;set;}}public class Model(int id):B(id){public required override int Value{get;set;}}",
             "public class B(int id){public int Id{get;}=id;public int Shadow{get;set;}public required int Value{get;set;}}public class Model(int id):B(id){private new int Shadow=>0;}",
             "public class B(int id){public int Id{get;}=id;public int Shadow{get;set;}public required int Value{get;set;}}public class Model(int id):B(id){public static new int Shadow=>0;}",
@@ -847,6 +864,12 @@ public sealed class AutomaticConstructorGenerationTests
             "class B{public required int Value{get;set;}}public class Model(int id):B{public int Id{get;}=id;}"
         };
         foreach (string model in cases) { var (_, run) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}"); Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); }
+        foreach (string model in new[] {
+            "public class B(int id){public int Id{get;}=id;public required System.Collections.Generic.List<int> Value{get;set;}}public class Model(int id):B(id);",
+            "public class B<T>{public required int Value{get;set;}}public class Model(int id):B<int>{public int Id{get;}=id;}",
+            "public class Outer{public class B{public required int Value{get;set;}}}public class Model(int id):Outer.B{public int Id{get;}=id;}",
+            "public class B(int id){public int Id{get;}=id;public required int Value{get;set;}}public class Child(int id):B(id);public class Model{public Child? Child{get;set;}}"
+        }) { var (o, r) = Generate("using System;using System.Diagnostics.CodeAnalysis;using CoreXml.Serialization;" + model + "[XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}"); Assert.Empty(r.Diagnostics); Emit(o); }
     }
 
     [Fact]

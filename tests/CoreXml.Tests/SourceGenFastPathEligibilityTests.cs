@@ -443,9 +443,9 @@ public sealed class SourceGenFastPathEligibilityTests
         Assert.Equal(xml, Encoding.UTF8.GetString(readRes.Buffer));
         await pipe.Reader.CompleteAsync();
 
-        // Positional record class (uses ScalarCtorOrInitializer on FastRead, declines CoreReader)
+        // Positional record class (uses ScalarCtorOrInitializer on both FastRead and CoreReader)
         var positional = new SgPositionalItemRecord(99, "Widget", SgOrderStatus.Shipped);
-        var (posXml, posCopy) = VerifyFullFastPathRoundTrip(ctx, positional, expectCoreReaderFastPath: false);
+        var (posXml, posCopy) = VerifyFullFastPathRoundTrip(ctx, positional, expectCoreReaderFastPath: true);
         Assert.Equal(positional, posCopy);
 
         // Positional record default parameter preserved when omitted on wire
@@ -566,10 +566,10 @@ public sealed class SourceGenFastPathEligibilityTests
             Status = SgOrderStatus.InProgress,
         };
 
-        // 1. Legacy mode (PreserveInitOnlyPropertyDefaults = false)
+        // 1. Legacy mode (PreserveInitOnlyPropertyDefaults = false; both FastRead and CoreReader hit!)
         var preserveReflOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
         var legacyCtx = SgFastPathEligibilityContext.Default;
-        var (legacyXml, legacyCopy) = VerifyFullFastPathRoundTrip(legacyCtx, model, expectCoreReaderFastPath: false, reflectionOptions: preserveReflOpts);
+        var (legacyXml, legacyCopy) = VerifyFullFastPathRoundTrip(legacyCtx, model, expectCoreReaderFastPath: true, reflectionOptions: preserveReflOpts);
         Assert.Equal("C-100", legacyCopy.Code);
         Assert.Equal(5, legacyCopy.Count);
         Assert.Equal("eu-west", legacyCopy.Region);
