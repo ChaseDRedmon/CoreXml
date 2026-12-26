@@ -203,7 +203,7 @@ internal static partial class ReflectionFastWrite
             }
             if (options.XmlEdition == Xml10Edition.Fourth && !dictRoot.ValidForFourthEdition)
                 return false;
-            if (dictRoot.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
+            if ((dictRoot.HasImmutableArray || dictRoot.HasNonNullableStructProperty) && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
                 return false;
             plan = new StreamingCollectionPlan(isArray: false, FastScalarKind.None, childPlan: null, rootName, rootNs, dictionaryProp: dictRoot.Prop);
             return true;
@@ -255,10 +255,10 @@ internal static partial class ReflectionFastWrite
             return false;
 
         bool allowNested = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo, options, allowDataContractResolver: false);
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
             return false;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
         if (childInfo is null) return false;
         FastWritePlan? cp = (hasCustomConverters || options.UseCollectionPropertyNameAsItemName)
             ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDataContractEnums: false, useDataContractDateTimeOffset: false, allowOptionsCache: options.IsReadOnly)
@@ -561,7 +561,7 @@ internal static partial class ReflectionFastWrite
 
             if (p.Kind == FastPropKind.NestedElement)
             {
-                if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
+                if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
                 FastWritePlan child = p.ChildPlan!;
                 if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));

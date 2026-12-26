@@ -529,11 +529,11 @@ internal static partial class ReflectionFastRead
         bool allowNested = rootInfo is null
             ? ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true)
             : options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
             return null;
 
         XmlTypeInfo? childInfo;
-        bool childInfoCached = options.TryGetCachedTypeInfo(elemType, out childInfo);
+        bool childInfoCached = options.TryGetCachedTypeInfo(actualItem, out childInfo);
         if (!childInfoCached)
         {
             if (requireCachedPlan)
@@ -541,7 +541,7 @@ internal static partial class ReflectionFastRead
                 cacheable = false;
                 return null;
             }
-            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options, allowPreserveInitOnly: true);
+            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options, allowPreserveInitOnly: true);
         }
         if (childInfo is null)
         {
@@ -562,7 +562,7 @@ internal static partial class ReflectionFastRead
         if (cp is null)
             return null;
 
-        if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
+        if (!cp.RequiresDeferredMaterialization && !actualItem.IsValueType && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
             TryEnsureCompiledReader(cp);
 
         valid4e &= cp.ValidForFourthEdition;
@@ -576,7 +576,7 @@ internal static partial class ReflectionFastRead
         var nestedProp = new FastReadProp(
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableItem,
             rootName,
             rootNs,
             setter: null,
@@ -593,7 +593,7 @@ internal static partial class ReflectionFastRead
 
         RootCollectionFastReader? nestedFastReader = deferredRoot
             ? null
-            : BindNestedRootCollectionReader(colKind, elemType);
+            : BindNestedRootCollectionReader(colKind, actualItem, nullableItem);
 
         return new FastRootReadEntry(
             isScalar: false,
@@ -772,14 +772,19 @@ internal static partial class ReflectionFastRead
     }
 
     [RequiresDynamicCode("Binds closed generic root nested collection reader.")]
-    private static RootCollectionFastReader BindNestedRootCollectionReader(FastCollectionKind colKind, Type elemType)
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "actualItem is verified as class or value type before closing constrained root collection readers.")]
+    private static RootCollectionFastReader BindNestedRootCollectionReader(FastCollectionKind colKind, Type actualItem, bool nullableItem)
     {
-        string methodName = colKind == FastCollectionKind.Array
-            ? nameof(ReadRootNestedArray)
-            : nameof(ReadRootNestedList);
+        string methodName = actualItem.IsValueType
+            ? (colKind == FastCollectionKind.Array
+                ? (nullableItem ? nameof(ReadRootNestedNullableStructArray) : nameof(ReadRootNestedStructArray))
+                : (nullableItem ? nameof(ReadRootNestedNullableStructList) : nameof(ReadRootNestedStructList)))
+            : (colKind == FastCollectionKind.Array
+                ? nameof(ReadRootNestedArray)
+                : nameof(ReadRootNestedList));
         return typeof(ReflectionFastRead)
             .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(elemType)
+            .MakeGenericMethod(actualItem)
             .CreateDelegate<RootCollectionFastReader>();
     }
 
@@ -893,6 +898,42 @@ internal static partial class ReflectionFastRead
     private static bool ReadRootNestedList<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : class
     {
         if (!TryReadNestedListElem<TItem>(p, p.ChildPlan!, ref r, out List<TItem>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+
+    private static bool ReadRootNestedStructArray<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : struct
+    {
+        bool ok = TryReadNestedStructArrayElem<TItem>(p, p.ChildPlan!, ref r, out TItem[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootNestedStructList<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : struct
+    {
+        if (!TryReadNestedStructListElem<TItem>(p, p.ChildPlan!, ref r, out List<TItem>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
+    }
+
+    private static bool ReadRootNestedNullableStructArray<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : struct
+    {
+        bool ok = TryReadNestedNullableStructArrayElem<TItem>(p, p.ChildPlan!, ref r, out TItem?[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootNestedNullableStructList<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : struct
+    {
+        if (!TryReadNestedNullableStructListElem<TItem>(p, p.ChildPlan!, ref r, out List<TItem?>? list) || list is null)
         {
             res = null;
             return false;

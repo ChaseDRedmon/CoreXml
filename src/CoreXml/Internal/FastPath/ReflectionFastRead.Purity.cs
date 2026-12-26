@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Xml;
+using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
 namespace CoreXml.Internal;
@@ -28,8 +29,18 @@ internal static partial class ReflectionFastRead
                t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0;
     }
 
+    private static bool IsDataContractResolverFactory(Delegate del)
+    {
+        for (Type? cur = del.Method.DeclaringType; cur is not null; cur = cur.DeclaringType)
+        {
+            if (cur == typeof(DataContractXmlTypeInfoResolver))
+                return true;
+        }
+        return false;
+    }
+
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
-    private static bool IsDirectConstructorDelegate(Delegate del, ConstructorInfo expectedCtor)
+    private static bool IsDirectConstructorDelegate(Delegate del, ConstructorInfo? expectedCtor, Type ownerType)
     {
         // ReflectionXmlTypeInfoResolver and DataContractXmlTypeInfoResolver own internal ConstructorInvoker factories.
         Type? decl = del.Method.DeclaringType;
@@ -38,6 +49,7 @@ internal static partial class ReflectionFastRead
         {
             return true;
         }
+        if (expectedCtor is null) return false;
         // For generated contexts (e.g. MetadataContext), verify the delegate IL is strictly `static () => new T()`
         // (including Roslyn's cached stateless display-class singleton target `<>c.<>9`) so a hand-written
         // XmlSerializerContext custom factory with side effects can never be bypassed or double-run.
@@ -57,6 +69,20 @@ internal static partial class ReflectionFastRead
             return false;
         }
         while (i < il.Length && il[i] == 0x00) i++; // nop
+        if (ownerType.IsValueType && i + 5 <= il.Length && il[i] == 0x8C) // box T
+        {
+            i++;
+            int boxToken = BitConverter.ToInt32(il, i); i += 4;
+            try
+            {
+                if (del.Method.Module.ResolveType(boxToken) != ownerType) return false;
+            }
+            catch
+            {
+                return false;
+            }
+            while (i < il.Length && il[i] == 0x00) i++; // nop
+        }
         return i + 1 == il.Length && il[i] == 0x2A; // ret
     }
 
@@ -92,8 +118,8 @@ internal static partial class ReflectionFastRead
         clrField = null;
 
         if (p.ClrField is { IsStatic: false, IsLiteral: false, IsInitOnly: false } directField &&
-            directField.DeclaringType is { IsValueType: false } fieldDecl &&
-            fieldDecl.IsAssignableFrom(ownerType))
+            directField.DeclaringType is { } fieldDecl &&
+            (fieldDecl.IsValueType ? fieldDecl == ownerType : fieldDecl.IsAssignableFrom(ownerType)))
         {
             clrField = directField;
             return true;
@@ -233,11 +259,13 @@ internal static partial class ReflectionFastRead
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static bool TryResolvePureParameterizedCreator(
         XmlTypeInfo info,
-        [NotNullWhen(true)] out ConstructorInfo? ctor,
+        out ConstructorInfo? ctor,
+        out bool isImplicitStructDefault,
         out int ctorParamCount,
         [NotNullWhen(true)] out PropertyInfo[]? initializers)
     {
         ctor = null;
+        isImplicitStructDefault = false;
         ctorParamCount = 0;
         initializers = null;
 
@@ -256,7 +284,7 @@ internal static partial class ReflectionFastRead
                 if (ctorParams[p].ParameterType.IsByRef || ctorParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
                     return false;
             }
-            if (!IsPureConstructor(directCtor, new HashSet<Type>(), allowParameters: true))
+            if (!IsPureConstructor(directCtor, new HashSet<MethodBase>(), allowParameters: true))
                 return false;
             for (int k = 0; k < directInits.Length; k++)
             {
@@ -268,6 +296,89 @@ internal static partial class ReflectionFastRead
             ctorParamCount = ctorParams.Length;
             initializers = directInits;
             return true;
+        }
+
+        // ReflectionXmlTypeInfoResolver special struct creators (ValueTuple<...> and implicit-default init-only structs)
+        // leave ClrParameterizedCtor null while owning the closure delegate inside the CoreXml assembly.
+        Type? creatorDecl = creatorDel.Method.DeclaringType;
+        bool isCoreXmlCreator = creatorDecl is not null &&
+            creatorDecl.Assembly == typeof(ReflectionFastRead).Assembly &&
+            creatorDecl != typeof(XmlTypeInfo<>) &&
+            creatorDecl.DeclaringType?.IsGenericType != true;
+
+        if (isCoreXmlCreator && ReflectionFastCommon.IsGenericValueTupleType(ownerType))
+        {
+            ConstructorInfo[] vtCtors = ownerType.GetConstructors(BindingFlags.Public | BindingFlags.Instance);
+            if (vtCtors.Length == 1)
+            {
+                ConstructorInfo vtCtor = vtCtors[0];
+                ParameterInfo[] vtParams = vtCtor.GetParameters();
+                if (vtParams.Length == paramIndices.Length)
+                {
+                    bool allMatch = true;
+                    for (int p = 0; p < vtParams.Length; p++)
+                    {
+                        if (vtParams[p].ParameterType.IsByRef || vtParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
+                        {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    // 1..7-arity ValueTuple ctors are pure field assignments; 8-arity ValueTuple<T1..T7, TRest>
+                    // checks `rest is IValueTupleInternal`, which is guaranteed true when TRest is a ValueTuple struct.
+                    bool vtPure = allMatch && (vtParams.Length == 8
+                        ? (vtParams[7].ParameterType == typeof(ValueTuple) || ReflectionFastCommon.IsGenericValueTupleType(vtParams[7].ParameterType))
+                        : IsPureConstructor(vtCtor, new HashSet<MethodBase>(), allowParameters: true));
+                    if (vtPure)
+                    {
+                        ctor = vtCtor;
+                        ctorParamCount = vtParams.Length;
+                        initializers = Array.Empty<PropertyInfo>();
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        if (isCoreXmlCreator && ownerType.IsValueType && info.RequiredConstructorParameterIndices.Length == 0 &&
+            ownerType.GetConstructors(BindingFlags.Public | BindingFlags.Instance).Length == 0 &&
+            ownerType.GetConstructor(BindingFlags.NonPublic | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null) is null)
+        {
+            bool hasXmlCtorAttr = false;
+            foreach (ConstructorInfo candidate in ownerType.GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+            {
+                if (candidate.IsDefined(typeof(XmlConstructorAttribute), inherit: false))
+                {
+                    hasXmlCtorAttr = true;
+                    break;
+                }
+            }
+            if (!hasXmlCtorAttr)
+            {
+                var structInits = new PropertyInfo[paramIndices.Length];
+                bool allPureInits = true;
+                for (int k = 0; k < paramIndices.Length; k++)
+                {
+                    XmlPropertyInfo propInfo = info.PropertyArray[paramIndices[k]];
+                    if (propInfo.ClrProperty is not { SetMethod: { } sm } clrProp ||
+                        !IsPureAutoPropertySetterOnOwner(ownerType, sm))
+                    {
+                        allPureInits = false;
+                        break;
+                    }
+                    structInits[k] = clrProp;
+                }
+                if (allPureInits)
+                {
+                    ctor = null;
+                    isImplicitStructDefault = true;
+                    ctorParamCount = 0;
+                    initializers = structInits;
+                    return true;
+                }
+            }
+            return false;
         }
 
         // Source-generated MetadataContext: `static __args => new T((P0)__args[0]!, ...) { Init = (Pi)__args[k]! }`
@@ -309,7 +420,7 @@ internal static partial class ReflectionFastRead
             if (resolvedParams[p].ParameterType.IsByRef || resolvedParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
                 return false;
         }
-        if (!IsPureConstructor(resolvedCtor, new HashSet<Type>(), allowParameters: true))
+        if (!IsPureConstructor(resolvedCtor, new HashSet<MethodBase>(), allowParameters: true))
             return false;
 
         int initCount = paramIndices.Length - parsedCtorArgs;
@@ -419,10 +530,10 @@ internal static partial class ReflectionFastRead
     /// fallback never violates the single-execution invariant.
     /// </summary>
     [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
-    private static bool IsPureConstructor(ConstructorInfo ctor, HashSet<Type> ctorVisiting, bool allowParameters = false)
+    private static bool IsPureConstructor(ConstructorInfo ctor, HashSet<MethodBase> ctorVisiting, bool allowParameters = false)
     {
         Type? ownerType = ctor.DeclaringType;
-        if (ownerType is null || !ctorVisiting.Add(ownerType)) return false;
+        if (ownerType is null || !ctorVisiting.Add(ctor)) return false;
         try
         {
             MethodBody? body = ctor.GetMethodBody();
@@ -461,6 +572,11 @@ internal static partial class ReflectionFastRead
                     case 0x25: // dup
                     case 0x26: // pop
                     case 0x2A: // ret
+                    case 0x6A: // conv.i8
+                    case 0x6B: // conv.r4
+                    case 0x6C: // conv.r8
+                    case 0x6E: // conv.u8
+                    case 0x76: // conv.r.un
                         break;
 
                     case 0x03: // ldarg.1
@@ -541,7 +657,19 @@ internal static partial class ReflectionFastRead
                             {
                                 break;
                             }
+                            if ((baseOrStructCtor.DeclaringType == ownerType ||
+                                 (baseOrStructCtor.DeclaringType is { IsValueType: true } nestedStructType && XmlTypeInfo.IsSupportedStructType(nestedStructType))) &&
+                                IsPureConstructor(baseOrStructCtor, ctorVisiting, allowParameters: true))
+                            {
+                                break;
+                            }
                             return false;
+                        }
+                        if (target is MethodInfo setterCandidate && !setterCandidate.IsStatic &&
+                            setterCandidate.ReturnType == typeof(void) && setterCandidate.DeclaringType == ownerType &&
+                            IsPureAutoPropertySetterOnOwner(ownerType, setterCandidate))
+                        {
+                            break;
                         }
                         if (target.DeclaringType == typeof(Array) && string.Equals(target.Name, nameof(Array.Empty), StringComparison.Ordinal))
                             break;
@@ -606,6 +734,8 @@ internal static partial class ReflectionFastRead
                         if (IsPureValueOrScalarType(dt) || dt == typeof(Version)) break;
                         if (dt.IsClass && targetCtor.GetParameters().Length == 0 && IsPureConstructor(targetCtor, ctorVisiting))
                             break;
+                        if (dt.IsValueType && XmlTypeInfo.IsSupportedStructType(dt) && IsPureConstructor(targetCtor, ctorVisiting, allowParameters: true))
+                            break;
                         return false;
                     }
 
@@ -629,7 +759,7 @@ internal static partial class ReflectionFastRead
         }
         finally
         {
-            ctorVisiting.Remove(ownerType);
+            ctorVisiting.Remove(ctor);
         }
     }
 

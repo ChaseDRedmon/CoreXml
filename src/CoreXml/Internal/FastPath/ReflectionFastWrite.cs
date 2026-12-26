@@ -32,6 +32,10 @@ internal static partial class ReflectionFastWrite
 
     internal delegate void CompiledBodyWriter(FastWritePlan plan, object instance, ref FastUtf8Buffer sb, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault);
     internal delegate void CompiledCoreBodyWriter(FastWritePlan plan, object instance, CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault);
+    internal delegate void CompiledTypedBodyWriter<T>(FastWritePlan plan, in T instance, ref FastUtf8Buffer sb, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault);
+    internal delegate void CompiledTypedAttrWriter<T>(FastWritePlan plan, in T instance, ref FastUtf8Buffer sb, string elemDefaultNs, bool ignoreDefault, bool respectNullable, ref QNameWriteScope scope, ref int attrSynIdx);
+    internal delegate bool CompiledTypedTextWriter<T>(FastWritePlan plan, in T instance, byte[] nsSuffix, bool includeNsSuffix, string elemDefaultNs, ref FastUtf8Buffer sb, bool respectNullable, ref QNameWriteScope scope, ref int attrSynIdx);
+    internal delegate bool CompiledTypedRootWriter<T>(FastWritePlan plan, in T instance, XmlSerializerOptions options, ref FastUtf8Buffer sb);
 
     internal enum NullWriteAction : byte
     {
@@ -337,6 +341,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal readonly bool HasImmutableArray;
+        internal readonly bool HasNonNullableStructProperty;
         internal readonly bool HasLeafConverters;
         internal readonly bool HasDefaultValues;
         internal readonly bool HasQNameAttributes;
@@ -352,6 +357,7 @@ internal static partial class ReflectionFastWrite
         internal readonly byte[] RootNsSuffix;        // "" or " xmlns=\"...\"" / " xmlns:a=\"...\"" (deferred after user attributes)
         internal readonly byte[] RootCloseTag;        // "</Root>" or "</a:Root>"
         internal readonly byte[] RootSelfCloseTag;    // "<Root />" or "<a:Root ... />"
+        internal readonly byte[] RootNilTag;          // "<Root xsi:nil=\"true\" xmlns:xsi=\"...\" />"
         internal readonly FastWriteAttr[] Attributes;
         internal readonly FastWriteProp[] Elements;
         internal readonly byte[][] Literals;          // Indexed by compiled IL
@@ -359,6 +365,13 @@ internal static partial class ReflectionFastWrite
         internal int HitCount;
         internal volatile CompiledBodyWriter? CompiledBody;
         internal int CompilationState;
+        internal volatile object? CompiledStructBody;
+        internal volatile object? CompiledStructAttrs;
+        internal volatile object? CompiledStructText;
+        internal volatile object? CompiledStructRoot;
+        internal volatile object? CompiledNullableStructRoot;
+        internal int StructCompilationState;
+        internal int NullableStructCompilationState;
         internal int CoreWriterHitCount;
         internal volatile CompiledCoreBodyWriter? CompiledCoreWriter;
         internal int CoreWriterCompilationState;
@@ -367,7 +380,7 @@ internal static partial class ReflectionFastWrite
             Type type, string rootName, string rootNamespace, string bodyDefaultNamespace, bool valid4e, int requiredMaxDepth,
             bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasDictionaries, bool hasTextProp, bool allAutoProperties,
             bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool useDataContractDateTimeOffset, bool hasEnums, bool useDataContractEnums, bool hasIsReference,
-            bool hasImmutableArray, bool hasLeafConverters, bool hasDefaultValues,
+            bool hasImmutableArray, bool hasNonNullableStructProperty, bool hasLeafConverters, bool hasDefaultValues,
             bool hasQNameAttributes, bool hasNonEmptyChildElementNamespaces,
             XmlSerializerOptions options,
             FastWriteAttr? textProp, FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
@@ -396,6 +409,7 @@ internal static partial class ReflectionFastWrite
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
             HasImmutableArray = hasImmutableArray;
+            HasNonNullableStructProperty = hasNonNullableStructProperty;
             HasLeafConverters = hasLeafConverters;
             HasDefaultValues = hasDefaultValues;
             HasQNameAttributes = hasQNameAttributes;
@@ -417,12 +431,16 @@ internal static partial class ReflectionFastWrite
             string nsSuffix = rootPrefixes is not null
                 ? rootPrefixes.RootDeferredDecl
                 : rootNamespace.Length == 0 ? "" : " xmlns=\"" + EscapeAttr(rootNamespace) + "\"";
+            string rootNilAttrs = rootPrefixes is not null && rootPrefixes.XsiPrebound
+                ? " xsi:nil=\"true\""
+                : " xsi:nil=\"true\" xmlns:xsi=\"" + XsiNamespace + "\"";
             RootOpenTag = Encoding.UTF8.GetBytes("<" + rootQName + hoistedDecls + nsSuffix + ">");
             RootOpenPrefix = Encoding.UTF8.GetBytes("<" + rootQName);
             RootHoistedNsPrefix = hoistedDecls.Length == 0 ? [] : Encoding.UTF8.GetBytes(hoistedDecls);
             RootNsSuffix = nsSuffix.Length == 0 ? [] : Encoding.UTF8.GetBytes(nsSuffix);
             RootCloseTag = Encoding.UTF8.GetBytes("</" + rootQName + ">");
             RootSelfCloseTag = Encoding.UTF8.GetBytes("<" + rootQName + hoistedDecls + nsSuffix + " />");
+            RootNilTag = Encoding.UTF8.GetBytes("<" + rootQName + hoistedDecls + rootNilAttrs + nsSuffix + " />");
         }
     }
 
@@ -598,8 +616,7 @@ internal static partial class ReflectionFastWrite
         {
             if (IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
                 return NullWriteAction.Omit;
-            bool canBeNull = !MemberType.IsValueType ||
-                (Kind is FastPropKind.ScalarElement or FastPropKind.LeafConverter && IsNullableValueType);
+            bool canBeNull = !MemberType.IsValueType || IsNullableValueType;
             bool condWhenWritingDefault = IgnoreMode == FastMemberIgnoreMode.WhenWritingDefault ||
                 (IgnoreMode == FastMemberIgnoreMode.InheritOptions && optIgnoreDefault);
             bool condWhenWritingNull = IgnoreMode == FastMemberIgnoreMode.WhenWritingNull ||
@@ -770,10 +787,61 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TrySerializeToBytes<T>(in T value, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out byte[]? bytes)
+    {
+        if (!typeof(T).IsValueType)
+            return TrySerializeToBytes((object?)value, typeof(T), options, rootInfo, out bytes);
+
+        options ??= XmlSerializer.DefaultOptions;
+        options.MakeReadOnly();
+        if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
+            return TrySerializeToBytes((object?)value, typeof(T), options, rootInfo, out bytes);
+
+        if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan))
+        {
+            bytes = null;
+            return false;
+        }
+
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            if (!TryWriteRootTyped(plan!, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
+            {
+                bytes = null;
+                return false;
+            }
+            bytes = sb.ToArray();
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToBytes(object? value, Type type, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out byte[]? bytes)
     {
         options ??= XmlSerializer.DefaultOptions;
         options.MakeReadOnly();
+        if (value is null)
+        {
+            if (Nullable.GetUnderlyingType(type) is { } underlying &&
+                ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
+                TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan))
+            {
+                bytes = (byte[])nilPlan!.RootNilTag.Clone();
+                return true;
+            }
+            if (TrySerializeRootScalarOrCollectionToBytes(value, type, options, rootInfo, out bytes))
+                return true;
+            bytes = null;
+            return false;
+        }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan))
         {
             if (TrySerializeRootScalarOrCollectionToBytes(value, type, options, rootInfo, out bytes))
@@ -802,8 +870,63 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TrySerializeToString<T>(in T value, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out string? xml)
+    {
+        if (!typeof(T).IsValueType)
+        {
+            options ??= XmlSerializer.DefaultOptions;
+            options.MakeReadOnly();
+            return TrySerializeToString((object?)value, typeof(T), options, rootInfo, out xml);
+        }
+
+        options ??= XmlSerializer.DefaultOptions;
+        options.MakeReadOnly();
+        if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
+            return TrySerializeToString((object?)value, typeof(T), options, rootInfo, out xml);
+
+        if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan))
+        {
+            xml = null;
+            return false;
+        }
+
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            if (!TryWriteRootTyped(plan!, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
+            {
+                xml = null;
+                return false;
+            }
+            xml = sb.ToUtf16String();
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToString(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out string? xml)
     {
+        if (value is null)
+        {
+            if (Nullable.GetUnderlyingType(type) is { } underlying &&
+                ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
+                TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan))
+            {
+                xml = Encoding.UTF8.GetString(nilPlan!.RootNilTag);
+                return true;
+            }
+            if (TrySerializeRootScalarOrCollectionToString(value, type, options, rootInfo, out xml))
+                return true;
+            xml = null;
+            return false;
+        }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan))
         {
             if (TrySerializeRootScalarOrCollectionToString(value, type, options, rootInfo, out xml))
@@ -832,6 +955,42 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TrySerializeToStream<T>(Stream stream, in T value, XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo, bool allowCollections = true)
+    {
+        if (!typeof(T).IsValueType)
+            return TrySerializeToStream(stream, (object?)value, typeof(T), options, rootInfo, allowCollections);
+
+        if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
+            return false;
+        if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
+            return TrySerializeToStream(stream, (object?)value, typeof(T), options, rootInfo, allowCollections);
+
+        if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
+            return false;
+        if (plan.HasDictionaries && options.DictionaryKeyPolicy is not null)
+            return false;
+        if (!allowCollections && plan.HasCollections)
+            return false;
+
+        StackBuffer512<byte> initStorage = default;
+        Span<byte> init = initStorage.AsSpan();
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
+                return false;
+            stream.Write(sb.WrittenSpan);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToStream(Stream stream, object? value, Type type, XmlSerializerOptions options,
         XmlTypeInfo? rootInfo, bool allowCollections = true)
     {
@@ -841,6 +1000,18 @@ internal static partial class ReflectionFastWrite
         // contracts on the general CoreUtf8XmlWriter path.
         if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
             return false;
+        if (value is null)
+        {
+            if (Nullable.GetUnderlyingType(type) is { } underlying &&
+                ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
+                TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan) &&
+                nilPlan!.CanPrecompute)
+            {
+                stream.Write(nilPlan.RootNilTag);
+                return true;
+            }
+            return TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
+        }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
         // Preserve partial stream output when a user DictionaryKeyPolicy throws or collides mid-serialization.
@@ -1081,10 +1252,100 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TrySerializeToBufferWriterBounded<T>(in T value, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination, int maxBytes)
+    {
+        if (!typeof(T).IsValueType)
+            return TrySerializeToBufferWriterBounded((object?)value, typeof(T), options, rootInfo, destination, maxBytes);
+
+        if (maxBytes <= 0 || options.WriteIndented)
+            return false;
+        if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
+            return TrySerializeToBufferWriterBounded((object?)value, typeof(T), options, rootInfo, destination, maxBytes);
+
+        if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
+            return false;
+        if (maxBytes != int.MaxValue)
+        {
+            object? boxed = value;
+            if (boxed is null)
+            {
+                if (plan.RootNilTag.Length > maxBytes) return false;
+                Span<byte> nilDest = destination.GetSpan(plan.RootNilTag.Length);
+                plan.RootNilTag.CopyTo(nilDest);
+                destination.Advance(plan.RootNilTag.Length);
+                return true;
+            }
+            if (!IsPlanWithinBudget(plan, boxed, maxBytes))
+                return false;
+            return TrySerializePlanToBufferWriterBounded(plan, boxed, options, destination, maxBytes);
+        }
+
+        int initialHint = destination is ArrayBufferWriter<byte> { Capacity: 0 } ? 4096 : 0;
+        Span<byte> destSpan = destination.GetSpan(initialHint);
+        if (destSpan.IsEmpty)
+            return TrySerializeTypedPlanToBufferWriterFallback(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, destination);
+        if (destination is XmlPooledBufferWriter { ZeroBuffersOnDispose: true } pooled)
+            pooled.RecordScratchExtent(destSpan.Length);
+        var sb = new FastUtf8Buffer(destSpan);
+        try
+        {
+            if (!TryWriteRootTyped(plan, in value, ReflectionFastCommon.TypedStructInfo<T>.IsNullable, options, ref sb))
+                return false;
+            int len = sb.Length;
+            if (!sb.HasGrown)
+                destination.Advance(len);
+            else
+                sb.CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TrySerializeTypedPlanToBufferWriterFallback<T>(
+        FastWritePlan plan, in T value, bool isNullable, XmlSerializerOptions options, IBufferWriter<byte> destination)
+    {
+        StackBuffer512<byte> fallbackStorage = default;
+        var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
+        try
+        {
+            if (!TryWriteRootTyped(plan, in value, isNullable, options, ref sb))
+                return false;
+            sb.CopyTo(destination);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToBufferWriterBounded(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination, int maxBytes)
     {
         if (maxBytes <= 0 || options.WriteIndented)
             return false;
+        if (value is null)
+        {
+            if (Nullable.GetUnderlyingType(type) is { } underlying &&
+                ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
+                TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan) &&
+                nilPlan!.CanPrecompute)
+            {
+                if (nilPlan.RootNilTag.Length > maxBytes)
+                    return false;
+                Span<byte> nilDest = destination.GetSpan(nilPlan.RootNilTag.Length);
+                nilPlan.RootNilTag.CopyTo(nilDest);
+                destination.Advance(nilPlan.RootNilTag.Length);
+                return true;
+            }
+            return maxBytes == int.MaxValue &&
+                   TrySerializeRootScalarOrCollectionToBufferWriter(value, type, options, rootInfo, destination);
+        }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
         {
             return maxBytes == int.MaxValue &&
@@ -1407,6 +1668,29 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TryGetEligibleStructPlan(Type structType, Type declaredType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
+    {
+        plan = null;
+        if (!ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter, out bool hasCustomConverters))
+            return false;
+
+        if (declaredType != structType)
+        {
+            if (rootInfo is not null)
+                return false;
+            if (options.Converters.Count > 0 &&
+                !ReflectionFastCommon.TryHasNoRootConverter(declaredType, options, converterLookupInfo: null))
+                return false;
+        }
+
+        if (!ReflectionFastCommon.IsEligibleFastObjectType(structType, options))
+            return false;
+
+        return TryGetEligiblePlanCore(structType, options, rootInfo, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, hasCustomConverters, out plan);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TryGetEligiblePlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
     {
         plan = null;
@@ -1414,9 +1698,34 @@ internal static partial class ReflectionFastWrite
             !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter, out bool hasCustomConverters))
             return false;
 
-        if (value.GetType() != type || !ReflectionFastCommon.IsEligibleFastObjectType(type, options))
+        Type? nullableUnderlying = Nullable.GetUnderlyingType(type);
+        Type actualType = nullableUnderlying ?? type;
+        if (nullableUnderlying is not null)
+        {
+            if (rootInfo is not null || !ReflectionFastCommon.IsSupportedStructTypeCached(actualType))
+                return false;
+            if (!ReflectionFastCommon.TryHasNoRootConverter(type, options, converterLookupInfo: null))
+                return false;
+        }
+
+        if (value.GetType() != actualType || !ReflectionFastCommon.IsEligibleFastObjectType(actualType, options))
             return false;
 
+        return TryGetEligiblePlanCore(actualType, options, rootInfo, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, hasCustomConverters, out plan);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryGetEligiblePlanCore(
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        bool hasDataContractDateTimeOffsetConverter,
+        bool hasDataContractEnumConverter,
+        bool hasCustomConverters,
+        out FastWritePlan? plan)
+    {
+        plan = null;
         // Check explicit rootInfo metadata flags BEFORE any converter queries, and check
         // opaque root converters BEFORE triggering GetTypeInfoCore reflection/resolver discovery.
         XmlTypeInfo info;
@@ -1632,6 +1941,7 @@ internal static partial class ReflectionFastWrite
             bool hasEnums = false;
             bool hasIsReference = info.IsReference;
             bool hasImmutableArray = false;
+            bool hasNonNullableStructProp = false;
             bool hasLeafConverters = false;
             bool hasDefaultValues = false;
             bool hasQNameAttributes = false;
@@ -1870,9 +2180,9 @@ internal static partial class ReflectionFastWrite
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
-                    if (ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+                    if (ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
                     {
-                        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
+                        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
                         if (childInfo is null) return null;
                         FastWritePlan? cp = (prefixes is not null || optionsScoped)
                             ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped)
@@ -1891,6 +2201,7 @@ internal static partial class ReflectionFastWrite
                         hasEnums |= cp.HasEnums;
                         hasIsReference |= cp.HasIsReference;
                         hasImmutableArray |= cp.HasImmutableArray;
+                        hasNonNullableStructProp |= cp.HasNonNullableStructProperty;
                         hasLeafConverters |= cp.HasLeafConverters;
                         hasDefaultValues |= cp.HasDefaultValues;
                         hasQNameAttributes |= cp.HasQNameAttributes;
@@ -1899,7 +2210,7 @@ internal static partial class ReflectionFastWrite
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(
                             isArrayKind ? FastPropKind.NestedArray : FastPropKind.NestedList,
-                            FastScalarKind.None, false,
+                            FastScalarKind.None, nullableItem,
                             p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped,
                             propPrefix, itemPrefix, xsiPrebound, ignoreMode, colKind, elemType,
                             isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
@@ -1925,7 +2236,7 @@ internal static partial class ReflectionFastWrite
                         baseDepth: 2, nestingDepth: 0,
                         ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
                         ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
-                        ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasLeafConverters,
+                        ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
                         ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces, ref requiredMaxDepth);
                     if (dictProp is null) return null;
                     AddPropLiterals(literals, dictProp, bodyDefaultNs);
@@ -1935,9 +2246,18 @@ internal static partial class ReflectionFastWrite
                 }
 
                 if (!allowNested) return null;
-                if (ReflectionFastCommon.IsEligibleNestedObjectType(propType, options))
+                Type actualPropType = p.ActualType;
+                bool nullableProp = p.IsNullableValueType;
+                if (ReflectionFastCommon.IsEligibleNestedObjectType(actualPropType, options))
                 {
-                    XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
+                    if (actualPropType.IsValueType && !nullableProp && !p.HasDefaultValue && p.DefaultValueTest is null)
+                    {
+                        if (ignoreMode == FastMemberIgnoreMode.WhenWritingDefault)
+                            return null;
+                        if (ignoreMode == FastMemberIgnoreMode.InheritOptions)
+                            hasNonNullableStructProp = true;
+                    }
+                    XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualPropType, options);
                     if (childInfo is null) return null;
                     FastWritePlan? cp = (prefixes is not null || optionsScoped)
                         ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, propChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped)
@@ -1956,14 +2276,15 @@ internal static partial class ReflectionFastWrite
                     hasEnums |= cp.HasEnums;
                     hasIsReference |= cp.HasIsReference;
                     hasImmutableArray |= cp.HasImmutableArray;
+                    hasNonNullableStructProp |= cp.HasNonNullableStructProperty;
                     hasLeafConverters |= cp.HasLeafConverters;
                     hasDefaultValues |= cp.HasDefaultValues;
                     hasQNameAttributes |= cp.HasQNameAttributes;
                     hasNonEmptyChildElementNamespaces |= cp.HasNonEmptyChildElementNamespaces;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
-                    var fp = new FastWriteProp(FastPropKind.NestedElement, FastScalarKind.None, false,
-                        p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, "Item", "", litBase,
+                    var fp = new FastWriteProp(FastPropKind.NestedElement, FastScalarKind.None, nullableProp,
+                        p.Get, autoProp, clrField, actualPropType, propType, p.Name, p.NamespaceUri, cp, "Item", "", litBase,
                         isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode,
                         isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
                         hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest);
@@ -1984,7 +2305,7 @@ internal static partial class ReflectionFastWrite
 
             var result = new FastWritePlan(type, rootName, rootNs, bodyDefaultNs, valid4e, requiredMaxDepth, hasNamespaces,
                 hasNestedChildren, hasCollections, hasDictionaries, hasTextProp, allAutoProps, hasRequiredAttributes,
-                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray,
+                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray, hasNonNullableStructProp,
                 hasLeafConverters, hasDefaultValues, hasQNameAttributes, hasNonEmptyChildElementNamespaces, options,
                 textProp, attrs.ToArray(), elems.ToArray(),
                 stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray(),
@@ -2074,8 +2395,8 @@ internal static partial class ReflectionFastWrite
         clrField = null;
 
         if (p.ClrField is { IsStatic: false, IsLiteral: false } directField &&
-            directField.DeclaringType is { IsValueType: false } fieldDecl &&
-            fieldDecl.IsAssignableFrom(ownerType))
+            directField.DeclaringType is { } fieldDecl &&
+            (fieldDecl == ownerType || (!fieldDecl.IsValueType && fieldDecl.IsAssignableFrom(ownerType))))
         {
             clrField = directField;
             return;
@@ -2083,8 +2404,12 @@ internal static partial class ReflectionFastWrite
 
         if (p.ClrProperty is { GetMethod: { } gm } directProp)
         {
-            if (IsPureAutoPropertyGetterOnOwner(ownerType, gm))
+            if (ownerType.IsValueType
+                ? IsPureFieldReturningGetterOnOwner(ownerType, gm)
+                : (IsPureAutoPropertyGetterOnOwner(ownerType, gm) || IsPureFieldReturningGetterOnOwner(ownerType, gm)))
+            {
                 autoProp = directProp;
+            }
             return;
         }
 
@@ -2100,7 +2425,10 @@ internal static partial class ReflectionFastWrite
             clrField = extractedField;
             return;
         }
-        if (calledGetter is null || !IsPureAutoPropertyGetterOnOwner(ownerType, calledGetter))
+        if (calledGetter is null ||
+            !(ownerType.IsValueType
+                ? IsPureFieldReturningGetterOnOwner(ownerType, calledGetter)
+                : IsPureAutoPropertyGetterOnOwner(ownerType, calledGetter)))
             return;
         for (Type? cur = ownerType; cur is not null && cur != typeof(object); cur = cur.BaseType)
         {
@@ -2113,6 +2441,35 @@ internal static partial class ReflectionFastWrite
                 }
             }
         }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolvePureMemberGetter.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolvePureMemberGetter.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolvePureMemberGetter.")]
+    private static bool IsPureFieldReturningGetterOnOwner(Type ownerType, MethodInfo getter)
+    {
+        if (getter.IsStatic || getter.IsAbstract || getter.GetParameters().Length != 0)
+            return false;
+        if (getter.IsVirtual && !getter.IsFinal && !(ownerType.IsSealed && getter.DeclaringType == ownerType))
+            return false;
+        byte[]? il = getter.GetMethodBody()?.GetILAsByteArray();
+        if (il is null || il.Length < 7) return false;
+        int i = 0;
+        while (i < il.Length && il[i] == 0x00) i++; // nop
+        if (i >= il.Length || il[i++] != 0x02) return false; // ldarg.0
+        if (i + 5 > il.Length || il[i++] != 0x7B) return false; // ldfld
+        int fieldToken = BitConverter.ToInt32(il, i); i += 4;
+        while (i < il.Length && il[i] == 0x00) i++; // nop
+        if (i + 1 != il.Length || il[i] != 0x2A) return false; // ret
+        Type? decl = getter.DeclaringType;
+        if (decl is null) return false;
+        Type[] typeArgs = decl.IsGenericType ? decl.GetGenericArguments() : Type.EmptyTypes;
+        FieldInfo? field;
+        try { field = getter.Module.ResolveField(fieldToken, typeArgs, Type.EmptyTypes); }
+        catch { return false; }
+        return field is not null && !field.IsStatic && !field.IsLiteral &&
+               field.FieldType == getter.ReturnType &&
+               field.DeclaringType == decl;
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolvePureMemberGetter.")]

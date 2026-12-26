@@ -46,8 +46,11 @@ internal static partial class ReflectionFastRead
             !string.Equals(reader.NamespaceURI, plan.RootNamespace, StringComparison.Ordinal))
             return false;
 
+        bool allowNil = !returnType.IsValueType || Nullable.GetUnderlyingType(returnType) is not null;
         if (CoreXmlFastHelper.IsNilElement(reader))
         {
+            if (!allowNil)
+                CoreXmlFastHelper.ThrowNullCannotRepresent(reader, returnType);
             CoreXmlFastHelper.ConsumeNilElement(reader);
             if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
                 CoreXmlFastHelper.ThrowError(reader, "Content after the root element.");
@@ -221,12 +224,9 @@ internal static partial class ReflectionFastRead
 
                 if (CoreXmlFastHelper.IsNilElement(reader))
                 {
-                    CoreXmlFastHelper.ConsumeNilElement(reader);
-                    if ((matched.Kind is FastPropKind.ScalarElement or FastPropKind.LeafConverter && matched.MemberType.IsValueType && !matched.IsNullableValueType) ||
-                        matched.CollectionKind == FastCollectionKind.ImmutableArray)
-                    {
+                    if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
                         CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
-                    }
+                    CoreXmlFastHelper.ConsumeNilElement(reader);
                     if (options.RespectNullableAnnotations && !matched.IsSetNullable)
                         CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
                     matched.Setter!(instance, null);
@@ -433,9 +433,9 @@ internal static partial class ReflectionFastRead
                     object? elemValue;
                     if (CoreXmlFastHelper.IsNilElement(reader))
                     {
-                        CoreXmlFastHelper.ConsumeNilElement(reader);
                         if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
                             CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                        CoreXmlFastHelper.ConsumeNilElement(reader);
                         if (options.RespectNullableAnnotations && !matched.IsSetNullable)
                             CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
                         elemValue = null;
@@ -587,9 +587,9 @@ internal static partial class ReflectionFastRead
             XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
         if (CoreXmlFastHelper.IsNilElement(reader))
         {
-            CoreXmlFastHelper.ConsumeNilElement(reader);
             if (p.ItemType.IsValueType && !p.IsNullableValueType)
                 CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
+            CoreXmlFastHelper.ConsumeNilElement(reader);
             return null;
         }
         if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)

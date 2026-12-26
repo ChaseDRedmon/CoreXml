@@ -138,8 +138,14 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readNullableDcDateTimeOffsetArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractDateTimeOffsetArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableDcDateTimeOffsetListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractDateTimeOffsetListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedStructElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedStructElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedNullableStructElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedNullableStructElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedStructListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedStructListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedNullableStructListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedNullableStructListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedStructArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedStructArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedNullableStructArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedNullableStructArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_wrapObjectModelCollectionOrNull = typeof(ReflectionFastRead).GetMethod(nameof(WrapObjectModelCollectionOrNull), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_wrapHashSetOrNull = typeof(ReflectionFastRead).GetMethod(nameof(WrapHashSetOrNull), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_wrapImmutableArray = typeof(ReflectionFastRead).GetMethod(nameof(WrapImmutableArray), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -155,38 +161,32 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readUnwrappedNullableDataContractEnumItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNullableDataContractEnumItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedNullableDcDateTimeOffsetItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNullableDataContractDateTimeOffsetItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedNestedItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNestedItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedNestedStructItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNestedStructItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedNestedNullableStructItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedNestedNullableStructItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly FieldInfo s_attributeNamesField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.AttributeNames), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementNamesField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.ElementNames), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementNamespacesField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.ElementNamespaces), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementsField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.Elements), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_childPlansField = typeof(FastReadPlan).GetField(nameof(FastReadPlan.ChildPlans), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; List<T>.ToArray is preserved on JIT.")]
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
-    private static CompiledObjectReader? TryEnsureCompiledReader(FastReadPlan plan)
+    private static bool CanCompileReadPlan(FastReadPlan plan)
     {
-        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (plan.RequiresDeferredMaterialization || plan.Ctor is null ||
-            (plan.IsParameterized && plan.HasLeafConverters))
-            return null;
-        if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
-            return plan.CompiledReader;
-
-        ConstructorInfo ctor = plan.Ctor;
+        if (plan.RequiresDeferredMaterialization || (plan.Ctor is null && !plan.IsImplicitStructDefault) ||
+            ((plan.IsParameterized || plan.Type.IsValueType) && plan.HasLeafConverters))
+            return false;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
         {
             FastReadAttr a = plan.Attributes[i];
             if (a.IsIgnoredWhenReading) continue;
-            if (a.Scalar == FastScalarKind.None) return null;
-            if (a.ParamSlot < 0 && a.AutoProp?.SetMethod is null && a.ClrField is null) return null;
+            if (a.Scalar == FastScalarKind.None) return false;
+            if (a.ParamSlot < 0 && a.AutoProp?.SetMethod is null && a.ClrField is null) return false;
         }
 
         if (plan.TextProp is { } tpCheck)
         {
-            if (tpCheck.Scalar == FastScalarKind.None) return null;
-            if (tpCheck.ParamSlot < 0 && tpCheck.AutoProp?.SetMethod is null && tpCheck.ClrField is null) return null;
+            if (tpCheck.Scalar == FastScalarKind.None) return false;
+            if (tpCheck.ParamSlot < 0 && tpCheck.AutoProp?.SetMethod is null && tpCheck.ClrField is null) return false;
         }
 
         for (int i = 0; i < plan.Elements.Length; i++)
@@ -195,48 +195,64 @@ internal static partial class ReflectionFastRead
             if (p.Kind == FastPropKind.IgnoredWhenReading) continue;
             if (p.Kind == FastPropKind.LeafConverter)
             {
-                if (plan.IsParameterized || p.LeafConverter is null || p.Setter is null) return null;
+                if (plan.IsParameterized || plan.Type.IsValueType || p.LeafConverter is null || p.Setter is null) return false;
                 continue;
             }
-            if (p.ParamSlot < 0 && p.AutoProp?.SetMethod is null && p.ClrField is null) return null;
+            if (p.ParamSlot < 0 && p.AutoProp?.SetMethod is null && p.ClrField is null) return false;
             if (p.Kind == FastPropKind.ScalarElement)
             {
-                if (p.Scalar == FastScalarKind.None) return null;
+                if (p.Scalar == FastScalarKind.None) return false;
                 if (!p.IsNullableValueType &&
                     p.Scalar is not (FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric) &&
                     GetCompiledScalarReader(p.Scalar) is null)
-                    return null;
+                    return false;
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.ScalarDictionary)
             {
-                if (p.Scalar == FastScalarKind.None) return null;
+                if (p.Scalar == FastScalarKind.None) return false;
             }
             else if (p.Kind is FastPropKind.NestedDictionary)
             {
-                if (p.ChildPlan is null) return null;
+                if (p.ChildPlan is null) return false;
             }
             else if (p.Kind is FastPropKind.CollectionDictionary)
             {
-                if (p.ValueProp is null) return null;
+                if (p.ValueProp is null) return false;
             }
             else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
             {
-                return null;
+                return false;
             }
         }
+        return true;
+    }
 
-        // Pre-compile child plans so nested calls dispatch directly (CompilationState == 1 guards cycles).
+    private static void PrecompileChildReadPlans(FastReadPlan plan)
+    {
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastReadProp ep = plan.Elements[i];
-            if (ep.ChildPlan is { } cp && Volatile.Read(ref cp.CompilationState) == 0)
+            if (ep.ChildPlan is { } cp && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
                 TryEnsureCompiledReader(cp);
             for (FastReadProp? cur = ep.ValueProp; cur is not null; cur = cur.ValueProp)
             {
-                if (cur.ChildPlan is { } vcp && Volatile.Read(ref vcp.CompilationState) == 0)
+                if (cur.ChildPlan is { } vcp && !vcp.Type.IsValueType && Volatile.Read(ref vcp.CompilationState) == 0)
                     TryEnsureCompiledReader(vcp);
             }
         }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; List<T>.ToArray is preserved on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static CompiledObjectReader? TryEnsureCompiledReader(FastReadPlan plan)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
+        if (!CanCompileReadPlan(plan)) return null;
+        if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
+            return plan.CompiledReader;
+
+        PrecompileChildReadPlans(plan);
 
         var dm = new DynamicMethod(
             "StxFastRead_" + plan.Type.Name,
@@ -245,7 +261,121 @@ internal static partial class ReflectionFastRead
             typeof(ReflectionFastRead).Module,
             skipVisibility: true);
 
-        ILGenerator il = dm.GetILGenerator();
+        EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(object));
+        var compiled = dm.CreateDelegate<CompiledObjectReader>();
+        plan.CompiledReader = compiled;
+        return compiled;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; List<T>.ToArray is preserved on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static CompiledTypedReader<T>? TryEnsureCompiledTypedReader<T>(FastReadPlan plan)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
+        if (typeof(T) != plan.Type || !CanCompileReadPlan(plan)) return null;
+        if (Interlocked.CompareExchange(ref plan.TypedStructCompilationState, 1, 0) != 0)
+            return (CompiledTypedReader<T>?)plan.CompiledTypedStructReader;
+
+        PrecompileChildReadPlans(plan);
+
+        var dm = new DynamicMethod(
+            "StxFastReadTyped_" + plan.Type.Name,
+            typeof(bool),
+            [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(T).MakeByRefType()],
+            typeof(ReflectionFastRead).Module,
+            skipVisibility: true);
+
+        EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(T));
+        var compiled = dm.CreateDelegate<CompiledTypedReader<T>>();
+        plan.CompiledTypedStructReader = compiled;
+        return compiled;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; List<T>.ToArray is preserved on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static CompiledTypedReader<TNullable>? TryEnsureCompiledTypedNullableReader<TNullable>(FastReadPlan plan)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
+        if (Nullable.GetUnderlyingType(typeof(TNullable)) != plan.Type || !CanCompileReadPlan(plan)) return null;
+        if (Interlocked.CompareExchange(ref plan.TypedNullableStructCompilationState, 1, 0) != 0)
+            return (CompiledTypedReader<TNullable>?)plan.CompiledTypedNullableStructReader;
+
+        PrecompileChildReadPlans(plan);
+
+        var dm = new DynamicMethod(
+            "StxFastReadNullable_" + plan.Type.Name,
+            typeof(bool),
+            [typeof(FastReadPlan), typeof(FastXmlReader).MakeByRefType(), typeof(TNullable).MakeByRefType()],
+            typeof(ReflectionFastRead).Module,
+            skipVisibility: true);
+
+        EmitObjectReaderIL(dm.GetILGenerator(), plan, typeof(TNullable));
+        var compiled = dm.CreateDelegate<CompiledTypedReader<TNullable>>();
+        plan.CompiledTypedNullableStructReader = compiled;
+        return compiled;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static CompiledTypedReader<TStruct>? GetOrCompileTypedStructReader<TStruct>(FastReadPlan plan)
+        where TStruct : struct
+    {
+        if (plan.RequiresDeferredMaterialization) return null;
+        if (plan.CompiledTypedStructReader is CompiledTypedReader<TStruct> existing)
+            return existing;
+        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref plan.TypedStructCompilationState) == 0)
+            return TryEnsureCompiledTypedReader<TStruct>(plan);
+        return null;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool ReadStructTypedDispatch<T>(FastReadPlan plan, bool isNullableResult, ref FastXmlReader r, out T result)
+    {
+        if (!plan.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported)
+        {
+            if (isNullableResult)
+            {
+                if (plan.CompiledTypedNullableStructReader is CompiledTypedReader<T> compiledNull)
+                    return compiledNull(plan, ref r, out result);
+                if (Volatile.Read(ref plan.TypedNullableStructCompilationState) == 0 && Interlocked.Increment(ref plan.HitCount) >= 2)
+                {
+                    CompiledTypedReader<T>? builtNull = TryEnsureCompiledTypedNullableReader<T>(plan);
+                    if (builtNull is not null)
+                        return builtNull(plan, ref r, out result);
+                }
+            }
+            else
+            {
+                if (plan.CompiledTypedStructReader is CompiledTypedReader<T> compiled)
+                    return compiled(plan, ref r, out result);
+                if (Volatile.Read(ref plan.TypedStructCompilationState) == 0 && Interlocked.Increment(ref plan.HitCount) >= 2)
+                {
+                    CompiledTypedReader<T>? built = TryEnsureCompiledTypedReader<T>(plan);
+                    if (built is not null)
+                        return built(plan, ref r, out result);
+                }
+            }
+        }
+
+        if (!ReadObjectInterpreted(plan, ref r, out object? boxed))
+        {
+            result = default!;
+            return false;
+        }
+        result = (T)boxed!;
+        return true;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; Nullable<T> constructor is preserved on JIT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; List<T>.ToArray is preserved on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static void EmitObjectReaderIL(ILGenerator il, FastReadPlan plan, Type outArgType)
+    {
+        bool ownerIsStruct = plan.Type.IsValueType;
+        ConstructorInfo? ctor = plan.Ctor;
+
         LocalBuilder objLocal = il.DeclareLocal(plan.Type);
         LocalBuilder seenLocal = il.DeclareLocal(typeof(ulong));
         LocalBuilder tagLocal = il.DeclareLocal(typeof(ReadOnlySpan<byte>));
@@ -259,10 +389,18 @@ internal static partial class ReflectionFastRead
         Label loopClosed = il.DefineLabel();
         Label loopDone = il.DefineLabel();
 
-        // result = null;
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Ldnull);
-        il.Emit(OpCodes.Stind_Ref);
+        // result = default;
+        if (outArgType == typeof(object))
+        {
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldnull);
+            il.Emit(OpCodes.Stind_Ref);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Initobj, outArgType);
+        }
 
         if (plan.HasAttributes || plan.Elements.Length > 0)
         {
@@ -276,9 +414,18 @@ internal static partial class ReflectionFastRead
         LocalBuilder?[]? unboundLocals = null;
         if (!plan.IsParameterized)
         {
-            // var obj = new T();
-            il.Emit(OpCodes.Newobj, ctor);
-            il.Emit(OpCodes.Stloc, objLocal);
+            if (ctor is not null)
+            {
+                // var obj = new T(); (invokes explicit public parameterless ctor for both classes and C# 10+ structs)
+                il.Emit(OpCodes.Newobj, ctor);
+                il.Emit(OpCodes.Stloc, objLocal);
+            }
+            else
+            {
+                // Implicit default struct (no declared parameterless constructor)
+                il.Emit(OpCodes.Ldloca, objLocal);
+                il.Emit(OpCodes.Initobj, plan.Type);
+            }
         }
         else
         {
@@ -307,11 +454,11 @@ internal static partial class ReflectionFastRead
             }
 
             // Unused constructor/init slots (if any member wasn't in Attributes/TextProp/Elements) resolve from Ctor/InitializerProps
-            ParameterInfo[] ctorPars = ctor.GetParameters();
+            ParameterInfo[]? ctorPars = ctor?.GetParameters();
             for (int s = 0; s < defaults.Length; s++)
             {
                 slotTypes[s] ??= s < plan.CtorParamCount
-                    ? ctorPars[s].ParameterType
+                    ? ctorPars![s].ParameterType
                     : plan.InitializerProps![s - plan.CtorParamCount].PropertyType;
             }
 
@@ -349,44 +496,36 @@ internal static partial class ReflectionFastRead
 
         if (plan.TextProp is { } tpEmit)
         {
-            if (!plan.IsParameterized)
+            LocalBuilder textDst = plan.IsParameterized
+                ? (tpEmit.ParamSlot >= 0 ? paramLocals![tpEmit.ParamSlot] : unboundLocals![tpEmit.PropIndex]!)
+                : il.DeclareLocal(tpEmit.MemberType);
+            if (tpEmit.Scalar == FastScalarKind.String)
             {
-                il.Emit(OpCodes.Ldarg_0);
-                il.Emit(OpCodes.Ldloc, objLocal);
                 il.Emit(OpCodes.Ldarg_1);
-                il.Emit(OpCodes.Ldloca, seenLocal);
-                il.Emit(OpCodes.Call, s_readTextPropHelper);
+                il.Emit(OpCodes.Ldloca, textDst);
+                il.Emit(OpCodes.Call, s_readStringTextValue);
                 il.Emit(OpCodes.Brfalse, failLabel);
+                ulong textBit = 1UL << tpEmit.PropIndex;
+                il.Emit(OpCodes.Ldloc, seenLocal);
+                il.Emit(OpCodes.Ldc_I8, unchecked((long)textBit));
+                il.Emit(OpCodes.Or);
+                il.Emit(OpCodes.Stloc, seenLocal);
             }
             else
             {
-                LocalBuilder textDst = tpEmit.ParamSlot >= 0 ? paramLocals![tpEmit.ParamSlot] : unboundLocals![tpEmit.PropIndex]!;
-                if (tpEmit.Scalar == FastScalarKind.String)
-                {
-                    il.Emit(OpCodes.Ldarg_1);
-                    il.Emit(OpCodes.Ldloca, textDst);
-                    il.Emit(OpCodes.Call, s_readStringTextValue);
-                    il.Emit(OpCodes.Brfalse, failLabel);
-                    ulong textBit = 1UL << tpEmit.PropIndex;
-                    il.Emit(OpCodes.Ldloc, seenLocal);
-                    il.Emit(OpCodes.Ldc_I8, unchecked((long)textBit));
-                    il.Emit(OpCodes.Or);
-                    il.Emit(OpCodes.Stloc, seenLocal);
-                }
-                else
-                {
-                    LocalBuilder boxedText = il.DeclareLocal(typeof(object));
-                    il.Emit(OpCodes.Ldarg_0);
-                    il.Emit(OpCodes.Ldarg_1);
-                    il.Emit(OpCodes.Ldloca, boxedText);
-                    il.Emit(OpCodes.Ldloca, seenLocal);
-                    il.Emit(OpCodes.Call, s_readBoxedTextValue);
-                    il.Emit(OpCodes.Brfalse, failLabel);
-                    il.Emit(OpCodes.Ldloc, boxedText);
-                    il.Emit(tpEmit.MemberType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, tpEmit.MemberType);
-                    il.Emit(OpCodes.Stloc, textDst);
-                }
+                LocalBuilder boxedText = il.DeclareLocal(typeof(object));
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldloca, boxedText);
+                il.Emit(OpCodes.Ldloca, seenLocal);
+                il.Emit(OpCodes.Call, s_readBoxedTextValue);
+                il.Emit(OpCodes.Brfalse, failLabel);
+                il.Emit(OpCodes.Ldloc, boxedText);
+                il.Emit(tpEmit.MemberType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, tpEmit.MemberType);
+                il.Emit(OpCodes.Stloc, textDst);
             }
+            if (!plan.IsParameterized)
+                EmitStoreToInstance(il, objLocal, textDst, tpEmit.AutoProp, tpEmit.ClrField);
             il.Emit(OpCodes.Br, loopDone);
         }
         else
@@ -398,9 +537,7 @@ internal static partial class ReflectionFastRead
                 {
                     FastReadProp p = plan.Elements[i];
                     if (!p.IsUnwrapped || p.Kind == FastPropKind.IgnoredWhenReading) continue;
-                    Type listType = p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList
-                        ? typeof(List<>).MakeGenericType(p.ItemType)
-                        : typeof(List<>).MakeGenericType(p.ChildPlan!.Type);
+                    Type listType = typeof(List<>).MakeGenericType(p.ItemType);
                     unwrappedLocals[i] = il.DeclareLocal(listType);
                 }
             }
@@ -544,7 +681,9 @@ internal static partial class ReflectionFastRead
                         else
                         {
                             Type itemType = p.ChildPlan!.Type;
-                            MethodInfo genericHelper = s_readUnwrappedNestedItem.MakeGenericMethod(itemType);
+                            MethodInfo genericHelper = itemType.IsValueType
+                                ? (p.IsNullableValueType ? s_readUnwrappedNestedNullableStructItem : s_readUnwrappedNestedStructItem).MakeGenericMethod(itemType)
+                                : s_readUnwrappedNestedItem.MakeGenericMethod(itemType);
                             il.Emit(OpCodes.Ldarg_0);
                             il.Emit(OpCodes.Ldfld, s_childPlansField);
                             il.Emit(OpCodes.Ldc_I4, i);
@@ -677,10 +816,13 @@ internal static partial class ReflectionFastRead
                     else if (p.Kind == FastPropKind.NestedElement)
                     {
                         Type childType = p.ChildPlan!.Type;
+                        bool childIsStruct = childType.IsValueType;
                         LocalBuilder childLocal = plan.IsParameterized
                             ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
-                            : il.DeclareLocal(childType);
-                        MethodInfo genericHelper = s_readNestedElem.MakeGenericMethod(childType);
+                            : il.DeclareLocal(p.MemberType);
+                        MethodInfo genericHelper = childIsStruct
+                            ? (p.IsNullableValueType ? s_readNestedNullableStructElem : s_readNestedStructElem).MakeGenericMethod(childType)
+                            : s_readNestedElem.MakeGenericMethod(childType);
                         il.Emit(OpCodes.Ldarg_0);
                         il.Emit(OpCodes.Ldfld, s_childPlansField);
                         il.Emit(OpCodes.Ldc_I4, i);
@@ -689,17 +831,19 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Ldloca, childLocal);
                         il.Emit(OpCodes.Call, genericHelper);
                         il.Emit(OpCodes.Brfalse, failLabel);
-                        if (!p.IsSetNullable)
-                            EmitRejectNullIfRespectNullable(il, childLocal, childType, isNullableValueType: false, failLabel);
+                        if (!p.IsSetNullable && (!childIsStruct || p.IsNullableValueType))
+                            EmitRejectNullIfRespectNullable(il, childLocal, p.MemberType, p.IsNullableValueType, failLabel);
                         if (!plan.IsParameterized)
                             EmitStoreToInstance(il, objLocal, childLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.NestedList)
                     {
-                        Type itemType = p.ChildPlan!.Type;
-                        Type listType = typeof(List<>).MakeGenericType(itemType);
+                        Type childType = p.ChildPlan!.Type;
+                        Type listType = typeof(List<>).MakeGenericType(p.ItemType);
                         LocalBuilder listLocal = il.DeclareLocal(listType);
-                        MethodInfo genericHelper = s_readNestedListElem.MakeGenericMethod(itemType);
+                        MethodInfo genericHelper = childType.IsValueType
+                            ? (p.IsNullableValueType ? s_readNestedNullableStructListElem : s_readNestedStructListElem).MakeGenericMethod(childType)
+                            : s_readNestedListElem.MakeGenericMethod(childType);
                         il.Emit(OpCodes.Ldarg_0);
                         il.Emit(OpCodes.Ldfld, s_elementsField);
                         il.Emit(OpCodes.Ldc_I4, i);
@@ -757,10 +901,12 @@ internal static partial class ReflectionFastRead
                     }
                     else if (p.Kind == FastPropKind.NestedDictionary)
                     {
-                        Type itemType = p.ChildPlan!.Type;
-                        Type dictType = typeof(Dictionary<,>).MakeGenericType(typeof(string), itemType);
+                        Type childType = p.ChildPlan!.Type;
+                        Type dictType = typeof(Dictionary<,>).MakeGenericType(typeof(string), p.ItemType);
                         LocalBuilder dictLocal = il.DeclareLocal(dictType);
-                        MethodInfo genericHelper = s_readNestedDictElem.MakeGenericMethod(itemType);
+                        MethodInfo genericHelper = childType.IsValueType
+                            ? (p.IsNullableValueType ? s_readNestedNullableStructDictElem : s_readNestedStructDictElem).MakeGenericMethod(childType)
+                            : s_readNestedDictElem.MakeGenericMethod(childType);
                         il.Emit(OpCodes.Ldarg_0);
                         il.Emit(OpCodes.Ldfld, s_childPlansField);
                         il.Emit(OpCodes.Ldc_I4, i);
@@ -798,23 +944,25 @@ internal static partial class ReflectionFastRead
                         }
                         else
                         {
-                            il.Emit(OpCodes.Ldloc, objLocal);
+                            il.Emit(ownerIsStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
                             il.Emit(OpCodes.Ldloc, rawDictLocal);
                             il.Emit(OpCodes.Castclass, p.MemberType);
                             if (p.ClrField is not null)
                                 il.Emit(OpCodes.Stfld, p.ClrField);
                             else
-                                il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+                                il.Emit(ownerIsStruct ? OpCodes.Call : OpCodes.Callvirt, p.AutoProp!.SetMethod!);
                         }
                     }
                     else // NestedArray
                     {
-                        Type itemType = p.ChildPlan!.Type;
-                        Type arrType = itemType.MakeArrayType();
+                        Type childType = p.ChildPlan!.Type;
+                        Type arrType = p.ItemType.MakeArrayType();
                         LocalBuilder arrLocal = plan.IsParameterized
                             ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
                             : il.DeclareLocal(arrType);
-                        MethodInfo genericHelper = s_readNestedArrayElem.MakeGenericMethod(itemType);
+                        MethodInfo genericHelper = childType.IsValueType
+                            ? (p.IsNullableValueType ? s_readNestedNullableStructArrayElem : s_readNestedStructArrayElem).MakeGenericMethod(childType)
+                            : s_readNestedArrayElem.MakeGenericMethod(childType);
                         il.Emit(OpCodes.Ldarg_0);
                         il.Emit(OpCodes.Ldfld, s_elementsField);
                         il.Emit(OpCodes.Ldc_I4, i);
@@ -882,7 +1030,7 @@ internal static partial class ReflectionFastRead
                     il.Emit(OpCodes.Ldloc, listLocal);
                     il.Emit(OpCodes.Brfalse, skipAssign);
                     if (!plan.IsParameterized)
-                        il.Emit(OpCodes.Ldloc, objLocal);
+                        il.Emit(ownerIsStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
                     il.Emit(OpCodes.Ldloc, listLocal);
                     if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
                     {
@@ -920,7 +1068,7 @@ internal static partial class ReflectionFastRead
                     }
                     else
                     {
-                        il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+                        il.Emit(ownerIsStruct ? OpCodes.Call : OpCodes.Callvirt, p.AutoProp!.SetMethod!);
                     }
                     il.MarkLabel(skipAssign);
                 }
@@ -1003,17 +1151,25 @@ internal static partial class ReflectionFastRead
                 il.MarkLabel(skipParamDefaults);
             }
 
-            for (int c = 0; c < plan.CtorParamCount; c++)
-                il.Emit(OpCodes.Ldloc, paramLocals![c]);
-            il.Emit(OpCodes.Newobj, ctor);
-            il.Emit(OpCodes.Stloc, objLocal);
+            if (ctor is not null)
+            {
+                for (int c = 0; c < plan.CtorParamCount; c++)
+                    il.Emit(OpCodes.Ldloc, paramLocals![c]);
+                il.Emit(OpCodes.Newobj, ctor);
+                il.Emit(OpCodes.Stloc, objLocal);
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldloca, objLocal);
+                il.Emit(OpCodes.Initobj, plan.Type);
+            }
 
             PropertyInfo[] inits = plan.InitializerProps!;
             for (int k = 0; k < inits.Length; k++)
             {
-                il.Emit(OpCodes.Ldloc, objLocal);
+                il.Emit(ownerIsStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
                 il.Emit(OpCodes.Ldloc, paramLocals![plan.CtorParamCount + k]);
-                il.Emit(OpCodes.Callvirt, inits[k].SetMethod!);
+                il.Emit(ownerIsStruct ? OpCodes.Call : OpCodes.Callvirt, inits[k].SetMethod!);
             }
 
             for (int i = 0; i < plan.Attributes.Length; i++)
@@ -1040,26 +1196,132 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Ldarg_1);
             il.Emit(OpCodes.Ldfld, s_applyDefaultsField);
             il.Emit(OpCodes.Brfalse, skipDefaults);
-            il.Emit(OpCodes.Ldarg_0);
-            il.Emit(OpCodes.Ldloc, objLocal);
-            il.Emit(OpCodes.Ldloc, seenLocal);
-            il.Emit(OpCodes.Call, s_applyDefaultsHelper);
+            if (ownerIsStruct)
+            {
+                EmitApplyUnboundDefaultsIL(il, plan, objLocal, seenLocal);
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldloc, objLocal);
+                il.Emit(OpCodes.Ldloc, seenLocal);
+                il.Emit(OpCodes.Call, s_applyDefaultsHelper);
+            }
             il.MarkLabel(skipDefaults);
         }
 
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Ldloc, objLocal);
-        il.Emit(OpCodes.Stind_Ref);
+        if (outArgType == typeof(object))
+        {
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldloc, objLocal);
+            if (ownerIsStruct)
+                il.Emit(OpCodes.Box, plan.Type);
+            il.Emit(OpCodes.Stind_Ref);
+        }
+        else if (outArgType == plan.Type)
+        {
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Stobj, plan.Type);
+        }
+        else
+        {
+            // Nullable<TStruct>
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Newobj, outArgType.GetConstructor([plan.Type])!);
+            il.Emit(OpCodes.Stobj, outArgType);
+        }
         il.Emit(OpCodes.Ldc_I4_1);
         il.Emit(OpCodes.Ret);
 
         il.MarkLabel(failLabel);
         il.Emit(OpCodes.Ldc_I4_0);
         il.Emit(OpCodes.Ret);
+    }
 
-        var compiled = dm.CreateDelegate<CompiledObjectReader>();
-        plan.CompiledReader = compiled;
-        return compiled;
+    private static void EmitApplyUnboundDefaultsIL(
+        ILGenerator il, FastReadPlan plan, LocalBuilder objLocal, LocalBuilder seenLocal)
+    {
+        bool ownerIsStruct = plan.Type.IsValueType;
+        DefaultValueEntry[] defaultEntries = plan.DefaultValues;
+        for (int d = 0; d < defaultEntries.Length; d++)
+        {
+            ref readonly DefaultValueEntry entry = ref defaultEntries[d];
+            if (entry.ParamSlot >= 0) continue;
+
+            Type? memberType = null;
+            PropertyInfo? autoProp = null;
+            FieldInfo? clrField = null;
+            for (int i = 0; i < plan.Attributes.Length; i++)
+            {
+                if (plan.Attributes[i].PropIndex == entry.PropIndex)
+                {
+                    memberType = plan.Attributes[i].MemberType;
+                    autoProp = plan.Attributes[i].AutoProp;
+                    clrField = plan.Attributes[i].ClrField;
+                    break;
+                }
+            }
+            if (memberType is null && plan.TextProp is { } tp && tp.PropIndex == entry.PropIndex)
+            {
+                memberType = tp.MemberType;
+                autoProp = tp.AutoProp;
+                clrField = tp.ClrField;
+            }
+            if (memberType is null)
+            {
+                for (int i = 0; i < plan.Elements.Length; i++)
+                {
+                    if (plan.Elements[i].PropIndex == entry.PropIndex)
+                    {
+                        memberType = plan.Elements[i].MemberType;
+                        autoProp = plan.Elements[i].AutoProp;
+                        clrField = plan.Elements[i].ClrField;
+                        break;
+                    }
+                }
+            }
+            if (memberType is null || (clrField is null && autoProp?.SetMethod is null))
+                continue;
+
+            Label alreadySeen = il.DefineLabel();
+            ulong dBit = 1UL << entry.PropIndex;
+            il.Emit(OpCodes.Ldloc, seenLocal);
+            il.Emit(OpCodes.Ldc_I8, unchecked((long)dBit));
+            il.Emit(OpCodes.And);
+            il.Emit(OpCodes.Brtrue, alreadySeen);
+
+            if (entry.DefaultValue is null && memberType.IsValueType)
+            {
+                LocalBuilder zeroLocal = il.DeclareLocal(memberType);
+                il.Emit(OpCodes.Ldloca, zeroLocal);
+                il.Emit(OpCodes.Initobj, memberType);
+                il.Emit(ownerIsStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
+                il.Emit(OpCodes.Ldloc, zeroLocal);
+            }
+            else
+            {
+                il.Emit(ownerIsStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
+                if (entry.DefaultValue is null)
+                {
+                    il.Emit(OpCodes.Ldnull);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldc_I4, d);
+                    il.Emit(OpCodes.Call, s_getDefaultValueAt);
+                    il.Emit(memberType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, memberType);
+                }
+            }
+
+            if (clrField is not null)
+                il.Emit(OpCodes.Stfld, clrField);
+            else
+                il.Emit(ownerIsStruct ? OpCodes.Call : OpCodes.Callvirt, autoProp!.SetMethod!);
+            il.MarkLabel(alreadySeen);
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledReader; only accesses Nullable<T>.HasValue.")]
@@ -1086,12 +1348,13 @@ internal static partial class ReflectionFastRead
 
     private static void EmitStoreToInstance(ILGenerator il, LocalBuilder objLocal, LocalBuilder valLocal, PropertyInfo? autoProp, FieldInfo? clrField)
     {
-        il.Emit(OpCodes.Ldloc, objLocal);
+        bool isStruct = objLocal.LocalType.IsValueType;
+        il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
         il.Emit(OpCodes.Ldloc, valLocal);
         if (clrField is not null)
             il.Emit(OpCodes.Stfld, clrField);
         else
-            il.Emit(OpCodes.Callvirt, autoProp!.SetMethod!);
+            il.Emit(isStruct ? OpCodes.Call : OpCodes.Callvirt, autoProp!.SetMethod!);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
@@ -1099,35 +1362,36 @@ internal static partial class ReflectionFastRead
     private static void EmitStoreListCollectionToInstance(
         ILGenerator il, LocalBuilder objLocal, LocalBuilder listLocal, FastReadProp p, Label failLabel)
     {
+        bool isStruct = objLocal.LocalType.IsValueType;
         if (p.CollectionKind == FastCollectionKind.ImmutableArray)
         {
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Brfalse, failLabel);
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Call, s_wrapImmutableArray.MakeGenericMethod(p.ItemType));
         }
         else if (p.CollectionKind == FastCollectionKind.ObjectModelCollection)
         {
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Call, s_wrapObjectModelCollectionOrNull.MakeGenericMethod(p.ItemType));
         }
         else if (p.CollectionKind == FastCollectionKind.HashSet)
         {
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Call, s_wrapHashSetOrNull.MakeGenericMethod(p.ItemType));
         }
         else if (p.CollectionKind == FastCollectionKind.ReadOnlyCollection)
         {
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Call, s_wrapReadOnlyCollectionOrNull.MakeGenericMethod(p.ItemType));
         }
         else if (p.CollectionKind == FastCollectionKind.FrozenSet)
         {
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Call, s_wrapFrozenSetOrNull.MakeGenericMethod(p.ItemType));
         }
@@ -1140,7 +1404,7 @@ internal static partial class ReflectionFastRead
         if (p.ClrField is not null)
             il.Emit(OpCodes.Stfld, p.ClrField);
         else
-            il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+            il.Emit(isStruct ? OpCodes.Call : OpCodes.Callvirt, p.AutoProp!.SetMethod!);
     }
 
     private static object? GetDefaultValueAt(FastReadPlan plan, int index) => plan.DefaultValues[index].DefaultValue;
@@ -1202,15 +1466,16 @@ internal static partial class ReflectionFastRead
     private static void EmitStoreDictionaryToInstance(
         ILGenerator il, LocalBuilder objLocal, LocalBuilder dictLocal, FastReadProp p)
     {
+        bool isStruct = objLocal.LocalType.IsValueType;
         if (p.CollectionKind == FastCollectionKind.FrozenDictionary)
         {
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, dictLocal);
             il.Emit(OpCodes.Call, s_wrapFrozenDictionaryOrNull.MakeGenericMethod(p.ItemType));
         }
         else if (p.CollectionKind == FastCollectionKind.ImmutableDictionary)
         {
-            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(isStruct ? OpCodes.Ldloca : OpCodes.Ldloc, objLocal);
             il.Emit(OpCodes.Ldloc, dictLocal);
             il.Emit(OpCodes.Call, s_wrapImmutableDictionaryOrNull.MakeGenericMethod(p.ItemType));
         }
@@ -1223,7 +1488,7 @@ internal static partial class ReflectionFastRead
         if (p.ClrField is not null)
             il.Emit(OpCodes.Stfld, p.ClrField);
         else
-            il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+            il.Emit(isStruct ? OpCodes.Call : OpCodes.Callvirt, p.AutoProp!.SetMethod!);
     }
 
     private static Collection<T>? WrapObjectModelCollectionOrNull<T>(List<T>? list) =>
@@ -3950,6 +4215,227 @@ internal static partial class ReflectionFastRead
         if (r.StructuralError) return false;
         if (!ReadObjectDispatch(childPlan, ref r, out object? itemObj)) return false;
         (list ??= new List<TItem>()).Add((TItem)itemObj!);
+        return true;
+    }
+
+    private static bool TryReadNestedStructElem<TChild>(FastReadPlan childPlan, ref FastXmlReader r, out TChild result)
+        where TChild : struct
+    {
+        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            result = default;
+            return false;
+        }
+        CompiledTypedReader<TChild>? compiled = GetOrCompileTypedStructReader<TChild>(childPlan);
+        if (compiled is not null)
+            return compiled(childPlan, ref r, out result);
+        if (!ReadObjectInterpreted(childPlan, ref r, out object? obj))
+        {
+            result = default;
+            return false;
+        }
+        result = (TChild)obj!;
+        return true;
+    }
+
+    private static bool TryReadNestedNullableStructElem<TChild>(FastReadPlan childPlan, ref FastXmlReader r, out TChild? result)
+        where TChild : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError)
+        {
+            result = null;
+            return false;
+        }
+        CompiledTypedReader<TChild>? compiled = GetOrCompileTypedStructReader<TChild>(childPlan);
+        if (compiled is not null)
+        {
+            if (!compiled(childPlan, ref r, out TChild inner))
+            {
+                result = null;
+                return false;
+            }
+            result = inner;
+            return true;
+        }
+        if (!ReadObjectInterpreted(childPlan, ref r, out object? obj))
+        {
+            result = null;
+            return false;
+        }
+        result = (TChild)obj!;
+        return true;
+    }
+
+    private static bool TryReadNestedStructListElem<TItem>(FastReadProp p, FastReadPlan childPlan, ref FastXmlReader r, out List<TItem>? result)
+        where TItem : struct
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<TItem>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError) { result = null; return false; }
+            if (compiled is not null)
+            {
+                if (!compiled(childPlan, ref r, out TItem item)) { result = null; return false; }
+                list.Add(item);
+            }
+            else
+            {
+                if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) { result = null; return false; }
+                list.Add((TItem)itemObj!);
+            }
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryReadNestedNullableStructListElem<TItem>(FastReadProp p, FastReadPlan childPlan, ref FastXmlReader r, out List<TItem?>? result)
+        where TItem : struct
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<TItem?>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) { result = null; return false; }
+                list.Add(null);
+                continue;
+            }
+            if (r.StructuralError) { result = null; return false; }
+            if (compiled is not null)
+            {
+                if (!compiled(childPlan, ref r, out TItem item)) { result = null; return false; }
+                list.Add(item);
+            }
+            else
+            {
+                if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) { result = null; return false; }
+                list.Add((TItem)itemObj!);
+            }
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryReadNestedStructArrayElem<TItem>(FastReadProp p, FastReadPlan childPlan, ref FastXmlReader r, out TItem[]? result)
+        where TItem : struct
+    {
+        if (!TryReadNestedStructListElem<TItem>(p, childPlan, ref r, out List<TItem>? list))
+        {
+            result = null;
+            return false;
+        }
+        result = list is null ? null : list.Count == 0 ? [] : list.ToArray();
+        return true;
+    }
+
+    private static bool TryReadNestedNullableStructArrayElem<TItem>(FastReadProp p, FastReadPlan childPlan, ref FastXmlReader r, out TItem?[]? result)
+        where TItem : struct
+    {
+        if (!TryReadNestedNullableStructListElem<TItem>(p, childPlan, ref r, out List<TItem?>? list))
+        {
+            result = null;
+            return false;
+        }
+        result = list is null ? null : list.Count == 0 ? [] : list.ToArray();
+        return true;
+    }
+
+    private static bool TryReadUnwrappedNestedStructItem<TItem>(FastReadPlan childPlan, ref FastXmlReader r, ref List<TItem>? list)
+        where TItem : struct
+    {
+        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError) return false;
+        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+        if (compiled is not null)
+        {
+            if (!compiled(childPlan, ref r, out TItem item)) return false;
+            (list ??= new List<TItem>()).Add(item);
+            return true;
+        }
+        if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) return false;
+        (list ??= new List<TItem>()).Add((TItem)itemObj!);
+        return true;
+    }
+
+    private static bool TryReadUnwrappedNestedNullableStructItem<TItem>(FastReadPlan childPlan, ref FastXmlReader r, ref List<TItem?>? list)
+        where TItem : struct
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
+            (list ??= new List<TItem?>()).Add(null);
+            return true;
+        }
+        if (r.StructuralError) return false;
+        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+        if (compiled is not null)
+        {
+            if (!compiled(childPlan, ref r, out TItem item)) return false;
+            (list ??= new List<TItem?>()).Add(item);
+            return true;
+        }
+        if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) return false;
+        (list ??= new List<TItem?>()).Add((TItem)itemObj!);
         return true;
     }
 }

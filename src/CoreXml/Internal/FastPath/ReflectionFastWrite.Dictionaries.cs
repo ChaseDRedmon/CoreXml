@@ -49,6 +49,8 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_writeScalarDictElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteScalarDictionaryElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNullableScalarDictElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarDictionaryElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedDictElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedDictionaryElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedStructDictElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedStructDictionaryElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedNullableStructDictElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedNullableStructDictionaryElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     // -------------------------------------------------------------------------
     // Dictionary Key Policy & Entry Writing Helpers
@@ -167,6 +169,7 @@ internal static partial class ReflectionFastWrite
         ref bool hasEnums,
         ref bool hasIsReference,
         ref bool hasImmutableArray,
+        ref bool hasNonNullableStructProp,
         ref bool hasLeafConverters,
         ref bool hasDefaultValues,
         ref bool hasQNameAttributes,
@@ -249,7 +252,7 @@ internal static partial class ReflectionFastWrite
                 baseDepth + 2,
                 ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
                 ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
-                ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasLeafConverters,
+                ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
                 ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces, ref requiredMaxDepth);
             if (innerColProp is null)
                 return null;
@@ -300,7 +303,7 @@ internal static partial class ReflectionFastWrite
                 baseDepth + 2, nestingDepth + 1,
                 ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
                 ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
-                ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasLeafConverters,
+                ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
                 ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces, ref requiredMaxDepth);
             if (innerDictProp is null)
                 return null;
@@ -338,10 +341,10 @@ internal static partial class ReflectionFastWrite
                 valueProp: innerDictProp);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(valueType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(valueType, options);
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualVal, options);
         if (childInfo is null)
             return null;
 
@@ -365,6 +368,7 @@ internal static partial class ReflectionFastWrite
         hasEnums |= cp.HasEnums;
         hasIsReference |= cp.HasIsReference;
         hasImmutableArray |= cp.HasImmutableArray;
+        hasNonNullableStructProp |= cp.HasNonNullableStructProperty;
         hasLeafConverters |= cp.HasLeafConverters;
         hasDefaultValues |= cp.HasDefaultValues;
         hasQNameAttributes |= cp.HasQNameAttributes;
@@ -375,7 +379,7 @@ internal static partial class ReflectionFastWrite
         return new FastWriteProp(
             FastPropKind.NestedDictionary,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableVal,
             getter,
             autoProp,
             clrField,
@@ -431,6 +435,7 @@ internal static partial class ReflectionFastWrite
         ref bool hasEnums,
         ref bool hasIsReference,
         ref bool hasImmutableArray,
+        ref bool hasNonNullableStructProp,
         ref bool hasLeafConverters,
         ref bool hasDefaultValues,
         ref bool hasQNameAttributes,
@@ -511,10 +516,10 @@ internal static partial class ReflectionFastWrite
 
         if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
             return null;
-        if (!ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+        if (!ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
         if (childInfo is null)
             return null;
 
@@ -537,6 +542,7 @@ internal static partial class ReflectionFastWrite
         hasEnums |= cp.HasEnums;
         hasIsReference |= cp.HasIsReference;
         hasImmutableArray |= cp.HasImmutableArray;
+        hasNonNullableStructProp |= cp.HasNonNullableStructProperty;
         hasLeafConverters |= cp.HasLeafConverters;
         hasDefaultValues |= cp.HasDefaultValues;
         hasQNameAttributes |= cp.HasQNameAttributes;
@@ -547,7 +553,7 @@ internal static partial class ReflectionFastWrite
         return new FastWriteProp(
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableItem,
             static o => o,
             autoProp: null,
             clrField: null,
@@ -1309,6 +1315,169 @@ internal static partial class ReflectionFastWrite
         sb.WriteBytes(s_dictEntryCloseTag);
     }
 
+    private static void WriteNestedStructDictionaryElementHelper<TItem>(
+        ref FastUtf8Buffer sb, object? dictObj, FastWriteProp p, FastWritePlan childPlan, string parentNs,
+        int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (dictObj is null)
+        {
+            HandleNullDictionaryWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        string dictDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+        bool entryNeedsEmptyNs = dictDefaultNs.Length != 0;
+        XmlNamingPolicy? keyPolicy = options.DictionaryKeyPolicy;
+        HashSet<string>? seenKeys = null;
+        int valueDepth = depth + 3;
+        EnsureCompiledStructWritersForChild<TItem>(childPlan);
+
+        if (dictObj is Dictionary<string, TItem> exact && exact.GetType() == typeof(Dictionary<string, TItem>))
+        {
+            if (exact.Count == 0) { sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag); return; }
+            sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (KeyValuePair<string, TItem> kvp in exact)
+            {
+                TItem item = kvp.Value;
+                WriteCompactNestedStructDictEntry(ref sb, childPlan, kvp.Key, in item, entryNeedsEmptyNs, valueDepth, options, ignoreNull, ignoreDefault, keyPolicy, ref seenKeys);
+            }
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        if (dictObj is FrozenDictionary<string, TItem> frozen && ReflectionFastCommon.IsGenuineBclFrozenDictionary(frozen.GetType()))
+        {
+            if (frozen.Count == 0) { sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag); return; }
+            sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (KeyValuePair<string, TItem> kvp in frozen)
+            {
+                TItem item = kvp.Value;
+                WriteCompactNestedStructDictEntry(ref sb, childPlan, kvp.Key, in item, entryNeedsEmptyNs, valueDepth, options, ignoreNull, ignoreDefault, keyPolicy, ref seenKeys);
+            }
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        if (dictObj is ImmutableDictionary<string, TItem> imm && imm.GetType() == typeof(ImmutableDictionary<string, TItem>))
+        {
+            if (imm.Count == 0) { sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag); return; }
+            sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (KeyValuePair<string, TItem> kvp in imm)
+            {
+                TItem item = kvp.Value;
+                WriteCompactNestedStructDictEntry(ref sb, childPlan, kvp.Key, in item, entryNeedsEmptyNs, valueDepth, options, ignoreNull, ignoreDefault, keyPolicy, ref seenKeys);
+            }
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+
+        var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        WriteDictionaryProperty(p, dictObj, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+    }
+
+    private static void WriteNestedNullableStructDictionaryElementHelper<TItem>(
+        ref FastUtf8Buffer sb, object? dictObj, FastWriteProp p, FastWritePlan childPlan, string parentNs,
+        int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (dictObj is null)
+        {
+            HandleNullDictionaryWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        string dictDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+        bool entryNeedsEmptyNs = dictDefaultNs.Length != 0;
+        XmlNamingPolicy? keyPolicy = options.DictionaryKeyPolicy;
+        HashSet<string>? seenKeys = null;
+        int valueDepth = depth + 3;
+        byte[] nilClose = GetDictEntryNilCloseBytes(entryNeedsEmptyNs, p.XsiPrebound);
+        EnsureCompiledStructWritersForChild<TItem>(childPlan);
+
+        if (dictObj is Dictionary<string, TItem?> exact && exact.GetType() == typeof(Dictionary<string, TItem?>))
+        {
+            if (exact.Count == 0) { sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag); return; }
+            sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (KeyValuePair<string, TItem?> kvp in exact)
+            {
+                if (!kvp.Value.HasValue)
+                {
+                    string key = keyPolicy is null ? kvp.Key : TransformDictionaryKey(kvp.Key, keyPolicy, ref seenKeys);
+                    sb.WriteBytes(s_dictEntryKeyPrefix);
+                    if (key.Length != 0) FastXmlEscape.WriteValidatedAttribute(ref sb, key);
+                    sb.WriteBytes(nilClose);
+                }
+                else
+                {
+                    TItem item = kvp.Value.GetValueOrDefault();
+                    WriteCompactNestedStructDictEntry(ref sb, childPlan, kvp.Key, in item, entryNeedsEmptyNs, valueDepth, options, ignoreNull, ignoreDefault, keyPolicy, ref seenKeys);
+                }
+            }
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        if (dictObj is FrozenDictionary<string, TItem?> frozen && ReflectionFastCommon.IsGenuineBclFrozenDictionary(frozen.GetType()))
+        {
+            if (frozen.Count == 0) { sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag); return; }
+            sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (KeyValuePair<string, TItem?> kvp in frozen)
+            {
+                if (!kvp.Value.HasValue)
+                {
+                    string key = keyPolicy is null ? kvp.Key : TransformDictionaryKey(kvp.Key, keyPolicy, ref seenKeys);
+                    sb.WriteBytes(s_dictEntryKeyPrefix);
+                    if (key.Length != 0) FastXmlEscape.WriteValidatedAttribute(ref sb, key);
+                    sb.WriteBytes(nilClose);
+                }
+                else
+                {
+                    TItem item = kvp.Value.GetValueOrDefault();
+                    WriteCompactNestedStructDictEntry(ref sb, childPlan, kvp.Key, in item, entryNeedsEmptyNs, valueDepth, options, ignoreNull, ignoreDefault, keyPolicy, ref seenKeys);
+                }
+            }
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        if (dictObj is ImmutableDictionary<string, TItem?> imm && imm.GetType() == typeof(ImmutableDictionary<string, TItem?>))
+        {
+            if (imm.Count == 0) { sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag); return; }
+            sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            foreach (KeyValuePair<string, TItem?> kvp in imm)
+            {
+                if (!kvp.Value.HasValue)
+                {
+                    string key = keyPolicy is null ? kvp.Key : TransformDictionaryKey(kvp.Key, keyPolicy, ref seenKeys);
+                    sb.WriteBytes(s_dictEntryKeyPrefix);
+                    if (key.Length != 0) FastXmlEscape.WriteValidatedAttribute(ref sb, key);
+                    sb.WriteBytes(nilClose);
+                }
+                else
+                {
+                    TItem item = kvp.Value.GetValueOrDefault();
+                    WriteCompactNestedStructDictEntry(ref sb, childPlan, kvp.Key, in item, entryNeedsEmptyNs, valueDepth, options, ignoreNull, ignoreDefault, keyPolicy, ref seenKeys);
+                }
+            }
+            sb.WriteBytes(p.CloseTag);
+            return;
+        }
+
+        var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        WriteDictionaryProperty(p, dictObj, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+    }
+
+    private static void WriteCompactNestedStructDictEntry<TItem>(
+        ref FastUtf8Buffer sb, FastWritePlan childPlan, string rawKey, in TItem item, bool entryNeedsEmptyNs, int valueDepth,
+        XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault, XmlNamingPolicy? keyPolicy, ref HashSet<string>? seenKeys)
+        where TItem : struct
+    {
+        string key = keyPolicy is null ? rawKey : TransformDictionaryKey(rawKey, keyPolicy, ref seenKeys);
+        WriteDictionaryEntryOpen(ref sb, key, entryNeedsEmptyNs);
+        WriteNestedStructElementCore(
+            ref sb, in item, childPlan,
+            s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, s_dictValueEmptyTag,
+            sameNs: true, childDefaultNs: string.Empty, valueDepth, options, ignoreNull, ignoreDefault);
+        sb.WriteBytes(s_dictEntryCloseTag);
+    }
+
     // -------------------------------------------------------------------------
     // CoreXmlWriter Dictionary Support
     // -------------------------------------------------------------------------
@@ -1709,6 +1878,7 @@ internal static partial class ReflectionFastWrite
             bool hasEnums = false;
             bool hasIsRef = false;
             bool hasImmArr = false;
+            bool hasNonNullStruct = false;
             bool hasLeafConv = false;
             bool hasDefVals = false;
             bool hasQNameAttr = false;
@@ -1722,7 +1892,7 @@ internal static partial class ReflectionFastWrite
                 options, allowNested, new HashSet<Type>(), prefixes: null, prefixedMemo: null,
                 useDcEnums, useDcDto, optionsScoped, baseDepth: 1, nestingDepth: 0,
                 ref valid4e, ref hasNs, ref hasNested, ref hasCols, ref hasDicts, ref hasText, ref allAuto,
-                ref hasReqAttr, ref hasExpNever, ref hasDto, ref hasEnums, ref hasIsRef, ref hasImmArr,
+                ref hasReqAttr, ref hasExpNever, ref hasDto, ref hasEnums, ref hasIsRef, ref hasImmArr, ref hasNonNullStruct,
                 ref hasLeafConv, ref hasDefVals, ref hasQNameAttr, ref hasNonEmptyChildNs, ref reqDepth);
             if (dictProp is null || (hasQNameAttr && hasNonEmptyChildNs))
                 return null;
@@ -1741,13 +1911,14 @@ internal static partial class ReflectionFastWrite
                 allAutoProperties: allAuto && !hasReqAttr && !hasLeafConv,
                 prop: dictProp,
                 compactCollectionWriter: null,
-                hasDictionaries: true);
+                hasDictionaries: true,
+                hasNonNullableStructProperty: hasNonNullStruct);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(valType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(valType, options);
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualVal, options);
         if (childInfo is null)
         {
             cacheable = false;
@@ -1760,14 +1931,14 @@ internal static partial class ReflectionFastWrite
         if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
 
-        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
+        if (RuntimeFeature.IsDynamicCodeSupported && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
             TryEnsureCompiledWriter(cp);
 
         valid4e &= cp.ValidForFourthEdition;
         var nestedDictProp = new FastWriteProp(
             FastPropKind.NestedDictionary,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableVal,
             static o => o,
             autoProp: null,
             clrField: null,
@@ -1785,7 +1956,7 @@ internal static partial class ReflectionFastWrite
             collectionShape: dictShape);
 
         RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported
-            ? BindNestedRootDictionaryWriter(valType)
+            ? BindNestedRootDictionaryWriter(actualVal, nullableVal)
             : null;
 
         return new FastRootWriteEntry(
@@ -1802,7 +1973,8 @@ internal static partial class ReflectionFastWrite
             allAutoProperties: cp.AllAutoProperties && !cp.HasRequiredAttributes && !cp.HasLeafConverters,
             prop: nestedDictProp,
             compactCollectionWriter: nestedCompact,
-            hasDictionaries: true);
+            hasDictionaries: true,
+            hasNonNullableStructProperty: cp.HasNonNullableStructProperty);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar dictionary writer.")]
@@ -1836,11 +2008,17 @@ internal static partial class ReflectionFastWrite
     }
 
     [RequiresDynamicCode("Binds closed generic root nested dictionary writer.")]
-    private static RootCollectionCompactWriter BindNestedRootDictionaryWriter(Type valType) =>
-        typeof(ReflectionFastWrite)
-            .GetMethod(nameof(WriteRootNestedDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(valType)
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "actualVal is verified as a value type before closing struct-constrained root dictionary writers.")]
+    private static RootCollectionCompactWriter BindNestedRootDictionaryWriter(Type actualVal, bool nullableVal)
+    {
+        string methodName = actualVal.IsValueType
+            ? (nullableVal ? nameof(WriteRootNestedNullableStructDictionary) : nameof(WriteRootNestedStructDictionary))
+            : nameof(WriteRootNestedDictionary);
+        return typeof(ReflectionFastWrite)
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(actualVal)
             .CreateDelegate<RootCollectionCompactWriter>();
+    }
 
     private static void WriteRootRefScalarDictionary<TValue>(
         FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions opt, bool ignoreNull, bool ignoreDefault)
@@ -1861,4 +2039,14 @@ internal static partial class ReflectionFastWrite
         FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions opt, bool ignoreNull, bool ignoreDefault)
         where TItem : class =>
         WriteNestedDictionaryElementHelper<TItem>(ref sb, v, p, p.ChildPlan!, string.Empty, -1, opt, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedStructDictionary<TItem>(
+        FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions opt, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedStructDictionaryElementHelper<TItem>(ref sb, v, p, p.ChildPlan!, string.Empty, -1, opt, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedNullableStructDictionary<TItem>(
+        FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions opt, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedNullableStructDictionaryElementHelper<TItem>(ref sb, v, p, p.ChildPlan!, string.Empty, -1, opt, ignoreNull, ignoreDefault);
 }

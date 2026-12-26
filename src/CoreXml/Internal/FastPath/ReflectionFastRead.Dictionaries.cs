@@ -31,6 +31,8 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readDcDateTimeOffsetDictElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractDateTimeOffsetDictionaryElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNullableDcDateTimeOffsetDictElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNullableDataContractDateTimeOffsetDictionaryElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedDictElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedDictionaryElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedStructDictElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedStructDictionaryElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readNestedNullableStructDictElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedNullableStructDictionaryElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readCollectionDictElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadCollectionDictionaryElem), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     // -------------------------------------------------------------------------
@@ -195,10 +197,10 @@ internal static partial class ReflectionFastRead
                 valueProp: innerDictProp);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(valueType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
             return null;
 
-        FastReadPlan? cp = ResolveChildPlan(valueType, options, session);
+        FastReadPlan? cp = ResolveChildPlan(actualVal, options, session);
         if (cp is null)
             return null;
 
@@ -217,7 +219,7 @@ internal static partial class ReflectionFastRead
         return new FastReadProp(
             FastPropKind.NestedDictionary,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableVal,
             propName,
             propNs,
             setter,
@@ -317,10 +319,10 @@ internal static partial class ReflectionFastRead
 
         if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
             return null;
-        if (!ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+        if (!ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
             return null;
 
-        FastReadPlan? cp = ResolveChildPlan(elemType, options, session);
+        FastReadPlan? cp = ResolveChildPlan(actualItem, options, session);
         if (cp is null)
             return null;
 
@@ -343,7 +345,7 @@ internal static partial class ReflectionFastRead
         return new FastReadProp(
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableItem,
             "Value",
             string.Empty,
             setter: null,
@@ -443,7 +445,8 @@ internal static partial class ReflectionFastRead
             {
                 if (r.HasAttributes && r.IsNilElement())
                 {
-                    if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                    if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
+                        r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
                         return false;
                     entryVal = null;
                 }
@@ -591,7 +594,8 @@ internal static partial class ReflectionFastRead
             {
                 if (r.HasAttributes && r.IsNilElement())
                 {
-                    if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                    if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
+                        r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
                         return false;
                     entryVal = null;
                 }
@@ -695,12 +699,9 @@ internal static partial class ReflectionFastRead
                     object? entryVal;
                     if (CoreXmlFastHelper.IsNilElement(reader))
                     {
-                        CoreXmlFastHelper.ConsumeNilElement(reader);
-                        if ((p.Kind == FastPropKind.ScalarDictionary && p.ItemType.IsValueType && !p.IsNullableValueType) ||
-                            (p.Kind == FastPropKind.CollectionDictionary && p.ValueProp!.CollectionKind == FastCollectionKind.ImmutableArray))
-                        {
+                        if (p.ItemType.IsValueType && !p.IsNullableValueType)
                             CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
-                        }
+                        CoreXmlFastHelper.ConsumeNilElement(reader);
                         entryVal = null;
                     }
                     else if (p.Kind == FastPropKind.ScalarDictionary)
@@ -1291,6 +1292,133 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
+    private static bool TryReadNestedStructDictionaryElem<TItem>(
+        FastReadPlan childPlan, ref FastXmlReader r, out Dictionary<string, TItem>? result)
+        where TItem : struct
+    {
+        if (r.HasDisallowedRoutineElementAttributes()) { result = null; return false; }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        Dictionary<string, TItem> dict = CreateDefaultDictionary<string, TItem>();
+        if (r.IsSelfClosing) { result = dict; return true; }
+
+        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual("Entry"u8) || !string.IsNullOrEmpty(elemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            {
+                result = null;
+                return false;
+            }
+            if (!TryReadDictionaryValueStart(ref r) || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+            {
+                result = null;
+                return false;
+            }
+
+            TItem item;
+            if (compiled is not null)
+            {
+                if (!compiled(childPlan, ref r, out item)) { result = null; return false; }
+            }
+            else
+            {
+                if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) { result = null; return false; }
+                item = (TItem)itemObj!;
+            }
+
+            if (!TryReadDictionaryEntryEnd(ref r)) { result = null; return false; }
+            dict.Add(key, item);
+        }
+        result = dict;
+        return true;
+    }
+
+    private static bool TryReadNestedNullableStructDictionaryElem<TItem>(
+        FastReadPlan childPlan, ref FastXmlReader r, out Dictionary<string, TItem?>? result)
+        where TItem : struct
+    {
+        if (r.HasDisallowedRoutineElementAttributes()) { result = null; return false; }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        Dictionary<string, TItem?> dict = CreateDefaultDictionary<string, TItem?>();
+        if (r.IsSelfClosing) { result = dict; return true; }
+
+        CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
+
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual("Entry"u8) || !string.IsNullOrEmpty(elemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            {
+                result = null;
+                return false;
+            }
+            if (!TryReadDictionaryValueStart(ref r)) { result = null; return false; }
+
+            TItem? item;
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                {
+                    result = null;
+                    return false;
+                }
+                item = null;
+            }
+            else if (r.StructuralError)
+            {
+                result = null;
+                return false;
+            }
+            else if (compiled is not null)
+            {
+                if (!compiled(childPlan, ref r, out TItem nonNull)) { result = null; return false; }
+                item = nonNull;
+            }
+            else
+            {
+                if (!ReadObjectInterpreted(childPlan, ref r, out object? itemObj)) { result = null; return false; }
+                item = (TItem)itemObj!;
+            }
+
+            if (!TryReadDictionaryEntryEnd(ref r)) { result = null; return false; }
+            dict.Add(key, item);
+        }
+        result = dict;
+        return true;
+    }
+
     private static bool TryReadCollectionDictionaryElem(FastReadProp p, ref FastXmlReader r, out object? result)
     {
         if (r.HasDisallowedRoutineElementAttributes()) { result = null; return false; }
@@ -1453,11 +1581,11 @@ internal static partial class ReflectionFastRead
                 hasCaseInsensitiveCollisionInGraph: hasCiCollision);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(valType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
             return null;
 
         XmlTypeInfo? childInfo;
-        bool childInfoCached = options.TryGetCachedTypeInfo(valType, out childInfo);
+        bool childInfoCached = options.TryGetCachedTypeInfo(actualVal, out childInfo);
         if (!childInfoCached)
         {
             if (requireCachedPlan)
@@ -1465,7 +1593,7 @@ internal static partial class ReflectionFastRead
                 cacheable = false;
                 return null;
             }
-            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(valType, options, allowPreserveInitOnly: true);
+            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualVal, options, allowPreserveInitOnly: true);
         }
         if (childInfo is null)
         {
@@ -1486,7 +1614,7 @@ internal static partial class ReflectionFastRead
         if (cp is null)
             return null;
 
-        if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
+        if (!cp.RequiresDeferredMaterialization && !actualVal.IsValueType && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
             TryEnsureCompiledReader(cp);
 
         valid4e &= cp.ValidForFourthEdition;
@@ -1495,7 +1623,7 @@ internal static partial class ReflectionFastRead
         var nestedDictProp = new FastReadProp(
             FastPropKind.NestedDictionary,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableVal,
             rootName,
             rootNs,
             setter: null,
@@ -1512,7 +1640,7 @@ internal static partial class ReflectionFastRead
 
         RootCollectionFastReader? nestedReader = deferredRoot
             ? null
-            : BindNestedRootDictionaryReader(valType);
+            : BindNestedRootDictionaryReader(actualVal, nullableVal);
 
         return new FastRootReadEntry(
             isScalar: false,
@@ -1616,11 +1744,17 @@ internal static partial class ReflectionFastRead
     }
 
     [RequiresDynamicCode("Binds closed generic root nested dictionary reader.")]
-    private static RootCollectionFastReader BindNestedRootDictionaryReader(Type valType) =>
-        typeof(ReflectionFastRead)
-            .GetMethod(nameof(ReadRootNestedDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(valType)
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "actualVal is verified as class or value type before closing constrained root dictionary readers.")]
+    private static RootCollectionFastReader BindNestedRootDictionaryReader(Type actualVal, bool nullableVal)
+    {
+        string methodName = actualVal.IsValueType
+            ? (nullableVal ? nameof(ReadRootNestedNullableStructDictionary) : nameof(ReadRootNestedStructDictionary))
+            : nameof(ReadRootNestedDictionary);
+        return typeof(ReflectionFastRead)
+            .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(actualVal)
             .CreateDelegate<RootCollectionFastReader>();
+    }
 
     private static bool ReadRootRefScalarDictionary<TValue>(FastReadProp p, ref FastXmlReader r, out object? res) where TValue : class
     {
@@ -1660,6 +1794,20 @@ internal static partial class ReflectionFastRead
     private static bool ReadRootNestedDictionary<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : class
     {
         if (!TryReadNestedDictionaryElem<TItem>(p.ChildPlan!, ref r, out Dictionary<string, TItem?>? dict) || dict is null) { res = null; return false; }
+        res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);
+        return true;
+    }
+
+    private static bool ReadRootNestedStructDictionary<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : struct
+    {
+        if (!TryReadNestedStructDictionaryElem<TItem>(p.ChildPlan!, ref r, out Dictionary<string, TItem>? dict) || dict is null) { res = null; return false; }
+        res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);
+        return true;
+    }
+
+    private static bool ReadRootNestedNullableStructDictionary<TItem>(FastReadProp p, ref FastXmlReader r, out object? res) where TItem : struct
+    {
+        if (!TryReadNestedNullableStructDictionaryElem<TItem>(p.ChildPlan!, ref r, out Dictionary<string, TItem?>? dict) || dict is null) { res = null; return false; }
         res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);
         return true;
     }
