@@ -231,7 +231,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in streamableList)
         {
-            EmitPipeModelHelpers(b, w, coreAssembly, module, m, writeModels, writeSet, streamable, nsModels, qNameScopeModels, leafConverters, dictWritePlans, supportIndentation, supportsUtf8Literals, canUsePropItem, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+            EmitPipeModelHelpers(w, coreAssembly, module, m, writeModels, writeSet, streamable, nsModels, qNameScopeModels, leafConverters, dictWritePlans, supportIndentation, supportsUtf8Literals, canUsePropItem, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
 
         foreach (var m in flatModels)
@@ -394,7 +394,7 @@ public sealed partial class XmlSerializerGenerator
                     if (unionCiCollisionWriteModels is not null && unionCiCollisionWriteModels.Contains(m))
                         w.WriteLine("if (Options.PropertyNameCaseInsensitive) { task = null; return false; }");
                     if (polyAttrConflicts is not null && polyAttrConflicts.TryGetValue(m, out var ppConf))
-                        EmitPolyAttrConflictCheck(b, ppConf, "{ task = null; return false; }");
+                        EmitPolyAttrConflictCheck(w.Builder, ppConf, "{ task = null; return false; }");
                     if (isPoly || isUnion || isStruct)
                     {
                         w.WriteLine($"if (value is not {full} __v) {{ task = null; return false; }}");
@@ -774,7 +774,6 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPipeModelHelpers(
-        StringBuilder b,
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -966,19 +965,19 @@ public sealed partial class XmlSerializerGenerator
             var seg = segments[segIdx];
             if (!seg.IsStreaming)
             {
-                EmitPipeNonStreamingSliceHelper(b, w, coreAssembly, module, m, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, elemMembers, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitPipeNonStreamingSliceHelper(w, coreAssembly, module, m, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, elemMembers, seg.StartIdx, seg.EndIdx, segIdx, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             else
             {
                 var elem = elemMembers[seg.StartIdx];
                 if (IsPipeStreamableCollection(coreAssembly, module, elem.Type))
                 {
-                    EmitPipeCollectionBatchHelper(b, w, coreAssembly, module, m, elem, seg.StartIdx, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeCollectionBatchHelper(w, coreAssembly, module, m, elem, seg.StartIdx, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
                 else if (IsPipeStreamableDictionary(coreAssembly, module, elem.Type) &&
                          dictWritePlans.TryGet(elem.Type, inQNameScope: false, out var dictPlan) && dictPlan is not null)
                 {
-                    EmitPipeDictionaryBatchHelper(b, w, coreAssembly, module, m, elem, seg.StartIdx, dictPlan, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeDictionaryBatchHelper(w, coreAssembly, module, m, elem, seg.StartIdx, dictPlan, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
             }
         }
@@ -1109,7 +1108,6 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPipeNonStreamingSliceHelper(
-        StringBuilder b,
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1155,7 +1153,7 @@ public sealed partial class XmlSerializerGenerator
                 int pipeModelIdx = writeModels.IndexOf(m);
                 for (int i = startIdx; i <= endIdx; i++)
                 {
-                    EmitWriteProperty(b, coreAssembly, module, elemMembers[i], writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, m, pipeModelIdx, i, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitWriteProperty(w.Builder, coreAssembly, module, elemMembers[i], writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, m, pipeModelIdx, i, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
                 if (supportIndentation)
                 {
@@ -1175,7 +1173,6 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPipeCollectionBatchHelper(
-        StringBuilder b,
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1221,7 +1218,7 @@ public sealed partial class XmlSerializerGenerator
                 using (w.For("; idx < count; idx++"))
                 {
                     w.WriteLine("var __it = col[idx];");
-                    EmitPipeSingleCollectionItemBody(b, w, coreAssembly, module, m, memberCopy, itemType, itemNamed, isUnwrapped, usePropNameAsItem, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeSingleCollectionItemBody(w, coreAssembly, module, m, memberCopy, itemType, itemNamed, isUnwrapped, usePropNameAsItem, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                     using (w.If("sb.Length >= flushThreshold"))
                     {
                         w.WriteLine("idx++;");
@@ -1237,7 +1234,7 @@ public sealed partial class XmlSerializerGenerator
                 using (w.While("__hasMore"))
                 {
                     w.WriteLine("var __it = en.Current;");
-                    EmitPipeSingleCollectionItemBody(b, w, coreAssembly, module, m, memberCopy, itemType, itemNamed, isUnwrapped, usePropNameAsItem, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitPipeSingleCollectionItemBody(w, coreAssembly, module, m, memberCopy, itemType, itemNamed, isUnwrapped, usePropNameAsItem, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                     w.WriteLine("__hasMore = en.MoveNext();");
                     using (w.If("sb.Length >= flushThreshold"))
                     {
@@ -1278,7 +1275,6 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPipeSingleCollectionItemBody(
-        StringBuilder b,
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1331,7 +1327,7 @@ public sealed partial class XmlSerializerGenerator
 
         if (IsByteArray(itemNamed) || (itemNamed is INamedTypeSymbol n && IsWriteSupportedScalarOrEnum(coreAssembly, n, extendedWriteScalars: true, contextType)))
         {
-            EmitWriteScalarCollectionItem(b, coreAssembly, itemType, itemNamed, itemName, nsAttrLiteral, itemNsOrNull, dynamicNs, supportsUtf8Literals, "        ", contextType);
+            EmitWriteScalarCollectionItem(w.Builder, coreAssembly, itemType, itemNamed, itemName, nsAttrLiteral, itemNsOrNull, dynamicNs, supportsUtf8Literals, "        ", contextType);
         }
         else if (itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
         {
@@ -1685,7 +1681,6 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPipeDictionaryBatchHelper(
-        StringBuilder b,
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1768,7 +1763,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
                     {
-                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(b, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(w.Builder, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                     }
                     else
                     {
@@ -1776,11 +1771,11 @@ public sealed partial class XmlSerializerGenerator
                         if (IsByteArray(valUnwrapped) || (valUnwrapped is INamedTypeSymbol ns && IsWriteSupportedScalarOrEnum(coreAssembly, ns, extendedWriteScalars: true, contextType)))
                         {
                             w.WriteLine("var __it = __dv;");
-                            EmitWriteScalarCollectionItem(b, coreAssembly, plan.ValueType, valUnwrapped, "Value", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, "                ", contextType, inQNameScope: false);
+                            EmitWriteScalarCollectionItem(w.Builder, coreAssembly, plan.ValueType, valUnwrapped, "Value", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, "                ", contextType, inQNameScope: false);
                         }
                         else if (valUnwrapped is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
                         {
-                            DictWritePlanTable.EmitWriteDictModelValue(b, NormalizeTupleNamedType(rawNn), IsNullableValueType(plan.ValueType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "                ", "Value", "dictDepth + 2", "__dv");
+                            DictWritePlanTable.EmitWriteDictModelValue(w.Builder, NormalizeTupleNamedType(rawNn), IsNullableValueType(plan.ValueType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "                ", "Value", "dictDepth + 2", "__dv");
                         }
                     }
 
