@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using static CoreXml.TestSupport.ShouldlyTestExtensions;
 
 namespace CoreXml.Conformance.Tests;
 
@@ -12,7 +14,7 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
 {
     private static readonly Xml10Edition[] BothEditions = [Xml10Edition.Fourth, Xml10Edition.Fifth];
 
-    [Fact]
+    [Test]
     public void Namespace_scoping_shadowing_and_default_undeclaration_conform_to_spec()
     {
         const string xml = """
@@ -42,13 +44,13 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
                     if (string.Equals(reader.LocalName, "child", StringComparison.Ordinal))
                     {
                         // Unprefixed attributes do NOT inherit default namespace (Namespaces in XML 1.0 §6.2)
-                        Assert.Equal("1", reader.GetAttribute("a", "urn:p1"));
-                        Assert.Equal("2", reader.GetAttribute("b", ""));
+                        reader.GetAttribute("a", "urn:p1").ShouldBe("1");
+                        reader.GetAttribute("b", "").ShouldBe("2");
                     }
                 }
             }
 
-            Assert.Equal(
+            elements.ShouldBe(
                 [
                     ("root", "", "urn:outer"),
                     ("child", "", "urn:outer"),
@@ -56,23 +58,21 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
                     ("innerChild", "", "urn:inner"),
                     ("unqualified", "", ""),
                     ("afterShadow", "", "urn:outer"),
-                ],
-                elements);
+                ]);
         }
     }
 
-    [Theory]
-    [InlineData("<p:root />")]                                                          // Unbound element prefix
-    [InlineData("<root p:a=\"1\" />")]                                                  // Unbound attribute prefix
-    [InlineData("<root xmlns:a=\"urn:x\" xmlns:b=\"urn:x\" a:k=\"1\" b:k=\"2\" />")]    // Duplicate expanded attribute name
-    [InlineData("<root xmlns:p=\"\" />")]                                               // Empty URI for prefixed binding (illegal in Namespaces 1.0)
-    [InlineData("<root xmlns:xml=\"urn:wrong\" />")]                                    // Wrong URI for reserved xml prefix
-    [InlineData("<root xmlns:other=\"http://www.w3.org/XML/1998/namespace\" />")]       // Non-xml prefix bound to xml URI
-    [InlineData("<root xmlns:xmlns=\"urn:bad\" />")]                                    // Declaring xmlns prefix
-    [InlineData("<root xmlns:p=\"http://www.w3.org/2000/xmlns/\" />")]                  // Binding prefix to xmlns URI
-    [InlineData("<a:b:c xmlns:a=\"urn:a\" />")]                                         // Multiple colons in QName
-    [InlineData("<:local />")]                                                          // Leading colon
-    [InlineData("<prefix: />")]                                                         // Trailing colon
+    [TestCase("<p:root />")]                                                          // Unbound element prefix
+    [TestCase("<root p:a=\"1\" />")]                                                  // Unbound attribute prefix
+    [TestCase("<root xmlns:a=\"urn:x\" xmlns:b=\"urn:x\" a:k=\"1\" b:k=\"2\" />")]    // Duplicate expanded attribute name
+    [TestCase("<root xmlns:p=\"\" />")]                                               // Empty URI for prefixed binding (illegal in Namespaces 1.0)
+    [TestCase("<root xmlns:xml=\"urn:wrong\" />")]                                    // Wrong URI for reserved xml prefix
+    [TestCase("<root xmlns:other=\"http://www.w3.org/XML/1998/namespace\" />")]       // Non-xml prefix bound to xml URI
+    [TestCase("<root xmlns:xmlns=\"urn:bad\" />")]                                    // Declaring xmlns prefix
+    [TestCase("<root xmlns:p=\"http://www.w3.org/2000/xmlns/\" />")]                  // Binding prefix to xmlns URI
+    [TestCase("<a:b:c xmlns:a=\"urn:a\" />")]                                         // Multiple colons in QName
+    [TestCase("<:local />")]                                                          // Leading colon
+    [TestCase("<prefix: />")]                                                         // Trailing colon
     public void Namespace_constraint_violations_are_rejected_in_both_editions(string xml)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
@@ -81,14 +81,14 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
             var options = new XmlSerializerOptions { XmlEdition = edition };
             using var ms = new MemoryStream(utf8);
             using CoreXmlReader reader = options.CreateReader(ms);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
             {
                 while (reader.Read()) { }
             });
         }
     }
 
-    [Fact]
+    [Test]
     public void Dtd_is_prohibited_by_default_in_both_editions()
     {
         const string xml = "<!DOCTYPE root [ <!ENTITY x \"safe\"> ]><root>&x;</root>";
@@ -97,18 +97,18 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
         foreach (Xml10Edition edition in BothEditions)
         {
             var options = new XmlSerializerOptions { XmlEdition = edition }; // AllowDtd defaults to false
-            Assert.False(options.AllowDtd);
+            options.AllowDtd.ShouldBeFalse();
 
             using var ms = new MemoryStream(utf8);
             using CoreXmlReader reader = options.CreateReader(ms);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
             {
                 while (reader.Read()) { }
             });
         }
     }
 
-    [Fact]
+    [Test]
     public void Internal_general_entity_expands_when_AllowDtd_is_enabled()
     {
         const string xml = "<!DOCTYPE root [ <!ENTITY greeting \"Hello &amp; welcome\"> ]><root>&greeting;!</root>";
@@ -129,15 +129,14 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
                 }
             }
 
-            Assert.Equal("Hello & welcome!", sb.ToString());
+            sb.ToString().ShouldBe("Hello & welcome!");
         }
     }
 
-    [Theory]
-    [InlineData("<!DOCTYPE root [ <!ENTITY a \"&b;\"><!ENTITY b \"&a;\"> ]><root>&a;</root>")]
-    [InlineData("<!DOCTYPE root [ <!ENTITY a \"&a;\"> ]><root>&a;</root>")]
-    [InlineData("<!DOCTYPE root SYSTEM \"file:///etc/passwd\"><root />")]
-    [InlineData("<!DOCTYPE root [ <!ENTITY ext SYSTEM \"file:///etc/passwd\"> ]><root>&ext;</root>")]
+    [TestCase("<!DOCTYPE root [ <!ENTITY a \"&b;\"><!ENTITY b \"&a;\"> ]><root>&a;</root>")]
+    [TestCase("<!DOCTYPE root [ <!ENTITY a \"&a;\"> ]><root>&a;</root>")]
+    [TestCase("<!DOCTYPE root SYSTEM \"file:///etc/passwd\"><root />")]
+    [TestCase("<!DOCTYPE root [ <!ENTITY ext SYSTEM \"file:///etc/passwd\"> ]><root>&ext;</root>")]
     public void Recursive_entities_and_external_dtd_or_entity_resources_are_rejected(string xml)
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
@@ -147,14 +146,14 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
             var options = new XmlSerializerOptions { XmlEdition = edition, AllowDtd = true };
             using var ms = new MemoryStream(utf8);
             using CoreXmlReader reader = options.CreateReader(ms);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
             {
                 while (reader.Read()) { }
             });
         }
     }
 
-    [Fact]
+    [Test]
     public void Billion_laughs_entity_expansion_is_stopped_by_quota()
     {
         const string xml = """
@@ -176,7 +175,7 @@ public sealed class Xml10NamespaceAndDtdConformanceTests
             var options = new XmlSerializerOptions { XmlEdition = edition, AllowDtd = true };
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using CoreXmlReader reader = options.CreateReader(ms);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
             {
                 while (reader.Read()) { }
             });

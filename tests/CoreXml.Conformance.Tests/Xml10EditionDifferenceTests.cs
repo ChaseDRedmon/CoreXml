@@ -3,7 +3,9 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using static CoreXml.TestSupport.ShouldlyTestExtensions;
 using Serializer = CoreXml.XmlSerializer;
 
 namespace CoreXml.Conformance.Tests;
@@ -17,37 +19,35 @@ public sealed class Xml10EditionDifferenceTests
 {
     private static readonly Xml10Edition[] BothEditions = [Xml10Edition.Fourth, Xml10Edition.Fifth];
 
-    [Theory]
-    // Allowed in both XML 1.0 4e and 5e
-    [InlineData("Root", true, true)]
-    [InlineData("_root-1.2", true, true)]
-    [InlineData("Éléments", true, true)]
-    [InlineData("A\u0300b", true, true)]        // Combining grave accent allowed as NameChar in both
-    [InlineData("A\u00B7b", true, true)]        // Middle dot allowed as NameChar in both
-    [InlineData("A\u0387b", true, true)]        // Ano teleia allowed as NameChar in both
+    [TestCase("Root", true, true)]
+    [TestCase("_root-1.2", true, true)]
+    [TestCase("Éléments", true, true)]
+    [TestCase("A\u0300b", true, true)]        // Combining grave accent allowed as NameChar in both
+    [TestCase("A\u00B7b", true, true)]        // Middle dot allowed as NameChar in both
+    [TestCase("A\u0387b", true, true)]        // Ano teleia allowed as NameChar in both
     // Allowed ONLY in XML 1.0 Fifth Edition (rejected in Fourth Edition)
-    [InlineData("\u0132Item", false, true)]     // LATIN CAPITAL LIGATURE IJ (5e NameStartChar)
-    [InlineData("\u0133Item", false, true)]     // LATIN SMALL LIGATURE IJ (5e NameStartChar)
-    [InlineData("\u037FItem", false, true)]     // GREEK CAPITAL LETTER YOT (5e NameStartChar)
-    [InlineData("\u0387Item", false, true)]     // Ano teleia as NameStartChar (5e only)
-    [InlineData("\u2C00Item", false, true)]     // GLAGOLITIC CAPITAL LETTER AZU (5e NameStartChar)
-    [InlineData("\U00010000Item", false, true)] // LINEAR B SYLLABLE B008 A (astral 5e NameStartChar)
-    [InlineData("\U00020000Item", false, true)] // CJK Extension B (astral 5e NameStartChar)
-    [InlineData("Item\U00010000", false, true)] // Astral char as NameChar (5e only)
-    [InlineData("\U000EFFF0Item", false, true)] // Upper 5e NameStartChar range (#x10000-#xEFFFF)
-    [InlineData("\uFEFFItem", false, true)]     // Within #xFDF0-#xFFFD in XML 1.0 5e (forbidden in 4e)
+    [TestCase("\u0132Item", false, true)]     // LATIN CAPITAL LIGATURE IJ (5e NameStartChar)
+    [TestCase("\u0133Item", false, true)]     // LATIN SMALL LIGATURE IJ (5e NameStartChar)
+    [TestCase("\u037FItem", false, true)]     // GREEK CAPITAL LETTER YOT (5e NameStartChar)
+    [TestCase("\u0387Item", false, true)]     // Ano teleia as NameStartChar (5e only)
+    [TestCase("\u2C00Item", false, true)]     // GLAGOLITIC CAPITAL LETTER AZU (5e NameStartChar)
+    [TestCase("\U00010000Item", false, true)] // LINEAR B SYLLABLE B008 A (astral 5e NameStartChar)
+    [TestCase("\U00020000Item", false, true)] // CJK Extension B (astral 5e NameStartChar)
+    [TestCase("Item\U00010000", false, true)] // Astral char as NameChar (5e only)
+    [TestCase("\U000EFFF0Item", false, true)] // Upper 5e NameStartChar range (#x10000-#xEFFFF)
+    [TestCase("\uFEFFItem", false, true)]     // Within #xFDF0-#xFFFD in XML 1.0 5e (forbidden in 4e)
     // Forbidden in BOTH Fourth Edition and Fifth Edition
-    [InlineData("0Item", false, false)]         // Leading ASCII digit
-    [InlineData("-Item", false, false)]         // Leading hyphen
-    [InlineData(".Item", false, false)]         // Leading period
-    [InlineData("\u0300Item", false, false)]    // Combining mark as NameStartChar
-    [InlineData("\u037EItem", false, false)]    // Greek question mark (explicitly excluded in 5e)
-    [InlineData("\u2000Item", false, false)]    // EN QUAD (excluded)
-    [InlineData("\u200EItem", false, false)]    // LRM (excluded)
-    [InlineData("\uFDD0Item", false, false)]    // Non-character gap #xFDD0-#xFDEF (excluded)
-    [InlineData("\uFDEFItem", false, false)]    // Non-character gap #xFDD0-#xFDEF (excluded)
-    [InlineData("Item\u2028", false, false)]    // Line separator
-    [InlineData("Item\u2029", false, false)]    // Paragraph separator
+    [TestCase("0Item", false, false)]         // Leading ASCII digit
+    [TestCase("-Item", false, false)]         // Leading hyphen
+    [TestCase(".Item", false, false)]         // Leading period
+    [TestCase("\u0300Item", false, false)]    // Combining mark as NameStartChar
+    [TestCase("\u037EItem", false, false)]    // Greek question mark (explicitly excluded in 5e)
+    [TestCase("\u2000Item", false, false)]    // EN QUAD (excluded)
+    [TestCase("\u200EItem", false, false)]    // LRM (excluded)
+    [TestCase("\uFDD0Item", false, false)]    // Non-character gap #xFDD0-#xFDEF (excluded)
+    [TestCase("\uFDEFItem", false, false)]    // Non-character gap #xFDD0-#xFDEF (excluded)
+    [TestCase("Item\u2028", false, false)]    // Line separator
+    [TestCase("Item\u2029", false, false)]    // Paragraph separator
     public async Task Element_and_attribute_names_enforce_fourth_vs_fifth_edition_rules(
         string name, bool validInFourth, bool validInFifth)
     {
@@ -66,15 +66,14 @@ public sealed class Xml10EditionDifferenceTests
         }
     }
 
-    [Theory]
-    [InlineData("p", "Item", true, true)]
-    [InlineData("\u0132", "Item", false, true)]
-    [InlineData("p", "\u0132Item", false, true)]
-    [InlineData("\U00010000", "Item", false, true)]
-    [InlineData("p", "\U00010000Item", false, true)]
-    [InlineData("0p", "Item", false, false)]
-    [InlineData("p", "0Item", false, false)]
-    [InlineData("\u037E", "Item", false, false)]
+    [TestCase("p", "Item", true, true)]
+    [TestCase("\u0132", "Item", false, true)]
+    [TestCase("p", "\u0132Item", false, true)]
+    [TestCase("\U00010000", "Item", false, true)]
+    [TestCase("p", "\U00010000Item", false, true)]
+    [TestCase("0p", "Item", false, false)]
+    [TestCase("p", "0Item", false, false)]
+    [TestCase("\u037E", "Item", false, false)]
     public void Namespace_prefixed_QNames_enforce_edition_on_both_prefix_and_local_name(
         string prefix, string local, bool validInFourth, bool validInFifth)
     {
@@ -86,15 +85,14 @@ public sealed class Xml10EditionDifferenceTests
         }
     }
 
-    [Theory]
-    [InlineData("target", true, true)]
-    [InlineData("\u0132pi", false, true)]
-    [InlineData("\U00010000pi", false, true)]
-    [InlineData("xml", false, false)]
-    [InlineData("XML", false, false)]
-    [InlineData("XmL", false, false)]
-    [InlineData("0pi", false, false)]
-    [InlineData("a:b", false, false)] // Colons in PI targets are forbidden under Namespaces in XML 1.0
+    [TestCase("target", true, true)]
+    [TestCase("\u0132pi", false, true)]
+    [TestCase("\U00010000pi", false, true)]
+    [TestCase("xml", false, false)]
+    [TestCase("XML", false, false)]
+    [TestCase("XmL", false, false)]
+    [TestCase("0pi", false, false)]
+    [TestCase("a:b", false, false)] // Colons in PI targets are forbidden under Namespaces in XML 1.0
     public void Processing_instruction_targets_enforce_edition_and_xml_reservation(
         string target, bool validInFourth, bool validInFifth)
     {
@@ -106,14 +104,13 @@ public sealed class Xml10EditionDifferenceTests
         }
     }
 
-    [Theory]
-    [InlineData("1.0", true, true)]
-    [InlineData("1.1", false, true)]  // XML 1.0 5e [26] VersionNum ::= '1.' [0-9]+; rejected in 4e
-    [InlineData("1.2", false, true)]
-    [InlineData("1.99", false, true)]
-    [InlineData("2.0", false, false)]
-    [InlineData("0.9", false, false)]
-    [InlineData("1.", false, false)]
+    [TestCase("1.0", true, true)]
+    [TestCase("1.1", false, true)]  // XML 1.0 5e [26] VersionNum ::= '1.' [0-9]+; rejected in 4e
+    [TestCase("1.2", false, true)]
+    [TestCase("1.99", false, true)]
+    [TestCase("2.0", false, false)]
+    [TestCase("0.9", false, false)]
+    [TestCase("1.", false, false)]
     public void Xml_declaration_version_enforces_fourth_vs_fifth_edition_rules(
         string version, bool validInFourth, bool validInFifth)
     {
@@ -125,12 +122,11 @@ public sealed class Xml10EditionDifferenceTests
         }
     }
 
-    [Theory]
-    [InlineData("ValidName", true, true)]
-    [InlineData("\u0132FifthOnly", false, true)]
-    [InlineData("\U00010000AstralName", false, true)]
-    [InlineData("0BadStart", false, false)]
-    [InlineData("\u037EBadChar", false, false)]
+    [TestCase("ValidName", true, true)]
+    [TestCase("\u0132FifthOnly", false, true)]
+    [TestCase("\U00010000AstralName", false, true)]
+    [TestCase("0BadStart", false, false)]
+    [TestCase("\u037EBadChar", false, false)]
     public void Utf8XmlWriter_enforces_fourth_vs_fifth_edition_names(
         string elementName, bool validInFourth, bool validInFifth)
     {
@@ -142,7 +138,7 @@ public sealed class Xml10EditionDifferenceTests
 
             if (!expectedValid)
             {
-                Assert.Throws<ArgumentException>(() => writer.StartElement(elementName));
+                ShouldThrowExact<ArgumentException>(() => writer.StartElement(elementName));
                 continue;
             }
 
@@ -152,26 +148,26 @@ public sealed class Xml10EditionDifferenceTests
             writer.Complete();
 
             string written = Encoding.UTF8.GetString(buffer.WrittenSpan);
-            Assert.Equal($"<{elementName}>ok</{elementName}>", written);
+            written.ShouldBe($"<{elementName}>ok</{elementName}>");
         }
     }
 
-    [Fact]
+    [Test]
     public void Serializer_rejects_fifth_edition_only_contract_name_under_fourth_edition()
     {
         var dto = new AstralContract { Value = "hello" };
 
         var fifthOptions = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth };
         string xml = Serializer.Serialize(dto, fifthOptions);
-        Assert.Contains("\U00010000Node", xml, StringComparison.Ordinal);
+        xml.ShouldContain("\U00010000Node", Case.Sensitive);
 
         var roundTripped = Serializer.Deserialize<AstralContract>(xml, fifthOptions);
-        Assert.NotNull(roundTripped);
-        Assert.Equal("hello", roundTripped.Value);
+        roundTripped.ShouldNotBeNull();
+        roundTripped.Value.ShouldBe("hello");
 
         var fourthOptions = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
-        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(dto, fourthOptions));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<AstralContract>(xml, fourthOptions));
+        ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(dto, fourthOptions));
+        ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<AstralContract>(xml, fourthOptions));
     }
 
     private static void AssertReaderOutcome(string xml, XmlSerializerOptions options, bool expectedValid)
@@ -191,14 +187,14 @@ public sealed class Xml10EditionDifferenceTests
         {
             using var stream = new MemoryStream(utf8);
             using CoreXmlReader byteReader = options.CreateReader(stream);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
             {
                 while (byteReader.Read()) { }
             });
 
             using var textReader = new StringReader(xml);
             using CoreXmlReader charReader = options.CreateReader(textReader);
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
             {
                 while (charReader.Read()) { }
             });
@@ -216,11 +212,11 @@ public sealed class Xml10EditionDifferenceTests
             if (expectedValid)
             {
                 DummyElement? result = await Serializer.DeserializeAsync<DummyElement>(pipe.Reader, options);
-                Assert.NotNull(result);
+                result.ShouldNotBeNull();
             }
             else
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+                await ShouldThrowExactAsync<XmlProcessingException>(async () =>
                     await Serializer.DeserializeAsync<DummyElement>(pipe.Reader, options));
             }
         }

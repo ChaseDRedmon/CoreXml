@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using static CoreXml.TestSupport.ShouldlyTestExtensions;
 using BclXmlSerializer = System.Xml.Serialization.XmlSerializer;
 
 namespace CoreXml.BclParity.Tests;
@@ -13,7 +15,7 @@ namespace CoreXml.BclParity.Tests;
 /// </summary>
 public sealed class IntentionalDivergenceAndExclusionTests
 {
-    [Fact]
+    [Test]
     public void Divergence01_DtdProhibitedByDefault_UnlikeLegacyDtdParse()
     {
         const string bclDtdXml = "<!DOCTYPE string [<!ENTITY e \"hello\">]><string>&e;</string>";
@@ -24,32 +26,32 @@ public sealed class IntentionalDivergenceAndExclusionTests
         using (var xr = XmlReader.Create(sr, new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse }))
         {
             var bcl = new BclXmlSerializer(typeof(string));
-            Assert.Equal("hello", (string?)bcl.Deserialize(xr));
+            ((string?)bcl.Deserialize(xr)).ShouldBe("hello");
         }
 
         // CoreXml defaults to AllowDtd = false and rejects DTDs across serializer, CoreXmlReader, and Utf8XmlReader.
-        Assert.False(XmlSerializerOptions.Default.AllowDtd);
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Deserialize<string>(stxDtdXml));
+        XmlSerializerOptions.Default.AllowDtd.ShouldBeFalse();
+        Should.Throw<Exception>(() => XmlSerializer.Deserialize<string>(stxDtdXml));
 
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException ex = ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader(Encoding.UTF8.GetBytes(stxDtdXml));
             while (r.Read()) { }
         });
-        Assert.Equal(XmlProcessingFailureKind.DtdProhibited, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void Divergence02_ExternalDtdAndExternalEntityRefusedEvenWhenAllowDtdTrue()
     {
         const string xxeXml = "<!DOCTYPE String SYSTEM \"file:///etc/passwd\" [<!ENTITY xxe SYSTEM \"file:///etc/hostname\">]><String>&xxe;</String>";
         var allowInternalOnly = new XmlSerializerOptions { AllowDtd = true };
-        Assert.Null(allowInternalOnly.ExternalDtdResolver);
+        allowInternalOnly.ExternalDtdResolver.ShouldBeNull();
 
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Deserialize<string>(xxeXml, allowInternalOnly));
+        Should.Throw<Exception>(() => XmlSerializer.Deserialize<string>(xxeXml, allowInternalOnly));
     }
 
-    [Fact]
+    [Test]
     public void Divergence03_WideBomDeclConflict_RejectedByStxWhileNativeSystemXmlSwitchesDecoders()
     {
         // Documented in docs/CONFORMANCE.md: FF FE + UTF-16LE declaration claiming utf-8 + UTF-8 body.
@@ -70,14 +72,14 @@ public sealed class IntentionalDivergenceAndExclusionTests
                 if (xr.NodeType == XmlNodeType.Text)
                     text = xr.Value;
             }
-            Assert.Equal("witness", text);
+            text.ShouldBe("witness");
         }
 
         // CoreXml intentionally rejects the BOM/declaration encoding conflict!
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Deserialize<string>(witness));
+        Should.Throw<Exception>(() => XmlSerializer.Deserialize<string>(witness));
     }
 
-    [Fact]
+    [Test]
     public void Divergence04_BoundedDefaultQuotas_RejectDeepNestingAndBillionLaughsByDefault()
     {
         // Default MaxDepth = 64 rejects 80-deep nesting (whereas legacy XmlReaderSettings has no depth cap by default).
@@ -91,19 +93,19 @@ public sealed class IntentionalDivergenceAndExclusionTests
         }
 
         // CoreXml rejects depth > 64 by default on both CoreXmlReader and Utf8XmlReader.
-        Assert.ThrowsAny<Exception>(() =>
+        Should.Throw<Exception>(() =>
         {
             using var ms = new MemoryStream(Encoding.UTF8.GetBytes(deepXml), writable: false);
             using CoreXmlReader reader = new XmlSerializerOptions().CreateReader(ms);
             while (reader.Read()) { }
         });
 
-        XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+        XmlProcessingException ex = ShouldThrowExact<XmlProcessingException>(() =>
         {
             var r = new Utf8XmlReader(Encoding.UTF8.GetBytes(deepXml));
             while (r.Read()) { }
         });
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
 
         // Billion Laughs entity expansion hits MaxCharactersFromEntities even with AllowDtd = true.
         const string lolz =
@@ -116,10 +118,10 @@ public sealed class IntentionalDivergenceAndExclusionTests
             "]><String>&e;</String>";
 
         var opts = new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 10_000 };
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Deserialize<string>(lolz, opts));
+        Should.Throw<Exception>(() => XmlSerializer.Deserialize<string>(lolz, opts));
     }
 
-    [Fact]
+    [Test]
     public void Divergence05_IllegalXml10ControlCharsAndUnpairedSurrogates_AlwaysRejected()
     {
         // Legacy XmlWriterSettings { CheckCharacters = false } allows writing invalid XML 1.0 control chars.
@@ -130,28 +132,28 @@ public sealed class IntentionalDivergenceAndExclusionTests
             xw.WriteString("a\u0001b");
             xw.WriteEndElement();
             xw.Flush();
-            Assert.Contains("&#x1;", sw.ToString(), StringComparison.Ordinal);
+            sw.ToString().ShouldContain("&#x1;", Case.Sensitive);
         }
 
         // CoreXml strictly enforces XML 1.0 §2.2 on both write and read.
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Serialize("a\u0001b"));
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Serialize("bad\uD800surrogate"));
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Deserialize<string>("<String>&#x1;</String>"));
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Deserialize<string>("<String>&#xD800;</String>"));
+        Should.Throw<Exception>(() => XmlSerializer.Serialize("a\u0001b"));
+        Should.Throw<Exception>(() => XmlSerializer.Serialize("bad\uD800surrogate"));
+        Should.Throw<Exception>(() => XmlSerializer.Deserialize<string>("<String>&#x1;</String>"));
+        Should.Throw<Exception>(() => XmlSerializer.Deserialize<string>("<String>&#xD800;</String>"));
     }
 
-    [Fact]
+    [Test]
     public void Divergence06_Utf8XmlReader_RejectsUtf16BomExplicitly()
     {
         byte[] utf16Le = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<r/>")];
-        Assert.Throws<NotSupportedException>(() =>
+        ShouldThrowExact<NotSupportedException>(() =>
         {
             var r = new Utf8XmlReader(utf16Le);
             while (r.Read()) { }
         });
     }
 
-    [Fact]
+    [Test]
     public void Divergence07_PureWhitespaceStringContent_PreservedByStx_StrippedByLegacyBclTextReader()
     {
         const string xml = "<ScalarsDoc><WhitespaceString>   \t  </WhitespaceString></ScalarsDoc>";
@@ -160,14 +162,14 @@ public sealed class IntentionalDivergenceAndExclusionTests
         var bcl = new BclXmlSerializer(typeof(ScalarEdgeCaseParityModel));
         using var sr = new StringReader(xml);
         var bclResult = (ScalarEdgeCaseParityModel)bcl.Deserialize(sr)!;
-        Assert.Equal("", bclResult.WhitespaceString);
+        bclResult.WhitespaceString.ShouldBe("");
 
         // CoreXml preserves exact whitespace content across reflection and source generation.
-        Assert.Equal("   \t  ", XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(xml)!.WhitespaceString);
-        Assert.Equal("   \t  ", XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(xml, BclParityXmlContext.Default)!.WhitespaceString);
+        XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(xml)!.WhitespaceString.ShouldBe("   \t  ");
+        XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(xml, BclParityXmlContext.Default)!.WhitespaceString.ShouldBe("   \t  ");
     }
 
-    [Fact]
+    [Test]
     public void Divergence08_XsiNilOnUnattributedString_ReturnsNullInStxAndRejectsNonEmptyNilContent()
     {
         const string nilEmpty = """<ScalarsDoc xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><EmptyString xsi:nil="true" /></ScalarsDoc>""";
@@ -176,16 +178,16 @@ public sealed class IntentionalDivergenceAndExclusionTests
         // Legacy BCL returns "" when [XmlElement(IsNullable = true)] is not explicitly specified on string.
         var bcl = new BclXmlSerializer(typeof(ScalarEdgeCaseParityModel));
         using (var sr = new StringReader(nilEmpty))
-            Assert.Equal("", ((ScalarEdgeCaseParityModel)bcl.Deserialize(sr)!).EmptyString);
+            ((ScalarEdgeCaseParityModel)bcl.Deserialize(sr)!).EmptyString.ShouldBe("");
 
         // CoreXml honors xsi:nil="true" as null and rejects non-empty nil elements per XML Schema §2.6.2.
-        Assert.Null(XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilEmpty)!.EmptyString);
-        Assert.Null(XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilEmpty, BclParityXmlContext.Default)!.EmptyString);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilWithText));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilWithText, BclParityXmlContext.Default));
+        XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilEmpty)!.EmptyString.ShouldBeNull();
+        XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilEmpty, BclParityXmlContext.Default)!.EmptyString.ShouldBeNull();
+        ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilWithText));
+        ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(nilWithText, BclParityXmlContext.Default));
     }
 
-    [Fact]
+    [Test]
     public void Divergence09_ChildMembersWithoutExplicitNamespace_StayUnqualifiedInStxUnlikeBclRootInheritance()
     {
         var model = new NamespacedRootChildModel { Child = "v" };
@@ -198,8 +200,8 @@ public sealed class IntentionalDivergenceAndExclusionTests
 
         // STX keeps unattributed child elements unqualified (xmlns="") under a namespaced root;
         // BCL inherits the root namespace onto child elements (elementFormDefault="qualified").
-        Assert.Contains("<Child xmlns=\"\">v</Child>", stxXml, StringComparison.Ordinal);
-        Assert.Contains("<Child>v</Child>", bclXml, StringComparison.Ordinal);
+        stxXml.ShouldContain("<Child xmlns=\"\">v</Child>", Case.Sensitive);
+        bclXml.ShouldContain("<Child>v</Child>", Case.Sensitive);
     }
 
     [CoreXml.Serialization.XmlRoot("NsRoot", Namespace = "urn:parity:root")]

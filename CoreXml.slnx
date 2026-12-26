@@ -115,6 +115,7 @@
     <Project Path="tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj" />
     <Project Path="tests/CoreXml.Svg.Sanitizer.Tests/CoreXml.Svg.Sanitizer.Tests.csproj" />
     <Project Path="tests/CoreXml.TaxFiling.Tests/CoreXml.TaxFiling.Tests.csproj" />
+    <Project Path="tests/CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
     <Project Path="tests/CoreXml.Tests/CoreXml.Tests.csproj" />
     <Project Path="tests/CoreXml.Trivia.Tests/CoreXml.Trivia.Tests.csproj" />
     <Project Path="tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj" />

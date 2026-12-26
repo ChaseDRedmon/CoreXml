@@ -3,7 +3,8 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 using BclXmlSerializer = System.Xml.Serialization.XmlSerializer;
 using BclXmlRootAttribute = System.Xml.Serialization.XmlRootAttribute;
 using BclXmlElementAttribute = System.Xml.Serialization.XmlElementAttribute;
@@ -240,7 +241,7 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         return (T?)bcl.Deserialize(sr);
     }
 
-    [Fact]
+    [Test]
     public async Task XmlArray_XmlArrayItem_NullItems_EmptyArrays_And_JaggedNesting_MatchAcrossAllRoutes()
     {
         var model = new ArrayAndNullableParityModel
@@ -254,7 +255,7 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
+        sgXml.ShouldBe(reflXml);
 
         // Cross-deserialize: STX reflection, STX source-gen, STX 1-byte PipeReader, and BCL all accept each other's XML.
         foreach (string wire in new[] { reflXml, sgXml, bclXml })
@@ -266,28 +267,28 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
             foreach (ArrayAndNullableParityModel? actual in new[] { fromRefl, fromSg, fromPipe })
             {
-                Assert.NotNull(actual);
-                Assert.Equal(model.NullableItems, actual!.NullableItems);
-                Assert.NotNull(actual.NonNullableWrapper);
-                Assert.Empty(actual.NonNullableWrapper!);
-                Assert.NotNull(actual.Jagged);
-                Assert.Equal(3, actual.Jagged!.Length);
-                Assert.Equal(["a", "b"], actual.Jagged[0]);
-                Assert.Empty(actual.Jagged[1]);
-                Assert.Equal(["c"], actual.Jagged[2]);
+                actual.ShouldNotBeNull();
+                actual!.NullableItems.ShouldBe(model.NullableItems);
+                actual.NonNullableWrapper.ShouldNotBeNull();
+                actual.NonNullableWrapper!.ShouldBeEmpty();
+                actual.Jagged.ShouldNotBeNull();
+                actual.Jagged!.Length.ShouldBe(3);
+                actual.Jagged[0].ShouldBe(["a", "b"]);
+                actual.Jagged[1].ShouldBeEmpty();
+                actual.Jagged[2].ShouldBe(["c"]);
             }
 
             // BCL strips pure-whitespace "   " entry to "" when reading via TextReader without xml:space="preserve" (see Divergence07).
-            Assert.NotNull(fromBcl);
-            Assert.Equal(new string?[] { "first", "", null, "", "last" }, fromBcl!.NullableItems);
-            Assert.Empty(fromBcl.NonNullableWrapper!);
-            Assert.Equal(["a", "b"], fromBcl.Jagged![0]);
-            Assert.Empty(fromBcl.Jagged[1]);
-            Assert.Equal(["c"], fromBcl.Jagged[2]);
+            fromBcl.ShouldNotBeNull();
+            fromBcl!.NullableItems.ShouldBe(new string?[] { "first", "", null, "", "last" });
+            fromBcl.NonNullableWrapper!.ShouldBeEmpty();
+            fromBcl.Jagged![0].ShouldBe(["a", "b"]);
+            fromBcl.Jagged[1].ShouldBeEmpty();
+            fromBcl.Jagged[2].ShouldBe(["c"]);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlArray_IsNullableFalse_OmitsNullWrapper_WhileIsNullableTrue_EmitsXsiNil()
     {
         var model = new ArrayAndNullableParityModel
@@ -301,28 +302,28 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
-        Assert.Contains("NullableItems", reflXml, StringComparison.Ordinal);
-        Assert.Contains("nil=\"true\"", reflXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("NonNullableWrapper", reflXml, StringComparison.Ordinal);
+        sgXml.ShouldBe(reflXml);
+        reflXml.ShouldContain("NullableItems", Case.Sensitive);
+        reflXml.ShouldContain("nil=\"true\"", Case.Sensitive);
+        reflXml.ShouldNotContain("NonNullableWrapper", Case.Sensitive);
 
         // BCL omits NonNullableWrapper too and emits xsi:nil="true" on NullableItems.
-        Assert.Contains("NullableItems", bclXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("NonNullableWrapper", bclXml, StringComparison.Ordinal);
+        bclXml.ShouldContain("NullableItems", Case.Sensitive);
+        bclXml.ShouldNotContain("NonNullableWrapper", Case.Sensitive);
 
         // Round-trip both STX and BCL wire forms.
         foreach (string wire in new[] { reflXml, bclXml })
         {
             var r = XmlSerializer.Deserialize<ArrayAndNullableParityModel>(wire);
             var s = XmlSerializer.Deserialize<ArrayAndNullableParityModel>(wire, BclParityXmlContext.Default);
-            Assert.Null(r!.NullableItems);
-            Assert.Null(r.NonNullableWrapper);
-            Assert.Null(s!.NullableItems);
-            Assert.Null(s.NonNullableWrapper);
+            r!.NullableItems.ShouldBeNull();
+            r.NonNullableWrapper.ShouldBeNull();
+            s!.NullableItems.ShouldBeNull();
+            s.NonNullableWrapper.ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task PolymorphicXmlArrayItem_RoundTripsAndInteropsWithBcl()
     {
         var model = new PolymorphicArrayItemModel
@@ -338,7 +339,7 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
+        sgXml.ShouldBe(reflXml);
 
         foreach (string wire in new[] { reflXml, sgXml, bclXml })
         {
@@ -349,19 +350,18 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
             foreach (PolymorphicArrayItemModel actual in new[] { r, s, p, b })
             {
-                Assert.NotNull(actual.Items);
-                Assert.Equal(2, actual.Items!.Length);
-                PolyItemAlpha alpha = Assert.IsType<PolyItemAlpha>(actual.Items[0]);
-                PolyItemBeta beta = Assert.IsType<PolyItemBeta>(actual.Items[1]);
-                Assert.Equal(("a1", 7), (alpha.Label, alpha.Code));
-                Assert.Equal(("b1", true), (beta.Label, beta.Flag));
+                actual.Items.ShouldNotBeNull();
+                actual.Items!.Length.ShouldBe(2);
+                PolyItemAlpha alpha = actual.Items[0].ShouldBeOfType<PolyItemAlpha>();
+                PolyItemBeta beta = actual.Items[1].ShouldBeOfType<PolyItemBeta>();
+                (alpha.Label, alpha.Code).ShouldBe(("a1", 7));
+                (beta.Label, beta.Flag).ShouldBe(("b1", true));
             }
         }
     }
 
-    [Theory]
-    [InlineData(ChoiceBranchKind.Email, "user@example.invalid")]
-    [InlineData(ChoiceBranchKind.Phone, "+1-555-0100")]
+    [TestCase(ChoiceBranchKind.Email, "user@example.invalid")]
+    [TestCase(ChoiceBranchKind.Phone, "+1-555-0100")]
     public async Task XmlChoiceIdentifier_SameClrTypeBranches_MatchAcrossReflectionSourceGenPipeAndBcl(ChoiceBranchKind kind, string contact)
     {
         var model = new ChoiceIdentifierParityModel { Contact = contact, ContactKind = kind };
@@ -370,8 +370,8 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
-        Assert.Contains($"<{kind}>", reflXml, StringComparison.Ordinal);
+        sgXml.ShouldBe(reflXml);
+        reflXml.ShouldContain($"<{kind}>", Case.Sensitive);
 
         foreach (string wire in new[] { reflXml, sgXml, bclXml })
         {
@@ -382,13 +382,13 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
             foreach (ChoiceIdentifierParityModel actual in new[] { r, s, p, b })
             {
-                Assert.Equal(kind, actual.ContactKind);
-                Assert.Equal(contact, actual.Contact);
+                actual.ContactKind.ShouldBe(kind);
+                actual.Contact.ShouldBe(contact);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public async Task UnwrappedCollection_InterleavedWithKnownAndUnknownSiblings_MatchesReflectionSourceGenAndPipe()
     {
         const string xml =
@@ -400,13 +400,13 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
         foreach (UnwrappedCollectionParityModel actual in new[] { r, s, p })
         {
-            Assert.Equal("L", actual.Lead);
-            Assert.Equal("T", actual.Tail);
-            Assert.Equal(["t1", "t2", "t3"], actual.Tags);
+            actual.Lead.ShouldBe("L");
+            actual.Tail.ShouldBe("T");
+            actual.Tags.ShouldBe(["t1", "t2", "t3"]);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task UnprefixedAttributeUnderDefaultNamespace_And_XmlTextWithWhitespace_MatchBcl()
     {
         // Classic XML Namespaces §6.2 trap: default xmlns="urn:parity:ns" applies to element <AttrTextDoc>,
@@ -422,7 +422,7 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
+        sgXml.ShouldBe(reflXml);
 
         foreach (string wire in new[] { reflXml, sgXml, bclXml })
         {
@@ -433,20 +433,20 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
             foreach (AttributeAndTextParityModel actual in new[] { r, s, p, b })
             {
-                Assert.True(actual.Flag);
-                Assert.Equal(model.BodyText, actual.BodyText);
+                actual.Flag.ShouldBeTrue();
+                actual.BodyText.ShouldBe(model.BodyText);
                 // Note: Raw \t in XML attributes normalizes to space unless escaped as &#x9;.
                 // Verify STX preserves exact value on STX wire and matches BCL on BCL wire.
-                Assert.NotNull(actual.Code);
+                actual.Code.ShouldNotBeNull();
             }
 
-            Assert.Equal(b.Code, r.Code);
-            Assert.Equal(b.Code, s.Code);
-            Assert.Equal(b.Code, p.Code);
+            r.Code.ShouldBe(b.Code);
+            s.Code.ShouldBe(b.Code);
+            p.Code.ShouldBe(b.Code);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlAttribute_RawWhitespaceNormalizationVsCharacterReference_MatchesXmlSpecAndBcl()
     {
         // XML 1.0 §3.3.3: raw CR/LF/TAB in attribute value normalize to 0x20, while &#xD;/&#xA;/&#x9; are preserved!
@@ -456,14 +456,14 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         var refl = XmlSerializer.Deserialize<AttributeAndTextParityModel>(xml)!;
         var sg = XmlSerializer.Deserialize<AttributeAndTextParityModel>(xml, BclParityXmlContext.Default)!;
 
-        Assert.Equal("a b c\td\ne", bcl.Code);
-        Assert.Equal(bcl.Code, refl.Code);
-        Assert.Equal(bcl.Code, sg.Code);
-        Assert.True(refl.Flag);
-        Assert.True(sg.Flag);
+        bcl.Code.ShouldBe("a b c\td\ne");
+        refl.Code.ShouldBe(bcl.Code);
+        sg.Code.ShouldBe(bcl.Code);
+        refl.Flag.ShouldBeTrue();
+        sg.Flag.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void DefaultValueAttribute_WhenWritingDefault_And_ApplyDefaultValuesOnRead_MatchContract()
     {
         var options = new XmlSerializerOptions
@@ -474,35 +474,35 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
         var allDefaults = new DefaultValueParityModel();
         string defaultXml = XmlSerializer.Serialize(allDefaults, options);
-        Assert.DoesNotContain("Threshold", defaultXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Mode", defaultXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Enabled", defaultXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("OptionalNote", defaultXml, StringComparison.Ordinal);
+        defaultXml.ShouldNotContain("Threshold", Case.Sensitive);
+        defaultXml.ShouldNotContain("Mode", Case.Sensitive);
+        defaultXml.ShouldNotContain("Enabled", Case.Sensitive);
+        defaultXml.ShouldNotContain("OptionalNote", Case.Sensitive);
 
         // BCL also omits [DefaultValue]-matching members by default!
         string bclXml = SerializeBcl(allDefaults);
-        Assert.DoesNotContain("Threshold", bclXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Mode", bclXml, StringComparison.Ordinal);
-        Assert.DoesNotContain("Enabled", bclXml, StringComparison.Ordinal);
+        bclXml.ShouldNotContain("Threshold", Case.Sensitive);
+        bclXml.ShouldNotContain("Mode", Case.Sensitive);
+        bclXml.ShouldNotContain("Enabled", Case.Sensitive);
 
         // Reading back an empty <DefaultsDoc/> with ApplyDefaultValuesOnRead = true restores defaults.
         DefaultValueParityModel restored = XmlSerializer.Deserialize<DefaultValueParityModel>("<DefaultsDoc/>", options)!;
-        Assert.Equal(42, restored.Threshold);
-        Assert.Equal("standard", restored.Mode);
-        Assert.True(restored.Enabled);
-        Assert.Null(restored.OptionalNote);
+        restored.Threshold.ShouldBe(42);
+        restored.Mode.ShouldBe("standard");
+        restored.Enabled.ShouldBeTrue();
+        restored.OptionalNote.ShouldBeNull();
 
         // Explicit non-default values override defaults.
         var nonDefault = new DefaultValueParityModel { Threshold = 0, Mode = "custom", Enabled = false, OptionalNote = "" };
         string nonDefaultXml = XmlSerializer.Serialize(nonDefault, options);
         DefaultValueParityModel roundTripped = XmlSerializer.Deserialize<DefaultValueParityModel>(nonDefaultXml, options)!;
-        Assert.Equal(0, roundTripped.Threshold);
-        Assert.Equal("custom", roundTripped.Mode);
-        Assert.False(roundTripped.Enabled);
-        Assert.Equal("", roundTripped.OptionalNote);
+        roundTripped.Threshold.ShouldBe(0);
+        roundTripped.Mode.ShouldBe("custom");
+        roundTripped.Enabled.ShouldBeFalse();
+        roundTripped.OptionalNote.ShouldBe("");
     }
 
-    [Fact]
+    [Test]
     public async Task ScalarEdgeCases_EmptyVsNullVsWhitespace_CdataEnd_Astral_DecimalScale_FlagsEnum_MatchAllRoutes()
     {
         var model = new ScalarEdgeCaseParityModel
@@ -525,10 +525,10 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
-        Assert.DoesNotContain("]]>", reflXml, StringComparison.Ordinal);
-        Assert.Contains("read-only exec_bit", reflXml, StringComparison.Ordinal);
-        Assert.Contains("INF", reflXml, StringComparison.Ordinal);
+        sgXml.ShouldBe(reflXml);
+        reflXml.ShouldNotContain("]]>", Case.Sensitive);
+        reflXml.ShouldContain("read-only exec_bit", Case.Sensitive);
+        reflXml.ShouldContain("INF", Case.Sensitive);
 
         foreach (string wire in new[] { reflXml, sgXml, bclXml })
         {
@@ -539,43 +539,42 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
             foreach (ScalarEdgeCaseParityModel actual in new[] { r, s, p })
             {
-                Assert.Equal("", actual.EmptyString);
-                Assert.Equal(model.WhitespaceString, actual.WhitespaceString);
-                Assert.Null(actual.NullString);
-                Assert.Equal(model.CdataEndSequence, actual.CdataEndSequence);
-                Assert.Equal(model.AstralText, actual.AstralText);
-                Assert.Equal(12.3400m, actual.TrailingZeroDecimal);
-                Assert.True(double.IsPositiveInfinity(actual.SpecialDouble));
-                Assert.Equal(int.MinValue, actual.MinInt);
-                Assert.Equal(long.MinValue, actual.MinLong);
-                Assert.Equal(model.Id, actual.Id);
-                Assert.Equal(CustomWireFlags.Read | CustomWireFlags.Execute, actual.Permissions);
-                Assert.NotNull(actual.Binary);
-                Assert.Empty(actual.Binary!);
+                actual.EmptyString.ShouldBe("");
+                actual.WhitespaceString.ShouldBe(model.WhitespaceString);
+                actual.NullString.ShouldBeNull();
+                actual.CdataEndSequence.ShouldBe(model.CdataEndSequence);
+                actual.AstralText.ShouldBe(model.AstralText);
+                actual.TrailingZeroDecimal.ShouldBe(12.3400m);
+                double.IsPositiveInfinity(actual.SpecialDouble).ShouldBeTrue();
+                actual.MinInt.ShouldBe(int.MinValue);
+                actual.MinLong.ShouldBe(long.MinValue);
+                actual.Id.ShouldBe(model.Id);
+                actual.Permissions.ShouldBe(CustomWireFlags.Read | CustomWireFlags.Execute);
+                actual.Binary.ShouldNotBeNull();
+                actual.Binary!.ShouldBeEmpty();
             }
 
             // BCL strips pure-whitespace element content to "" (Divergence07) and reads <NullString xsi:nil="true"/>
             // as "" when [XmlElement(IsNullable = true)] is absent (Divergence08); all other fields match.
-            Assert.Equal("", b.EmptyString);
-            Assert.Equal("", b.WhitespaceString);
-            Assert.Equal(ReferenceEquals(wire, bclXml) ? null : "", b.NullString);
-            Assert.Equal(model.CdataEndSequence, b.CdataEndSequence);
-            Assert.Equal(model.AstralText, b.AstralText);
-            Assert.Equal(12.3400m, b.TrailingZeroDecimal);
-            Assert.True(double.IsPositiveInfinity(b.SpecialDouble));
-            Assert.Equal(int.MinValue, b.MinInt);
-            Assert.Equal(long.MinValue, b.MinLong);
-            Assert.Equal(model.Id, b.Id);
-            Assert.Equal(CustomWireFlags.Read | CustomWireFlags.Execute, b.Permissions);
-            Assert.Empty(b.Binary!);
+            b.EmptyString.ShouldBe("");
+            b.WhitespaceString.ShouldBe("");
+            b.NullString.ShouldBe(ReferenceEquals(wire, bclXml) ? null : "");
+            b.CdataEndSequence.ShouldBe(model.CdataEndSequence);
+            b.AstralText.ShouldBe(model.AstralText);
+            b.TrailingZeroDecimal.ShouldBe(12.3400m);
+            double.IsPositiveInfinity(b.SpecialDouble).ShouldBeTrue();
+            b.MinInt.ShouldBe(int.MinValue);
+            b.MinLong.ShouldBe(long.MinValue);
+            b.Id.ShouldBe(model.Id);
+            b.Permissions.ShouldBe(CustomWireFlags.Read | CustomWireFlags.Execute);
+            b.Binary!.ShouldBeEmpty();
         }
     }
 
-    [Theory]
-    [InlineData("true", true)]
-    [InlineData("false", false)]
-    [InlineData("1", true)]
-    [InlineData("0", false)]
+    [TestCase("true", true)]
+    [TestCase("false", false)]
+    [TestCase("1", true)]
+    [TestCase("0", false)]
     public void XsiNil_BooleanLexicalForms_MatchXmlSchemaAcrossReflectionAndSourceGen(string nilLexical, bool expectNull)
     {
         string xml = $"""<ScalarsDoc xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><EmptyString xsi:nil="{nilLexical}" /></ScalarsDoc>""";
@@ -583,11 +582,11 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         var refl = XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(xml)!;
         var sg = XmlSerializer.Deserialize<ScalarEdgeCaseParityModel>(xml, BclParityXmlContext.Default)!;
 
-        Assert.Equal(expectNull, refl.EmptyString is null);
-        Assert.Equal(refl.EmptyString, sg.EmptyString);
+        (refl.EmptyString is null).ShouldBe(expectNull);
+        sg.EmptyString.ShouldBe(refl.EmptyString);
     }
 
-    [Fact]
+    [Test]
     public async Task Inheritance_VirtualOverrideProperties_MatchReflectionSourceGenPipeAndBcl()
     {
         var model = new DerivedRecordModel { Name = "overridden", Shared = "base-val", Extra = 99 };
@@ -596,7 +595,7 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         string sgXml = XmlSerializer.Serialize(model, BclParityXmlContext.Default);
         string bclXml = SerializeBcl(model);
 
-        Assert.Equal(reflXml, sgXml);
+        sgXml.ShouldBe(reflXml);
 
         foreach (string wire in new[] { reflXml, sgXml, bclXml })
         {
@@ -607,14 +606,14 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
 
             foreach (DerivedRecordModel actual in new[] { r, s, p, b })
             {
-                Assert.Equal("overridden", actual.Name);
-                Assert.Equal("base-val", actual.Shared);
-                Assert.Equal(99, actual.Extra);
+                actual.Name.ShouldBe("overridden");
+                actual.Shared.ShouldBe("base-val");
+                actual.Extra.ShouldBe(99);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public async Task InterleavedCommentsCdataAndPis_InsideScalarElement_CoalesceTextLikeBcl()
     {
         const string xml =
@@ -625,15 +624,15 @@ public sealed class XmlSerializerBclEdgeCaseParityTests
         var sg = XmlSerializer.Deserialize<DerivedRecordModel>(xml, BclParityXmlContext.Default)!;
         var pipe = (await RoundTripPipeAsync<DerivedRecordModel>(xml, BclParityXmlContext.Default))!;
 
-        Assert.Equal("abc&def", bcl.Name);
-        Assert.Equal("", bcl.Shared);
-        Assert.Equal(1234, bcl.Extra);
+        bcl.Name.ShouldBe("abc&def");
+        bcl.Shared.ShouldBe("");
+        bcl.Extra.ShouldBe(1234);
 
         foreach (DerivedRecordModel actual in new[] { refl, sg, pipe })
         {
-            Assert.Equal(bcl.Name, actual.Name);
-            Assert.Equal(bcl.Shared, actual.Shared);
-            Assert.Equal(bcl.Extra, actual.Extra);
+            actual.Name.ShouldBe(bcl.Name);
+            actual.Shared.ShouldBe(bcl.Shared);
+            actual.Extra.ShouldBe(bcl.Extra);
         }
     }
 }

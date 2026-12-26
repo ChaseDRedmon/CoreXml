@@ -2,7 +2,8 @@ using System.Buffers;
 using System.Text;
 using CoreXml;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.BclParity.Tests;
 
@@ -93,13 +94,12 @@ public sealed class XmlReaderBclEdgeCaseParityTests
         return events;
     }
 
-    [Theory]
-    [InlineData("<?xml version=\"1.0\" encoding=\"utf-8\"?><!--prolog--><?pi1 d1?><r a='1' b=\"2\"><!--mid-->hi<![CDATA[<raw>&amp;]]>end<?pi2?></r><!--epilog-->")]
-    [InlineData("<root xmlns=\"urn:a\" xmlns:p=\"urn:p\"><p:child xmlns=\"\" p:x=\"1\"><inner/></p:child></root>")]
-    [InlineData("<r xml:space=\"preserve\">  \t\n  <c xml:space=\"default\">   </c>  </r>")]
-    [InlineData("<r><![CDATA[]]><![CDATA[part1]]><![CDATA[part2]]></r>")]
-    [InlineData("<r>&#65;&#x42;&#x00000043;&#x1F600;&lt;&gt;&amp;&apos;&quot;</r>")]
-    [InlineData("<r>\r\nline1\rline2\nline3</r>")]
+    [TestCase("<?xml version=\"1.0\" encoding=\"utf-8\"?><!--prolog--><?pi1 d1?><r a='1' b=\"2\"><!--mid-->hi<![CDATA[<raw>&amp;]]>end<?pi2?></r><!--epilog-->")]
+    [TestCase("<root xmlns=\"urn:a\" xmlns:p=\"urn:p\"><p:child xmlns=\"\" p:x=\"1\"><inner/></p:child></root>")]
+    [TestCase("<r xml:space=\"preserve\">  \t\n  <c xml:space=\"default\">   </c>  </r>")]
+    [TestCase("<r><![CDATA[]]><![CDATA[part1]]><![CDATA[part2]]></r>")]
+    [TestCase("<r>&#65;&#x42;&#x00000043;&#x1F600;&lt;&gt;&amp;&apos;&quot;</r>")]
+    [TestCase("<r>\r\nline1\rline2\nline3</r>")]
     public void CoreXmlReader_StreamShortReadAndTextReader_MatchBclXmlReaderEvents(string xml)
     {
         List<ReaderEvent> bcl = DrainBcl(xml);
@@ -108,12 +108,12 @@ public sealed class XmlReaderBclEdgeCaseParityTests
         List<ReaderEvent> stxShortRead = DrainCoreReaderStream(utf8, chunkSize: 1);
         List<ReaderEvent> stxText = DrainCoreReaderText(xml);
 
-        Assert.Equal(bcl, stxStream);
-        Assert.Equal(bcl, stxShortRead);
-        Assert.Equal(bcl, stxText);
+        stxStream.ShouldBe(bcl);
+        stxShortRead.ShouldBe(bcl);
+        stxText.ShouldBe(bcl);
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlReader_ReadValueChunk_MatchesFullTextAcrossSurrogateBoundaries()
     {
         string text = "prefix-" + string.Concat(Enumerable.Repeat("Ω😀𐐷", 128)) + "-suffix";
@@ -123,22 +123,22 @@ public sealed class XmlReaderBclEdgeCaseParityTests
         using var ms = new ShortReadStream(utf8, maxChunk: 3);
         using CoreXmlReader reader = new XmlSerializerOptions().CreateReader(ms);
 
-        Assert.True(reader.CanReadValueChunk);
+        reader.CanReadValueChunk.ShouldBeTrue();
         while (reader.Read() && reader.NodeType != CoreXmlNodeType.Text)
         {
         }
 
-        Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
         var sb = new StringBuilder();
         char[] chunk = new char[7]; // Deliberately odd small buffer to split surrogate pairs cleanly
         int read;
         while ((read = reader.ReadValueChunk(chunk, 0, chunk.Length)) > 0)
             sb.Append(chunk, 0, read);
 
-        Assert.Equal(text, sb.ToString());
+        sb.ToString().ShouldBe(text);
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlReader_OneByteSequenceSegments_MatchContiguousSpanOnSurrogatesEntitiesAndCdata()
     {
         const string xml =
@@ -168,10 +168,10 @@ public sealed class XmlReaderBclEdgeCaseParityTests
         while (rSeq.Read())
             seqTokens.Add((rSeq.TokenType, rSeq.TokenType is XmlTokenType.StartElement or XmlTokenType.EndElement or XmlTokenType.Attribute or XmlTokenType.ProcessingInstruction ? rSeq.GetName() : "", rSeq.TokenType is XmlTokenType.StartElement or XmlTokenType.EndElement ? "" : rSeq.GetString()));
 
-        Assert.Equal(spanTokens, seqTokens);
+        seqTokens.ShouldBe(spanTokens);
     }
 
-    [Fact]
+    [Test]
     public void CoreXmlReader_LeavesBorrowedStreamAndTextReaderOpenOnDispose()
     {
         byte[] utf8 = Encoding.UTF8.GetBytes("<r>ok</r>");
@@ -180,7 +180,7 @@ public sealed class XmlReaderBclEdgeCaseParityTests
         {
             while (r.Read()) { }
         }
-        Assert.False(stream.WasDisposed);
+        stream.WasDisposed.ShouldBeFalse();
 
         bool textReaderDisposed = false;
         using var tr = new TrackingStringReader("<r>ok</r>", () => textReaderDisposed = true);
@@ -188,10 +188,10 @@ public sealed class XmlReaderBclEdgeCaseParityTests
         {
             while (r.Read()) { }
         }
-        Assert.False(textReaderDisposed);
+        textReaderDisposed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_Reset_ClearsNamespacesAndEditionStateAcrossDocuments()
     {
         var buf1 = new ArrayBufferWriter<byte>();
@@ -212,9 +212,9 @@ public sealed class XmlReaderBclEdgeCaseParityTests
 
         string xml1 = Encoding.UTF8.GetString(buf1.WrittenSpan);
         string xml2 = Encoding.UTF8.GetString(buf2.WrittenSpan);
-        Assert.Contains("xmlns:a=\"urn:first\"", xml1, StringComparison.Ordinal);
-        Assert.DoesNotContain("urn:first", xml2, StringComparison.Ordinal);
-        Assert.Equal("<root>doc2</root>", xml2);
+        xml1.ShouldContain("xmlns:a=\"urn:first\"", Case.Sensitive);
+        xml2.ShouldNotContain("urn:first", Case.Sensitive);
+        xml2.ShouldBe("<root>doc2</root>");
     }
 
     private sealed class TrackingStringReader(string s, Action onDispose) : StringReader(s)
