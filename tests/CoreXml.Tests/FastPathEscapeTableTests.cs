@@ -107,7 +107,7 @@ public sealed class FastPathEscapeTableTests
         Assert.Contains("private static void AppendEscapedAttr(ref global::CoreXml.Internal.FastUtf8Buffer sb, string? value)", generated);
         Assert.DoesNotContain("(char)38", generated);
         Assert.DoesNotContain("else if (__c ==", generated);
-        string normalized = generated.Replace("\r\n", "\n");
+        string normalized = string.Join("\n", generated.Replace("\r\n", "\n").Split('\n').Select(static l => l.TrimStart()));
         Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);"));
         Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);"));
     }
