@@ -305,6 +305,7 @@ internal sealed class SourceWriter
     {
         if (value is null)
             return;
+        string? formatted;
         if (value is ISpanFormattable spanFormattable)
         {
             CharBuffer64 storage = default;
@@ -321,10 +322,16 @@ internal sealed class SourceWriter
                 _sb.Append(stackBuf[..written]);
                 return;
             }
+            formatted = spanFormattable.ToString(null, CultureInfo.InvariantCulture);
         }
-        string? formatted = value is IFormattable formattable
-            ? formattable.ToString(null, CultureInfo.InvariantCulture)
-            : value.ToString();
+        else if (value is IFormattable formattable)
+        {
+            formatted = formattable.ToString(null, CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            formatted = value.ToString();
+        }
         if (string.IsNullOrEmpty(formatted))
             return;
         if (indentOnContent && !indented)
