@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace CoreXml.SourceGeneration;
@@ -10,21 +9,24 @@ public sealed partial class XmlSerializerGenerator
     // CoreXmlReader Helper for Union Discriminator Attribute Validation
     // =========================================================================
 
-    private static void EmitCoreReadUnionSupportHelpers(StringBuilder b)
+    private static void EmitCoreReadUnionSupportHelpers(SourceWriter w)
     {
-        b.AppendLine("private static void __ValidateCoreUnionDiscAttrs(global::CoreXml.CoreXmlReader r, bool disallowUnmapped, string discLocal, string discNs) {");
-        b.AppendLine("    if (!disallowUnmapped || !r.HasAttributes) return;");
-        b.AppendLine("    if (r.MoveToFirstAttribute()) {");
-        b.AppendLine("        do {");
-        b.AppendLine("            string __ans = r.NamespaceURI;");
-        b.AppendLine("            if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;");
-        b.AppendLine("            if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal)) continue;");
-        b.AppendLine("            if (string.Equals(r.LocalName, discLocal, global::System.StringComparison.Ordinal) && string.Equals(__ans, discNs, global::System.StringComparison.Ordinal)) continue;");
-        b.AppendLine("            global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
-        b.AppendLine("        } while (r.MoveToNextAttribute());");
-        b.AppendLine("        r.MoveToElement();");
-        b.AppendLine("    }");
-        b.AppendLine("}");
+        using (w.Method("private static void __ValidateCoreUnionDiscAttrs(global::CoreXml.CoreXmlReader r, bool disallowUnmapped, string discLocal, string discNs)"))
+        {
+            w.WriteLine("if (!disallowUnmapped || !r.HasAttributes) return;");
+            using (w.If("r.MoveToFirstAttribute()"))
+            {
+                using (w.DoWhile("r.MoveToNextAttribute()"))
+                {
+                    w.WriteLine("string __ans = r.NamespaceURI;");
+                    w.WriteLine("if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;");
+                    w.WriteLine("if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal)) continue;");
+                    w.WriteLine("if (string.Equals(r.LocalName, discLocal, global::System.StringComparison.Ordinal) && string.Equals(__ans, discNs, global::System.StringComparison.Ordinal)) continue;");
+                    w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
+                }
+                w.WriteLine("r.MoveToElement();");
+            }
+        }
     }
 
     // =========================================================================
@@ -32,7 +34,7 @@ public sealed partial class XmlSerializerGenerator
     // =========================================================================
 
     private static void EmitChoiceWriteMember(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol model,
@@ -55,7 +57,8 @@ public sealed partial class XmlSerializerGenerator
         var cp = member.ChoicePlan!;
         string propAccess = FormatFastMemberAccess(model, member, "o");
         string suffix = string.Create(CultureInfo.InvariantCulture, $"ch{memberIndex}");
-        string vVar = "__chv" + memberIndex.ToString(CultureInfo.InvariantCulture);
+        string memberIdxStr = memberIndex.ToString(CultureInfo.InvariantCulture);
+        string vVar = "__chv" + memberIdxStr;
         bool canBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
         bool callerInQNameScope = qNameScopeModels.Contains(model);
         bool hasPolyOrUnion = (activePolyWritePlans is { Count: > 0 }) || (activeUnionWritePlans is { Count: > 0 });
@@ -63,28 +66,16 @@ public sealed partial class XmlSerializerGenerator
         string depthExpr = (supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(model))) ? "depth + 1" : "1";
         string? wroteStmt = supportIndentation ? "__wrote = true;" : null;
 
-        void EmitNullBranch(string ind)
+        void EmitNullBranch()
         {
             string? nullCond = ElementNullWriteCondition(member);
             if (nullCond is null) return;
-            if (nullCond.Length > 0)
+            using (nullCond.Length > 0 ? w.If(nullCond) : SourceWriter.BlockScope.NoOp)
             {
-                b.Append(ind).Append("if (").Append(nullCond).AppendLine(") {");
-                ind += "    ";
-            }
-            if (!member.IsGetNullable)
-            {
-                b.Append(ind).Append("if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(")
-                    .Append(Literal($"Member '{member.XmlName}' does not allow a null getter result.")).AppendLine(");");
-            }
-            if (member.IsRequired)
-            {
-                b.Append(ind).Append("global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(").Append(Literal(member.XmlName)).AppendLine(");");
-            }
-            if (nullCond.Length > 0)
-            {
-                ind = ind.Substring(0, ind.Length - 4);
-                b.Append(ind).AppendLine("}");
+                if (!member.IsGetNullable)
+                    w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+                if (member.IsRequired)
+                    w.WriteLine($"global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull({Literal(member.XmlName)});");
             }
         }
 
@@ -98,209 +89,221 @@ public sealed partial class XmlSerializerGenerator
             nonNullGuard = WriteElementNonNullDefaultGuard(member, unwrappedExpr, unwrappedMember, canBeNull);
         }
 
-        b.Append("var ").Append(vVar).Append(" = ").Append(propAccess).AppendLine(";");
+        w.WriteLine($"var {vVar} = {propAccess};");
         if (canBeNull)
         {
-            b.Append("if (").Append(vVar).AppendLine(" is null) {");
-            EmitNullBranch("    ");
-            b.Append(nonNullGuard.Length > 0 ? "} else if (" + nonNullGuard + ") {" : "} else {").AppendLine();
-            EmitChoiceNonNullBody("    ", IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
-            b.AppendLine("}");
+            using (w.If($"{vVar} is null"))
+            {
+                EmitNullBranch();
+            }
+            using (nonNullGuard.Length > 0 ? w.ElseIf(nonNullGuard) : w.Else())
+            {
+                EmitChoiceNonNullBody(IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
+            }
         }
         else if (nonNullGuard.Length > 0)
         {
-            b.Append("if (").Append(nonNullGuard).AppendLine(") {");
-            EmitChoiceNonNullBody("    ", vVar);
-            b.AppendLine("}");
+            using (w.If(nonNullGuard))
+            {
+                EmitChoiceNonNullBody(vVar);
+            }
         }
         else
         {
-            EmitChoiceNonNullBody("", vVar);
+            EmitChoiceNonNullBody(vVar);
         }
 
-        void EmitChoiceNonNullBody(string ind, string valExpr)
+        void EmitChoiceNonNullBody(string valExpr)
         {
             if (!cp.IsCollection)
             {
-                EmitSingleChoiceDispatch(ind, valExpr, isItem: false, idExpr: null);
+                EmitSingleChoiceDispatch(valExpr, isItem: false, idExpr: null);
                 return;
             }
 
-            // Collection choice
             bool trackCycle = !member.Type.IsValueType;
             if (trackCycle && callerInQNameScope)
+                w.WriteLine($"__qScope.PushCycle({valExpr});");
+            using (trackCycle && callerInQNameScope ? w.Try() : SourceWriter.BlockScope.NoOp)
             {
-                b.Append(ind).Append("__qScope.PushCycle(").Append(valExpr).AppendLine(");");
-                b.Append(ind).AppendLine("try {");
-                ind += "    ";
-            }
-
-            string? idListVar = null;
-            if (cp.IdentifierTarget is { } idTarget && cp.IdentifierEnumType is { } idEnum)
-            {
-                string idEnumFull = FormatTypeNoTupleNames(idEnum);
-                string idReceiver = "o";
-                if (ChoiceIdGetNeedsRefReceiver(idTarget))
+                string? idListVar = null;
+                if (cp.IdentifierTarget is { } idTarget && cp.IdentifierEnumType is { } idEnum)
                 {
-                    idReceiver = "__co" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                    b.Append(ind).Append("var ").Append(idReceiver).AppendLine(" = o;");
+                    string idEnumFull = FormatTypeNoTupleNames(idEnum);
+                    string idReceiver = "o";
+                    if (ChoiceIdGetNeedsRefReceiver(idTarget))
+                    {
+                        idReceiver = "__co" + memberIdxStr;
+                        w.WriteLine($"var {idReceiver} = o;");
+                    }
+                    string idGetExpr = FormatChoiceIdGetExpr(coreAssembly, model, modelIndex, member.Symbol, idTarget, idReceiver);
+                    idListVar = "__cids" + memberIdxStr;
+                    w.WriteLine($"global::System.Collections.Generic.List<{idEnumFull}>? {idListVar} = null;");
+                    using (w.If($"{idGetExpr} is {{ }} __idSrc{memberIdxStr}"))
+                    {
+                        w.WriteLine($"{idListVar} = new global::System.Collections.Generic.List<{idEnumFull}>(); foreach (var __ie in __idSrc{memberIdxStr}) {idListVar}.Add(__ie);");
+                    }
+                    w.WriteLine($"int __ciIdx{memberIdxStr} = 0;");
                 }
-                string idGetExpr = FormatChoiceIdGetExpr(coreAssembly, model, modelIndex, member.Symbol, idTarget, idReceiver);
-                idListVar = "__cids" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                b.Append(ind).Append("global::System.Collections.Generic.List<").Append(idEnumFull).Append(">? ").Append(idListVar).AppendLine(" = null;");
-                b.Append(ind).Append("if (").Append(idGetExpr).Append(" is { } __idSrc").Append(memberIndex).AppendLine(") {");
-                b.Append(ind).Append("    ").Append(idListVar).Append(" = new global::System.Collections.Generic.List<").Append(idEnumFull).Append(">(); foreach (var __ie in __idSrc").Append(memberIndex).Append(") ").Append(idListVar).AppendLine(".Add(__ie);");
-                b.Append(ind).AppendLine("}");
-                b.Append(ind).Append("int __ciIdx").Append(memberIndex).AppendLine(" = 0;");
-            }
 
-            string itemVar = "__chi" + memberIndex.ToString(CultureInfo.InvariantCulture);
-            b.Append(ind).Append("foreach (var ").Append(itemVar).Append(" in ").Append(valExpr).AppendLine(") {");
-            if (idListVar is not null)
-            {
-                string idCurVar = "__cid" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                b.Append(ind).Append("    if (").Append(idListVar).Append(" is null || __ciIdx").Append(memberIndex).Append(" >= ").Append(idListVar).Append(".Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '").Append(EscapeForDoubleQuotedString(member.XmlName)).AppendLine("' has fewer elements than the choice collection.\");");
-                b.Append(ind).Append("    var ").Append(idCurVar).Append(" = ").Append(idListVar).Append("[__ciIdx").Append(memberIndex).AppendLine("++];");
-                EmitSingleChoiceDispatch(ind + "    ", itemVar, isItem: true, idExpr: idCurVar);
-            }
-            else
-            {
-                EmitSingleChoiceDispatch(ind + "    ", itemVar, isItem: true, idExpr: null);
-            }
-            b.Append(ind).AppendLine("}");
+                string itemVar = "__chi" + memberIdxStr;
+                using (w.ForEach($"var {itemVar} in {valExpr}"))
+                {
+                    if (idListVar is not null)
+                    {
+                        string idCurVar = "__cid" + memberIdxStr;
+                        w.WriteLine($"if ({idListVar} is null || __ciIdx{memberIdxStr} >= {idListVar}.Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '{EscapeForDoubleQuotedString(member.XmlName)}' has fewer elements than the choice collection.\");");
+                        w.WriteLine($"var {idCurVar} = {idListVar}[__ciIdx{memberIdxStr}++];");
+                        EmitSingleChoiceDispatch(itemVar, isItem: true, idExpr: idCurVar);
+                    }
+                    else
+                    {
+                        EmitSingleChoiceDispatch(itemVar, isItem: true, idExpr: null);
+                    }
+                }
 
-            if (idListVar is not null)
-            {
-                b.Append(ind).Append("if (").Append(idListVar).Append(" is not null && __ciIdx").Append(memberIndex).Append(" != ").Append(idListVar).Append(".Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '").Append(EscapeForDoubleQuotedString(member.XmlName)).AppendLine("' has more elements than the choice collection.\");");
+                if (idListVar is not null)
+                    w.WriteLine($"if ({idListVar} is not null && __ciIdx{memberIdxStr} != {idListVar}.Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '{EscapeForDoubleQuotedString(member.XmlName)}' has more elements than the choice collection.\");");
             }
-
             if (trackCycle && callerInQNameScope)
             {
-                ind = ind.Substring(0, ind.Length - 4);
-                b.Append(ind).AppendLine("} finally { __qScope.PopCycle(); }");
+                using (w.Finally())
+                {
+                    w.WriteLine("__qScope.PopCycle();");
+                }
             }
         }
 
-        void EmitSingleChoiceDispatch(string ind, string valExpr, bool isItem, string? idExpr)
+        void EmitSingleChoiceDispatch(string valExpr, bool isItem, string? idExpr)
         {
             bool itemCanBeNull = isItem && (TryGetChoiceCollectionItemType(module, member.Type, out var ciType) && ciType is not null && (ciType.IsReferenceType || IsNullableValueType(ciType)));
 
             if (cp.IdentifierTarget is { } idTarget)
             {
-                string idValVar = idExpr ?? ("__cid" + memberIndex.ToString(CultureInfo.InvariantCulture));
+                string idValVar = idExpr ?? ("__cid" + memberIdxStr);
                 if (idExpr is null)
                 {
                     string idReceiver = "o";
                     if (ChoiceIdGetNeedsRefReceiver(idTarget))
                     {
-                        idReceiver = "__co" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                        b.Append(ind).Append("var ").Append(idReceiver).AppendLine(" = o;");
+                        idReceiver = "__co" + memberIdxStr;
+                        w.WriteLine($"var {idReceiver} = o;");
                     }
                     string idGetExpr = FormatChoiceIdGetExpr(coreAssembly, model, modelIndex, member.Symbol, idTarget, idReceiver);
-                    b.Append(ind).Append("var ").Append(idValVar).Append(" = ").Append(idGetExpr).AppendLine(";");
+                    w.WriteLine($"var {idValVar} = {idGetExpr};");
                 }
-                b.Append(ind).Append("switch (").Append(idValVar).AppendLine(") {");
-                for (int bi = 0; bi < cp.Branches.Length; bi++)
+                using (w.Switch(idValVar))
                 {
-                    var br = cp.Branches[bi];
-                    ITypeSymbol actualBr = UnwrapNullable(coreAssembly, br.BranchType);
-                    string actualBrFull = FormatTypeNoTupleNames(actualBr);
-                    bool brIsPoly = actualBr is INamedTypeSymbol brNamed && activePolyWritePlans is not null && activePolyWritePlans.ContainsKey(NormalizeTupleNamedType(brNamed));
-                    string castValExpr = "(" + FormatTypeNoTupleNames(br.BranchType, includeNullable: true) + ")" + valExpr;
-                    b.Append(ind).Append("    case ").Append(br.IdentifierMemberFqn).AppendLine(": {");
-                    if (itemCanBeNull)
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
                     {
-                        b.Append(ind).Append("        if (").Append(valExpr).AppendLine(" is null) {");
-                        if (!br.IsNullable)
+                        var br = cp.Branches[bi];
+                        ITypeSymbol actualBr = UnwrapNullable(coreAssembly, br.BranchType);
+                        string actualBrFull = FormatTypeNoTupleNames(actualBr);
+                        bool brIsPoly = actualBr is INamedTypeSymbol brNamed && activePolyWritePlans is not null && activePolyWritePlans.ContainsKey(NormalizeTupleNamedType(brNamed));
+                        string castValExpr = "(" + FormatTypeNoTupleNames(br.BranchType, includeNullable: true) + ")" + valExpr;
+                        using (w.Case(br.IdentifierMemberFqn!))
+                        using (w.Block())
                         {
-                            b.Append(ind).Append("            throw new global::System.InvalidOperationException(\"Null cannot represent non-nullable choice branch '").Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
+                            if (itemCanBeNull)
+                            {
+                                using (w.If($"{valExpr} is null"))
+                                {
+                                    if (!br.IsNullable)
+                                    {
+                                        w.WriteLine($"throw new global::System.InvalidOperationException(\"Null cannot represent non-nullable choice branch '{EscapeForDoubleQuotedString(br.Name)}'.\");");
+                                    }
+                                    else
+                                    {
+                                        EmitWriteTypedValueElement(
+                                            w, coreAssembly, module, br.BranchType, "default(" + FormatTypeNoTupleNames(br.BranchType, includeNullable: true) + ")",
+                                            br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
+                                            callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
+                                            activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
+                                            contextPropertyNamingPolicy, contextType, suffix + "n" + bi.ToString(CultureInfo.InvariantCulture),
+                                            itemWroteStmt: wroteStmt);
+                                    }
+                                }
+                                using (w.Else())
+                                {
+                                    EmitChoiceRuntimeTypeGuard(valExpr, br, actualBrFull, brIsPoly);
+                                    EmitWriteTypedValueElement(
+                                        w, coreAssembly, module, br.BranchType, castValExpr,
+                                        br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
+                                        callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
+                                        activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
+                                        contextPropertyNamingPolicy, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture),
+                                        itemWroteStmt: wroteStmt);
+                                }
+                            }
+                            else
+                            {
+                                EmitChoiceRuntimeTypeGuard(valExpr, br, actualBrFull, brIsPoly);
+                                EmitWriteTypedValueElement(
+                                    w, coreAssembly, module, br.BranchType, castValExpr,
+                                    br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
+                                    callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
+                                    activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
+                                    contextPropertyNamingPolicy, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture),
+                                    itemWroteStmt: wroteStmt);
+                            }
+                            w.WriteLine("break;");
                         }
-                        else
-                        {
-                            EmitWriteTypedValueElement(
-                                b, coreAssembly, module, br.BranchType, "default(" + FormatTypeNoTupleNames(br.BranchType, includeNullable: true) + ")",
-                                br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
-                                callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
-                                activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
-                                contextPropertyNamingPolicy, contextType, suffix + "n" + bi.ToString(CultureInfo.InvariantCulture),
-                                ind + "            ", itemWroteStmt: wroteStmt);
-                        }
-                        b.Append(ind).AppendLine("        } else {");
-                        EmitChoiceRuntimeTypeGuard(ind + "            ", valExpr, br, actualBrFull, brIsPoly);
-                        EmitWriteTypedValueElement(
-                            b, coreAssembly, module, br.BranchType, castValExpr,
-                            br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
-                            callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
-                            activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
-                            contextPropertyNamingPolicy, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture),
-                            ind + "            ", itemWroteStmt: wroteStmt);
-                        b.Append(ind).AppendLine("        }");
                     }
-                    else
-                    {
-                        EmitChoiceRuntimeTypeGuard(ind + "        ", valExpr, br, actualBrFull, brIsPoly);
-                        EmitWriteTypedValueElement(
-                            b, coreAssembly, module, br.BranchType, castValExpr,
-                            br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
-                            callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
-                            activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
-                            contextPropertyNamingPolicy, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture),
-                            ind + "        ", itemWroteStmt: wroteStmt);
-                    }
-                    b.Append(ind).AppendLine("        break;");
-                    b.Append(ind).AppendLine("    }");
+                    w.WriteLine($"default: throw new global::System.InvalidOperationException(\"Choice identifier value '\" + ((object?){idValVar} ?? \"(null)\") + \"' does not match any declared choice branch.\");");
                 }
-                b.Append(ind).Append("    default: throw new global::System.InvalidOperationException(\"Choice identifier value '\" + ((object?)").Append(idValVar).AppendLine(" ?? \"(null)\") + \"' does not match any declared choice branch.\");");
-                b.Append(ind).AppendLine("}");
                 return;
             }
 
-            // No [XmlChoiceIdentifier]: dispatch by exact runtime type (plus polymorphic fallback when enabled)
             if (itemCanBeNull)
             {
-                b.Append(ind).Append("if (").Append(valExpr).AppendLine(" is null) {");
-                if (cp.Branches.Length == 1 && cp.Branches[0].IsNullable)
+                using (w.If($"{valExpr} is null"))
                 {
-                    var br0 = cp.Branches[0];
-                    EmitWriteTypedValueElement(
-                        b, coreAssembly, module, br0.BranchType, "default(" + FormatTypeNoTupleNames(br0.BranchType, includeNullable: true) + ")",
-                        br0.Name, br0.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
-                        callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
-                        activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
-                        contextPropertyNamingPolicy, contextType, suffix + "n0",
-                        ind + "    ", itemWroteStmt: wroteStmt);
+                    if (cp.Branches.Length == 1 && cp.Branches[0].IsNullable)
+                    {
+                        var br0 = cp.Branches[0];
+                        EmitWriteTypedValueElement(
+                            w, coreAssembly, module, br0.BranchType, "default(" + FormatTypeNoTupleNames(br0.BranchType, includeNullable: true) + ")",
+                            br0.Name, br0.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
+                            callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
+                            activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
+                            contextPropertyNamingPolicy, contextType, suffix + "n0",
+                            itemWroteStmt: wroteStmt);
+                    }
+                    else
+                    {
+                        w.WriteLine("throw new global::System.InvalidOperationException(\"Cannot determine XML choice element name for a null item without [XmlChoiceIdentifier].\");");
+                    }
                 }
-                else
+                using (w.Else())
                 {
-                    b.Append(ind).AppendLine("    throw new global::System.InvalidOperationException(\"Cannot determine XML choice element name for a null item without [XmlChoiceIdentifier].\");");
+                    EmitRuntimeTypeChoiceDispatch(valExpr);
                 }
-                b.Append(ind).AppendLine("} else {");
-                EmitRuntimeTypeChoiceDispatch(ind + "    ", valExpr);
-                b.Append(ind).AppendLine("}");
             }
             else
             {
-                EmitRuntimeTypeChoiceDispatch(ind, valExpr);
+                EmitRuntimeTypeChoiceDispatch(valExpr);
             }
 
-            void EmitRuntimeTypeChoiceDispatch(string rInd, string rValExpr)
+            void EmitRuntimeTypeChoiceDispatch(string rValExpr)
             {
                 string rtVar = "__crt" + suffix;
-                b.Append(rInd).Append("var ").Append(rtVar).Append(" = ((global::System.Object)").Append(rValExpr).AppendLine(").GetType();");
+                w.WriteLine($"var {rtVar} = ((global::System.Object){rValExpr}).GetType();");
                 for (int bi = 0; bi < cp.Branches.Length; bi++)
                 {
                     var br = cp.Branches[bi];
                     ITypeSymbol actualBr = UnwrapNullable(coreAssembly, br.BranchType);
                     string actualBrFull = FormatTypeNoTupleNames(actualBr);
-                    b.Append(rInd).Append(bi == 0 ? "if (" : "else if (").Append(rtVar).Append(" == typeof(").Append(actualBrFull).AppendLine(")) {");
-                    EmitWriteTypedValueElement(
-                        b, coreAssembly, module, actualBr, "(" + actualBrFull + ")" + rValExpr,
-                        br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
-                        callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
-                        activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
-                        contextPropertyNamingPolicy, contextType, suffix + "r" + bi.ToString(CultureInfo.InvariantCulture),
-                        rInd + "    ", itemWroteStmt: wroteStmt);
-                    b.Append(rInd).AppendLine("}");
+                    string cond = $"{rtVar} == typeof({actualBrFull})";
+                    using (bi == 0 ? w.If(cond) : w.ElseIf(cond))
+                    {
+                        EmitWriteTypedValueElement(
+                            w, coreAssembly, module, actualBr, "(" + actualBrFull + ")" + rValExpr,
+                            br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
+                            callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
+                            activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
+                            contextPropertyNamingPolicy, contextType, suffix + "r" + bi.ToString(CultureInfo.InvariantCulture),
+                            itemWroteStmt: wroteStmt);
+                    }
                 }
                 for (int bi = 0; bi < cp.Branches.Length; bi++)
                 {
@@ -309,45 +312,36 @@ public sealed partial class XmlSerializerGenerator
                     if (actualBr is not INamedTypeSymbol brNamed || activePolyWritePlans is null || !activePolyWritePlans.ContainsKey(NormalizeTupleNamedType(brNamed)))
                         continue;
                     string actualBrFull = FormatTypeNoTupleNames(actualBr);
-                    b.Append(rInd).Append("else if ((Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && ")
-                        .Append(rValExpr).Append(" is ").Append(actualBrFull).Append(" __cp").Append(bi).AppendLine(") {");
-                    EmitWriteTypedValueElement(
-                        b, coreAssembly, module, actualBr, "__cp" + bi.ToString(CultureInfo.InvariantCulture),
-                        br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
-                        callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
-                        activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
-                        contextPropertyNamingPolicy, contextType, suffix + "p" + bi.ToString(CultureInfo.InvariantCulture),
-                        rInd + "    ", itemWroteStmt: wroteStmt);
-                    b.Append(rInd).AppendLine("}");
+                    string biStr = bi.ToString(CultureInfo.InvariantCulture);
+                    using (w.ElseIf($"(Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && {rValExpr} is {actualBrFull} __cp{biStr}"))
+                    {
+                        EmitWriteTypedValueElement(
+                            w, coreAssembly, module, actualBr, "__cp" + biStr,
+                            br.Name, br.NamespaceUri, parentNsExpr, depthExpr, supportIndentation, supportsUtf8Literals,
+                            callerInQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels, dictWritePlans,
+                            activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, contextPreserveInitOnly,
+                            contextPropertyNamingPolicy, contextType, suffix + "p" + biStr,
+                            itemWroteStmt: wroteStmt);
+                    }
                 }
-                b.Append(rInd).Append("else throw new global::System.NotSupportedException(\"Runtime type '\" + ").Append(rtVar).AppendLine(" + \"' is not an allowlisted XML choice branch.\");");
+                w.WriteLine($"else throw new global::System.NotSupportedException(\"Runtime type '\" + {rtVar} + \"' is not an allowlisted XML choice branch.\");");
             }
         }
 
-        void EmitChoiceRuntimeTypeGuard(string gInd, string gValExpr, GeneratedChoiceBranch br, string actualBrFull, bool brIsPoly)
+        void EmitChoiceRuntimeTypeGuard(string gValExpr, GeneratedChoiceBranch br, string actualBrFull, bool brIsPoly)
         {
-            // When member type is already statically identical to non-polymorphic sealed/struct branch type, guard is trivially true.
             if (!cp.IsCollection && SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, member.Type), UnwrapNullable(coreAssembly, br.BranchType)) &&
                 (br.BranchType.IsValueType || br.BranchType.IsSealed))
                 return;
             if (brIsPoly)
-            {
-                b.Append(gInd).Append("if (((global::System.Object)").Append(gValExpr).Append(").GetType() != typeof(").Append(actualBrFull)
-                    .Append(") && !((Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && ").Append(gValExpr).Append(" is ").Append(actualBrFull)
-                    .Append(")) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object)").Append(gValExpr)
-                    .Append(").GetType() + \"' does not match selected XML choice branch '").Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-            }
+                w.WriteLine($"if (((global::System.Object){gValExpr}).GetType() != typeof({actualBrFull}) && !((Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && {gValExpr} is {actualBrFull})) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object){gValExpr}).GetType() + \"' does not match selected XML choice branch '{EscapeForDoubleQuotedString(br.Name)}'.\");");
             else
-            {
-                b.Append(gInd).Append("if (((global::System.Object)").Append(gValExpr).Append(").GetType() != typeof(").Append(actualBrFull)
-                    .Append(")) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object)").Append(gValExpr)
-                    .Append(").GetType() + \"' does not match selected XML choice branch '").Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-            }
+                w.WriteLine($"if (((global::System.Object){gValExpr}).GetType() != typeof({actualBrFull})) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object){gValExpr}).GetType() + \"' does not match selected XML choice branch '{EscapeForDoubleQuotedString(br.Name)}'.\");");
         }
     }
 
     private static void EmitChoiceCoreWriteMember(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol model,
@@ -367,19 +361,21 @@ public sealed partial class XmlSerializerGenerator
         var cp = member.ChoicePlan!;
         string propAccess = FormatFastMemberAccess(model, member, "v");
         string suffix = string.Create(CultureInfo.InvariantCulture, $"cch{memberIndex}");
-        string vVar = "__cchv" + memberIndex.ToString(CultureInfo.InvariantCulture);
+        string memberIdxStr = memberIndex.ToString(CultureInfo.InvariantCulture);
+        string vVar = "__cchv" + memberIdxStr;
         bool canBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
 
-        void EmitNullBranch(string ind)
+        void EmitNullBranch()
         {
             string? nullCond = ElementNullWriteCondition(member);
             if (nullCond is null) return;
-            if (nullCond.Length > 0) { b.Append(ind).Append("if (").Append(nullCond).AppendLine(") {"); ind += "    "; }
-            if (!member.IsGetNullable)
-                b.Append(ind).Append("if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(").Append(Literal($"Member '{member.XmlName}' does not allow a null getter result.")).AppendLine(");");
-            if (member.IsRequired)
-                b.Append(ind).Append("global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(").Append(Literal(member.XmlName)).AppendLine(");");
-            if (nullCond.Length > 0) { ind = ind.Substring(0, ind.Length - 4); b.Append(ind).AppendLine("}"); }
+            using (nullCond.Length > 0 ? w.If(nullCond) : SourceWriter.BlockScope.NoOp)
+            {
+                if (!member.IsGetNullable)
+                    w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+                if (member.IsRequired)
+                    w.WriteLine($"global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull({Literal(member.XmlName)});");
+            }
         }
 
         string nonNullGuard = "";
@@ -392,170 +388,184 @@ public sealed partial class XmlSerializerGenerator
             nonNullGuard = WriteElementNonNullDefaultGuard(member, unwrappedExpr, unwrappedMember, canBeNull);
         }
 
-        b.Append("var ").Append(vVar).Append(" = ").Append(propAccess).AppendLine(";");
+        w.WriteLine($"var {vVar} = {propAccess};");
         if (canBeNull)
         {
-            b.Append("if (").Append(vVar).AppendLine(" is null) {");
-            EmitNullBranch("    ");
-            b.Append(nonNullGuard.Length > 0 ? "} else if (" + nonNullGuard + ") {" : "} else {").AppendLine();
-            EmitCoreChoiceNonNull("    ", IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
-            b.AppendLine("}");
+            using (w.If($"{vVar} is null"))
+            {
+                EmitNullBranch();
+            }
+            using (nonNullGuard.Length > 0 ? w.ElseIf(nonNullGuard) : w.Else())
+            {
+                EmitCoreChoiceNonNull(IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
+            }
         }
         else if (nonNullGuard.Length > 0)
         {
-            b.Append("if (").Append(nonNullGuard).AppendLine(") {");
-            EmitCoreChoiceNonNull("    ", vVar);
-            b.AppendLine("}");
+            using (w.If(nonNullGuard))
+            {
+                EmitCoreChoiceNonNull(vVar);
+            }
         }
         else
         {
-            EmitCoreChoiceNonNull("", vVar);
+            EmitCoreChoiceNonNull(vVar);
         }
 
-        void EmitCoreChoiceNonNull(string ind, string valExpr)
+        void EmitCoreChoiceNonNull(string valExpr)
         {
             if (!cp.IsCollection)
             {
-                EmitCoreSingleDispatch(ind, valExpr, isItem: false, idExpr: null);
+                EmitCoreSingleDispatch(valExpr, isItem: false, idExpr: null);
                 return;
             }
 
             bool trackCycle = !member.Type.IsValueType;
             if (trackCycle && !ownerHasActiveCycles)
-                b.Append(ind).AppendLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
             if (trackCycle)
+                w.WriteLine($"__PushCoreCycle(ref __activeCycles, {valExpr});");
+            using (trackCycle ? w.Try() : SourceWriter.BlockScope.NoOp)
             {
-                b.Append(ind).Append("__PushCoreCycle(ref __activeCycles, ").Append(valExpr).AppendLine(");");
-                b.Append(ind).AppendLine("try {");
-                ind += "    ";
-            }
-
-            string? idListVar = null;
-            if (cp.IdentifierTarget is { } idTarget && cp.IdentifierEnumType is { } idEnum)
-            {
-                string idEnumFull = FormatTypeNoTupleNames(idEnum);
-                string idReceiver = "v";
-                if (ChoiceIdGetNeedsRefReceiver(idTarget))
+                string? idListVar = null;
+                if (cp.IdentifierTarget is { } idTarget && cp.IdentifierEnumType is { } idEnum)
                 {
-                    idReceiver = "__cv" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                    b.Append(ind).Append("var ").Append(idReceiver).AppendLine(" = v;");
+                    string idEnumFull = FormatTypeNoTupleNames(idEnum);
+                    string idReceiver = "v";
+                    if (ChoiceIdGetNeedsRefReceiver(idTarget))
+                    {
+                        idReceiver = "__cv" + memberIdxStr;
+                        w.WriteLine($"var {idReceiver} = v;");
+                    }
+                    string idGetExpr = FormatChoiceIdGetExpr(coreAssembly, model, modelIndex, member.Symbol, idTarget, idReceiver);
+                    idListVar = "__ccids" + memberIdxStr;
+                    w.WriteLine($"global::System.Collections.Generic.List<{idEnumFull}>? {idListVar} = null;");
+                    using (w.If($"{idGetExpr} is {{ }} __cidSrc{memberIdxStr}"))
+                    {
+                        w.WriteLine($"{idListVar} = new global::System.Collections.Generic.List<{idEnumFull}>(); foreach (var __ie in __cidSrc{memberIdxStr}) {idListVar}.Add(__ie);");
+                    }
+                    w.WriteLine($"int __cciIdx{memberIdxStr} = 0;");
                 }
-                string idGetExpr = FormatChoiceIdGetExpr(coreAssembly, model, modelIndex, member.Symbol, idTarget, idReceiver);
-                idListVar = "__ccids" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                b.Append(ind).Append("global::System.Collections.Generic.List<").Append(idEnumFull).Append(">? ").Append(idListVar).AppendLine(" = null;");
-                b.Append(ind).Append("if (").Append(idGetExpr).Append(" is { } __cidSrc").Append(memberIndex).AppendLine(") {");
-                b.Append(ind).Append("    ").Append(idListVar).Append(" = new global::System.Collections.Generic.List<").Append(idEnumFull).Append(">(); foreach (var __ie in __cidSrc").Append(memberIndex).Append(") ").Append(idListVar).AppendLine(".Add(__ie);");
-                b.Append(ind).AppendLine("}");
-                b.Append(ind).Append("int __cciIdx").Append(memberIndex).AppendLine(" = 0;");
-            }
 
-            string itemVar = "__cchi" + memberIndex.ToString(CultureInfo.InvariantCulture);
-            b.Append(ind).Append("foreach (var ").Append(itemVar).Append(" in ").Append(valExpr).AppendLine(") {");
-            if (idListVar is not null)
-            {
-                string idCurVar = "__ccid" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                b.Append(ind).Append("    if (").Append(idListVar).Append(" is null || __cciIdx").Append(memberIndex).Append(" >= ").Append(idListVar).Append(".Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '").Append(EscapeForDoubleQuotedString(member.XmlName)).AppendLine("' has fewer elements than the choice collection.\");");
-                b.Append(ind).Append("    var ").Append(idCurVar).Append(" = ").Append(idListVar).Append("[__cciIdx").Append(memberIndex).AppendLine("++];");
-                EmitCoreSingleDispatch(ind + "    ", itemVar, isItem: true, idExpr: idCurVar);
-            }
-            else
-            {
-                EmitCoreSingleDispatch(ind + "    ", itemVar, isItem: true, idExpr: null);
-            }
-            b.Append(ind).AppendLine("}");
+                string itemVar = "__cchi" + memberIdxStr;
+                using (w.ForEach($"var {itemVar} in {valExpr}"))
+                {
+                    if (idListVar is not null)
+                    {
+                        string idCurVar = "__ccid" + memberIdxStr;
+                        w.WriteLine($"if ({idListVar} is null || __cciIdx{memberIdxStr} >= {idListVar}.Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '{EscapeForDoubleQuotedString(member.XmlName)}' has fewer elements than the choice collection.\");");
+                        w.WriteLine($"var {idCurVar} = {idListVar}[__cciIdx{memberIdxStr}++];");
+                        EmitCoreSingleDispatch(itemVar, isItem: true, idExpr: idCurVar);
+                    }
+                    else
+                    {
+                        EmitCoreSingleDispatch(itemVar, isItem: true, idExpr: null);
+                    }
+                }
 
-            if (idListVar is not null)
-            {
-                b.Append(ind).Append("if (").Append(idListVar).Append(" is not null && __cciIdx").Append(memberIndex).Append(" != ").Append(idListVar).Append(".Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '").Append(EscapeForDoubleQuotedString(member.XmlName)).AppendLine("' has more elements than the choice collection.\");");
+                if (idListVar is not null)
+                    w.WriteLine($"if ({idListVar} is not null && __cciIdx{memberIdxStr} != {idListVar}.Count) throw new global::System.InvalidOperationException(\"Choice identifier collection for '{EscapeForDoubleQuotedString(member.XmlName)}' has more elements than the choice collection.\");");
             }
-
             if (trackCycle)
             {
-                ind = ind.Substring(0, ind.Length - 4);
-                b.Append(ind).AppendLine("} finally { __PopCoreCycle(__activeCycles); }");
+                using (w.Finally())
+                {
+                    w.WriteLine("__PopCoreCycle(__activeCycles);");
+                }
             }
         }
 
-        void EmitCoreSingleDispatch(string ind, string valExpr, bool isItem, string? idExpr)
+        void EmitCoreSingleDispatch(string valExpr, bool isItem, string? idExpr)
         {
             bool itemCanBeNull = isItem && (TryGetChoiceCollectionItemType(module, member.Type, out var ciType) && ciType is not null && (ciType.IsReferenceType || IsNullableValueType(ciType)));
 
             if (cp.IdentifierTarget is { } idTarget)
             {
-                string idValVar = idExpr ?? ("__ccid" + memberIndex.ToString(CultureInfo.InvariantCulture));
+                string idValVar = idExpr ?? ("__ccid" + memberIdxStr);
                 if (idExpr is null)
                 {
                     string idReceiver = "v";
                     if (ChoiceIdGetNeedsRefReceiver(idTarget))
                     {
-                        idReceiver = "__cv" + memberIndex.ToString(CultureInfo.InvariantCulture);
-                        b.Append(ind).Append("var ").Append(idReceiver).AppendLine(" = v;");
+                        idReceiver = "__cv" + memberIdxStr;
+                        w.WriteLine($"var {idReceiver} = v;");
                     }
                     string idGetExpr = FormatChoiceIdGetExpr(coreAssembly, model, modelIndex, member.Symbol, idTarget, idReceiver);
-                    b.Append(ind).Append("var ").Append(idValVar).Append(" = ").Append(idGetExpr).AppendLine(";");
+                    w.WriteLine($"var {idValVar} = {idGetExpr};");
                 }
-                b.Append(ind).Append("switch (").Append(idValVar).AppendLine(") {");
-                for (int bi = 0; bi < cp.Branches.Length; bi++)
+                using (w.Switch(idValVar))
                 {
-                    var br = cp.Branches[bi];
-                    ITypeSymbol actualBr = UnwrapNullable(coreAssembly, br.BranchType);
-                    string actualBrFull = FormatTypeNoTupleNames(actualBr);
-                    bool brIsPoly = actualBr is INamedTypeSymbol brNamed && corePolyPlans is not null && corePolyPlans.ContainsKey(NormalizeTupleNamedType(brNamed));
-                    string castValExpr = "(" + FormatTypeNoTupleNames(br.BranchType, includeNullable: true) + ")" + valExpr;
-                    b.Append(ind).Append("    case ").Append(br.IdentifierMemberFqn).AppendLine(": {");
-                    if (itemCanBeNull)
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
                     {
-                        b.Append(ind).Append("        if (").Append(valExpr).AppendLine(" is null) {");
-                        if (!br.IsNullable)
-                            b.Append(ind).Append("            throw new global::System.InvalidOperationException(\"Null cannot represent non-nullable choice branch '").Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-                        else
-                            b.Append(ind).Append("            global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(Literal(br.Name)).Append(", ").Append(Literal(br.NamespaceUri)).AppendLine(");");
-                        b.Append(ind).AppendLine("        } else {");
-                        EmitCoreGuard(ind + "            ", valExpr, br, actualBrFull, brIsPoly);
-                        EmitCoreWriteTypedValueElement(b, coreAssembly, module, br.BranchType, castValExpr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture), ind + "            ");
-                        b.Append(ind).AppendLine("        }");
+                        var br = cp.Branches[bi];
+                        ITypeSymbol actualBr = UnwrapNullable(coreAssembly, br.BranchType);
+                        string actualBrFull = FormatTypeNoTupleNames(actualBr);
+                        bool brIsPoly = actualBr is INamedTypeSymbol brNamed && corePolyPlans is not null && corePolyPlans.ContainsKey(NormalizeTupleNamedType(brNamed));
+                        string castValExpr = "(" + FormatTypeNoTupleNames(br.BranchType, includeNullable: true) + ")" + valExpr;
+                        using (w.Case(br.IdentifierMemberFqn!))
+                        using (w.Block())
+                        {
+                            if (itemCanBeNull)
+                            {
+                                using (w.If($"{valExpr} is null"))
+                                {
+                                    if (!br.IsNullable)
+                                        w.WriteLine($"throw new global::System.InvalidOperationException(\"Null cannot represent non-nullable choice branch '{EscapeForDoubleQuotedString(br.Name)}'.\");");
+                                    else
+                                        w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, {Literal(br.Name)}, {Literal(br.NamespaceUri)});");
+                                }
+                                using (w.Else())
+                                {
+                                    EmitCoreGuard(valExpr, br, actualBrFull, brIsPoly);
+                                    EmitCoreWriteTypedValueElement(w, coreAssembly, module, br.BranchType, castValExpr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture));
+                                }
+                            }
+                            else
+                            {
+                                EmitCoreGuard(valExpr, br, actualBrFull, brIsPoly);
+                                EmitCoreWriteTypedValueElement(w, coreAssembly, module, br.BranchType, castValExpr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture));
+                            }
+                            w.WriteLine("break;");
+                        }
                     }
-                    else
-                    {
-                        EmitCoreGuard(ind + "        ", valExpr, br, actualBrFull, brIsPoly);
-                        EmitCoreWriteTypedValueElement(b, coreAssembly, module, br.BranchType, castValExpr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "b" + bi.ToString(CultureInfo.InvariantCulture), ind + "        ");
-                    }
-                    b.Append(ind).AppendLine("        break;");
-                    b.Append(ind).AppendLine("    }");
+                    w.WriteLine($"default: throw new global::System.InvalidOperationException(\"Choice identifier value '\" + ((object?){idValVar} ?? \"(null)\") + \"' does not match any declared choice branch.\");");
                 }
-                b.Append(ind).Append("    default: throw new global::System.InvalidOperationException(\"Choice identifier value '\" + ((object?)").Append(idValVar).AppendLine(" ?? \"(null)\") + \"' does not match any declared choice branch.\");");
-                b.Append(ind).AppendLine("}");
                 return;
             }
 
             if (itemCanBeNull)
             {
-                b.Append(ind).Append("if (").Append(valExpr).AppendLine(" is null) {");
-                if (cp.Branches.Length == 1 && cp.Branches[0].IsNullable)
-                    b.Append(ind).Append("    global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(Literal(cp.Branches[0].Name)).Append(", ").Append(Literal(cp.Branches[0].NamespaceUri)).AppendLine(");");
-                else
-                    b.Append(ind).AppendLine("    throw new global::System.InvalidOperationException(\"Cannot determine XML choice element name for a null item without [XmlChoiceIdentifier].\");");
-                b.Append(ind).AppendLine("} else {");
-                EmitCoreRtDispatch(ind + "    ", valExpr);
-                b.Append(ind).AppendLine("}");
+                using (w.If($"{valExpr} is null"))
+                {
+                    if (cp.Branches.Length == 1 && cp.Branches[0].IsNullable)
+                        w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, {Literal(cp.Branches[0].Name)}, {Literal(cp.Branches[0].NamespaceUri)});");
+                    else
+                        w.WriteLine("throw new global::System.InvalidOperationException(\"Cannot determine XML choice element name for a null item without [XmlChoiceIdentifier].\");");
+                }
+                using (w.Else())
+                {
+                    EmitCoreRtDispatch(valExpr);
+                }
             }
             else
             {
-                EmitCoreRtDispatch(ind, valExpr);
+                EmitCoreRtDispatch(valExpr);
             }
 
-            void EmitCoreRtDispatch(string rInd, string rValExpr)
+            void EmitCoreRtDispatch(string rValExpr)
             {
                 string rtVar = "__ccrt" + suffix;
-                b.Append(rInd).Append("var ").Append(rtVar).Append(" = ((global::System.Object)").Append(rValExpr).AppendLine(").GetType();");
+                w.WriteLine($"var {rtVar} = ((global::System.Object){rValExpr}).GetType();");
                 for (int bi = 0; bi < cp.Branches.Length; bi++)
                 {
                     var br = cp.Branches[bi];
                     ITypeSymbol actualBr = UnwrapNullable(coreAssembly, br.BranchType);
                     string actualBrFull = FormatTypeNoTupleNames(actualBr);
-                    b.Append(rInd).Append(bi == 0 ? "if (" : "else if (").Append(rtVar).Append(" == typeof(").Append(actualBrFull).AppendLine(")) {");
-                    EmitCoreWriteTypedValueElement(b, coreAssembly, module, actualBr, "(" + actualBrFull + ")" + rValExpr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "r" + bi.ToString(CultureInfo.InvariantCulture), rInd + "    ");
-                    b.Append(rInd).AppendLine("}");
+                    string cond = $"{rtVar} == typeof({actualBrFull})";
+                    using (bi == 0 ? w.If(cond) : w.ElseIf(cond))
+                    {
+                        EmitCoreWriteTypedValueElement(w, coreAssembly, module, actualBr, "(" + actualBrFull + ")" + rValExpr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "r" + bi.ToString(CultureInfo.InvariantCulture));
+                    }
                 }
                 for (int bi = 0; bi < cp.Branches.Length; bi++)
                 {
@@ -564,32 +574,25 @@ public sealed partial class XmlSerializerGenerator
                     if (actualBr is not INamedTypeSymbol brNamed || corePolyPlans is null || !corePolyPlans.ContainsKey(NormalizeTupleNamedType(brNamed)))
                         continue;
                     string actualBrFull = FormatTypeNoTupleNames(actualBr);
-                    b.Append(rInd).Append("else if ((Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && ").Append(rValExpr).Append(" is ").Append(actualBrFull).Append(" __cp").Append(bi).AppendLine(") {");
-                    EmitCoreWriteTypedValueElement(b, coreAssembly, module, actualBr, "__cp" + bi.ToString(CultureInfo.InvariantCulture), Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "p" + bi.ToString(CultureInfo.InvariantCulture), rInd + "    ");
-                    b.Append(rInd).AppendLine("}");
+                    string biStr = bi.ToString(CultureInfo.InvariantCulture);
+                    using (w.ElseIf($"(Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && {rValExpr} is {actualBrFull} __cp{biStr}"))
+                    {
+                        EmitCoreWriteTypedValueElement(w, coreAssembly, module, actualBr, "__cp" + biStr, Literal(br.Name), Literal(br.NamespaceUri), "__depth + 1", "w", "ignoreNull", "ignoreDefault", qBaseSynExpr, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType, suffix + "p" + biStr);
+                    }
                 }
-                b.Append(rInd).Append("else throw new global::System.NotSupportedException(\"Runtime type '\" + ").Append(rtVar).AppendLine(" + \"' is not an allowlisted XML choice branch.\");");
+                w.WriteLine($"else throw new global::System.NotSupportedException(\"Runtime type '\" + {rtVar} + \"' is not an allowlisted XML choice branch.\");");
             }
         }
 
-        void EmitCoreGuard(string gInd, string gValExpr, GeneratedChoiceBranch br, string actualBrFull, bool brIsPoly)
+        void EmitCoreGuard(string gValExpr, GeneratedChoiceBranch br, string actualBrFull, bool brIsPoly)
         {
             if (!cp.IsCollection && SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, member.Type), UnwrapNullable(coreAssembly, br.BranchType)) &&
                 (br.BranchType.IsValueType || br.BranchType.IsSealed))
                 return;
             if (brIsPoly)
-            {
-                b.Append(gInd).Append("if (((global::System.Object)").Append(gValExpr).Append(").GetType() != typeof(").Append(actualBrFull)
-                    .Append(") && !((Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && ").Append(gValExpr).Append(" is ").Append(actualBrFull)
-                    .Append(")) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object)").Append(gValExpr)
-                    .Append(").GetType() + \"' does not match selected XML choice branch '").Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-            }
+                w.WriteLine($"if (((global::System.Object){gValExpr}).GetType() != typeof({actualBrFull}) && !((Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) && {gValExpr} is {actualBrFull})) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object){gValExpr}).GetType() + \"' does not match selected XML choice branch '{EscapeForDoubleQuotedString(br.Name)}'.\");");
             else
-            {
-                b.Append(gInd).Append("if (((global::System.Object)").Append(gValExpr).Append(").GetType() != typeof(").Append(actualBrFull)
-                    .Append(")) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object)").Append(gValExpr)
-                    .Append(").GetType() + \"' does not match selected XML choice branch '").Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-            }
+                w.WriteLine($"if (((global::System.Object){gValExpr}).GetType() != typeof({actualBrFull})) throw new global::System.NotSupportedException(\"Runtime type '\" + ((global::System.Object){gValExpr}).GetType() + \"' does not match selected XML choice branch '{EscapeForDoubleQuotedString(br.Name)}'.\");");
         }
     }
 
@@ -619,7 +622,7 @@ public sealed partial class XmlSerializerGenerator
         "__PendingChoiceItem_" + FastMethodName(model) + "_" + elemIndex.ToString(CultureInfo.InvariantCulture);
 
     private static void EmitChoicePendingItemStructs(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         FastMember[] elemMembers,
         IAssemblySymbol coreAssembly,
@@ -640,41 +643,44 @@ public sealed partial class XmlSerializerGenerator
                 continue;
             string itemTypeName = ChoiceCollectionPendingItemTypeName(model, i);
             bool needsDispose = ChoiceMemberNeedsDispose(coreAssembly, module, elem, structModels, hasBuffers, readSet, canPendingBuffer);
-            b.Append("private struct ").Append(itemTypeName).AppendLine(" {");
-            b.AppendLine("    public int Kind;");
-            for (int bi = 0; bi < cp.Branches.Length; bi++)
+            using (w.TypeDeclaration($"private struct {itemTypeName}"))
             {
-                var br = cp.Branches[bi];
-                string pType = PendingType(coreAssembly, module, br.BranchType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
-                b.Append("    public ").Append(pType).Append(" C").Append(bi).AppendLine(";");
-                bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
-                var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
-                bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-                if (br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
-                    b.Append("    public bool C").Append(bi).AppendLine("Null;");
-            }
-            if (needsDispose)
-            {
-                b.AppendLine("    public void Dispose() {");
-                b.AppendLine("        switch (Kind) {");
+                w.WriteLine("public int Kind;");
                 for (int bi = 0; bi < cp.Branches.Length; bi++)
                 {
                     var br = cp.Branches[bi];
-                    if (!TypeNeedsPendingDispose(coreAssembly, module, br.BranchType, structModels, hasBuffers, readSet, canPendingBuffer))
-                        continue;
-                    b.Append("            case ").Append(bi + 1).Append(": ");
-                    EmitDisposePendingField(b, coreAssembly, module, br.BranchType, "C" + bi.ToString(CultureInfo.InvariantCulture), readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer, "");
-                    b.AppendLine(" break;");
+                    string pType = PendingType(coreAssembly, module, br.BranchType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
+                    w.WriteLine($"public {pType} C{bi};");
+                    bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
+                    var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
+                    bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                    if (br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
+                        w.WriteLine($"public bool C{bi}Null;");
                 }
-                b.AppendLine("        }");
-                b.AppendLine("    }");
+                if (needsDispose)
+                {
+                    using (w.Method("public void Dispose()"))
+                    {
+                        using (w.Switch("Kind"))
+                        {
+                            for (int bi = 0; bi < cp.Branches.Length; bi++)
+                            {
+                                var br = cp.Branches[bi];
+                                if (!TypeNeedsPendingDispose(coreAssembly, module, br.BranchType, structModels, hasBuffers, readSet, canPendingBuffer))
+                                    continue;
+                                w.WriteIndented($"case {bi + 1}: ");
+                                EmitDisposePendingField(w, coreAssembly, module, br.BranchType, "C" + bi.ToString(CultureInfo.InvariantCulture), readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                                w.AppendLine(" break;");
+                            }
+                        }
+                    }
+                }
             }
-            b.AppendLine("}");
         }
     }
 
     private static void EmitChoicePendingFields(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         in FastMember elem,
         int i,
@@ -691,11 +697,11 @@ public sealed partial class XmlSerializerGenerator
         if (cp.IsCollection)
         {
             string itemTypeName = ChoiceCollectionPendingItemTypeName(model, i);
-            b.Append("    public global::System.Collections.Generic.List<").Append(itemTypeName).Append(">? B").Append(i).AppendLine(";");
-            b.Append("    public bool B").Append(i).AppendLine("Seen;");
+            w.WriteLine($"public global::System.Collections.Generic.List<{itemTypeName}>? B{i};");
+            w.WriteLine($"public bool B{i}Seen;");
             return;
         }
-        b.Append("    public int B").Append(i).AppendLine("Kind;");
+        w.WriteLine($"public int B{i}Kind;");
         for (int bi = 0; bi < cp.Branches.Length; bi++)
         {
             var br = cp.Branches[bi];
@@ -706,18 +712,18 @@ public sealed partial class XmlSerializerGenerator
             bool isNestedStruct = isNestedModel && structModels.Contains(NormalizeTupleNamedType((INamedTypeSymbol)unwrapped));
             bool isNestedClassPending = isNestedModel && !isNestedStruct;
             bool isCol = TryClassifyFastCollection(coreAssembly, module, br.BranchType, out _, out _);
-            b.Append("    public ").Append(pType).Append(" B").Append(i).Append('C').Append(bi);
-            if (!isStruct && !isBuf && !isNestedStruct)
-                b.Append(" = ").Append((br.BranchType.IsReferenceType || isCol || isNestedClassPending) ? "null!" : "default");
-            b.AppendLine(";");
+            string init = (!isStruct && !isBuf && !isNestedStruct)
+                ? " = " + ((br.BranchType.IsReferenceType || isCol || isNestedClassPending) ? "null!" : "default")
+                : "";
+            w.WriteLine($"public {pType} B{i}C{bi}{init};");
             if (br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
-                b.Append("    public bool B").Append(i).Append('C').Append(bi).AppendLine("Null;");
+                w.WriteLine($"public bool B{i}C{bi}Null;");
         }
-        b.Append("    public bool B").Append(i).AppendLine("Seen;");
+        w.WriteLine($"public bool B{i}Seen;");
     }
 
     private static void EmitChoiceDisposeCode(
-        StringBuilder b,
+        SourceWriter w,
         in FastMember elem,
         int i,
         IAssemblySymbol coreAssembly,
@@ -733,24 +739,25 @@ public sealed partial class XmlSerializerGenerator
         var cp = elem.ChoicePlan!;
         if (cp.IsCollection)
         {
-            b.Append("        if (B").Append(i).Append(" is not null) for (int __j = 0; __j < B").Append(i).Append(".Count; __j++) { var __ci = B").Append(i).AppendLine("[__j]; __ci.Dispose(); }");
+            w.WriteLine($"if (B{i} is not null) for (int __j = 0; __j < B{i}.Count; __j++) {{ var __ci = B{i}[__j]; __ci.Dispose(); }}");
             return;
         }
-        b.Append("        switch (B").Append(i).AppendLine("Kind) {");
-        for (int bi = 0; bi < cp.Branches.Length; bi++)
+        using (w.Switch($"B{i.ToString(CultureInfo.InvariantCulture)}Kind"))
         {
-            var br = cp.Branches[bi];
-            if (!TypeNeedsPendingDispose(coreAssembly, module, br.BranchType, structModels, hasBuffers, readSet, canPendingBuffer))
-                continue;
-            b.Append("            case ").Append(bi + 1).Append(": ");
-            EmitDisposePendingField(b, coreAssembly, module, br.BranchType, string.Create(CultureInfo.InvariantCulture, $"B{i}C{bi}"), readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer, "");
-            b.AppendLine(" break;");
+            for (int bi = 0; bi < cp.Branches.Length; bi++)
+            {
+                var br = cp.Branches[bi];
+                if (!TypeNeedsPendingDispose(coreAssembly, module, br.BranchType, structModels, hasBuffers, readSet, canPendingBuffer))
+                    continue;
+                w.WriteIndented($"case {bi + 1}: ");
+                EmitDisposePendingField(w, coreAssembly, module, br.BranchType, string.Create(CultureInfo.InvariantCulture, $"B{i}C{bi}"), readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                w.AppendLine(" break;");
+            }
         }
-        b.AppendLine("        }");
     }
 
     private static void EmitChoiceReadMember(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         in FastMember member,
         int slot,
@@ -799,87 +806,89 @@ public sealed partial class XmlSerializerGenerator
                 ? nsVar + " == null"
                 : "string.Equals(" + nsVar + ", " + Literal(br.NamespaceUri) + ", global::System.StringComparison.Ordinal)";
 
-            b.Append("    if (").Append(tagCheck).Append(" && ").Append(nsCheck).Append(pfxGuard).AppendLine(") {");
-            if (member.IsIgnoredWhenReading)
+            using (w.If($"{tagCheck} && {nsCheck}{pfxGuard}"))
             {
-                if (!cp.IsCollection)
-                    b.Append("        if (").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-                b.Append("        if (!r.TrySkipElement(__tag)) ").AppendLine(failStmt);
-                if (!cp.IsCollection)
-                    b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
-                b.AppendLine("        continue;");
-                b.AppendLine("    }");
-                continue;
-            }
-
-            bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
-            var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
-            bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-            bool needsNullFlag = br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType));
-
-            if (!cp.IsCollection)
-            {
-                b.Append("        if (").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-                string cField = string.Create(CultureInfo.InvariantCulture, $"{bufferVar}C{bi}");
-                string? nullFlag = needsNullFlag ? cField + "Null" : null;
-                // Set Kind before reading so Pending.Dispose cleans up partial buffer on failure!
-                b.Append("        ").Append(bufferVar).Append("Kind = ").Append(bi + 1).AppendLine(";");
-                EmitReadTypedValueElement(
-                    b, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, cField, nullFlag,
-                    readModels, structModels, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans,
-                    supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
-                    emitReqCtor, contextPreserveInitOnly, contextType, failStmt,
-                    string.Create(CultureInfo.InvariantCulture, $"ch{slot}_{bi}"), "        ",
-                    checkRespectNullable: true, isSetNullable: member.IsSetNullable);
-                b.Append("        ").AppendLine(ordPush);
-                if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-                b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
-                b.AppendLine("        continue;");
-                b.AppendLine("    }");
-            }
-            else
-            {
-                string itemTypeName = ChoiceCollectionPendingItemTypeName(model, slot);
-                bool itemNeedsDispose = ChoiceMemberNeedsDispose(coreAssembly, module, member, structModels, hasBuffers, readSet, canPendingBuffer);
-                string ciVar = string.Create(CultureInfo.InvariantCulture, $"__ci{slot}_{bi}");
-                string cField = ciVar + ".C" + bi.ToString(CultureInfo.InvariantCulture);
-                string? nullFlag = needsNullFlag ? cField + "Null" : null;
-
-                b.Append("        ").Append(itemTypeName).Append(' ').Append(ciVar).Append(" = default; ").Append(ciVar).Append(".Kind = ").Append(bi + 1).AppendLine(";");
-                if (itemNeedsDispose)
+                if (member.IsIgnoredWhenReading)
                 {
-                    b.AppendLine("        try {");
-                    EmitReadTypedValueElement(
-                        b, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, cField, nullFlag,
-                        readModels, structModels, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans,
-                        supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
-                        emitReqCtor, contextPreserveInitOnly, contextType,
-                        string.Create(CultureInfo.InvariantCulture, $"{{ {ciVar}.Dispose(); {failStmt} }}"),
-                        string.Create(CultureInfo.InvariantCulture, $"chc{slot}_{bi}"), "            ");
-                    b.Append("            (").Append(bufferVar).Append(" ??= new global::System.Collections.Generic.List<").Append(itemTypeName).Append(">()).Add(").Append(ciVar).AppendLine(");");
-                    b.Append("        } catch { ").Append(ciVar).AppendLine(".Dispose(); throw; }");
+                    if (!cp.IsCollection)
+                        w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                    w.WriteLine($"if (!r.TrySkipElement(__tag)) {failStmt}");
+                    if (!cp.IsCollection)
+                        w.WriteLine($"{bufferVar}Seen = true;");
+                    w.WriteLine("continue;");
+                    continue;
                 }
-                else
+
+                bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
+                var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
+                bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                bool needsNullFlag = br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType));
+
+                if (!cp.IsCollection)
                 {
+                    w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                    string cField = string.Create(CultureInfo.InvariantCulture, $"{bufferVar}C{bi}");
+                    string? nullFlag = needsNullFlag ? cField + "Null" : null;
+                    w.WriteLine($"{bufferVar}Kind = {bi + 1};");
                     EmitReadTypedValueElement(
-                        b, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, cField, nullFlag,
+                        w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, cField, nullFlag,
                         readModels, structModels, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans,
                         supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
                         emitReqCtor, contextPreserveInitOnly, contextType, failStmt,
-                        string.Create(CultureInfo.InvariantCulture, $"chc{slot}_{bi}"), "        ");
-                    b.Append("        (").Append(bufferVar).Append(" ??= new global::System.Collections.Generic.List<").Append(itemTypeName).Append(">()).Add(").Append(ciVar).AppendLine(");");
+                        string.Create(CultureInfo.InvariantCulture, $"ch{slot}_{bi}"),
+                        checkRespectNullable: true, isSetNullable: member.IsSetNullable);
+                    w.WriteLine(ordPush);
+                    if (matPush.Length > 0) w.WriteLine(matPush);
+                    w.WriteLine($"{bufferVar}Seen = true;");
+                    w.WriteLine("continue;");
                 }
-                b.Append("        if (!").Append(bufferVar).Append("Seen) { ").Append(ordPush).Append(' ');
-                if (matPush.Length > 0) b.Append(matPush).Append(' ');
-                b.Append(bufferVar).AppendLine("Seen = true; }");
-                b.AppendLine("        continue;");
-                b.AppendLine("    }");
+                else
+                {
+                    string itemTypeName = ChoiceCollectionPendingItemTypeName(model, slot);
+                    bool itemNeedsDispose = ChoiceMemberNeedsDispose(coreAssembly, module, member, structModels, hasBuffers, readSet, canPendingBuffer);
+                    string ciVar = string.Create(CultureInfo.InvariantCulture, $"__ci{slot}_{bi}");
+                    string cField = ciVar + ".C" + bi.ToString(CultureInfo.InvariantCulture);
+                    string? nullFlag = needsNullFlag ? cField + "Null" : null;
+
+                    w.WriteLine($"{itemTypeName} {ciVar} = default; {ciVar}.Kind = {bi + 1};");
+                    if (itemNeedsDispose)
+                    {
+                        using (w.Try())
+                        {
+                            EmitReadTypedValueElement(
+                                w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, cField, nullFlag,
+                                readModels, structModels, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans,
+                                supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
+                                emitReqCtor, contextPreserveInitOnly, contextType,
+                                string.Create(CultureInfo.InvariantCulture, $"{{ {ciVar}.Dispose(); {failStmt} }}"),
+                                string.Create(CultureInfo.InvariantCulture, $"chc{slot}_{bi}"));
+                            w.WriteLine($"({bufferVar} ??= new global::System.Collections.Generic.List<{itemTypeName}>()).Add({ciVar});");
+                        }
+                        using (w.Catch())
+                        {
+                            w.WriteLine($"{ciVar}.Dispose(); throw;");
+                        }
+                    }
+                    else
+                    {
+                        EmitReadTypedValueElement(
+                            w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, cField, nullFlag,
+                            readModels, structModels, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans,
+                            supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
+                            emitReqCtor, contextPreserveInitOnly, contextType, failStmt,
+                            string.Create(CultureInfo.InvariantCulture, $"chc{slot}_{bi}"));
+                        w.WriteLine($"({bufferVar} ??= new global::System.Collections.Generic.List<{itemTypeName}>()).Add({ciVar});");
+                    }
+                    string matPart = matPush.Length > 0 ? matPush + " " : "";
+                    w.WriteLine($"if (!{bufferVar}Seen) {{ {ordPush} {matPart}{bufferVar}Seen = true; }}");
+                    w.WriteLine("continue;");
+                }
             }
         }
     }
 
     private static void EmitChoiceMaterializeMember(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         int modelIndex,
         in FastMember member,
@@ -899,94 +908,103 @@ public sealed partial class XmlSerializerGenerator
     {
         var cp = member.ChoicePlan!;
         string memberCastType = FormatTypeNoTupleNames(member.Type, includeNullable: true);
+        string iStr = i.ToString(CultureInfo.InvariantCulture);
 
         if (!cp.IsCollection)
         {
-            b.Append("if (p.B").Append(i).AppendLine("Seen) {");
-            b.Append("    switch (p.B").Append(i).AppendLine("Kind) {");
-            for (int bi = 0; bi < cp.Branches.Length; bi++)
+            using (w.If($"p.B{iStr}Seen"))
             {
-                var br = cp.Branches[bi];
-                string cField = string.Create(CultureInfo.InvariantCulture, $"p.B{i}C{bi}");
-                bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
-                var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
-                bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-                string? nullFlag = br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)) ? cField + "Null" : null;
-                string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
-
-                b.Append("        case ").Append(bi + 1).AppendLine(": {");
-                b.Append("            ").Append(brFull).Append(" __cv").Append(i).AppendLine(";");
-                EmitMaterializeTypedValueAssign(
-                    b, coreAssembly, module, br.BranchType, cField, nullFlag,
-                    string.Create(CultureInfo.InvariantCulture, $"__cv{i} = "), ";",
-                    readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans,
-                    canPendingBuffer, contextType, string.Create(CultureInfo.InvariantCulture, $"cm{i}_{bi}"), "            ");
-                b.Append("            ").Append(assignPrefix).Append('(').Append(memberCastType).Append(")__cv").Append(i).AppendLine(assignSuffix);
-                if (cp.IdentifierTarget is { } idTarget && CanWriteChoiceIdTarget(idTarget) && br.IdentifierMemberFqn is { } idFqn)
+                using (w.Switch($"p.B{iStr}Kind"))
                 {
-                    var (idPrefix, idSuffix) = FormatChoiceIdSetWrap(coreAssembly, model, modelIndex, member.Symbol, idTarget, "m");
-                    b.Append("            ").Append(idPrefix).Append(idFqn).AppendLine(idSuffix);
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
+                    {
+                        var br = cp.Branches[bi];
+                        string cField = string.Create(CultureInfo.InvariantCulture, $"p.B{i}C{bi}");
+                        bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
+                        var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
+                        bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                        string? nullFlag = br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)) ? cField + "Null" : null;
+                        string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
+
+                        using (w.Case((bi + 1).ToString(CultureInfo.InvariantCulture)))
+                        using (w.Block())
+                        {
+                            w.WriteLine($"{brFull} __cv{i};");
+                            EmitMaterializeTypedValueAssign(
+                                w, coreAssembly, module, br.BranchType, cField, nullFlag,
+                                string.Create(CultureInfo.InvariantCulture, $"__cv{i} = "), ";",
+                                readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans,
+                                canPendingBuffer, contextType, string.Create(CultureInfo.InvariantCulture, $"cm{i}_{bi}"));
+                            w.WriteLine($"{assignPrefix}({memberCastType})__cv{i}{assignSuffix}");
+                            if (cp.IdentifierTarget is { } idTarget && CanWriteChoiceIdTarget(idTarget) && br.IdentifierMemberFqn is { } idFqn)
+                            {
+                                var (idPrefix, idSuffix) = FormatChoiceIdSetWrap(coreAssembly, model, modelIndex, member.Symbol, idTarget, "m");
+                                w.WriteLine($"{idPrefix}{idFqn}{idSuffix}");
+                            }
+                            w.WriteLine("break;");
+                        }
+                    }
                 }
-                b.AppendLine("            break;");
-                b.AppendLine("        }");
             }
-            b.AppendLine("    }");
-            b.AppendLine("}");
             return;
         }
 
-        // Collection choice materialization
         TryClassifyFastCollection(coreAssembly, module, member.Type, out var colKind, out var colItemType);
         string colItemDisplay = FormatTypeNoTupleNames(colItemType, includeNullable: true);
         bool writeIds = cp.IdentifierTarget is not null && CanWriteChoiceIdTarget(cp.IdentifierTarget) && cp.IdentifierEnumType is not null;
         string idEnumFull = writeIds ? FormatTypeNoTupleNames(cp.IdentifierEnumType!) : "";
 
-        b.Append("if (p.B").Append(i).Append(" is { } __chList").Append(i).AppendLine(") {");
-        b.Append("    var __items").Append(i).Append(" = new global::System.Collections.Generic.List<").Append(colItemDisplay).Append(">(__chList").Append(i).AppendLine(".Count);");
-        if (writeIds)
-            b.Append("    var __ids").Append(i).Append(" = new global::System.Collections.Generic.List<").Append(idEnumFull).Append(">(__chList").Append(i).AppendLine(".Count);");
-        b.Append("    for (int __j = 0; __j < __chList").Append(i).AppendLine(".Count; __j++) {");
-        b.Append("        var __ci = __chList").Append(i).AppendLine("[__j];");
-        b.AppendLine("        switch (__ci.Kind) {");
-        for (int bi = 0; bi < cp.Branches.Length; bi++)
+        using (w.If($"p.B{iStr} is {{ }} __chList{iStr}"))
         {
-            var br = cp.Branches[bi];
-            string cField = string.Create(CultureInfo.InvariantCulture, $"__ci.C{bi}");
-            bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
-            var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
-            bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-            string? nullFlag = br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)) ? cField + "Null" : null;
-            string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
+            w.WriteLine($"var __items{i} = new global::System.Collections.Generic.List<{colItemDisplay}>(__chList{i}.Count);");
+            if (writeIds)
+                w.WriteLine($"var __ids{i} = new global::System.Collections.Generic.List<{idEnumFull}>(__chList{i}.Count);");
+            using (w.For($"int __j = 0; __j < __chList{iStr}.Count; __j++"))
+            {
+                w.WriteLine($"var __ci = __chList{i}[__j];");
+                using (w.Switch("__ci.Kind"))
+                {
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
+                    {
+                        var br = cp.Branches[bi];
+                        string cField = string.Create(CultureInfo.InvariantCulture, $"__ci.C{bi}");
+                        bool isBuf = UsesPendingBuffer(coreAssembly, module, br.BranchType, structModels, canPendingBuffer);
+                        var unwrapped = UnwrapNullable(coreAssembly, br.BranchType);
+                        bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                        string? nullFlag = br.IsNullable && (isBuf || isNestedStruct) && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)) ? cField + "Null" : null;
+                        string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
 
-            b.Append("            case ").Append(bi + 1).AppendLine(": {");
-            b.Append("                ").Append(brFull).Append(" __cv").Append(i).AppendLine(";");
-            EmitMaterializeTypedValueAssign(
-                b, coreAssembly, module, br.BranchType, cField, nullFlag,
-                string.Create(CultureInfo.InvariantCulture, $"__cv{i} = "), ";",
-                readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans,
-                canPendingBuffer, contextType, string.Create(CultureInfo.InvariantCulture, $"cmc{i}_{bi}"), "                ");
-            b.Append("                __items").Append(i).Append(".Add((").Append(colItemDisplay).Append(")__cv").Append(i).AppendLine(");");
-            if (writeIds && br.IdentifierMemberFqn is { } idFqn)
-                b.Append("                __ids").Append(i).Append(".Add(").Append(idFqn).AppendLine(");");
-            b.AppendLine("                break;");
-            b.AppendLine("            }");
+                        using (w.Case((bi + 1).ToString(CultureInfo.InvariantCulture)))
+                        using (w.Block())
+                        {
+                            w.WriteLine($"{brFull} __cv{i};");
+                            EmitMaterializeTypedValueAssign(
+                                w, coreAssembly, module, br.BranchType, cField, nullFlag,
+                                string.Create(CultureInfo.InvariantCulture, $"__cv{i} = "), ";",
+                                readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans,
+                                canPendingBuffer, contextType, string.Create(CultureInfo.InvariantCulture, $"cmc{i}_{bi}"));
+                            w.WriteLine($"__items{i}.Add(({colItemDisplay})__cv{i});");
+                            if (writeIds && br.IdentifierMemberFqn is { } idFqn)
+                                w.WriteLine($"__ids{i}.Add({idFqn});");
+                            w.WriteLine("break;");
+                        }
+                    }
+                }
+            }
+            w.WriteLine($"{assignPrefix}{FormatCoreMaterializeCollectionExpr(string.Create(CultureInfo.InvariantCulture, $"__items{i}"), colKind)}{assignSuffix}");
+            if (writeIds)
+            {
+                var (idPrefix, idSuffix) = FormatChoiceIdSetWrap(coreAssembly, model, modelIndex, member.Symbol, cp.IdentifierTarget!, "m");
+                string idExpr = string.Equals(cp.IdentifierFactoryKind, "Array", StringComparison.Ordinal)
+                    ? string.Create(CultureInfo.InvariantCulture, $"__ids{i}.ToArray()")
+                    : string.Create(CultureInfo.InvariantCulture, $"__ids{i}");
+                w.WriteLine($"{idPrefix}{idExpr}{idSuffix}");
+            }
         }
-        b.AppendLine("        }");
-        b.AppendLine("    }");
-        b.Append("    ").Append(assignPrefix).Append(FormatCoreMaterializeCollectionExpr(string.Create(CultureInfo.InvariantCulture, $"__items{i}"), colKind)).AppendLine(assignSuffix);
-        if (writeIds)
-        {
-            var (idPrefix, idSuffix) = FormatChoiceIdSetWrap(coreAssembly, model, modelIndex, member.Symbol, cp.IdentifierTarget!, "m");
-            string idExpr = string.Equals(cp.IdentifierFactoryKind, "Array", StringComparison.Ordinal)
-                ? string.Create(CultureInfo.InvariantCulture, $"__ids{i}.ToArray()")
-                : string.Create(CultureInfo.InvariantCulture, $"__ids{i}");
-            b.Append("    ").Append(idPrefix).Append(idExpr).AppendLine(idSuffix);
-        }
-        b.AppendLine("}");
     }
 
     private static void EmitChoiceCoreReadMember(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         int modelIndex,
         in FastMember member,
@@ -1016,68 +1034,60 @@ public sealed partial class XmlSerializerGenerator
         for (int bi = 0; bi < cp.Branches.Length; bi++)
         {
             var br = cp.Branches[bi];
-            string kw = (isFirstBranchInLoop && bi == 0) ? "if (" : "else if (";
-            b.Append(kw).Append("string.Equals(r.LocalName, ").Append(Literal(br.Name))
-                .Append(", __cmp) && string.Equals(r.NamespaceURI, ").Append(Literal(br.NamespaceUri))
-                .AppendLine(", global::System.StringComparison.Ordinal)) {");
-            if (member.IsIgnoredWhenReading)
+            string cond = $"string.Equals(r.LocalName, {Literal(br.Name)}, __cmp) && string.Equals(r.NamespaceURI, {Literal(br.NamespaceUri)}, global::System.StringComparison.Ordinal)";
+            using ((isFirstBranchInLoop && bi == 0) ? w.If(cond) : w.ElseIf(cond))
             {
-                if (!cp.IsCollection && trackIdx >= 0)
+                if (member.IsIgnoredWhenReading)
                 {
-                    b.Append("    if ((").Append(wordVar).Append(" & ").Append(bitLit).Append(") != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Duplicate XML element '")
-                        .Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-                    b.Append("    ").Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
+                    if (!cp.IsCollection && trackIdx >= 0)
+                    {
+                        w.WriteLine($"if (({wordVar} & {bitLit}) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Duplicate XML element '{EscapeForDoubleQuotedString(br.Name)}'.\");");
+                        w.WriteLine($"{wordVar} |= {bitLit};");
+                    }
+                    w.WriteLine(skipStmt);
+                    continue;
                 }
-                b.Append("    ").AppendLine(skipStmt);
-                b.AppendLine("}");
-                continue;
-            }
 
-            string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
-            if (!cp.IsCollection)
-            {
-                if (trackIdx >= 0)
+                string brFull = FormatTypeNoTupleNames(br.BranchType, includeNullable: true);
+                if (!cp.IsCollection)
                 {
-                    b.Append("    if ((").Append(wordVar).Append(" & ").Append(bitLit).Append(") != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Duplicate XML element '")
-                        .Append(EscapeForDoubleQuotedString(br.Name)).AppendLine("'.\");");
-                    b.Append("    ").Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
+                    if (trackIdx >= 0)
+                    {
+                        w.WriteLine($"if (({wordVar} & {bitLit}) != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Duplicate XML element '{EscapeForDoubleQuotedString(br.Name)}'.\");");
+                        w.WriteLine($"{wordVar} |= {bitLit};");
+                    }
+                    w.WriteLine($"{brFull} __cv = default!;");
+                    EmitCoreReadTypedValueIntoVar(
+                        w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv",
+                        "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans,
+                        emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"crch{elemIdx}_{bi}"));
+                    if (!member.IsSetNullable && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
+                        w.WriteLine($"if (__cv is null && __respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Member '{EscapeForDoubleQuotedString(member.XmlName)}' does not allow a null input.\");");
+                    w.WriteLine($"{assignPrefix}({memberCastType})__cv{assignSuffix}");
+                    if (cp.IdentifierTarget is { } idTarget && CanWriteChoiceIdTarget(idTarget) && br.IdentifierMemberFqn is { } idFqn)
+                    {
+                        var (idPrefix, idSuffix) = FormatChoiceIdSetWrap(coreAssembly, model, modelIndex, member.Symbol, idTarget, "__res");
+                        w.WriteLine($"{idPrefix}{idFqn}{idSuffix}");
+                    }
                 }
-                b.Append("    ").Append(brFull).AppendLine(" __cv = default!;");
-                EmitCoreReadTypedValueIntoVar(
-                    b, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv",
-                    "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans,
-                    emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"crch{elemIdx}_{bi}"), "    ");
-                if (!member.IsSetNullable && (br.BranchType.IsReferenceType || IsNullableValueType(br.BranchType)))
+                else
                 {
-                    b.Append("    if (__cv is null && __respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Member '")
-                        .Append(EscapeForDoubleQuotedString(member.XmlName)).AppendLine("' does not allow a null input.\");");
+                    TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out var colItemType);
+                    string colItemDisplay = FormatTypeNoTupleNames(colItemType, includeNullable: true);
+                    if (trackIdx >= 0)
+                        w.WriteLine($"{wordVar} |= {bitLit};");
+                    w.WriteLine($"{brFull} __cv = default!;");
+                    EmitCoreReadTypedValueIntoVar(
+                        w, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv",
+                        "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans,
+                        emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"crchc{elemIdx}_{bi}"));
+                    w.WriteLine($"(__chCol{elemIdx} ??= new global::System.Collections.Generic.List<{colItemDisplay}>()).Add(({colItemDisplay})__cv);");
+                    if (cp.IdentifierTarget is not null && CanWriteChoiceIdTarget(cp.IdentifierTarget) && cp.IdentifierEnumType is not null && br.IdentifierMemberFqn is { } idFqn)
+                    {
+                        string idEnumFull = FormatTypeNoTupleNames(cp.IdentifierEnumType);
+                        w.WriteLine($"(__chIdCol{elemIdx} ??= new global::System.Collections.Generic.List<{idEnumFull}>()).Add({idFqn});");
+                    }
                 }
-                b.Append("    ").Append(assignPrefix).Append('(').Append(memberCastType).Append(")__cv").AppendLine(assignSuffix);
-                if (cp.IdentifierTarget is { } idTarget && CanWriteChoiceIdTarget(idTarget) && br.IdentifierMemberFqn is { } idFqn)
-                {
-                    var (idPrefix, idSuffix) = FormatChoiceIdSetWrap(coreAssembly, model, modelIndex, member.Symbol, idTarget, "__res");
-                    b.Append("    ").Append(idPrefix).Append(idFqn).AppendLine(idSuffix);
-                }
-                b.AppendLine("}");
-            }
-            else
-            {
-                TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out var colItemType);
-                string colItemDisplay = FormatTypeNoTupleNames(colItemType, includeNullable: true);
-                if (trackIdx >= 0)
-                    b.Append("    ").Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
-                b.Append("    ").Append(brFull).AppendLine(" __cv = default!;");
-                EmitCoreReadTypedValueIntoVar(
-                    b, coreAssembly, module, br.BranchType, allowNil: br.IsNullable, "__cv",
-                    "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans,
-                    emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"crchc{elemIdx}_{bi}"), "    ");
-                b.Append("    (__chCol").Append(elemIdx).Append(" ??= new global::System.Collections.Generic.List<").Append(colItemDisplay).Append(">()).Add((").Append(colItemDisplay).AppendLine(")__cv);");
-                if (cp.IdentifierTarget is not null && CanWriteChoiceIdTarget(cp.IdentifierTarget) && cp.IdentifierEnumType is not null && br.IdentifierMemberFqn is { } idFqn)
-                {
-                    string idEnumFull = FormatTypeNoTupleNames(cp.IdentifierEnumType);
-                    b.Append("    (__chIdCol").Append(elemIdx).Append(" ??= new global::System.Collections.Generic.List<").Append(idEnumFull).Append(">()).Add(").Append(idFqn).AppendLine(");");
-                }
-                b.AppendLine("}");
             }
         }
     }
@@ -1087,7 +1097,7 @@ public sealed partial class XmlSerializerGenerator
     // =========================================================================
 
     private static void EmitArrayItemFastWriteHelpers(
-        StringBuilder b,
+        SourceWriter w,
         ArrayItemPlanTable table,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1109,141 +1119,145 @@ public sealed partial class XmlSerializerGenerator
         {
             var level = table.Levels[li];
             string colParamType = FormatNonNullOuterType(UnwrapNullable(coreAssembly, level.CollectionType));
-            b.Append("private void __WriteArrLevel_").Append(level.Id)
-                .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(colParamType)
-                .Append(" __col, string __parentNs")
-                .Append(level.HasDepth ? ", int __depth" : "")
-                .Append(", bool ignoreNull, bool ignoreDefault")
-                .Append(level.InQNameScope ? ", ref __QNameScope __qScope" : "").AppendLine(") {");
-
+            string depthParam = level.HasDepth ? ", int __depth" : "";
+            string qParam = level.InQNameScope ? ", ref __QNameScope __qScope" : "";
             string depthExpr = level.HasDepth ? "__depth + 1" : "2";
-            if (level.HasDepth)
-                b.AppendLine("    if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
-            bool trackCycle = !level.CollectionType.IsValueType && level.InQNameScope;
-            if (trackCycle)
+            using (w.Method($"private void __WriteArrLevel_{level.Id.ToString(CultureInfo.InvariantCulture)}(ref global::CoreXml.Internal.FastUtf8Buffer sb, {colParamType} __col, string __parentNs{depthParam}, bool ignoreNull, bool ignoreDefault{qParam})"))
             {
-                b.AppendLine("    __qScope.PushCycle(__col);");
-                b.AppendLine("    try {");
+                if (level.HasDepth)
+                    w.WriteLine("if (__depth + 1 >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                bool trackCycle = !level.CollectionType.IsValueType && level.InQNameScope;
+                if (trackCycle)
+                    w.WriteLine("__qScope.PushCycle(__col);");
+                using (trackCycle ? w.Try() : SourceWriter.BlockScope.NoOp)
+                {
+                    w.WriteLine("string? __parentNsOrNull = __parentNs.Length == 0 ? null : __parentNs;");
+                    if (level.VariesByUsePropItem)
+                    {
+                        using (w.If("Options.UseCollectionPropertyNameAsItemName"))
+                        {
+                            EmitLevelLoop(usePropItem: true);
+                        }
+                        using (w.Else())
+                        {
+                            EmitLevelLoop(usePropItem: false);
+                        }
+                    }
+                    else
+                    {
+                        EmitLevelLoop(usePropItem: false);
+                    }
+                }
+                if (trackCycle)
+                {
+                    using (w.Finally())
+                    {
+                        w.WriteLine("__qScope.PopCycle();");
+                    }
+                }
             }
-            string ind = trackCycle ? "        " : "    ";
-            b.Append(ind).AppendLine("string? __parentNsOrNull = __parentNs.Length == 0 ? null : __parentNs;");
 
-            if (level.VariesByUsePropItem)
-            {
-                b.Append(ind).AppendLine("if (Options.UseCollectionPropertyNameAsItemName) {");
-                EmitLevelLoop(ind + "    ", usePropItem: true);
-                b.Append(ind).AppendLine("} else {");
-                EmitLevelLoop(ind + "    ", usePropItem: false);
-                b.Append(ind).AppendLine("}");
-            }
-            else
-            {
-                EmitLevelLoop(ind, usePropItem: false);
-            }
-
-            if (trackCycle)
-                b.AppendLine("    } finally { __qScope.PopCycle(); }");
-            b.AppendLine("}");
-
-            void EmitLevelLoop(string lInd, bool usePropItem)
+            void EmitLevelLoop(bool usePropItem)
             {
                 string optTag = usePropItem ? "T" : "F";
-                b.Append(lInd).AppendLine("foreach (var __it in __col) {");
-                string itemInd = lInd + "    ";
-                bool itemCanBeNull = level.DeclaredItemType.IsReferenceType || IsNullableValueType(level.DeclaredItemType);
-
-                if (itemCanBeNull)
+                using (w.ForEach("var __it in __col"))
                 {
-                    b.Append(itemInd).AppendLine("if (__it is null) {");
-                    if (level.NullWriteBranchIndex >= 0)
+                    bool itemCanBeNull = level.DeclaredItemType.IsReferenceType || IsNullableValueType(level.DeclaredItemType);
+                    if (itemCanBeNull)
                     {
-                        var nullBr = level.Branches[level.NullWriteBranchIndex];
-                        string nName = level.ResolveBranchName(nullBr, usePropItem);
-                        string nNs = level.ResolveBranchNs(nullBr, usePropItem);
-                        string nullCast = "default(" + FormatTypeNoTupleNames(nullBr.TargetType, includeNullable: true) + ")";
+                        using (w.If("__it is null"))
+                        {
+                            if (level.NullWriteBranchIndex >= 0)
+                            {
+                                var nullBr = level.Branches[level.NullWriteBranchIndex];
+                                string nName = level.ResolveBranchName(nullBr, usePropItem);
+                                string nNs = level.ResolveBranchNs(nullBr, usePropItem);
+                                string nullCast = "default(" + FormatTypeNoTupleNames(nullBr.TargetType, includeNullable: true) + ")";
+                                EmitWriteTypedValueElement(
+                                    w, coreAssembly, module, nullBr.TargetType, nullCast, nName, nNs,
+                                    "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
+                                    level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
+                                    dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
+                                    contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
+                                    string.Create(CultureInfo.InvariantCulture, $"al{level.Id}n{optTag}"),
+                                    nestedArrayLevel: nullBr.NestedLevel);
+                            }
+                            w.WriteLine("continue;");
+                        }
+                    }
+
+                    string nonNullIt = IsNullableValueType(level.DeclaredItemType) ? "__it.Value" : "__it";
+                    if (level.HasTypedRules)
+                    {
+                        w.WriteLine($"var __rt = ((global::System.Object){nonNullIt}).GetType();");
+                        bool first = true;
+                        for (int bi = 0; bi < level.Branches.Length; bi++)
+                        {
+                            var br = level.Branches[bi];
+                            if (!br.IsTypedRule) continue;
+                            string bName = level.ResolveBranchName(br, usePropItem);
+                            string bNs = level.ResolveBranchNs(br, usePropItem);
+                            string actualFull = FormatTypeNoTupleNames(br.ActualTargetType);
+                            string cond = $"__rt == typeof({actualFull})";
+                            using (first ? w.If(cond) : w.ElseIf(cond))
+                            {
+                                first = false;
+                                EmitWriteTypedValueElement(
+                                    w, coreAssembly, module, br.ActualTargetType, "(" + actualFull + ")" + nonNullIt, bName, bNs,
+                                    "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
+                                    level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
+                                    dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
+                                    contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
+                                    string.Create(CultureInfo.InvariantCulture, $"al{level.Id}_{bi}{optTag}"),
+                                    nestedArrayLevel: br.NestedLevel);
+                            }
+                        }
+                        if (level.DefaultBranchIndex >= 0)
+                        {
+                            var defBr = level.Branches[level.DefaultBranchIndex];
+                            string dName = level.ResolveBranchName(defBr, usePropItem);
+                            string dNs = level.ResolveBranchNs(defBr, usePropItem);
+                            string declFull = FormatTypeNoTupleNames(level.DeclaredActualType);
+                            string cond = $"__rt == typeof({declFull})";
+                            using (first ? w.If(cond) : w.ElseIf(cond))
+                            {
+                                first = false;
+                                EmitWriteTypedValueElement(
+                                    w, coreAssembly, module, level.DeclaredActualType, "(" + declFull + ")" + nonNullIt, dName, dNs,
+                                    "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
+                                    level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
+                                    dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
+                                    contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
+                                    string.Create(CultureInfo.InvariantCulture, $"al{level.Id}d{optTag}"),
+                                    nestedArrayLevel: defBr.NestedLevel);
+                            }
+                        }
+                        w.WriteLine($"else throw new global::System.NotSupportedException(\"Collection item runtime type '\" + __rt + \"' is not declared by [XmlArrayItem] at nesting level {level.NestingLevel}.\");");
+                    }
+                    else
+                    {
+                        var br0 = level.Branches[0];
+                        string bName = level.ResolveBranchName(br0, usePropItem);
+                        string bNs = level.ResolveBranchNs(br0, usePropItem);
                         EmitWriteTypedValueElement(
-                            b, coreAssembly, module, nullBr.TargetType, nullCast, nName, nNs,
+                            w, coreAssembly, module, br0.ActualTargetType, nonNullIt, bName, bNs,
                             "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
                             level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
                             dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
                             contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
-                            string.Create(CultureInfo.InvariantCulture, $"al{level.Id}n{optTag}"),
-                            itemInd + "    ", nestedArrayLevel: nullBr.NestedLevel);
+                            string.Create(CultureInfo.InvariantCulture, $"al{level.Id}s{optTag}"),
+                            nestedArrayLevel: br0.NestedLevel);
                     }
-                    b.Append(itemInd).AppendLine("    continue;");
-                    b.Append(itemInd).AppendLine("}");
-                }
 
-                string nonNullIt = IsNullableValueType(level.DeclaredItemType) ? "__it.Value" : "__it";
-
-                if (level.HasTypedRules)
-                {
-                    b.Append(itemInd).Append("var __rt = ((global::System.Object)").Append(nonNullIt).AppendLine(").GetType();");
-                    bool first = true;
-                    for (int bi = 0; bi < level.Branches.Length; bi++)
-                    {
-                        var br = level.Branches[bi];
-                        if (!br.IsTypedRule) continue;
-                        string bName = level.ResolveBranchName(br, usePropItem);
-                        string bNs = level.ResolveBranchNs(br, usePropItem);
-                        string actualFull = FormatTypeNoTupleNames(br.ActualTargetType);
-                        b.Append(itemInd).Append(first ? "if (" : "else if (").Append("__rt == typeof(").Append(actualFull).AppendLine(")) {");
-                        first = false;
-                        EmitWriteTypedValueElement(
-                            b, coreAssembly, module, br.ActualTargetType, "(" + actualFull + ")" + nonNullIt, bName, bNs,
-                            "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
-                            level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
-                            dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
-                            contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
-                            string.Create(CultureInfo.InvariantCulture, $"al{level.Id}_{bi}{optTag}"),
-                            itemInd + "    ", nestedArrayLevel: br.NestedLevel);
-                        b.Append(itemInd).AppendLine("}");
-                    }
-                    if (level.DefaultBranchIndex >= 0)
-                    {
-                        var defBr = level.Branches[level.DefaultBranchIndex];
-                        string dName = level.ResolveBranchName(defBr, usePropItem);
-                        string dNs = level.ResolveBranchNs(defBr, usePropItem);
-                        string declFull = FormatTypeNoTupleNames(level.DeclaredActualType);
-                        b.Append(itemInd).Append(first ? "if (" : "else if (").Append("__rt == typeof(").Append(declFull).AppendLine(")) {");
-                        first = false;
-                        EmitWriteTypedValueElement(
-                            b, coreAssembly, module, level.DeclaredActualType, "(" + declFull + ")" + nonNullIt, dName, dNs,
-                            "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
-                            level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
-                            dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
-                            contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
-                            string.Create(CultureInfo.InvariantCulture, $"al{level.Id}d{optTag}"),
-                            itemInd + "    ", nestedArrayLevel: defBr.NestedLevel);
-                        b.Append(itemInd).AppendLine("}");
-                    }
-                    b.Append(itemInd).Append("else throw new global::System.NotSupportedException(\"Collection item runtime type '\" + __rt + \"' is not declared by [XmlArrayItem] at nesting level ")
-                        .Append(level.NestingLevel.ToString(CultureInfo.InvariantCulture)).AppendLine(".\");");
+                    if (level.InQNameScope && hasPolyOrUnion)
+                        w.WriteLine("if (__qScope.DeclinedCollision) return;");
                 }
-                else
-                {
-                    var br0 = level.Branches[0];
-                    string bName = level.ResolveBranchName(br0, usePropItem);
-                    string bNs = level.ResolveBranchNs(br0, usePropItem);
-                    EmitWriteTypedValueElement(
-                        b, coreAssembly, module, br0.ActualTargetType, nonNullIt, bName, bNs,
-                        "__parentNsOrNull", depthExpr, supportIndentation, supportsUtf8Literals,
-                        level.InQNameScope, hasPolyOrUnion, writeSet, nsModels, qNameScopeModels,
-                        dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels,
-                        contextPreserveInitOnly, contextPropertyNamingPolicy, contextType,
-                        string.Create(CultureInfo.InvariantCulture, $"al{level.Id}s{optTag}"),
-                        itemInd, nestedArrayLevel: br0.NestedLevel);
-                }
-
-                if (level.InQNameScope && hasPolyOrUnion)
-                    b.Append(itemInd).AppendLine("if (__qScope.DeclinedCollision) return;");
-                b.Append(lInd).AppendLine("}");
             }
         }
     }
 
     private static void EmitArrayItemWriteMember(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         INamedTypeSymbol model,
         FastMember member,
@@ -1262,89 +1276,96 @@ public sealed partial class XmlSerializerGenerator
         bool usePolyScope = hasPolyOrUnion && callerInQScope;
         bool dynamicChildPrefix = usePolyScope && childNs is not null;
         bool colCanBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
-        string vVar = "__av" + memberIndex.ToString(CultureInfo.InvariantCulture);
-        string dpVar = "__adp" + memberIndex.ToString(CultureInfo.InvariantCulture);
-        string teVar = "__ate" + memberIndex.ToString(CultureInfo.InvariantCulture);
-        string hstVar = "__ahst" + memberIndex.ToString(CultureInfo.InvariantCulture);
+        string idxStr = memberIndex.ToString(CultureInfo.InvariantCulture);
+        string vVar = "__av" + idxStr;
+        string dpVar = "__adp" + idxStr;
+        string teVar = "__ate" + idxStr;
+        string hstVar = "__ahst" + idxStr;
         string depthExpr = level0.HasDepth ? "depth + 1" : "1";
 
-        b.Append("var ").Append(vVar).Append(" = ").Append(propAccess).AppendLine(";");
+        w.WriteLine($"var {vVar} = {propAccess};");
         if (colCanBeNull)
         {
-            b.Append("if (").Append(vVar).AppendLine(" is null) {");
-            if (!member.ArrayIsNullable)
+            using (w.If($"{vVar} is null"))
             {
-                // [XmlArray(IsNullable = false)]: omit null collection unless required/non-nullable annotation throws!
-                string? nullCond = ElementNullWriteCondition(member);
-                if (nullCond is not null)
+                if (!member.ArrayIsNullable)
                 {
-                    if (nullCond.Length > 0) b.Append("    if (").Append(nullCond).AppendLine(") {");
-                    if (!member.IsGetNullable)
-                        b.Append("        if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(").Append(Literal($"Member '{member.XmlName}' does not allow a null getter result.")).AppendLine(");");
-                    if (member.IsRequired)
-                        b.Append("        global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(").Append(Literal(member.XmlName)).AppendLine(");");
-                    if (nullCond.Length > 0) b.AppendLine("    }");
+                    string? nullCond = ElementNullWriteCondition(member);
+                    if (nullCond is not null)
+                    {
+                        using (nullCond.Length > 0 ? w.If(nullCond) : SourceWriter.BlockScope.NoOp)
+                        {
+                            if (!member.IsGetNullable)
+                                w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+                            if (member.IsRequired)
+                                w.WriteLine($"global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull({Literal(member.XmlName)});");
+                        }
+                    }
+                }
+                else
+                {
+                    EmitNullElement(w.Builder, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
                 }
             }
-            else
+            using (w.Else())
             {
-                EmitNullElement(b, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                EmitContainerBody(IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
             }
-            b.AppendLine("} else {");
-            EmitContainerBody("    ", IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
-            b.AppendLine("}");
         }
         else
         {
-            EmitContainerBody("", vVar);
+            EmitContainerBody(vVar);
         }
 
-        void EmitContainerBody(string ind, string colExpr)
+        void EmitContainerBody(string colExpr)
         {
             if (level0.ColKind == FastCollectionKind.ImmutableArray)
-                b.Append(ind).Append("if (").Append(colExpr).AppendLine(".IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                w.WriteLine($"if ({colExpr}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
             if (supportIndentation)
-                b.Append(ind).AppendLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
+                w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
             if (usePolyScope)
-                b.Append(ind).Append("int ").Append(hstVar).AppendLine(" = __qScope.HistoryCount; __qScope.HistoryCount++;");
+                w.WriteLine($"int {hstVar} = __qScope.HistoryCount; __qScope.HistoryCount++;");
 
             if (dynamicChildPrefix)
             {
-                EmitScopedOpenTag(b, xmlName, childNs!, nsModels.Contains(model), supportsUtf8Literals, dpVar, teVar, ind);
+                EmitScopedOpenTag(w.Builder, xmlName, childNs!, nsModels.Contains(model), supportsUtf8Literals, dpVar, teVar, new string(' ', w.Indentation * 4));
             }
             else
             {
-                b.Append(ind);
-                EmitOpenTag(b, member, nsModels, model, supportsUtf8Literals, teVar);
+                w.WriteIndented("");
+                EmitOpenTag(w.Builder, member, nsModels, model, supportsUtf8Literals, teVar);
             }
 
             string levelParentNsArg = dynamicChildPrefix
                 ? "(" + dpVar + " is not null ? (" + (nsModels.Contains(model) ? "parentNs ?? string.Empty" : "string.Empty") + ") : " + Literal(member.Namespace) + ")"
                 : Literal(member.Namespace);
-
-            b.Append(ind).Append("__WriteArrLevel_").Append(level0.Id).Append("(ref sb, ").Append(colExpr).Append(", ").Append(levelParentNsArg)
-                .Append(level0.HasDepth ? ", " + depthExpr : "")
-                .Append(", ignoreNull, ignoreDefault")
-                .Append(level0.InQNameScope ? ", ref __qScope" : "").AppendLine(");");
+            string depthArg = level0.HasDepth ? ", " + depthExpr : "";
+            string qArg = level0.InQNameScope ? ", ref __qScope" : "";
+            w.WriteLine($"__WriteArrLevel_{level0.Id}(ref sb, {colExpr}, {levelParentNsArg}{depthArg}, ignoreNull, ignoreDefault{qArg});");
 
             if (usePolyScope)
-                b.Append(ind).Append("__qScope.HistoryCount = ").Append(hstVar).AppendLine("; if (__qScope.DeclinedCollision) return;");
+                w.WriteLine($"__qScope.HistoryCount = {hstVar}; if (__qScope.DeclinedCollision) return;");
 
-            b.Append(ind).Append("if (sb.Length > ").Append(teVar).AppendLine(" + 1) {");
+            using (w.If($"sb.Length > {teVar} + 1"))
+            {
+                if (supportIndentation)
+                    w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
+                if (dynamicChildPrefix)
+                    EmitScopedCloseTag(w.Builder, xmlName, supportsUtf8Literals, dpVar, new string(' ', w.Indentation * 4));
+                else
+                    w.WriteLine($"sb.Write({Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)});");
+            }
+            using (w.Else())
+            {
+                w.WriteLine($"sb.Length = {teVar}; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)});");
+            }
             if (supportIndentation)
-                b.Append(ind).AppendLine("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
-            if (dynamicChildPrefix)
-                EmitScopedCloseTag(b, xmlName, supportsUtf8Literals, dpVar, ind + "    ");
-            else
-                b.Append(ind).Append("    sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-            b.Append(ind).Append("} else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
-            if (supportIndentation)
-                b.Append(ind).AppendLine("__wrote = true;");
+                w.WriteLine("__wrote = true;");
         }
     }
 
     private static void EmitArrayItemCoreWriteHelpers(
-        StringBuilder b,
+        SourceWriter w,
         ArrayItemPlanTable table,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1360,115 +1381,120 @@ public sealed partial class XmlSerializerGenerator
         {
             var level = table.Levels[li];
             string colParamType = FormatNonNullOuterType(UnwrapNullable(coreAssembly, level.CollectionType));
-            b.Append("private void __WriteCoreArrLevel_").Append(level.Id)
-                .Append("(global::CoreXml.CoreXmlWriter w, ").Append(colParamType)
-                .Append(" __col, int __depth, bool ignoreNull, bool ignoreDefault, ref global::System.Collections.Generic.List<object>? __activeCycles")
-                .Append(level.UsesQName ? ", int __qBaseSyn" : "").AppendLine(") {");
-            b.AppendLine("    if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
-            bool trackCycle = !level.CollectionType.IsValueType;
-            if (trackCycle)
+            string qParam = level.UsesQName ? ", int __qBaseSyn" : "";
+            using (w.Method($"private void __WriteCoreArrLevel_{level.Id.ToString(CultureInfo.InvariantCulture)}(global::CoreXml.CoreXmlWriter w, {colParamType} __col, int __depth, bool ignoreNull, bool ignoreDefault, ref global::System.Collections.Generic.List<object>? __activeCycles{qParam})"))
             {
-                b.AppendLine("    __PushCoreCycle(ref __activeCycles, __col);");
-                b.AppendLine("    try {");
+                w.WriteLine("if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                bool trackCycle = !level.CollectionType.IsValueType;
+                if (trackCycle)
+                    w.WriteLine("__PushCoreCycle(ref __activeCycles, __col);");
+                using (trackCycle ? w.Try() : SourceWriter.BlockScope.NoOp)
+                {
+                    if (level.VariesByUsePropItem)
+                    {
+                        using (w.If("Options.UseCollectionPropertyNameAsItemName"))
+                        {
+                            EmitCoreLevelLoop(usePropItem: true);
+                        }
+                        using (w.Else())
+                        {
+                            EmitCoreLevelLoop(usePropItem: false);
+                        }
+                    }
+                    else
+                    {
+                        EmitCoreLevelLoop(usePropItem: false);
+                    }
+                }
+                if (trackCycle)
+                {
+                    using (w.Finally())
+                    {
+                        w.WriteLine("__PopCoreCycle(__activeCycles);");
+                    }
+                }
             }
-            string ind = trackCycle ? "        " : "    ";
-            string qSynArg = level.UsesQName ? "__qBaseSyn" : "0";
 
-            if (level.VariesByUsePropItem)
-            {
-                b.Append(ind).AppendLine("if (Options.UseCollectionPropertyNameAsItemName) {");
-                EmitCoreLevelLoop(ind + "    ", usePropItem: true);
-                b.Append(ind).AppendLine("} else {");
-                EmitCoreLevelLoop(ind + "    ", usePropItem: false);
-                b.Append(ind).AppendLine("}");
-            }
-            else
-            {
-                EmitCoreLevelLoop(ind, usePropItem: false);
-            }
-
-            if (trackCycle)
-                b.AppendLine("    } finally { __PopCoreCycle(__activeCycles); }");
-            b.AppendLine("}");
-
-            void EmitCoreLevelLoop(string lInd, bool usePropItem)
+            void EmitCoreLevelLoop(bool usePropItem)
             {
                 string optTag = usePropItem ? "T" : "F";
-                b.Append(lInd).AppendLine("foreach (var __it in __col) {");
-                string itemInd = lInd + "    ";
-                bool itemCanBeNull = level.DeclaredItemType.IsReferenceType || IsNullableValueType(level.DeclaredItemType);
-
-                if (itemCanBeNull)
+                string qSynArg = level.UsesQName ? "__qBaseSyn" : "0";
+                using (w.ForEach("var __it in __col"))
                 {
-                    b.Append(itemInd).AppendLine("if (__it is null) {");
-                    if (level.NullWriteBranchIndex >= 0)
+                    bool itemCanBeNull = level.DeclaredItemType.IsReferenceType || IsNullableValueType(level.DeclaredItemType);
+                    if (itemCanBeNull)
                     {
-                        var nullBr = level.Branches[level.NullWriteBranchIndex];
-                        b.Append(itemInd).Append("    global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ")
-                            .Append(Literal(level.ResolveBranchName(nullBr, usePropItem))).Append(", ")
-                            .Append(Literal(level.ResolveBranchNs(nullBr, usePropItem))).AppendLine(");");
+                        using (w.If("__it is null"))
+                        {
+                            if (level.NullWriteBranchIndex >= 0)
+                            {
+                                var nullBr = level.Branches[level.NullWriteBranchIndex];
+                                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, {Literal(level.ResolveBranchName(nullBr, usePropItem))}, {Literal(level.ResolveBranchNs(nullBr, usePropItem))});");
+                            }
+                            w.WriteLine("continue;");
+                        }
                     }
-                    b.Append(itemInd).AppendLine("    continue;");
-                    b.Append(itemInd).AppendLine("}");
-                }
 
-                string nonNullIt = IsNullableValueType(level.DeclaredItemType) ? "__it.Value" : "__it";
-                if (level.HasTypedRules)
-                {
-                    b.Append(itemInd).Append("var __rt = ((global::System.Object)").Append(nonNullIt).AppendLine(").GetType();");
-                    bool first = true;
-                    for (int bi = 0; bi < level.Branches.Length; bi++)
+                    string nonNullIt = IsNullableValueType(level.DeclaredItemType) ? "__it.Value" : "__it";
+                    if (level.HasTypedRules)
                     {
-                        var br = level.Branches[bi];
-                        if (!br.IsTypedRule) continue;
-                        string actualFull = FormatTypeNoTupleNames(br.ActualTargetType);
-                        b.Append(itemInd).Append(first ? "if (" : "else if (").Append("__rt == typeof(").Append(actualFull).AppendLine(")) {");
-                        first = false;
+                        w.WriteLine($"var __rt = ((global::System.Object){nonNullIt}).GetType();");
+                        bool first = true;
+                        for (int bi = 0; bi < level.Branches.Length; bi++)
+                        {
+                            var br = level.Branches[bi];
+                            if (!br.IsTypedRule) continue;
+                            string actualFull = FormatTypeNoTupleNames(br.ActualTargetType);
+                            string cond = $"__rt == typeof({actualFull})";
+                            using (first ? w.If(cond) : w.ElseIf(cond))
+                            {
+                                first = false;
+                                EmitCoreWriteTypedValueElement(
+                                    w, coreAssembly, module, br.ActualTargetType, "(" + actualFull + ")" + nonNullIt,
+                                    Literal(level.ResolveBranchName(br, usePropItem)), Literal(level.ResolveBranchNs(br, usePropItem)),
+                                    "__depth + 1", "w", "ignoreNull", "ignoreDefault", qSynArg,
+                                    writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic,
+                                    contextType, string.Create(CultureInfo.InvariantCulture, $"cal{level.Id}_{bi}{optTag}"),
+                                    nestedArrayLevel: br.NestedLevel);
+                            }
+                        }
+                        if (level.DefaultBranchIndex >= 0)
+                        {
+                            var defBr = level.Branches[level.DefaultBranchIndex];
+                            string declFull = FormatTypeNoTupleNames(level.DeclaredActualType);
+                            string cond = $"__rt == typeof({declFull})";
+                            using (first ? w.If(cond) : w.ElseIf(cond))
+                            {
+                                first = false;
+                                EmitCoreWriteTypedValueElement(
+                                    w, coreAssembly, module, level.DeclaredActualType, "(" + declFull + ")" + nonNullIt,
+                                    Literal(level.ResolveBranchName(defBr, usePropItem)), Literal(level.ResolveBranchNs(defBr, usePropItem)),
+                                    "__depth + 1", "w", "ignoreNull", "ignoreDefault", qSynArg,
+                                    writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic,
+                                    contextType, string.Create(CultureInfo.InvariantCulture, $"cal{level.Id}d{optTag}"),
+                                    nestedArrayLevel: defBr.NestedLevel);
+                            }
+                        }
+                        w.WriteLine($"else throw new global::System.NotSupportedException(\"Collection item runtime type '\" + __rt + \"' is not declared by [XmlArrayItem] at nesting level {level.NestingLevel}.\");");
+                    }
+                    else
+                    {
+                        var br0 = level.Branches[0];
                         EmitCoreWriteTypedValueElement(
-                            b, coreAssembly, module, br.ActualTargetType, "(" + actualFull + ")" + nonNullIt,
-                            Literal(level.ResolveBranchName(br, usePropItem)), Literal(level.ResolveBranchNs(br, usePropItem)),
+                            w, coreAssembly, module, br0.ActualTargetType, nonNullIt,
+                            Literal(level.ResolveBranchName(br0, usePropItem)), Literal(level.ResolveBranchNs(br0, usePropItem)),
                             "__depth + 1", "w", "ignoreNull", "ignoreDefault", qSynArg,
                             writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic,
-                            contextType, string.Create(CultureInfo.InvariantCulture, $"cal{level.Id}_{bi}{optTag}"),
-                            itemInd + "    ", nestedArrayLevel: br.NestedLevel);
-                        b.Append(itemInd).AppendLine("}");
+                            contextType, string.Create(CultureInfo.InvariantCulture, $"cal{level.Id}s{optTag}"),
+                            nestedArrayLevel: br0.NestedLevel);
                     }
-                    if (level.DefaultBranchIndex >= 0)
-                    {
-                        var defBr = level.Branches[level.DefaultBranchIndex];
-                        string declFull = FormatTypeNoTupleNames(level.DeclaredActualType);
-                        b.Append(itemInd).Append(first ? "if (" : "else if (").Append("__rt == typeof(").Append(declFull).AppendLine(")) {");
-                        first = false;
-                        EmitCoreWriteTypedValueElement(
-                            b, coreAssembly, module, level.DeclaredActualType, "(" + declFull + ")" + nonNullIt,
-                            Literal(level.ResolveBranchName(defBr, usePropItem)), Literal(level.ResolveBranchNs(defBr, usePropItem)),
-                            "__depth + 1", "w", "ignoreNull", "ignoreDefault", qSynArg,
-                            writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic,
-                            contextType, string.Create(CultureInfo.InvariantCulture, $"cal{level.Id}d{optTag}"),
-                            itemInd + "    ", nestedArrayLevel: defBr.NestedLevel);
-                        b.Append(itemInd).AppendLine("}");
-                    }
-                    b.Append(itemInd).Append("else throw new global::System.NotSupportedException(\"Collection item runtime type '\" + __rt + \"' is not declared by [XmlArrayItem] at nesting level ")
-                        .Append(level.NestingLevel.ToString(CultureInfo.InvariantCulture)).AppendLine(".\");");
                 }
-                else
-                {
-                    var br0 = level.Branches[0];
-                    EmitCoreWriteTypedValueElement(
-                        b, coreAssembly, module, br0.ActualTargetType, nonNullIt,
-                        Literal(level.ResolveBranchName(br0, usePropItem)), Literal(level.ResolveBranchNs(br0, usePropItem)),
-                        "__depth + 1", "w", "ignoreNull", "ignoreDefault", qSynArg,
-                        writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic,
-                        contextType, string.Create(CultureInfo.InvariantCulture, $"cal{level.Id}s{optTag}"),
-                        itemInd, nestedArrayLevel: br0.NestedLevel);
-                }
-                b.Append(lInd).AppendLine("}");
             }
         }
     }
 
     private static void EmitArrayItemCoreWriteMember(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         FastMember member,
         int memberIndex,
@@ -1480,47 +1506,50 @@ public sealed partial class XmlSerializerGenerator
         string vVar = "__cav" + memberIndex.ToString(CultureInfo.InvariantCulture);
         bool colCanBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
 
-        b.Append("var ").Append(vVar).Append(" = ").Append(propAccess).AppendLine(";");
+        w.WriteLine($"var {vVar} = {propAccess};");
         if (colCanBeNull)
         {
-            b.Append("if (").Append(vVar).AppendLine(" is null) {");
-            string? nullCond = ElementNullWriteCondition(member);
-            if (nullCond is not null)
+            using (w.If($"{vVar} is null"))
             {
-                if (nullCond.Length > 0) b.Append("    if (").Append(nullCond).AppendLine(") {");
-                if (!member.IsGetNullable)
-                    b.Append("        if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(").Append(Literal($"Member '{member.XmlName}' does not allow a null getter result.")).AppendLine(");");
-                if (!member.ArrayIsNullable)
+                string? nullCond = ElementNullWriteCondition(member);
+                if (nullCond is not null)
                 {
-                    if (member.IsRequired)
-                        b.Append("        global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(").Append(Literal(member.XmlName)).AppendLine(");");
+                    using (nullCond.Length > 0 ? w.If(nullCond) : SourceWriter.BlockScope.NoOp)
+                    {
+                        if (!member.IsGetNullable)
+                            w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+                        if (!member.ArrayIsNullable)
+                        {
+                            if (member.IsRequired)
+                                w.WriteLine($"global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull({Literal(member.XmlName)});");
+                        }
+                        else
+                        {
+                            w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, {Literal(member.XmlName)}, {Literal(member.Namespace)});");
+                        }
+                    }
                 }
-                else
-                {
-                    b.Append("        global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(Literal(member.XmlName)).Append(", ").Append(Literal(member.Namespace)).AppendLine(");");
-                }
-                if (nullCond.Length > 0) b.AppendLine("    }");
             }
-            b.AppendLine("} else {");
-            EmitCoreBody("    ", IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
-            b.AppendLine("}");
+            using (w.Else())
+            {
+                EmitCoreBody(IsNullableValueType(member.Type) ? vVar + ".Value" : vVar);
+            }
         }
         else
         {
-            EmitCoreBody("", vVar);
+            EmitCoreBody(vVar);
         }
 
-        void EmitCoreBody(string ind, string colExpr)
+        void EmitCoreBody(string colExpr)
         {
             if (level0.ColKind == FastCollectionKind.ImmutableArray)
-                b.Append(ind).Append("if (").Append(colExpr).AppendLine(".IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                w.WriteLine($"if ({colExpr}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
             if (!ownerHasActiveCycles)
-                b.Append(ind).AppendLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
-            b.Append(ind).Append("w.WriteStartElement(").Append(Literal(member.XmlName)).Append(", ").Append(Literal(member.Namespace)).AppendLine(");");
-            b.Append(ind).Append("__WriteCoreArrLevel_").Append(level0.Id).Append("(w, ").Append(colExpr)
-                .Append(", __depth + 1, ignoreNull, ignoreDefault, ref __activeCycles")
-                .Append(level0.UsesQName ? ", " + qBaseSynExpr : "").AppendLine(");");
-            b.Append(ind).AppendLine("w.WriteEndElement();");
+                w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+            w.WriteLine($"w.WriteStartElement({Literal(member.XmlName)}, {Literal(member.Namespace)});");
+            string qArg = level0.UsesQName ? ", " + qBaseSynExpr : "";
+            w.WriteLine($"__WriteCoreArrLevel_{level0.Id}(w, {colExpr}, __depth + 1, ignoreNull, ignoreDefault, ref __activeCycles{qArg});");
+            w.WriteLine("w.WriteEndElement();");
         }
     }
 
@@ -1529,7 +1558,7 @@ public sealed partial class XmlSerializerGenerator
     // =========================================================================
 
     private static void EmitArrayItemFastReadHelpers(
-        StringBuilder b,
+        SourceWriter w,
         ArrayItemPlanTable table,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1557,207 +1586,225 @@ public sealed partial class XmlSerializerGenerator
         for (int li = 0; li < table.Levels.Count; li++)
         {
             var level = table.Levels[li];
-            string itemStruct = "__PendingArrItem_" + level.Id.ToString(CultureInfo.InvariantCulture);
+            string levelIdStr = level.Id.ToString(CultureInfo.InvariantCulture);
+            string itemStruct = "__PendingArrItem_" + levelIdStr;
 
             // 1. Struct __PendingArrItem_<Id>
-            b.Append("private struct ").Append(itemStruct).AppendLine(" {");
-            b.AppendLine("    public int Kind;");
-            for (int bi = 0; bi < level.Branches.Length; bi++)
+            using (w.TypeDeclaration($"private struct {itemStruct}"))
             {
-                var br = level.Branches[bi];
-                if (br.NestedLevel is { } nl)
-                {
-                    b.Append("    public global::System.Collections.Generic.List<__PendingArrItem_").Append(nl.Id).Append(">? B").Append(bi).AppendLine(";");
-                }
-                else
-                {
-                    string pType = PendingType(coreAssembly, module, br.TargetType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
-                    b.Append("    public ").Append(pType).Append(" B").Append(bi).AppendLine(";");
-                    bool isBuf = UsesPendingBuffer(coreAssembly, module, br.TargetType, structModels, canPendingBuffer);
-                    var unwrapped = UnwrapNullable(coreAssembly, br.TargetType);
-                    bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-                    if (br.IsNullableRule && (isBuf || isNestedStruct) && (br.TargetType.IsReferenceType || IsNullableValueType(br.TargetType)))
-                        b.Append("    public bool B").Append(bi).AppendLine("Null;");
-                }
-            }
-            if (level.NeedsDispose)
-            {
-                b.AppendLine("    public void Dispose() {");
-                b.AppendLine("        switch (Kind) {");
+                w.WriteLine("public int Kind;");
                 for (int bi = 0; bi < level.Branches.Length; bi++)
                 {
                     var br = level.Branches[bi];
                     if (br.NestedLevel is { } nl)
                     {
-                        if (!nl.NeedsDispose) continue;
-                        b.Append("            case ").Append(bi + 1).Append(": if (B").Append(bi).Append(" is not null) __DisposeArrLevel_").Append(nl.Id).Append("(B").Append(bi).AppendLine("); break;");
+                        w.WriteLine($"public global::System.Collections.Generic.List<__PendingArrItem_{nl.Id}>? B{bi};");
                     }
-                    else if (TypeNeedsPendingDispose(coreAssembly, module, br.TargetType, structModels, hasBuffers, readSet, canPendingBuffer))
+                    else
                     {
-                        b.Append("            case ").Append(bi + 1).Append(": ");
-                        EmitDisposePendingField(b, coreAssembly, module, br.TargetType, "B" + bi.ToString(CultureInfo.InvariantCulture), readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer, "");
-                        b.AppendLine(" break;");
+                        string pType = PendingType(coreAssembly, module, br.TargetType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
+                        w.WriteLine($"public {pType} B{bi};");
+                        bool isBuf = UsesPendingBuffer(coreAssembly, module, br.TargetType, structModels, canPendingBuffer);
+                        var unwrapped = UnwrapNullable(coreAssembly, br.TargetType);
+                        bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                        if (br.IsNullableRule && (isBuf || isNestedStruct) && (br.TargetType.IsReferenceType || IsNullableValueType(br.TargetType)))
+                            w.WriteLine($"public bool B{bi}Null;");
                     }
                 }
-                b.AppendLine("        }");
-                b.AppendLine("    }");
+                if (level.NeedsDispose)
+                {
+                    using (w.Method("public void Dispose()"))
+                    {
+                        using (w.Switch("Kind"))
+                        {
+                            for (int bi = 0; bi < level.Branches.Length; bi++)
+                            {
+                                var br = level.Branches[bi];
+                                if (br.NestedLevel is { } nl)
+                                {
+                                    if (!nl.NeedsDispose) continue;
+                                    w.WriteLine($"case {bi + 1}: if (B{bi} is not null) __DisposeArrLevel_{nl.Id}(B{bi}); break;");
+                                }
+                                else if (TypeNeedsPendingDispose(coreAssembly, module, br.TargetType, structModels, hasBuffers, readSet, canPendingBuffer))
+                                {
+                                    w.WriteIndented($"case {bi + 1}: ");
+                                    EmitDisposePendingField(w, coreAssembly, module, br.TargetType, "B" + bi.ToString(CultureInfo.InvariantCulture), readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                                    w.AppendLine(" break;");
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            b.AppendLine("}");
 
             // 2. Dispose helper
             if (level.NeedsDispose)
             {
-                b.Append("private static void __DisposeArrLevel_").Append(level.Id)
-                    .Append("(global::System.Collections.Generic.List<").Append(itemStruct).AppendLine("> list) {");
-                b.AppendLine("    for (int __i = 0; __i < list.Count; __i++) { var __x = list[__i]; __x.Dispose(); }");
-                b.AppendLine("}");
+                using (w.Method($"private static void __DisposeArrLevel_{levelIdStr}(global::System.Collections.Generic.List<{itemStruct}> list)"))
+                {
+                    w.WriteLine("for (int __i = 0; __i < list.Count; __i++) { var __x = list[__i]; __x.Dispose(); }");
+                }
             }
 
             // 3. ReadArrLevel_<Id>
             string failStmt = level.NeedsDispose ? "goto __fail;" : "return null;";
-            b.Append("private static global::System.Collections.Generic.List<").Append(itemStruct).Append(">? ReadArrLevel_").Append(level.Id)
-                .Append("(ref global::CoreXml.Internal.FastXmlReader r").Append(pctxParam)
-                .Append(", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem").Append(reqCtorParam).AppendLine(") {");
-            b.Append("    var __list = new global::System.Collections.Generic.List<").Append(itemStruct).AppendLine(">();");
-            b.AppendLine("    if (r.IsSelfClosing) return __list;");
-            if (level.NeedsDispose) b.AppendLine("    try {");
-
-            b.AppendLine("    while (true) {");
-            b.Append("        if (!r.NextTag(out var __it)) { if (__it.Length == 0 || r.StructuralError) ").Append(failStmt).AppendLine(" break; }");
-            if (canResolveTag)
-                b.Append("        if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) ").AppendLine(failStmt);
-            string tagVar = canResolveTag ? "__itLocal" : "__it";
-            string nsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
-            string pfxGuard = canResolveTag ? "" : " && !r.HasNamespacePrefix";
-
-            // Match typed rules first, then untyped default rule (always ordinal!).
-            var orderedIndices = new List<int>(level.Branches.Length);
-            for (int bi = 0; bi < level.Branches.Length; bi++)
-                if (level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
-            for (int bi = 0; bi < level.Branches.Length; bi++)
-                if (!level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
-
-            for (int oi = 0; oi < orderedIndices.Count; oi++)
+            using (w.Method($"private static global::System.Collections.Generic.List<{itemStruct}>? ReadArrLevel_{levelIdStr}(ref global::CoreXml.Internal.FastXmlReader r{pctxParam}, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem{reqCtorParam})"))
             {
-                int bi = orderedIndices[oi];
-                var br = level.Branches[bi];
-                string tagCond;
-                if (br.ExplicitName is not null || !level.VariesByUsePropItem)
+                w.WriteLine($"var __list = new global::System.Collections.Generic.List<{itemStruct}>();");
+                w.WriteLine("if (r.IsSelfClosing) return __list;");
+                using (level.NeedsDispose ? w.Try() : SourceWriter.BlockScope.NoOp)
                 {
-                    tagCond = TagEqualsExpr(tagVar, level.ResolveBranchName(br, usePropItem: false), supportsUtf8Literals);
-                }
-                else
-                {
-                    string nTrue = level.ResolveBranchName(br, usePropItem: true);
-                    string nFalse = level.ResolveBranchName(br, usePropItem: false);
-                    tagCond = string.Equals(nTrue, nFalse, StringComparison.Ordinal)
-                        ? TagEqualsExpr(tagVar, nFalse, supportsUtf8Literals)
-                        : "(__usePropItem ? " + TagEqualsExpr(tagVar, nTrue, supportsUtf8Literals) + " : " + TagEqualsExpr(tagVar, nFalse, supportsUtf8Literals) + ")";
-                }
+                    using (w.While("true"))
+                    {
+                        w.WriteLine($"if (!r.NextTag(out var __it)) {{ if (__it.Length == 0 || r.StructuralError) {failStmt} break; }}");
+                        if (canResolveTag)
+                            w.WriteLine($"if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) {failStmt}");
+                        string tagVar = canResolveTag ? "__itLocal" : "__it";
+                        string nsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
+                        string pfxGuard = canResolveTag ? "" : " && !r.HasNamespacePrefix";
 
-                string nsCond;
-                if (br.ExplicitNs is not null || !level.VariesByUsePropItem)
-                {
-                    string fixedNs = level.ResolveBranchNs(br, usePropItem: false);
-                    nsCond = fixedNs.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(fixedNs) + ", global::System.StringComparison.Ordinal)";
-                }
-                else
-                {
-                    string nsTrue = level.ResolveBranchNs(br, usePropItem: true);
-                    string nsFalse = level.ResolveBranchNs(br, usePropItem: false);
-                    if (string.Equals(nsTrue, nsFalse, StringComparison.Ordinal))
-                        nsCond = nsFalse.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(nsFalse) + ", global::System.StringComparison.Ordinal)";
-                    else
-                        nsCond = "(__usePropItem ? " + (nsTrue.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(nsTrue) + ", global::System.StringComparison.Ordinal)")
-                            + " : " + (nsFalse.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(nsFalse) + ", global::System.StringComparison.Ordinal)") + ")";
-                }
+                        var orderedIndices = new List<int>(level.Branches.Length);
+                        for (int bi = 0; bi < level.Branches.Length; bi++)
+                            if (level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
+                        for (int bi = 0; bi < level.Branches.Length; bi++)
+                            if (!level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
 
-                b.Append(oi == 0 ? "        if (" : "        else if (").Append(tagCond).Append(" && ").Append(nsCond).Append(pfxGuard).AppendLine(") {");
-                b.Append("            ").Append(itemStruct).Append(" __item = default; __item.Kind = ").Append(bi + 1).AppendLine(";");
-                string fieldTarget = "__item.B" + bi.ToString(CultureInfo.InvariantCulture);
-                bool isBuf = br.NestedLevel is null && UsesPendingBuffer(coreAssembly, module, br.TargetType, structModels, canPendingBuffer);
-                var unwrapped = UnwrapNullable(coreAssembly, br.TargetType);
-                bool isNestedStruct = br.NestedLevel is null && unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-                string? nullFlag = br.IsNullableRule && (isBuf || isNestedStruct) && (br.TargetType.IsReferenceType || IsNullableValueType(br.TargetType)) ? fieldTarget + "Null" : null;
+                        for (int oi = 0; oi < orderedIndices.Count; oi++)
+                        {
+                            int bi = orderedIndices[oi];
+                            var br = level.Branches[bi];
+                            string tagCond;
+                            if (br.ExplicitName is not null || !level.VariesByUsePropItem)
+                            {
+                                tagCond = TagEqualsExpr(tagVar, level.ResolveBranchName(br, usePropItem: false), supportsUtf8Literals);
+                            }
+                            else
+                            {
+                                string nTrue = level.ResolveBranchName(br, usePropItem: true);
+                                string nFalse = level.ResolveBranchName(br, usePropItem: false);
+                                tagCond = string.Equals(nTrue, nFalse, StringComparison.Ordinal)
+                                    ? TagEqualsExpr(tagVar, nFalse, supportsUtf8Literals)
+                                    : "(__usePropItem ? " + TagEqualsExpr(tagVar, nTrue, supportsUtf8Literals) + " : " + TagEqualsExpr(tagVar, nFalse, supportsUtf8Literals) + ")";
+                            }
 
+                            string nsCond;
+                            if (br.ExplicitNs is not null || !level.VariesByUsePropItem)
+                            {
+                                string fixedNs = level.ResolveBranchNs(br, usePropItem: false);
+                                nsCond = fixedNs.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(fixedNs) + ", global::System.StringComparison.Ordinal)";
+                            }
+                            else
+                            {
+                                string nsTrue = level.ResolveBranchNs(br, usePropItem: true);
+                                string nsFalse = level.ResolveBranchNs(br, usePropItem: false);
+                                if (string.Equals(nsTrue, nsFalse, StringComparison.Ordinal))
+                                    nsCond = nsFalse.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(nsFalse) + ", global::System.StringComparison.Ordinal)";
+                                else
+                                    nsCond = "(__usePropItem ? " + (nsTrue.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(nsTrue) + ", global::System.StringComparison.Ordinal)")
+                                        + " : " + (nsFalse.Length == 0 ? nsVar + " == null" : "string.Equals(" + nsVar + ", " + Literal(nsFalse) + ", global::System.StringComparison.Ordinal)") + ")";
+                            }
+
+                            string cond = $"{tagCond} && {nsCond}{pfxGuard}";
+                            using (oi == 0 ? w.If(cond) : w.ElseIf(cond))
+                            {
+                                w.WriteLine($"{itemStruct} __item = default; __item.Kind = {bi + 1};");
+                                string fieldTarget = "__item.B" + bi.ToString(CultureInfo.InvariantCulture);
+                                bool isBuf = br.NestedLevel is null && UsesPendingBuffer(coreAssembly, module, br.TargetType, structModels, canPendingBuffer);
+                                var unwrapped = UnwrapNullable(coreAssembly, br.TargetType);
+                                bool isNestedStruct = br.NestedLevel is null && unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                                string? nullFlag = br.IsNullableRule && (isBuf || isNestedStruct) && (br.TargetType.IsReferenceType || IsNullableValueType(br.TargetType)) ? fieldTarget + "Null" : null;
+
+                                if (level.NeedsDispose)
+                                {
+                                    using (w.Try())
+                                    {
+                                        EmitReadTypedValueElement(
+                                            w, coreAssembly, module, br.TargetType, allowNil: br.IsNullableRule, fieldTarget, nullFlag,
+                                            readModels, structModels, dictReadPlans, table, activePolyReadPlans, activeUnionReadPlans,
+                                            supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
+                                            emitReqCtor, contextPreserveInitOnly, contextType, "{ __item.Dispose(); goto __fail; }",
+                                            string.Create(CultureInfo.InvariantCulture, $"ar{level.Id}_{bi}"),
+                                            nestedArrayLevel: br.NestedLevel);
+                                        w.WriteLine("__list.Add(__item);");
+                                    }
+                                    using (w.Catch())
+                                    {
+                                        w.WriteLine("__item.Dispose(); throw;");
+                                    }
+                                }
+                                else
+                                {
+                                    EmitReadTypedValueElement(
+                                        w, coreAssembly, module, br.TargetType, allowNil: br.IsNullableRule, fieldTarget, nullFlag,
+                                        readModels, structModels, dictReadPlans, table, activePolyReadPlans, activeUnionReadPlans,
+                                        supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
+                                        emitReqCtor, contextPreserveInitOnly, contextType, failStmt,
+                                        string.Create(CultureInfo.InvariantCulture, $"ar{level.Id}_{bi}"),
+                                        nestedArrayLevel: br.NestedLevel);
+                                    w.WriteLine("__list.Add(__item);");
+                                }
+                            }
+                        }
+                        w.WriteLine($"else {{ if (__disallowOpt || !r.TrySkipElement(__it)) {failStmt} }}");
+                    }
+                    w.WriteLine($"if (r.StructuralError) {failStmt}");
+                    w.WriteReturn("__list");
+                }
                 if (level.NeedsDispose)
                 {
-                    b.AppendLine("            try {");
-                    EmitReadTypedValueElement(
-                        b, coreAssembly, module, br.TargetType, allowNil: br.IsNullableRule, fieldTarget, nullFlag,
-                        readModels, structModels, dictReadPlans, table, activePolyReadPlans, activeUnionReadPlans,
-                        supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
-                        emitReqCtor, contextPreserveInitOnly, contextType, "{ __item.Dispose(); goto __fail; }",
-                        string.Create(CultureInfo.InvariantCulture, $"ar{level.Id}_{bi}"), "                ",
-                        nestedArrayLevel: br.NestedLevel);
-                    b.AppendLine("                __list.Add(__item);");
-                    b.AppendLine("            } catch { __item.Dispose(); throw; }");
+                    using (w.Catch())
+                    {
+                        w.WriteLine($"__DisposeArrLevel_{level.Id}(__list); throw;");
+                    }
+                    w.WriteLine($"__fail: __DisposeArrLevel_{level.Id}(__list); return null;");
                 }
-                else
-                {
-                    EmitReadTypedValueElement(
-                        b, coreAssembly, module, br.TargetType, allowNil: br.IsNullableRule, fieldTarget, nullFlag,
-                        readModels, structModels, dictReadPlans, table, activePolyReadPlans, activeUnionReadPlans,
-                        supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
-                        emitReqCtor, contextPreserveInitOnly, contextType, failStmt,
-                        string.Create(CultureInfo.InvariantCulture, $"ar{level.Id}_{bi}"), "            ",
-                        nestedArrayLevel: br.NestedLevel);
-                    b.AppendLine("            __list.Add(__item);");
-                }
-                b.AppendLine("        }");
             }
-            b.Append("        else { if (__disallowOpt || !r.TrySkipElement(__it)) ").Append(failStmt).AppendLine(" }");
-            b.AppendLine("    }");
-            b.Append("    if (r.StructuralError) ").AppendLine(failStmt);
-            b.AppendLine("    return __list;");
-            if (level.NeedsDispose)
-            {
-                b.Append("    } catch { __DisposeArrLevel_").Append(level.Id).AppendLine("(__list); throw; }");
-                b.Append("    __fail: __DisposeArrLevel_").Append(level.Id).AppendLine("(__list); return null;");
-            }
-            b.AppendLine("}");
 
             // 4. MaterializeArrLevel_<Id>
             string colReturnType = FormatNonNullOuterType(UnwrapNullable(coreAssembly, level.CollectionType));
             string declItemFull = FormatTypeNoTupleNames(level.DeclaredItemType, includeNullable: true);
-            b.Append(level.NeedsInstanceMaterialize ? "private " : "private static ").Append(colReturnType)
-                .Append(" MaterializeArrLevel_").Append(level.Id)
-                .Append("(global::System.Collections.Generic.List<").Append(itemStruct).Append("> __pending")
-                .Append(level.UsesXmlForLeafConv ? ", global::System.ReadOnlySpan<byte> __xml" : "").AppendLine(") {");
-            b.Append("    var __items = new global::System.Collections.Generic.List<").Append(declItemFull).AppendLine(">(__pending.Count);");
-            b.AppendLine("    for (int __i = 0; __i < __pending.Count; __i++) {");
-            b.AppendLine("        var __pi = __pending[__i];");
-            b.AppendLine("        switch (__pi.Kind) {");
-            for (int bi = 0; bi < level.Branches.Length; bi++)
+            string mods = level.NeedsInstanceMaterialize ? "private " : "private static ";
+            string xmlParam = level.UsesXmlForLeafConv ? ", global::System.ReadOnlySpan<byte> __xml" : "";
+            using (w.Method($"{mods}{colReturnType} MaterializeArrLevel_{levelIdStr}(global::System.Collections.Generic.List<{itemStruct}> __pending{xmlParam})"))
             {
-                var br = level.Branches[bi];
-                string fieldExpr = "__pi.B" + bi.ToString(CultureInfo.InvariantCulture);
-                bool isBuf = br.NestedLevel is null && UsesPendingBuffer(coreAssembly, module, br.TargetType, structModels, canPendingBuffer);
-                var unwrapped = UnwrapNullable(coreAssembly, br.TargetType);
-                bool isNestedStruct = br.NestedLevel is null && unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
-                string? nullFlag = br.IsNullableRule && (isBuf || isNestedStruct) && (br.TargetType.IsReferenceType || IsNullableValueType(br.TargetType)) ? fieldExpr + "Null" : null;
-                string brFull = FormatTypeNoTupleNames(br.TargetType, includeNullable: true);
+                w.WriteLine($"var __items = new global::System.Collections.Generic.List<{declItemFull}>(__pending.Count);");
+                using (w.For("int __i = 0; __i < __pending.Count; __i++"))
+                {
+                    w.WriteLine("var __pi = __pending[__i];");
+                    using (w.Switch("__pi.Kind"))
+                    {
+                        for (int bi = 0; bi < level.Branches.Length; bi++)
+                        {
+                            var br = level.Branches[bi];
+                            string fieldExpr = "__pi.B" + bi.ToString(CultureInfo.InvariantCulture);
+                            bool isBuf = br.NestedLevel is null && UsesPendingBuffer(coreAssembly, module, br.TargetType, structModels, canPendingBuffer);
+                            var unwrapped = UnwrapNullable(coreAssembly, br.TargetType);
+                            bool isNestedStruct = br.NestedLevel is null && unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                            string? nullFlag = br.IsNullableRule && (isBuf || isNestedStruct) && (br.TargetType.IsReferenceType || IsNullableValueType(br.TargetType)) ? fieldExpr + "Null" : null;
+                            string brFull = FormatTypeNoTupleNames(br.TargetType, includeNullable: true);
 
-                b.Append("            case ").Append(bi + 1).AppendLine(": {");
-                b.Append("                ").Append(brFull).AppendLine(" __mv;");
-                EmitMaterializeTypedValueAssign(
-                    b, coreAssembly, module, br.TargetType, fieldExpr, nullFlag, "__mv = ", ";",
-                    readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans,
-                    canPendingBuffer, contextType, string.Create(CultureInfo.InvariantCulture, $"am{level.Id}_{bi}"), "                ",
-                    nestedArrayLevel: br.NestedLevel);
-                b.Append("                __items.Add((").Append(declItemFull).AppendLine(")__mv);");
-                b.AppendLine("                break;");
-                b.AppendLine("            }");
+                            using (w.Case((bi + 1).ToString(CultureInfo.InvariantCulture)))
+                            using (w.Block())
+                            {
+                                w.WriteLine($"{brFull} __mv;");
+                                EmitMaterializeTypedValueAssign(
+                                    w, coreAssembly, module, br.TargetType, fieldExpr, nullFlag, "__mv = ", ";",
+                                    readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans,
+                                    canPendingBuffer, contextType, string.Create(CultureInfo.InvariantCulture, $"am{level.Id}_{bi}"),
+                                    nestedArrayLevel: br.NestedLevel);
+                                w.WriteLine($"__items.Add(({declItemFull})__mv);");
+                                w.WriteLine("break;");
+                            }
+                        }
+                    }
+                }
+                w.WriteReturn(FormatCoreMaterializeCollectionExpr("__items", level.ColKind));
             }
-            b.AppendLine("        }");
-            b.AppendLine("    }");
-            b.Append("    return ").Append(FormatCoreMaterializeCollectionExpr("__items", level.ColKind)).AppendLine(";");
-            b.AppendLine("}");
         }
     }
 
     private static void EmitArrayItemCoreReadHelpers(
-        StringBuilder b,
+        SourceWriter w,
         ArrayItemPlanTable table,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1779,64 +1826,64 @@ public sealed partial class XmlSerializerGenerator
             string colReturnType = FormatNonNullOuterType(UnwrapNullable(coreAssembly, level.CollectionType));
             string declItemFull = FormatTypeNoTupleNames(level.DeclaredItemType, includeNullable: true);
 
-            b.Append("private ").Append(colReturnType).Append(" __ReadCoreArrLevel_").Append(level.Id)
-                .Append("(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem")
-                .Append(reqCtorParam).AppendLine(") {");
-            b.AppendLine("    if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
-            b.AppendLine("    global::CoreXml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(r, allowNil: true);");
-            b.AppendLine("    __ValidateScalarAttrsCore(r, __disallowOpt);");
-            b.Append("    var __items = new global::System.Collections.Generic.List<").Append(declItemFull).AppendLine(">();");
-            b.AppendLine("    bool __empty = r.IsEmptyElement;");
-            b.AppendLine("    r.ReadStartElement();");
-            b.AppendLine("    if (!__empty) {");
-            b.AppendLine("        while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement) {");
-            b.AppendLine("            if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
-            b.AppendLine("            if (r.NodeType == global::CoreXml.CoreXmlNodeType.Element) {");
-
-            var orderedIndices = new List<int>(level.Branches.Length);
-            for (int bi = 0; bi < level.Branches.Length; bi++)
-                if (level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
-            for (int bi = 0; bi < level.Branches.Length; bi++)
-                if (!level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
-
-            for (int oi = 0; oi < orderedIndices.Count; oi++)
+            using (w.Method($"private {colReturnType} __ReadCoreArrLevel_{level.Id.ToString(CultureInfo.InvariantCulture)}(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem{reqCtorParam})"))
             {
-                int bi = orderedIndices[oi];
-                var br = level.Branches[bi];
-                string expectedNameExpr = (br.ExplicitName is not null || !level.VariesByUsePropItem)
-                    ? Literal(level.ResolveBranchName(br, usePropItem: false))
-                    : "(__usePropItem ? " + Literal(level.ResolveBranchName(br, usePropItem: true)) + " : " + Literal(level.ResolveBranchName(br, usePropItem: false)) + ")";
-                string expectedNsExpr = (br.ExplicitNs is not null || !level.VariesByUsePropItem)
-                    ? Literal(level.ResolveBranchNs(br, usePropItem: false))
-                    : "(__usePropItem ? " + Literal(level.ResolveBranchNs(br, usePropItem: true)) + " : " + Literal(level.ResolveBranchNs(br, usePropItem: false)) + ")";
-                string brFull = FormatTypeNoTupleNames(br.TargetType, includeNullable: true);
+                w.WriteLine("if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
+                w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(r, allowNil: true);");
+                w.WriteLine("__ValidateScalarAttrsCore(r, __disallowOpt);");
+                w.WriteLine($"var __items = new global::System.Collections.Generic.List<{declItemFull}>();");
+                w.WriteLine("bool __empty = r.IsEmptyElement;");
+                w.WriteLine("r.ReadStartElement();");
+                using (w.If("!__empty"))
+                {
+                    using (w.While("r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement"))
+                    {
+                        w.WriteLine("if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+                        using (w.If("r.NodeType == global::CoreXml.CoreXmlNodeType.Element"))
+                        {
+                            var orderedIndices = new List<int>(level.Branches.Length);
+                            for (int bi = 0; bi < level.Branches.Length; bi++)
+                                if (level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
+                            for (int bi = 0; bi < level.Branches.Length; bi++)
+                                if (!level.Branches[bi].IsTypedRule) orderedIndices.Add(bi);
 
-                b.Append(oi == 0 ? "                if (" : "                else if (")
-                    .Append("string.Equals(r.LocalName, ").Append(expectedNameExpr)
-                    .Append(", global::System.StringComparison.Ordinal) && string.Equals(r.NamespaceURI, ").Append(expectedNsExpr)
-                    .AppendLine(", global::System.StringComparison.Ordinal)) {");
-                b.Append("                    ").Append(brFull).AppendLine(" __iv = default!;");
-                EmitCoreReadTypedValueIntoVar(
-                    b, coreAssembly, module, br.TargetType, allowNil: br.IsNullableRule, "__iv",
-                    "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans,
-                    emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"car{level.Id}_{bi}"), "                    ",
-                    nestedArrayLevel: br.NestedLevel);
-                b.Append("                    __items.Add((").Append(declItemFull).AppendLine(")__iv);");
-                b.AppendLine("                }");
+                            for (int oi = 0; oi < orderedIndices.Count; oi++)
+                            {
+                                int bi = orderedIndices[oi];
+                                var br = level.Branches[bi];
+                                string expectedNameExpr = (br.ExplicitName is not null || !level.VariesByUsePropItem)
+                                    ? Literal(level.ResolveBranchName(br, usePropItem: false))
+                                    : "(__usePropItem ? " + Literal(level.ResolveBranchName(br, usePropItem: true)) + " : " + Literal(level.ResolveBranchName(br, usePropItem: false)) + ")";
+                                string expectedNsExpr = (br.ExplicitNs is not null || !level.VariesByUsePropItem)
+                                    ? Literal(level.ResolveBranchNs(br, usePropItem: false))
+                                    : "(__usePropItem ? " + Literal(level.ResolveBranchNs(br, usePropItem: true)) + " : " + Literal(level.ResolveBranchNs(br, usePropItem: false)) + ")";
+                                string brFull = FormatTypeNoTupleNames(br.TargetType, includeNullable: true);
+                                string cond = $"string.Equals(r.LocalName, {expectedNameExpr}, global::System.StringComparison.Ordinal) && string.Equals(r.NamespaceURI, {expectedNsExpr}, global::System.StringComparison.Ordinal)";
+
+                                using (oi == 0 ? w.If(cond) : w.ElseIf(cond))
+                                {
+                                    w.WriteLine($"{brFull} __iv = default!;");
+                                    EmitCoreReadTypedValueIntoVar(
+                                        w, coreAssembly, module, br.TargetType, allowNil: br.IsNullableRule, "__iv",
+                                        "__depth + 1", "r", readSet, dictCoreReadPlans, corePolyPlans, coreUnionPlans,
+                                        emitReqCtor, contextType, string.Create(CultureInfo.InvariantCulture, $"car{level.Id}_{bi}"),
+                                        nestedArrayLevel: br.NestedLevel);
+                                    w.WriteLine($"__items.Add(({declItemFull})__iv);");
+                                }
+                            }
+                            w.WriteLine($"else {{ if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); {skipStmt} }}");
+                            w.WriteLine("continue;");
+                        }
+                        using (w.If("r.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace"))
+                        {
+                            w.WriteLine("if (!global::CoreXml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected text in a collection element.\");");
+                        }
+                        w.WriteLine("if (!r.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
+                    }
+                    w.WriteLine("r.ReadEndElement();");
+                }
+                w.WriteReturn(FormatCoreMaterializeCollectionExpr("__items", level.ColKind));
             }
-            b.Append("                else { if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); ")
-                .Append(skipStmt).AppendLine(" }");
-            b.AppendLine("                continue;");
-            b.AppendLine("            }");
-            b.AppendLine("            if (r.NodeType is global::CoreXml.CoreXmlNodeType.Text or global::CoreXml.CoreXmlNodeType.CDATA or global::CoreXml.CoreXmlNodeType.Whitespace or global::CoreXml.CoreXmlNodeType.SignificantWhitespace) {");
-            b.AppendLine("                if (!global::CoreXml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected text in a collection element.\");");
-            b.AppendLine("            }");
-            b.AppendLine("            if (!r.Read()) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
-            b.AppendLine("        }");
-            b.AppendLine("        r.ReadEndElement();");
-            b.AppendLine("    }");
-            b.Append("    return ").Append(FormatCoreMaterializeCollectionExpr("__items", level.ColKind)).AppendLine(";");
-            b.AppendLine("}");
         }
     }
 

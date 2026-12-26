@@ -394,7 +394,7 @@ public sealed partial class XmlSerializerGenerator
                     if (unionCiCollisionWriteModels is not null && unionCiCollisionWriteModels.Contains(m))
                         w.WriteLine("if (Options.PropertyNameCaseInsensitive) { task = null; return false; }");
                     if (polyAttrConflicts is not null && polyAttrConflicts.TryGetValue(m, out var ppConf))
-                        EmitPolyAttrConflictCheck(w.Builder, ppConf, "{ task = null; return false; }");
+                        EmitPolyAttrConflictCheck(w, ppConf, "{ task = null; return false; }");
                     if (isPoly || isUnion || isStruct)
                     {
                         w.WriteLine($"if (value is not {full} __v) {{ task = null; return false; }}");

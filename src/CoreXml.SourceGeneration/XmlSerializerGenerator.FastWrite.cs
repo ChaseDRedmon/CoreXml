@@ -1807,7 +1807,7 @@ public sealed partial class XmlSerializerGenerator
         }
         if (member.IsChoice)
         {
-            EmitChoiceWriteMember(b, coreAssembly, module, model, modelIndex, member, memberIndex,
+            EmitChoiceWriteMember(new SourceWriter(b), coreAssembly, module, model, modelIndex, member, memberIndex,
                 new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default), nsModels, qNameScopeModels,
                 dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, supportIndentation,
                 supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
@@ -1815,7 +1815,7 @@ public sealed partial class XmlSerializerGenerator
         }
         if (member.HasComplexArrayRules && arrayItemWritePlans is not null && arrayItemWritePlans.TryGet(model, member.Symbol, out var arrLevel0) && arrLevel0 is not null)
         {
-            EmitArrayItemWriteMember(b, coreAssembly, model, member, memberIndex, arrLevel0, nsModels, qNameScopeModels, hasPolyWrite, supportIndentation, supportsUtf8Literals);
+            EmitArrayItemWriteMember(new SourceWriter(b), coreAssembly, model, member, memberIndex, arrLevel0, nsModels, qNameScopeModels, hasPolyWrite, supportIndentation, supportsUtf8Literals);
             return;
         }
         if (member.IsLeafConverter && leafConverters.TryGetForMember(member.Symbol, member.Type, out var lcEntry) && lcEntry is not null)
@@ -3633,7 +3633,7 @@ public sealed partial class XmlSerializerGenerator
         if (unionCiCollisionWriteModels is not null && RootReferencesAnyModelIn(coreAssembly, module, rootType, unionCiCollisionWriteModels))
             b.Append("if (Options.PropertyNameCaseInsensitive) ").AppendLine(failRet);
         if (polyAttrConflicts is { Count: > 0 })
-            EmitPolyAttrConflictCheck(b, CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), failRet);
+            EmitPolyAttrConflictCheck(new SourceWriter(b), CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), failRet);
 
         void EmitBeginBuffer()
         {
