@@ -23,6 +23,8 @@ public ref partial struct FastXmlReader
     private string? ReadAttributeCore(string name, ReadOnlySpan<byte> suffix, bool ignoreCase)
     {
         int i = _attrStart;
+        string? foundValue = null;
+        bool hasFound = false;
         while (i < _attrEnd)
         {
             i = SkipWhitespace(i, _attrEnd);
@@ -54,6 +56,11 @@ public ref partial struct FastXmlReader
             }
             if (matched)
             {
+                if (hasFound)
+                {
+                    StructuralError = true;
+                    return null;
+                }
                 int valStart = eq + 1;
                 valStart = SkipWhitespace(valStart, _attrEnd);
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
@@ -61,7 +68,15 @@ public ref partial struct FastXmlReader
                     byte quote = _bytes[valStart];
                     int valEnd = IndexOf(quote, valStart + 1);
                     if (valEnd < 0 || valEnd > _attrEnd) return null;
-                    return DecodeAttributeValue(_bytes.Slice(valStart + 1, valEnd - valStart - 1));
+                    string? decoded = DecodeAttributeValue(_bytes.Slice(valStart + 1, valEnd - valStart - 1));
+                    if (!ignoreCase)
+                        return decoded;
+                    if (decoded is null)
+                        return null;
+                    foundValue = decoded;
+                    hasFound = true;
+                    i = valEnd + 1;
+                    continue;
                 }
                 return null;
             }
@@ -85,7 +100,7 @@ public ref partial struct FastXmlReader
                 i = afterName > nameStart ? afterName : nameStart + 1;
             }
         }
-        return null;
+        return foundValue;
     }
 
     internal readonly int AttributeStart => _attrStart;

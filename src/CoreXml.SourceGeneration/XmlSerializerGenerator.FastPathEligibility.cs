@@ -118,6 +118,254 @@ public sealed partial class XmlSerializerGenerator
         AlwaysOmit = 4,
     }
 
+    private readonly struct FastDefaultValuePlan
+    {
+        public bool HasDefault { get; }
+        public bool IsNull { get; }
+        public string LiteralExpr { get; }
+        public string AssignExpr { get; }
+        public string BoxedExpr { get; }
+        public bool IsString { get; }
+        public bool UseEquals { get; }
+
+        public FastDefaultValuePlan(
+            bool hasDefault,
+            bool isNull,
+            string literalExpr,
+            string assignExpr,
+            string boxedExpr,
+            bool isString = false,
+            bool useEquals = false)
+        {
+            HasDefault = hasDefault;
+            IsNull = isNull;
+            LiteralExpr = literalExpr;
+            AssignExpr = assignExpr;
+            BoxedExpr = boxedExpr;
+            IsString = isString;
+            UseEquals = useEquals;
+        }
+
+        public string MatchCondition(string nonNullExpr)
+        {
+            if (IsNull) return "false";
+            if (IsString) return "string.Equals(" + nonNullExpr + ", " + LiteralExpr + ", global::System.StringComparison.Ordinal)";
+            if (UseEquals) return nonNullExpr + ".Equals(" + LiteralExpr + ")";
+            return nonNullExpr + " == " + LiteralExpr;
+        }
+    }
+
+    private static bool TryResolveFastDefaultValue(
+        IAssemblySymbol coreAssembly,
+        ISymbol member,
+        ITypeSymbol memberType,
+        out FastDefaultValuePlan plan)
+    {
+        plan = default;
+        if (!TryGetDefaultValueAttribute(member, out AttributeData? attr) || attr is null)
+            return true;
+
+        ITypeSymbol actual = UnwrapNullable(coreAssembly, memberType);
+        bool isNullableVal = IsNullableValueType(memberType);
+        bool canBeNull = memberType.IsReferenceType || isNullableVal;
+
+        if (attr.ConstructorArguments.Length == 1)
+        {
+            TypedConstant arg = attr.ConstructorArguments[0];
+            if (arg.IsNull)
+            {
+                if (!canBeNull)
+                    return false;
+                plan = new FastDefaultValuePlan(hasDefault: true, isNull: true, literalExpr: "null", assignExpr: "null!", boxedExpr: "null");
+                return true;
+            }
+            if (arg.Kind == TypedConstantKind.Enum && arg.Type is INamedTypeSymbol argEnum && arg.Value is not null)
+            {
+                if (actual is INamedTypeSymbol actualEnum && actualEnum.TypeKind == TypeKind.Enum &&
+                    SymbolEqualityComparer.Default.Equals(argEnum, actualEnum) &&
+                    actualEnum.EnumUnderlyingType is { } underlying)
+                {
+                    string lit = FormatTypedEnumConstant(actualEnum, underlying.SpecialType, arg.Value);
+                    plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: "(object)" + lit);
+                    return true;
+                }
+                return false;
+            }
+            if (arg.Kind == TypedConstantKind.Primitive && arg.Value is not null)
+            {
+                if (actual.SpecialType == SpecialType.System_String)
+                {
+                    if (arg.Value is string s)
+                    {
+                        string lit = Literal(s);
+                        plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: lit, isString: true);
+                        return true;
+                    }
+                    return false;
+                }
+                if (actual.SpecialType == SpecialType.System_Boolean)
+                {
+                    if (arg.Value is bool flag)
+                    {
+                        string lit = flag ? "true" : "false";
+                        plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: lit);
+                        return true;
+                    }
+                    return false;
+                }
+                if (actual.SpecialType == SpecialType.System_Char)
+                {
+                    if (arg.Value is char ch)
+                    {
+                        string lit = Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(ch, quote: true);
+                        plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: lit);
+                        return true;
+                    }
+                    return false;
+                }
+                if (actual is INamedTypeSymbol enumNamed && enumNamed.TypeKind == TypeKind.Enum &&
+                    enumNamed.EnumUnderlyingType is { } enumUnderlying &&
+                    arg.Value is sbyte or byte or short or ushort or int or uint or long or ulong)
+                {
+                    if (!TryConvertNumericConstant(arg.Value, enumUnderlying.SpecialType, out object? convertedEnumRaw) || convertedEnumRaw is null)
+                        return false;
+                    string lit = FormatTypedEnumConstant(enumNamed, enumUnderlying.SpecialType, convertedEnumRaw);
+                    plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: "(object)" + lit);
+                    return true;
+                }
+                if (arg.Value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal &&
+                    TryFormatNumericDefaultLiteral(arg.Value, actual.SpecialType, out string? numLit, out bool useEquals) &&
+                    numLit is not null)
+                {
+                    plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: numLit, assignExpr: numLit, boxedExpr: "(object)" + numLit, useEquals: useEquals);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        if (attr.ConstructorArguments.Length == 2 &&
+            attr.ConstructorArguments[0].Kind == TypedConstantKind.Type &&
+            attr.ConstructorArguments[0].Value is ITypeSymbol targetType &&
+            attr.ConstructorArguments[1].Value is string strVal)
+        {
+            if (targetType.SpecialType == SpecialType.System_Decimal && actual.SpecialType == SpecialType.System_Decimal &&
+                decimal.TryParse(strVal, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal dec))
+            {
+                string lit = dec.ToString(CultureInfo.InvariantCulture) + "m";
+                plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: "(object)" + lit);
+                return true;
+            }
+            if (actual is INamedTypeSymbol enumNamed && actual.TypeKind == TypeKind.Enum &&
+                SymbolEqualityComparer.Default.Equals(targetType, actual) &&
+                TryAnalyzeFastEnum(coreAssembly, enumNamed, out var enumPlan) &&
+                enumPlan is not null && !enumPlan.IsFlags && !enumPlan.HasOversizedUlongMember)
+            {
+                for (int i = 0; i < enumPlan.Members.Length; i++)
+                {
+                    if (string.Equals(enumPlan.Members[i].WireName, strVal, StringComparison.Ordinal))
+                    {
+                        string lit = FormatEnumCaseConstant(enumPlan.EnumType, enumPlan.UnderlyingSpecialType, enumPlan.Members[i].RawValue);
+                        plan = new FastDefaultValuePlan(hasDefault: true, isNull: false, literalExpr: lit, assignExpr: lit, boxedExpr: "(object)" + lit);
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string FormatTypedEnumConstant(INamedTypeSymbol enumType, SpecialType underlying, object rawObj)
+    {
+        string full = enumType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        if (underlying == SpecialType.System_UInt64)
+            return "(" + full + ")(" + Convert.ToUInt64(rawObj, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture) + "UL)";
+        long rawVal = Convert.ToInt64(rawObj, CultureInfo.InvariantCulture);
+        return FormatEnumCaseConstant(enumType, underlying, rawVal);
+    }
+
+    private static bool TryConvertNumericConstant(object rawValue, SpecialType targetType, out object? converted)
+    {
+        converted = null;
+        Type? clrType = targetType switch
+        {
+            SpecialType.System_SByte => typeof(sbyte),
+            SpecialType.System_Byte => typeof(byte),
+            SpecialType.System_Int16 => typeof(short),
+            SpecialType.System_UInt16 => typeof(ushort),
+            SpecialType.System_Int32 => typeof(int),
+            SpecialType.System_UInt32 => typeof(uint),
+            SpecialType.System_Int64 => typeof(long),
+            SpecialType.System_UInt64 => typeof(ulong),
+            SpecialType.System_Single => typeof(float),
+            SpecialType.System_Double => typeof(double),
+            SpecialType.System_Decimal => typeof(decimal),
+            _ => null,
+        };
+        if (clrType is null)
+            return false;
+        try
+        {
+            converted = Convert.ChangeType(rawValue, clrType, CultureInfo.InvariantCulture);
+            return converted is not null;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException or OverflowException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryFormatNumericDefaultLiteral(object rawValue, SpecialType targetType, out string? literal, out bool useEquals)
+    {
+        literal = null;
+        useEquals = false;
+        if (!TryConvertNumericConstant(rawValue, targetType, out object? converted) || converted is null)
+            return false;
+        switch (targetType)
+        {
+            case SpecialType.System_SByte:
+                literal = "(sbyte)(" + ((sbyte)converted).ToString(CultureInfo.InvariantCulture) + ")";
+                return true;
+            case SpecialType.System_Byte:
+                literal = "(byte)(" + ((byte)converted).ToString(CultureInfo.InvariantCulture) + ")";
+                return true;
+            case SpecialType.System_Int16:
+                literal = "(short)(" + ((short)converted).ToString(CultureInfo.InvariantCulture) + ")";
+                return true;
+            case SpecialType.System_UInt16:
+                literal = "(ushort)(" + ((ushort)converted).ToString(CultureInfo.InvariantCulture) + ")";
+                return true;
+            case SpecialType.System_Int32:
+                int iv = (int)converted;
+                literal = iv == int.MinValue ? "int.MinValue" : iv.ToString(CultureInfo.InvariantCulture);
+                return true;
+            case SpecialType.System_UInt32:
+                literal = ((uint)converted).ToString(CultureInfo.InvariantCulture) + "U";
+                return true;
+            case SpecialType.System_Int64:
+                long lv = (long)converted;
+                literal = lv == long.MinValue ? "long.MinValue" : lv.ToString(CultureInfo.InvariantCulture) + "L";
+                return true;
+            case SpecialType.System_UInt64:
+                literal = ((ulong)converted).ToString(CultureInfo.InvariantCulture) + "UL";
+                return true;
+            case SpecialType.System_Single:
+                useEquals = true;
+                literal = FormatFloatDefaultLiteral((float)converted);
+                return true;
+            case SpecialType.System_Double:
+                useEquals = true;
+                literal = FormatDoubleDefaultLiteral((double)converted);
+                return true;
+            case SpecialType.System_Decimal:
+                literal = ((decimal)converted).ToString(CultureInfo.InvariantCulture) + "m";
+                return true;
+            default:
+                return false;
+        }
+    }
+
     private readonly struct FastMember
     {
         public ISymbol Symbol { get; }
@@ -139,6 +387,11 @@ public sealed partial class XmlSerializerGenerator
         public string? ArrayItemElementName { get; }
         public string? ArrayItemNamespace { get; }
         public bool IsXmlLanguage { get; }
+        public bool IsGetNullable { get; }
+        public bool IsSetNullable { get; }
+        public bool IsLeafConverter { get; }
+        public FastDefaultValuePlan DefaultValue { get; }
+        public bool HasDefaultValue => DefaultValue.HasDefault;
         public string FastAttrName => IsXmlLanguage ? "xml:lang" : XmlName;
         public string? NamespaceOrNull => Namespace.Length == 0 ? null : Namespace;
         public bool IsIgnoredWhenReading => EffectiveIgnoreCondition == 5;
@@ -157,7 +410,11 @@ public sealed partial class XmlSerializerGenerator
             bool hasArrayItem,
             string? arrayItemElementName,
             string? arrayItemNamespace,
-            bool isXmlLanguage)
+            bool isXmlLanguage,
+            bool isGetNullable,
+            bool isSetNullable,
+            bool isLeafConverter,
+            FastDefaultValuePlan defaultValue)
         {
             Symbol = symbol;
             Type = type;
@@ -173,6 +430,10 @@ public sealed partial class XmlSerializerGenerator
             ArrayItemElementName = arrayItemElementName;
             ArrayItemNamespace = arrayItemNamespace;
             IsXmlLanguage = isXmlLanguage;
+            IsGetNullable = isGetNullable;
+            IsSetNullable = isSetNullable;
+            IsLeafConverter = isLeafConverter;
+            DefaultValue = defaultValue;
         }
     }
 
@@ -212,9 +473,26 @@ public sealed partial class XmlSerializerGenerator
             property.Type.SpecialType == SpecialType.System_String &&
             string.Equals(xmlName, "lang", StringComparison.Ordinal) &&
             string.Equals(ns, ReservedXmlNamespace, StringComparison.Ordinal);
+        bool isGetNullable = MemberNullable(property, property.Type, output: true, model);
+        var scalarCtor = ScalarConstructor(coreAssembly, module, model, out _, contextPreserveInitOnly);
+        IParameterSymbol? ctorParam = scalarCtor is null
+            ? null
+            : GetInputParameters(scalarCtor).FirstOrDefault(a =>
+                string.Equals(a.Name, property.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(a.Type, property.Type));
+        bool isSetNullable = ctorParam is null
+            ? MemberNullable(property, property.Type, output: false, model)
+            : MemberNullable(ctorParam, ctorParam.Type, output: false, model);
+        bool isLeafConv = CoreAssemblyCache.Get(coreAssembly).CanEmitLeafConverterBridge &&
+            string.Equals(kind, "Element", StringComparison.Ordinal) &&
+            !isUnwrapped &&
+            !hasArrayItem &&
+            IsEligibleFastLeafConverterMember(coreAssembly, property, property.Type);
+        _ = TryResolveFastDefaultValue(coreAssembly, property, property.Type, out var defPlan);
         return new FastMember(
             property, property.Type, kind, xmlName, ns, order, effCond, writeMode,
-            isRequired, isUnwrapped, hasArrayItem, itemName, itemNs, isXmlLang);
+            isRequired, isUnwrapped, hasArrayItem, itemName, itemNs, isXmlLang,
+            isGetNullable, isSetNullable, isLeafConv, defPlan);
     }
 
     private static FastMember BuildFastFieldMember(
@@ -229,9 +507,320 @@ public sealed partial class XmlSerializerGenerator
         int? effCond = GetFieldIgnoreCondition(coreAssembly, field, typeIgnoreCondition, out _);
         var writeMode = ComputeGenIgnoreWriteMode(isRequired: false, effCond);
         bool hasArrayItem = GetFieldArrayItem(coreAssembly, field, out string? itemName, out string? itemNs);
+        bool isGetNullable = MemberNullable(field, field.Type, output: true, model);
+        bool isSetNullable = MemberNullable(field, field.Type, output: false, model);
+        bool isLeafConv = CoreAssemblyCache.Get(coreAssembly).CanEmitLeafConverterBridge &&
+            !hasArrayItem &&
+            IsEligibleFastLeafConverterMember(coreAssembly, field, field.Type);
+        _ = TryResolveFastDefaultValue(coreAssembly, field, field.Type, out var defPlan);
         return new FastMember(
             field, field.Type, "Element", xmlName, ns, 0, effCond, writeMode,
-            isRequired: false, isUnwrapped: false, hasArrayItem, itemName, itemNs, isXmlLanguage: false);
+            isRequired: false, isUnwrapped: false, hasArrayItem, itemName, itemNs, isXmlLanguage: false,
+            isGetNullable, isSetNullable, isLeafConv, defPlan);
+    }
+
+    private static bool ModelHasDirectCaseInsensitiveCollision(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var attrs = GetFastAttributeMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        if (attrs.Length > 1)
+        {
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                for (int j = i + 1; j < attrs.Length; j++)
+                {
+                    if (string.Equals(attrs[i].Namespace, attrs[j].Namespace, StringComparison.Ordinal) &&
+                        string.Equals(attrs[i].XmlName, attrs[j].XmlName, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+        }
+        var elems = GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        if (elems.Length > 1)
+        {
+            for (int i = 0; i < elems.Length; i++)
+            {
+                for (int j = i + 1; j < elems.Length; j++)
+                {
+                    if (string.Equals(elems[i].Namespace, elems[j].Namespace, StringComparison.Ordinal) &&
+                        string.Equals(elems[i].XmlName, elems[j].XmlName, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static HashSet<INamedTypeSymbol> PropagateModelGraphFlag(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        HashSet<INamedTypeSymbol> flagged,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        bool skipWhenReading = false)
+    {
+        var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var m in models)
+            {
+                if (flagged.Contains(m)) continue;
+                foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (skipWhenReading && elem.IsIgnoredWhenReading) continue;
+                    if (elem.IsLeafConverter) continue;
+                    ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var itemType)
+                        ? UnwrapNullable(coreAssembly, itemType)
+                        : UnwrapNullable(coreAssembly, elem.Type);
+                    if (child is INamedTypeSymbol childModel && modelSet.Contains(childModel) && flagged.Contains(childModel))
+                    {
+                        flagged.Add(m);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return flagged;
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeCaseInsensitiveCollisionModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+        {
+            if (ModelHasDirectCaseInsensitiveCollision(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                set.Add(m);
+        }
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy);
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeXmlLanguageModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+        {
+            foreach (var a in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (a.IsXmlLanguage)
+                {
+                    set.Add(m);
+                    break;
+                }
+            }
+        }
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy);
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeModelsWithLeafConverters(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        bool skipWhenReading = false)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+        {
+            foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (skipWhenReading && elem.IsIgnoredWhenReading) continue;
+                if (elem.IsLeafConverter)
+                {
+                    set.Add(m);
+                    break;
+                }
+            }
+        }
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading);
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeModelsWithDefaultValues(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        bool skipWhenReading = false)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+        {
+            foreach (var a in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (skipWhenReading && a.IsIgnoredWhenReading) continue;
+                if (a.HasDefaultValue) { set.Add(m); break; }
+            }
+            if (set.Contains(m)) continue;
+            foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (skipWhenReading && e.IsIgnoredWhenReading) continue;
+                if (e.HasDefaultValue) { set.Add(m); break; }
+            }
+        }
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading);
+    }
+
+    private sealed class LeafConverterEntry
+    {
+        public string FieldName { get; }
+        public LeafConverterMeta Meta { get; }
+        public string AccessExpr => FieldName + ".Value";
+
+        public LeafConverterEntry(string fieldName, LeafConverterMeta meta)
+        {
+            FieldName = fieldName;
+            Meta = meta;
+        }
+    }
+
+    private sealed class LeafConverterRegistry
+    {
+        private readonly IAssemblySymbol _coreAssembly;
+        private readonly Dictionary<ISymbol, LeafConverterEntry> _byMember = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ITypeSymbol, LeafConverterEntry> _byType = new(SymbolEqualityComparer.Default);
+        public List<LeafConverterEntry> Entries { get; } = [];
+
+        public LeafConverterRegistry(IAssemblySymbol coreAssembly) => _coreAssembly = coreAssembly;
+
+        public void RegisterModels(
+            IModuleSymbol module,
+            (SemanticModel Model, int Position) binding,
+            IEnumerable<INamedTypeSymbol> models,
+            bool contextPreserveInitOnly,
+            int contextPropertyNamingPolicy)
+        {
+            var visitedModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            foreach (var m in models)
+            {
+                if (!visitedModels.Add(m)) continue;
+                foreach (var elem in GetFastElementMembers(_coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (!elem.IsLeafConverter) continue;
+                    if (!TryAnalyzeLeafConverterMeta(_coreAssembly, binding, elem.Symbol, elem.Type, out var meta))
+                        continue;
+                    if (meta.IsMemberLevel)
+                    {
+                        if (!_byMember.ContainsKey(elem.Symbol))
+                        {
+                            var entry = new LeafConverterEntry(string.Create(CultureInfo.InvariantCulture, $"__xmlInfoLC{Entries.Count}"), meta);
+                            _byMember[elem.Symbol] = entry;
+                            Entries.Add(entry);
+                        }
+                    }
+                    else
+                    {
+                        if (!_byType.ContainsKey(meta.UnwrappedTargetType))
+                        {
+                            var entry = new LeafConverterEntry(string.Create(CultureInfo.InvariantCulture, $"__xmlInfoTC{Entries.Count}"), meta);
+                            _byType[meta.UnwrappedTargetType] = entry;
+                            Entries.Add(entry);
+                        }
+                    }
+                }
+            }
+        }
+
+        public bool TryGetForMember(ISymbol member, ITypeSymbol memberType, out LeafConverterEntry? entry)
+        {
+            if (_byMember.TryGetValue(member, out entry))
+                return true;
+            return _byType.TryGetValue(UnwrapNullable(_coreAssembly, memberType), out entry);
+        }
+
+        public bool TryGetMemberDirect(ISymbol member, out LeafConverterEntry? entry) =>
+            _byMember.TryGetValue(member, out entry);
+
+        public bool TryGetTypeDirect(ITypeSymbol type, out LeafConverterEntry? entry) =>
+            _byType.TryGetValue(UnwrapNullable(_coreAssembly, type), out entry);
+
+        public void EmitFields(StringBuilder b)
+        {
+            for (int i = 0; i < Entries.Count; i++)
+            {
+                var entry = Entries[i];
+                string fieldType = entry.Meta.IsFactory
+                    ? "global::CoreXml.Serialization.XmlConverter"
+                    : entry.Meta.ConcreteConverterTypeFqn!;
+                b.Append("private static readonly global::System.Lazy<").Append(fieldType).Append("> ")
+                    .Append(entry.FieldName).Append(" = new(static () => ").Append(entry.Meta.InstantiationExpr).AppendLine(");");
+            }
+        }
+    }
+
+    private static List<INamedTypeSymbol> FilterLeafConverterFastModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        (SemanticModel Model, int Position) binding,
+        List<INamedTypeSymbol> models,
+        bool isRead,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        if (models.Count == 0)
+            return models;
+        var initialSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
+        var allowed = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
+        bool changed = false;
+        foreach (var m in models)
+        {
+            foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (isRead ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
+                    continue;
+                if (!e.IsLeafConverter) continue;
+                if (!TryAnalyzeLeafConverterMeta(coreAssembly, binding, e.Symbol, e.Type, out _))
+                {
+                    allowed.Remove(m);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (!changed)
+            return models;
+
+        while (changed)
+        {
+            changed = false;
+            foreach (var m in allowed.ToArray())
+            {
+                foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (isRead ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
+                        continue;
+                    if (e.IsLeafConverter) continue;
+                    ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
+                        ? UnwrapNullable(coreAssembly, itemType)
+                        : UnwrapNullable(coreAssembly, e.Type);
+                    if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                    {
+                        allowed.Remove(m);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return models.Where(m => allowed.Contains(m)).ToList();
     }
 
     private static FastMember[] GetFastAttributeMembers(
@@ -1166,7 +1755,11 @@ public sealed partial class XmlSerializerGenerator
         {
             foreach (var p in Properties(m))
             {
-                if (GetKind(coreAssembly, p) is null)
+                string? kind = GetKind(coreAssembly, p);
+                if (kind is null)
+                    continue;
+                if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null ||
+                    (string.Equals(kind, "Element", StringComparison.Ordinal) && IsEligibleFastLeafConverterMember(coreAssembly, p, p.Type)))
                     continue;
                 TryAdd(p.Type);
             }
@@ -1174,6 +1767,9 @@ public sealed partial class XmlSerializerGenerator
             foreach (var f in MappedFields(coreAssembly, m))
             {
                 if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1)
+                    continue;
+                if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null ||
+                    IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type))
                     continue;
                 TryAdd(f.Type);
             }

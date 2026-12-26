@@ -212,7 +212,137 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy, bool allowExtendedNumerics = false, bool allowFastNamingAndIgnore = false)
+    private static bool IsDisallowedFastLeafConverterType(IAssemblySymbol coreAssembly, INamedTypeSymbol converterType)
+    {
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        var nodeConv = cache.GetType("CoreXml.Nodes.XmlElementNodeConverter");
+        if (nodeConv is not null && SymbolEqualityComparer.Default.Equals(converterType, nodeConv))
+            return true;
+        var dcRefAware = cache.GetType("CoreXml.Internal.IDataContractReferenceAwareConverter");
+        if (dcRefAware is not null && converterType.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, dcRefAware)))
+            return true;
+        return false;
+    }
+
+    private static bool TryGetFastLeafConverterSource(
+        IAssemblySymbol coreAssembly,
+        ISymbol member,
+        ITypeSymbol memberType,
+        out ISymbol? converterSource,
+        out bool isMemberLevel)
+    {
+        converterSource = null;
+        isMemberLevel = false;
+        var baseContract = CoreAssemblyCache.Get(coreAssembly).GetType(ConverterAttr);
+        if (baseContract is null)
+            return false;
+
+        AttributeData? attr = FindDirectAttributeOrSubclass(coreAssembly, member, ConverterAttr);
+        if (attr is not null)
+        {
+            isMemberLevel = true;
+            converterSource = member;
+        }
+        else if (UnwrapNullable(coreAssembly, memberType) is INamedTypeSymbol unwrappedNamed &&
+                 FindDirectAttributeOrSubclass(coreAssembly, unwrappedNamed, ConverterAttr) is { } typeAttr)
+        {
+            attr = typeAttr;
+            isMemberLevel = false;
+            converterSource = unwrappedNamed;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!SymbolEqualityComparer.Default.Equals(attr.AttributeClass, baseContract))
+            return false;
+        if (attr.ConstructorArguments.Length != 1 || attr.ConstructorArguments[0].Value is not INamedTypeSymbol rawConverterType)
+            return false;
+        if (IsDisallowedFastLeafConverterType(coreAssembly, rawConverterType))
+            return false;
+        return true;
+    }
+
+    private static bool IsEligibleFastLeafConverterMember(IAssemblySymbol coreAssembly, ISymbol member, ITypeSymbol memberType) =>
+        TryGetFastLeafConverterSource(coreAssembly, member, memberType, out _, out _);
+
+    private readonly struct LeafConverterMeta
+    {
+        public string InstantiationExpr { get; }
+        public bool IsFactory { get; }
+        public bool IsMemberLevel { get; }
+        public string? ConcreteConverterTypeFqn { get; }
+        public bool ConvertedTargetIsNullableValueType { get; }
+        public ITypeSymbol TargetType { get; }
+        public ITypeSymbol UnwrappedTargetType { get; }
+
+        public LeafConverterMeta(
+            string instantiationExpr,
+            bool isFactory,
+            bool isMemberLevel,
+            string? concreteConverterTypeFqn,
+            bool convertedTargetIsNullableValueType,
+            ITypeSymbol targetType,
+            ITypeSymbol unwrappedTargetType)
+        {
+            InstantiationExpr = instantiationExpr;
+            IsFactory = isFactory;
+            IsMemberLevel = isMemberLevel;
+            ConcreteConverterTypeFqn = concreteConverterTypeFqn;
+            ConvertedTargetIsNullableValueType = convertedTargetIsNullableValueType;
+            TargetType = targetType;
+            UnwrappedTargetType = unwrappedTargetType;
+        }
+    }
+
+    private static bool TryAnalyzeLeafConverterMeta(
+        IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding,
+        ISymbol member,
+        ITypeSymbol memberType,
+        out LeafConverterMeta meta)
+    {
+        meta = default;
+        if (!TryGetFastLeafConverterSource(coreAssembly, member, memberType, out ISymbol? convSource, out bool isMemberLevel) ||
+            convSource is null)
+        {
+            return false;
+        }
+        ITypeSymbol resolveTarget = isMemberLevel ? memberType : UnwrapNullable(coreAssembly, memberType);
+        string? expr = ResolveConverterInstantiationCore(
+            coreAssembly, binding, convSource, resolveTarget,
+            out _, out string? error, out bool isFactory, out INamedTypeSymbol? closedConverterType, out ITypeSymbol? convertedTypeArg);
+        if (expr is null || error is not null || closedConverterType is null)
+            return false;
+        if (IsDisallowedFastLeafConverterType(coreAssembly, closedConverterType))
+            return false;
+        if (!CanEmitType(binding, memberType))
+            return false;
+        string? concreteFqn = isFactory
+            ? null
+            : closedConverterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool targetIsNullableVal = convertedTypeArg is not null && IsNullableValueType(convertedTypeArg);
+        meta = new LeafConverterMeta(
+            expr,
+            isFactory,
+            isMemberLevel,
+            concreteFqn,
+            targetIsNullableVal,
+            memberType,
+            UnwrapNullable(coreAssembly, memberType));
+        return true;
+    }
+
+    private static bool HasAnyP7FFeature(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        int contextPropertyNamingPolicy,
+        bool allowExtendedNumerics = false,
+        bool allowFastNamingAndIgnore = false,
+        bool allowLeafConverters = false,
+        bool allowFastDefaultValues = false)
     {
         if (!allowFastNamingAndIgnore && contextPropertyNamingPolicy != 0) return true;
         if (TryAsyncEnumerable(module, model, out _)) return true;
@@ -229,22 +359,35 @@ public sealed partial class XmlSerializerGenerator
         {
             if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null &&
                 (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, p, out _) is null)) return true;
-            if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null) return true;
-            if (HasDefaultValueAttr(p)) return true;
-            if (HasComplexArrayRules(PropertyFactsCache.Get(p, coreAssembly))) return true;
-            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            var pf = PropertyFactsCache.Get(p, coreAssembly);
+            if (HasComplexArrayRules(pf)) return true;
+            bool isLeafConv = allowLeafConverters &&
+                string.Equals(pf.Kind, "Element", StringComparison.Ordinal) &&
+                !pf.IsUnwrapped &&
+                !pf.HasArrayItem &&
+                !TryAsyncEnumerable(module, p.Type, out _) &&
+                IsEligibleFastLeafConverterMember(coreAssembly, p, p.Type);
+            if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null && !isLeafConv) return true;
+            if (HasDefaultValueAttr(p) && (!allowFastDefaultValues || !TryResolveFastDefaultValue(coreAssembly, p, p.Type, out _))) return true;
+            if (!isLeafConv && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
         }
+        int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
         foreach (var f in AllMappedFields(coreAssembly, model))
         {
+            if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1) continue;
             if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null &&
                 (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, f, out _) is null)) return true;
-            if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null) return true;
             if (!allowFastNamingAndIgnore && FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
-            if (HasDefaultValueAttr(f)) return true;
             if (!GetFieldArrayNullability(coreAssembly, f)) return true;
             var fRules = GetMemberArrayItemRules(coreAssembly, f);
             if (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0))) return true;
-            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            bool isFieldLeafConv = allowLeafConverters &&
+                fRules.Length == 0 &&
+                !TryAsyncEnumerable(module, f.Type, out _) &&
+                IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type);
+            if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null && !isFieldLeafConv) return true;
+            if (HasDefaultValueAttr(f) && (!allowFastDefaultValues || !TryResolveFastDefaultValue(coreAssembly, f, f.Type, out _))) return true;
+            if (!isFieldLeafConv && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
         }
         return false;
     }
@@ -255,10 +398,25 @@ public sealed partial class XmlSerializerGenerator
         ISymbol targetSymbol,
         ITypeSymbol targetType,
         out bool hasConverter,
-        out string? error)
+        out string? error) =>
+        ResolveConverterInstantiationCore(coreAssembly, binding, targetSymbol, targetType, out hasConverter, out error, out _, out _, out _);
+
+    private static string? ResolveConverterInstantiationCore(
+        IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding,
+        ISymbol targetSymbol,
+        ITypeSymbol targetType,
+        out bool hasConverter,
+        out string? error,
+        out bool isFactory,
+        out INamedTypeSymbol? closedConverterType,
+        out ITypeSymbol? convertedTypeArg)
     {
         hasConverter = false;
         error = null;
+        isFactory = false;
+        closedConverterType = null;
+        convertedTypeArg = null;
         AttributeData? attr = FindDirectAttributeOrSubclass(coreAssembly, targetSymbol, ConverterAttr);
         if (attr is null) return null;
         hasConverter = true;
@@ -331,8 +489,6 @@ public sealed partial class XmlSerializerGenerator
 
         var converterBase = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Serialization.XmlConverter`1");
         var factoryBase = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Serialization.XmlConverterFactory");
-        bool isFactory = false;
-        ITypeSymbol? convertedTypeArg = null;
         for (INamedTypeSymbol? cur = converterType; cur is not null; cur = cur.BaseType)
         {
             if (factoryBase is not null && SymbolEqualityComparer.Default.Equals(cur, factoryBase))
@@ -347,6 +503,7 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
+        closedConverterType = converterType;
         string fullConv = converterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (isFactory)
         {
