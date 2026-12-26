@@ -912,17 +912,25 @@ public sealed class SourceGenCollectionsAndNullableItemsFastPathTests
         Assert.Equal(2, wsParsed.NullableLongISet!.Count);
         Assert.True(wsParsed.NullableLongISet.SetEquals([5L, null]));
 
-        // 3. [XmlArrayItem(IsNullable = false)] and [XmlArray(IsNullable = false)] decline fast path and match reflection
+        // 3. [XmlArrayItem(IsNullable = false)] and [XmlArray(IsNullable = false)] engage the direct fast path and match reflection
         var nonNullItemAttr = new SgColNonNullableArrayItemAttrModel { Values = [1, null, 2] };
-        Assert.False(fastCtx.TrySerialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemAttr, out byte[]? _));
+        Assert.True(fastCtx.TrySerialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemAttr, out byte[]? nonNullItemBytes));
         string expectedNoNilItems = S.Serialize(nonNullItemAttr);
+        Assert.Equal(expectedNoNilItems, Encoding.UTF8.GetString(nonNullItemBytes!));
         Assert.Equal(expectedNoNilItems, S.Serialize(nonNullItemAttr, fastCtx));
         Assert.DoesNotContain("xsi:nil", expectedNoNilItems, StringComparison.Ordinal);
+        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableArrayItemAttrModel), nonNullItemBytes!, out object? nonNullItemBackObj));
+        var nonNullItemBack = Assert.IsType<SgColNonNullableArrayItemAttrModel>(nonNullItemBackObj);
+        Assert.Equal([1, 2], nonNullItemBack.Values);
 
         var nonNullArrayAttr = new SgColNonNullableArrayAttrModel { Nums = null };
-        Assert.False(fastCtx.TrySerialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayAttr, out byte[]? _));
+        Assert.True(fastCtx.TrySerialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayAttr, out byte[]? nonNullArrayBytes));
         string expectedNoNilArray = S.Serialize(nonNullArrayAttr);
+        Assert.Equal(expectedNoNilArray, Encoding.UTF8.GetString(nonNullArrayBytes!));
         Assert.Equal(expectedNoNilArray, S.Serialize(nonNullArrayAttr, fastCtx));
+        Assert.True(fastCtx.TryDeserialize(typeof(SgColNonNullableArrayAttrModel), nonNullArrayBytes!, out object? nonNullArrayBackObj));
+        var nonNullArrayBack = Assert.IsType<SgColNonNullableArrayAttrModel>(nonNullArrayBackObj);
+        Assert.Null(nonNullArrayBack.Nums);
 
         // 4. PreserveInitOnlyPropertyDefaults with ImmutableArray, HashSet, Collection
         var initCtx = SgColInitOnlyFastContext.Default;

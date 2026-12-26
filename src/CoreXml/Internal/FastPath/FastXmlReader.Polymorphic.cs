@@ -491,12 +491,15 @@ public ref partial struct FastXmlReader
     /// (supporting <c>xsi:type</c>, unqualified custom attributes, and prefixed namespace-qualified attributes) and marks
     /// it consumed on this element scope so <see cref="XmlUnmappedMemberHandling.Disallow"/> accepts it.
     /// </summary>
-    internal bool TryReadUnionDiscriminatorAttribute(
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUnionDiscriminatorAttribute(
         bool useXsiType,
         byte[] localNameUtf8,
         string namespaceUri,
         out string? token)
     {
+        ArgumentNullException.ThrowIfNull(localNameUtf8);
+        ArgumentNullException.ThrowIfNull(namespaceUri);
         token = null;
         if (StructuralError || !HasAttributes)
             return false;

@@ -54,7 +54,9 @@ public sealed partial class XmlSerializerGenerator
             bool classifierIsFactory,
             string? discriminatorAttributeName,
             string? discriminatorNamespace,
-            UnionCaseSpec[] cases)
+            UnionCaseSpec[] cases,
+            bool hasPublicValueProperty = false,
+            bool needsDefensiveCopy = false)
         {
             UnionType = unionType;
             RootName = rootName;
@@ -68,6 +70,8 @@ public sealed partial class XmlSerializerGenerator
             DiscriminatorAttributeName = discriminatorAttributeName;
             DiscriminatorNamespace = discriminatorNamespace;
             Cases = cases;
+            HasPublicValueProperty = hasPublicValueProperty;
+            NeedsDefensiveCopy = needsDefensiveCopy;
         }
 
         public INamedTypeSymbol UnionType { get; }
@@ -82,6 +86,20 @@ public sealed partial class XmlSerializerGenerator
         public string? DiscriminatorAttributeName { get; }
         public string? DiscriminatorNamespace { get; }
         public UnionCaseSpec[] Cases { get; }
+        public bool HasPublicValueProperty { get; }
+        public bool NeedsDefensiveCopy { get; }
+        public UnionCaseSpec? FirstNullableCase
+        {
+            get
+            {
+                for (int i = 0; i < Cases.Length; i++)
+                {
+                    if (Cases[i].IsNullable)
+                        return Cases[i];
+                }
+                return null;
+            }
+        }
     }
 
     private static bool IsCSharpUnion(IModuleSymbol module, INamedTypeSymbol type)
@@ -212,12 +230,28 @@ public sealed partial class XmlSerializerGenerator
             unionType.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, iUnionSymbol));
 
         bool hasHasValue = false;
-        if (!implementsIUnion)
+        bool hasPublicValueProperty = false;
+        bool needsDefensiveCopy = false;
+        bool nonReadOnlyStruct = unionType.TypeKind == TypeKind.Struct && !unionType.IsReadOnly;
+        if (implementsIUnion)
         {
-            hasHasValue = unionType.GetMembers("HasValue").OfType<IPropertySymbol>().Any(p =>
+            IPropertySymbol? valProp = unionType.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault(p =>
+                !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
+                p.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+                p.Type.SpecialType == SpecialType.System_Object);
+            hasPublicValueProperty = valProp is not null;
+            if (nonReadOnlyStruct && (valProp?.GetMethod is { IsReadOnly: false } || valProp is null))
+                needsDefensiveCopy = true;
+        }
+        else
+        {
+            IPropertySymbol? hasValueProp = unionType.GetMembers("HasValue").OfType<IPropertySymbol>().FirstOrDefault(p =>
                 !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
                 p.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
                 p.Type.SpecialType == SpecialType.System_Boolean);
+            hasHasValue = hasValueProp is not null;
+            if (nonReadOnlyStruct && hasValueProp?.GetMethod is { IsReadOnly: false })
+                needsDefensiveCopy = true;
 
             foreach (UnionCaseSpec c in cases)
             {
@@ -234,6 +268,8 @@ public sealed partial class XmlSerializerGenerator
                     error = $"custom [Union] type without IUnion is missing public bool TryGetValue(out {c.NonNullCaseType.ToDisplayString()})";
                     return false;
                 }
+                if (nonReadOnlyStruct && !tryGet.IsReadOnly)
+                    needsDefensiveCopy = true;
                 c.TryGetOutTypeDisplay = tryGet.Parameters[0].Type.ToDisplayString(NullableFullyQualifiedFormat);
             }
         }
@@ -375,7 +411,9 @@ public sealed partial class XmlSerializerGenerator
             classifierIsFactory,
             discAttrName,
             discAttrNs,
-            cases.ToArray());
+            cases.ToArray(),
+            hasPublicValueProperty,
+            needsDefensiveCopy);
         return true;
     }
 
@@ -525,6 +563,22 @@ public sealed partial class XmlSerializerGenerator
                 {
                     // Union cases support constructor-bound scalar objects (e.g. C# positional records)
                     // because ReadUnionCaseElement reads each case with isOperationRoot: true.
+                    if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
+                        return false;
+                    continue;
+                }
+
+                if (namedCase.TypeKind == TypeKind.Struct && namedCase.DeclaredAccessibility == Accessibility.Public &&
+                    IsSupportedStructModel(coreAssembly, module, NormalizeTupleNamedType(namedCase)))
+                {
+                    if (!Validate(coreAssembly, module, binding, NormalizeTupleNamedType(namedCase), diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
+                        return false;
+                    continue;
+                }
+
+                if (namedCase.TypeKind == TypeKind.Interface && namedCase.DeclaredAccessibility == Accessibility.Public &&
+                    IsPolymorphicCandidate(coreAssembly, module, namedCase, contextInferClosed))
+                {
                     if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
                         return false;
                     continue;

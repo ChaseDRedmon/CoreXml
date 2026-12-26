@@ -54,8 +54,7 @@ public sealed partial class XmlSerializerGenerator
         if (facts.ExtensionDataMembers.Length > 0 ||
             facts.NamespaceDeclarationsMembers.Length > 0 ||
             facts.MixedContentMembers.Length > 0 ||
-            facts.WildcardMembers.Length > 0 ||
-            facts.HasChoiceProperties)
+            facts.WildcardMembers.Length > 0)
             return false;
         return true;
     }
@@ -95,8 +94,27 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> targets,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        bool isRead)
+        bool isRead,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
+        if (unionPlans is not null && unionPlans.TryGetValue(model, out var up))
+        {
+            for (int ci = 0; ci < up.Cases.Length; ci++)
+            {
+                var uLeaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, uLeaves);
+                for (int li = 0; li < uLeaves.Count; li++)
+                {
+                    if (UnwrapNullable(coreAssembly, uLeaves[li]) is INamedTypeSymbol rawChild)
+                    {
+                        var child = NormalizeTupleNamedType(rawChild);
+                        if (scopeSet.Contains(child))
+                            targets.Add(child);
+                    }
+                }
+            }
+            return;
+        }
         if (polyPlans is not null && polyPlans.TryGetValue(model, out var pp))
         {
             for (int i = 0; i < pp.DerivedEntries.Length; i++)
@@ -117,7 +135,7 @@ public sealed partial class XmlSerializerGenerator
             if (elem.IsLeafConverter)
                 continue;
             var leaves = new List<ITypeSymbol>(1);
-            CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+            CollectFastMemberLeafTypes(coreAssembly, module, elem, leaves);
             for (int li = 0; li < leaves.Count; li++)
             {
                 if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol rawChild)
@@ -131,8 +149,8 @@ public sealed partial class XmlSerializerGenerator
     }
 
     /// <summary>
-    /// Removes pure non-polymorphic cycles (preserving existing non-polymorphic fallback behavior)
-    /// and identifies all write-supported models that participate in or can reach a polymorphic cycle.
+    /// Removes pure non-polymorphic/non-union cycles (preserving existing non-polymorphic fallback behavior)
+    /// and identifies all write-supported models that participate in or can reach a polymorphic or union cycle.
     /// </summary>
     private static HashSet<INamedTypeSymbol> FilterCyclesAndComputeCyclicWriteModels(
         IAssemblySymbol coreAssembly,
@@ -140,11 +158,14 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> supported,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
-        bool IsPoly(INamedTypeSymbol m) => polyPlans is not null && polyPlans.ContainsKey(m);
+        bool IsCycleAnchor(INamedTypeSymbol m) =>
+            (polyPlans is not null && polyPlans.ContainsKey(m)) ||
+            (unionPlans is not null && unionPlans.ContainsKey(m));
 
-        // 1. Detect and prune pure non-polymorphic cycles (cycles that never pass through a polymorphic base).
+        // 1. Detect and prune pure non-polymorphic/non-union cycles.
         var nonPolyState = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
         var inNonPolyCycle = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
@@ -154,12 +175,12 @@ public sealed partial class XmlSerializerGenerator
                 return st == 1;
             nonPolyState[u] = 1;
             var next = new List<INamedTypeSymbol>();
-            AddReferencedFastModels(coreAssembly, module, u, supported, polyPlans: null, next, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false);
+            AddReferencedFastModels(coreAssembly, module, u, supported, polyPlans: null, next, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false, unionPlans: null);
             bool bad = false;
             for (int i = 0; i < next.Count; i++)
             {
                 var v = next[i];
-                if (IsPoly(v)) continue;
+                if (IsCycleAnchor(v)) continue;
                 if (DfsNonPoly(v))
                     bad = true;
             }
@@ -171,7 +192,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in supported)
         {
-            if (!IsPoly(m) && !nonPolyState.ContainsKey(m))
+            if (!IsCycleAnchor(m) && !nonPolyState.ContainsKey(m))
                 DfsNonPoly(m);
         }
 
@@ -188,7 +209,29 @@ public sealed partial class XmlSerializerGenerator
                 foreach (var m in supported.ToArray())
                 {
                     bool keep = true;
-                    if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
+                    if (unionPlans is not null && unionPlans.TryGetValue(m, out var up))
+                    {
+                        for (int ci = 0; ci < up.Cases.Length && keep; ci++)
+                        {
+                            var uLeaves = new List<ITypeSymbol>(1);
+                            CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, uLeaves);
+                            for (int li = 0; li < uLeaves.Count; li++)
+                            {
+                                if (UnwrapNullable(coreAssembly, uLeaves[li]) is INamedTypeSymbol rawChild)
+                                {
+                                    var child = NormalizeTupleNamedType(rawChild);
+                                    if (IsFastEligibleModelKind(coreAssembly, module, child) &&
+                                        !IsWriteSupportedScalarOrEnum(coreAssembly, child, extendedWriteScalars: true) &&
+                                        !supported.Contains(child))
+                                    {
+                                        keep = false;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
                     {
                         for (int i = 0; i < pp.DerivedEntries.Length; i++)
                         {
@@ -199,14 +242,14 @@ public sealed partial class XmlSerializerGenerator
                             }
                         }
                     }
-                    if (keep && !IsAbstractOrInterface(m) && GetTextMember(coreAssembly, m) is null)
+                    if (keep && !IsAbstractOrInterface(m) && (unionPlans is null || !unionPlans.ContainsKey(m)) && GetTextMember(coreAssembly, m) is null)
                     {
                         foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                         {
                             if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
                                 continue;
                             var leaves = new List<ITypeSymbol>(1);
-                            CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+                            CollectFastMemberLeafTypes(coreAssembly, module, elem, leaves);
                             for (int li = 0; li < leaves.Count; li++)
                             {
                                 if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol rawChild)
@@ -233,12 +276,12 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
-        // 2. Find all remaining models that can reach ANY cycle (all remaining cycles pass through a polymorphic base).
+        // 2. Find all remaining models that can reach ANY cycle (all remaining cycles pass through a polymorphic base or C# union).
         var fullEdges = new Dictionary<INamedTypeSymbol, List<INamedTypeSymbol>>(SymbolEqualityComparer.Default);
         foreach (var m in supported)
         {
             var list = new List<INamedTypeSymbol>();
-            AddReferencedFastModels(coreAssembly, module, m, supported, polyPlans, list, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false);
+            AddReferencedFastModels(coreAssembly, module, m, supported, polyPlans, list, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false, unionPlans: unionPlans);
             fullEdges[m] = list;
         }
 
@@ -300,9 +343,13 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, PolymorphicPlan> activePolyPlans,
         HashSet<INamedTypeSymbol> qNameScopeModels,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionPlans = null,
+        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null)
     {
-        if (activePolyPlans.Count == 0)
+        bool hasUnions = activeUnionPlans is { Count: > 0 };
+        bool hasChoiceOrArrayCols = choiceOrArrayColModels is { Count: > 0 };
+        if (activePolyPlans.Count == 0 && !hasUnions && !hasChoiceOrArrayCols)
             return qNameScopeModels;
 
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
@@ -312,8 +359,24 @@ public sealed partial class XmlSerializerGenerator
             if (writeSet.Contains(polyModel))
                 scope.Add(polyModel);
         }
+        if (activeUnionPlans is not null)
+        {
+            foreach (var unionModel in activeUnionPlans.Keys)
+            {
+                if (writeSet.Contains(unionModel))
+                    scope.Add(unionModel);
+            }
+        }
+        if (choiceOrArrayColModels is not null)
+        {
+            foreach (var cm in choiceOrArrayColModels)
+            {
+                if (writeSet.Contains(cm))
+                    scope.Add(cm);
+            }
+        }
 
-        // Propagate both upward (ancestors referencing polymorphic models) and downward (derived types & descendants).
+        // Propagate both upward (ancestors referencing polymorphic/union/choice-col models) and downward (derived types & descendants).
         bool changed = true;
         while (changed)
         {
@@ -322,7 +385,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 var m = writeModels[i];
                 var refs = new List<INamedTypeSymbol>();
-                AddReferencedFastModels(coreAssembly, module, m, writeSet, activePolyPlans, refs, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false);
+                AddReferencedFastModels(coreAssembly, module, m, writeSet, activePolyPlans, refs, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false, unionPlans: activeUnionPlans);
                 bool mIn = scope.Contains(m);
                 for (int r = 0; r < refs.Count; r++)
                 {
@@ -350,7 +413,8 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> models,
         Dictionary<INamedTypeSymbol, PolymorphicPlan> activePolyPlans,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionPlans = null)
     {
         var result = new Dictionary<INamedTypeSymbol, string[]>(SymbolEqualityComparer.Default);
         if (activePolyPlans.Count == 0)
@@ -394,7 +458,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 var m = models[i];
                 var refs = new List<INamedTypeSymbol>();
-                AddReferencedFastModels(coreAssembly, module, m, modelSet, activePolyPlans, refs, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false);
+                AddReferencedFastModels(coreAssembly, module, m, modelSet, activePolyPlans, refs, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false, unionPlans: activeUnionPlans);
                 for (int r = 0; r < refs.Count; r++)
                 {
                     if (!propagated.TryGetValue(refs[r], out var childAttrs))
@@ -703,13 +767,13 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy)
     {
-        if (IsAbstractOrInterface(model) || GetTextMember(coreAssembly, model) is not null)
+        if (IsAbstractOrInterface(model) || IsCSharpUnion(module, model) || GetTextMember(coreAssembly, model) is not null)
             return false;
         foreach (var elem in GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy))
         {
             if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
                 continue;
-            if (elem.IsLeafConverter)
+            if (elem.IsLeafConverter || elem.IsChoice || elem.HasComplexArrayRules)
                 return true;
             if (TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out _) ||
                 TryClassifyFastDictionary(coreAssembly, module, elem.Type, out _, out _))
@@ -1060,17 +1124,46 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> visiting,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        INamedTypeSymbol? contextType)
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionPlans = null)
     {
         if (!visiting.Add(model))
             return true; // Cyclic edge: allowed via runtime depth + budget bound!
         try
         {
+            if (activeUnionPlans is not null && activeUnionPlans.TryGetValue(model, out var up))
+            {
+                if (up.NeedsDefensiveCopy)
+                    return false;
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                {
+                    var uLeaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, uLeaves);
+                    for (int li = 0; li < uLeaves.Count; li++)
+                    {
+                        var leaf = UnwrapNullable(coreAssembly, uLeaves[li]);
+                        if (IsFlatBoundedScalar(coreAssembly, leaf, contextType) ||
+                            leaf.SpecialType == SpecialType.System_String ||
+                            IsPipeByteArrayType(coreAssembly, uLeaves[li]) ||
+                            IsPipeVariableLengthExtendedScalar(coreAssembly, leaf))
+                            continue;
+                        if (leaf is INamedTypeSymbol rawNested)
+                        {
+                            var nested = NormalizeTupleNamedType(rawNested);
+                            if (writeSet.Contains(nested) &&
+                                CanEmitPolySmallPipeCheck(coreAssembly, module, nested, writeSet, activePolyPlans, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activeUnionPlans))
+                                continue;
+                        }
+                        return false;
+                    }
+                }
+                return true;
+            }
             if (activePolyPlans.TryGetValue(model, out var pp))
             {
                 for (int i = 0; i < pp.DerivedEntries.Length; i++)
                 {
-                    if (!CanEmitPolySmallPipeCheck(coreAssembly, module, pp.DerivedEntries[i].DerivedType, writeSet, activePolyPlans, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
+                    if (!CanEmitPolySmallPipeCheck(coreAssembly, module, pp.DerivedEntries[i].DerivedType, writeSet, activePolyPlans, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activeUnionPlans))
                         return false;
                 }
             }
@@ -1084,10 +1177,12 @@ public sealed partial class XmlSerializerGenerator
                 if (member.IsLeafConverter)
                     return false;
                 var leaves = new List<ITypeSymbol>(1);
-                CollectNestedFastLeafTypes(coreAssembly, module, member.Type, leaves);
+                CollectFastMemberLeafTypes(coreAssembly, module, member, leaves);
                 for (int li = 0; li < leaves.Count; li++)
                 {
                     var leaf = UnwrapNullable(coreAssembly, leaves[li]);
+                    if (leaf.SpecialType == SpecialType.System_Object && (member.IsChoice || member.HasComplexArrayRules))
+                        continue;
                     if (IsFlatBoundedScalar(coreAssembly, leaf, contextType) ||
                         leaf.SpecialType == SpecialType.System_String ||
                         IsPipeByteArrayType(coreAssembly, leaves[li]) ||
@@ -1099,7 +1194,7 @@ public sealed partial class XmlSerializerGenerator
                     {
                         var nested = NormalizeTupleNamedType(rawNested);
                         if (writeSet.Contains(nested) &&
-                            CanEmitPolySmallPipeCheck(coreAssembly, module, nested, writeSet, activePolyPlans, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType))
+                            CanEmitPolySmallPipeCheck(coreAssembly, module, nested, writeSet, activePolyPlans, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activeUnionPlans))
                         {
                             continue;
                         }
@@ -1123,8 +1218,14 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> writeSet,
         Dictionary<INamedTypeSymbol, PolymorphicPlan> activePolyPlans,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionPlans = null)
     {
+        if (activeUnionPlans is not null && activeUnionPlans.TryGetValue(m, out var up))
+        {
+            EmitUnionSmallPipeHelper(w, coreAssembly, module, m, up, writeSet, activePolyPlans, activeUnionPlans);
+            return;
+        }
         var full = FormatTypeNoTupleNames(m);
         var simple = FastMethodName(m);
         bool isPoly = activePolyPlans.TryGetValue(m, out var pp);
@@ -1143,7 +1244,12 @@ public sealed partial class XmlSerializerGenerator
                     if (member.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || member.IsLeafConverter)
                         continue;
                     var propAccess = FormatFastMemberAccess(m, member, "o");
-                    EmitPolyPipeMemberCheck(w, coreAssembly, module, member.Type, propAccess, writeSet, activePolyPlans, ref idx);
+                    if (member.IsChoice)
+                        EmitChoicePipeMemberCheck(w, coreAssembly, module, member, propAccess, writeSet, activePolyPlans, activeUnionPlans, ref idx);
+                    else if (member.HasComplexArrayRules)
+                        EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, member.Type, member.ArrayItemRules, 0, propAccess, writeSet, activePolyPlans, activeUnionPlans, ref idx);
+                    else
+                        EmitPolyPipeMemberCheck(w, coreAssembly, module, member.Type, propAccess, writeSet, activePolyPlans, ref idx, activeUnionPlans);
                 }
                 w.WriteReturn("true");
             }
@@ -1183,7 +1289,8 @@ public sealed partial class XmlSerializerGenerator
         string expr,
         HashSet<INamedTypeSymbol> writeSet,
         Dictionary<INamedTypeSymbol, PolymorphicPlan> activePolyPlans,
-        ref int idx)
+        ref int idx,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionPlans = null)
     {
         var t = UnwrapNullable(coreAssembly, memberType);
         if (IsPipeByteArrayType(coreAssembly, memberType))
@@ -1226,7 +1333,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 w.WriteLine($"if ({expr} is {{ }} {cv}) {{ int {cv}n = 0; foreach (var {iv} in {cv}) {{ if (++{cv}n > 32) return false;");
             }
-            EmitPolyPipeMemberCheck(w, coreAssembly, module, itemType, iv, writeSet, activePolyPlans, ref idx);
+            EmitPolyPipeMemberCheck(w, coreAssembly, module, itemType, iv, writeSet, activePolyPlans, ref idx, activeUnionPlans);
             w.WriteLine("} }");
             return;
         }
@@ -1236,7 +1343,7 @@ public sealed partial class XmlSerializerGenerator
             string dv = "__pd" + id;
             string kv = "__pkv" + id;
             w.WriteLine($"if ({expr} is {{ }} {dv}) {{ if ({dv}.Count > 32) return false; foreach (var {kv} in {dv}) {{ if ({kv}.Key is {{ Length: > 256 }}) return false;");
-            EmitPolyPipeMemberCheck(w, coreAssembly, module, valType, kv + ".Value", writeSet, activePolyPlans, ref idx);
+            EmitPolyPipeMemberCheck(w, coreAssembly, module, valType, kv + ".Value", writeSet, activePolyPlans, ref idx, activeUnionPlans);
             w.WriteLine("} }");
             return;
         }
@@ -1247,7 +1354,16 @@ public sealed partial class XmlSerializerGenerator
                 return;
             string nSimple = FastMethodName(nested);
             string nv = "__pn" + (idx++).ToString(CultureInfo.InvariantCulture);
-            if (activePolyPlans.ContainsKey(nested))
+            if (activeUnionPlans is not null && activeUnionPlans.ContainsKey(nested))
+            {
+                if (nested.TypeKind == TypeKind.Struct && IsNullableValueType(memberType))
+                    w.WriteLine($"if ({expr} is {{ }} {nv}) {{ if (!__IsSmallPipeUnion_{nSimple}(in {nv}, ref __rem, __d + 1)) return false; }}");
+                else if (nested.TypeKind == TypeKind.Struct)
+                    w.WriteLine($"{{ var {nv} = {expr}; if (!__IsSmallPipeUnion_{nSimple}(in {nv}, ref __rem, __d + 1)) return false; }}");
+                else
+                    w.WriteLine($"if ({expr} is {{ }} {nv} && !__IsSmallPipeUnion_{nSimple}({nv}, ref __rem, __d + 1)) return false;");
+            }
+            else if (activePolyPlans.ContainsKey(nested))
             {
                 w.WriteLine($"if ({expr} is {{ }} {nv} && !__IsSmallPipePoly_{nSimple}({nv}, ref __rem, __d + 1)) return false;");
             }
@@ -1298,7 +1414,8 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> readModels,
         Dictionary<INamedTypeSymbol, PolymorphicPlan> activePolyReadPlans,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var polyBranches = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var kv in activePolyReadPlans)
@@ -1307,6 +1424,21 @@ public sealed partial class XmlSerializerGenerator
                 polyBranches.Add(kv.Key);
             for (int i = 0; i < kv.Value.DerivedEntries.Length; i++)
                 polyBranches.Add(kv.Value.DerivedEntries[i].DerivedType);
+        }
+        if (activeUnionReadPlans is not null)
+        {
+            foreach (var kv in activeUnionReadPlans)
+            {
+                if (kv.Value.Representation != 1) continue;
+                for (int ci = 0; ci < kv.Value.Cases.Length; ci++)
+                {
+                    if (UnwrapNullable(coreAssembly, kv.Value.Cases[ci].NonNullCaseType) is INamedTypeSymbol rawCase &&
+                        !IsAbstractOrInterface(rawCase) && !IsScalar(coreAssembly, rawCase) && rawCase.TypeKind != TypeKind.Enum)
+                    {
+                        polyBranches.Add(NormalizeTupleNamedType(rawCase));
+                    }
+                }
+            }
         }
         foreach (var m in readModels)
         {

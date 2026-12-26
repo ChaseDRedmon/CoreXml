@@ -70,6 +70,7 @@ CoreXml.Internal.FastXmlReader.TryReadUInt128(out System.UInt128 value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt16(out ushort value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt32(out uint value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt64(out ulong value) -> bool
+CoreXml.Internal.FastXmlReader.TryReadUnionDiscriminatorAttribute(bool useXsiType, byte[]! localNameUtf8, string! namespaceUri, out string? token) -> bool
 CoreXml.Internal.FastXmlReader.TryReadVersion(out System.Version? value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadXsiTypeDiscriminator(out bool found, out string? localName, out string? namespaceUri) -> bool
 CoreXml.Internal.IXmlTypedFastPath<T>

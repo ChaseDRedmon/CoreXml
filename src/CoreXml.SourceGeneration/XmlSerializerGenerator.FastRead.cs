@@ -39,14 +39,14 @@ public sealed partial class XmlSerializerGenerator
                 IsByteArray(m.Parameters[0].Type));
         });
 
-    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
+    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
         bool fastBase64 = CanEmitFastBase64Read(coreAssembly);
         var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
         var supported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
         {
-            var reason = IsReadLocallySupportedModel(coreAssembly, module, modelSet, model, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans);
+            var reason = IsReadLocallySupportedModel(coreAssembly, module, modelSet, model, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans);
             if (reason is null)
                 supported.Add(model);
         }
@@ -56,7 +56,7 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var model in supported.ToArray())
             {
-                if (!AreAllReadReferencedModelsEligible(coreAssembly, module, model, supported, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans))
+                if (!AreAllReadReferencedModelsEligible(coreAssembly, module, model, supported, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans, unionPlans))
                 {
                     supported.Remove(model);
                     changed = true;
@@ -74,8 +74,30 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
+        if (unionPlans is not null && unionPlans.TryGetValue(model, out var up))
+        {
+            for (int ci = 0; ci < up.Cases.Length; ci++)
+            {
+                var leaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, leaves);
+                for (int li = 0; li < leaves.Count; li++)
+                {
+                    if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol rawChildNamed)
+                    {
+                        INamedTypeSymbol childNamed = NormalizeTupleNamedType(rawChildNamed);
+                        if (IsFastEligibleModelKind(coreAssembly, module, childNamed) &&
+                            !IsReadSupportedScalarOrEnum(coreAssembly, childNamed, contextType) && !supported.Contains(childNamed))
+                        {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
         if (polyPlans is not null && polyPlans.TryGetValue(model, out var pp))
         {
             for (int i = 0; i < pp.DerivedEntries.Length; i++)
@@ -93,7 +115,7 @@ public sealed partial class XmlSerializerGenerator
             if (elem.IsIgnoredWhenReading || elem.IsLeafConverter)
                 continue;
             var leaves = new List<ITypeSymbol>(1);
-            CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+            CollectFastMemberLeafTypes(coreAssembly, module, elem, leaves);
             for (int li = 0; li < leaves.Count; li++)
             {
                 var childType = UnwrapNullable(coreAssembly, leaves[li]);
@@ -121,9 +143,14 @@ public sealed partial class XmlSerializerGenerator
         type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
     private static string? IsReadLocallySupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        INamedTypeSymbol model, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
+        INamedTypeSymbol model, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
-        if (IsCSharpUnion(module, model)) return "model is a C# union";
+        if (IsCSharpUnion(module, model))
+        {
+            if (unionPlans is null || !unionPlans.TryGetValue(model, out var unionPlan))
+                return "model is an unsupported C# union";
+            return IsUnionReadLocallySupported(coreAssembly, module, modelSet, model, unionPlan, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, polyPlans);
+        }
         PolymorphicPlan? polyPlan = null;
         bool isPoly = polyPlans is not null && polyPlans.TryGetValue(model, out polyPlan);
         if (isPoly)
@@ -151,7 +178,9 @@ public sealed partial class XmlSerializerGenerator
             allowExtendedNumerics: CoreAssemblyCache.Get(coreAssembly).CanEmitExtendedFastReadScalars,
             allowFastNamingAndIgnore: true,
             allowLeafConverters: CoreAssemblyCache.Get(coreAssembly).CanEmitLeafConverterBridge,
-            allowFastDefaultValues: true)) return "model uses P7F naming/ignore/converter/extension/numeric contracts";
+            allowFastDefaultValues: true,
+            allowChoices: CoreAssemblyCache.Get(coreAssembly).CanEmitChoiceFastRead,
+            allowComplexArrayRules: CoreAssemblyCache.Get(coreAssembly).CanEmitComplexArrayFastRead)) return "model uses P7F naming/ignore/converter/extension/numeric contracts";
         if (!IsFastEligibleModelKind(coreAssembly, module, model) || model.IsAbstract || model.TypeKind == TypeKind.Interface ||
             IsOpenGeneric(model) || !IsAccessibleTypeTree(model, contextType) ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
@@ -178,7 +207,7 @@ public sealed partial class XmlSerializerGenerator
         var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
         {
-            if (Properties(model).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) ||
+            if (ReadableProperties(coreAssembly, model).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) ||
                 mappedFields.Any(f => GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) != 1))
                 return "a model with a text member cannot also have element members";
             if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
@@ -204,7 +233,7 @@ public sealed partial class XmlSerializerGenerator
             if (!textIsByteArray && !(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalarOrEnum(coreAssembly, namedScalar, contextType)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
         }
-        foreach (var p in Properties(model))
+        foreach (var p in ReadableProperties(coreAssembly, model))
         {
             var kind = GetKind(coreAssembly, p);
             if (kind is null) continue; // ignored member: not part of the serialized shape
@@ -238,6 +267,23 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' is init-only";
             }
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out var propChoicePlan, out _) && propChoicePlan is not null)
+            {
+                var choiceFm = BuildFastPropertyMember(coreAssembly, module, model, p, kind, typeIgnore, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                var chErr = IsChoiceReadLocallySupported(coreAssembly, module, modelSet, model, choiceFm, ctorPlan, fastBase64, contextType);
+                if (chErr is not null) return $"property '{p.Name}' choice unsupported: {chErr}";
+                continue;
+            }
+            var pArrFacts = PropertyFactsCache.Get(p, coreAssembly);
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) && (!pArrFacts.ArrayIsNullable || HasComplexArrayItemRules(pArrFacts.ArrayItemRules)))
+            {
+                if (GetUnwrappedCollectionError(coreAssembly, module, p, kind) is { } complexUnwrappedErr) return complexUnwrappedErr;
+                var arrFm = BuildFastPropertyMember(coreAssembly, module, model, p, kind, typeIgnore, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                var arrErr = IsComplexArrayReadLocallySupported(coreAssembly, module, modelSet, arrFm, fastBase64, contextType);
+                if (arrErr is not null) return $"property '{p.Name}' complex array unsupported: {arrErr}";
+                continue;
+            }
             if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
             if (GetUnwrappedCollectionError(coreAssembly, module, p, kind) is { } unwrappedError) return unwrappedError;
             if (kind is "Attribute")
@@ -271,6 +317,27 @@ public sealed partial class XmlSerializerGenerator
                 if (!canSkip) return $"field '{f.Name}' requires TrySkipElement for WhenReading";
                 continue;
             }
+            if (f.IsReadOnly || f.DeclaredAccessibility != Accessibility.Public)
+                return $"field '{f.Name}' is not a public writable field";
+            if (IsShadowedByDerivedField(model, f) && !IsAccessibleTypeTree(f.ContainingType, contextType))
+                return $"field '{f.Name}' declaring type is not accessible";
+            if (IsObsolete(f)) return $"field '{f.Name}' is obsolete";
+            if (IsExplicitlyIncludedField(coreAssembly, f) &&
+                TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out var fieldChoicePlan, out _) && fieldChoicePlan is not null)
+            {
+                var choiceFm = BuildFastFieldMember(coreAssembly, module, model, f, typeIgnore, contextPropertyNamingPolicy, isIncluded: IsExplicitlyIncludedField(coreAssembly, f));
+                var chErr = IsChoiceReadLocallySupported(coreAssembly, module, modelSet, model, choiceFm, ctorPlan, fastBase64, contextType);
+                if (chErr is not null) return $"field '{f.Name}' choice unsupported: {chErr}";
+                continue;
+            }
+            var fArrRules = GetMemberArrayItemRules(coreAssembly, f);
+            if (!GetFieldArrayNullability(coreAssembly, f) || HasComplexArrayItemRules(fArrRules))
+            {
+                var arrFm = BuildFastFieldMember(coreAssembly, module, model, f, typeIgnore, contextPropertyNamingPolicy, isIncluded: IsExplicitlyIncludedField(coreAssembly, f));
+                var arrErr = IsComplexArrayReadLocallySupported(coreAssembly, module, modelSet, arrFm, fastBase64, contextType);
+                if (arrErr is not null) return $"field '{f.Name}' complex array unsupported: {arrErr}";
+                continue;
+            }
             if (GetFieldArrayItem(coreAssembly, f, out var fItemName, out var fItemNs))
             {
                 if (!CanEmitCollectionItemMetadata(coreAssembly))
@@ -282,11 +349,6 @@ public sealed partial class XmlSerializerGenerator
                 if (fItemNs is not null && IsUnsupportedFastNamespace(fItemNs))
                     return $"field '{f.Name}' has an unsupported XmlArrayItem Namespace";
             }
-            if (f.IsReadOnly || f.DeclaredAccessibility != Accessibility.Public)
-                return $"field '{f.Name}' is not a public writable field";
-            if (IsShadowedByDerivedField(model, f) && !IsAccessibleTypeTree(f.ContainingType, contextType))
-                return $"field '{f.Name}' declaring type is not accessible";
-            if (IsObsolete(f)) return $"field '{f.Name}' is obsolete";
             if (CoreAssemblyCache.Get(coreAssembly).CanEmitLeafConverterBridge &&
                 !GetFieldArrayItem(coreAssembly, f, out _, out _) &&
                 IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type))
@@ -771,20 +833,34 @@ public sealed partial class XmlSerializerGenerator
     private static HashSet<INamedTypeSymbol> ComputeStructPendingModels(
         IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> readModels, bool canPendingBuffer,
         bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         var structModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in readModels)
         {
             if (activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(m)) continue;
+            if (activeUnionReadPlans is not null && activeUnionReadPlans.TryGetValue(m, out var up))
+            {
+                if (up.Cases.Length > 16) continue;
+                if (!CanReachSelfInStructLayout(coreAssembly, module, m, readSet, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyReadPlans, activeUnionReadPlans))
+                    structModels.Add(m);
+                continue;
+            }
             if (IsAbstractOrInterface(m)) continue;
             if (GetTextMember(coreAssembly, m) is null)
             {
-                int elemCount = GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy).Length;
-                if (elemCount > 16) continue;
+                var elems = GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                int fieldBudget = elems.Length;
+                for (int ei = 0; ei < elems.Length; ei++)
+                {
+                    if (elems[ei].ChoicePlan is { IsCollection: false } cp)
+                        fieldBudget += cp.Branches.Length;
+                }
+                if (fieldBudget > 16) continue;
             }
-            if (!CanReachSelfInStructLayout(coreAssembly, module, m, readSet, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyReadPlans))
+            if (!CanReachSelfInStructLayout(coreAssembly, module, m, readSet, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyReadPlans, activeUnionReadPlans))
                 structModels.Add(m);
         }
         return structModels;
@@ -793,7 +869,8 @@ public sealed partial class XmlSerializerGenerator
     private static bool CanReachSelfInStructLayout(
         IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol start, HashSet<INamedTypeSymbol> readSet, bool canPendingBuffer,
         bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         _ = canPendingBuffer;
         var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -802,6 +879,28 @@ public sealed partial class XmlSerializerGenerator
         while (stack.Count > 0)
         {
             var cur = stack.Pop();
+            if (activeUnionReadPlans is not null && activeUnionReadPlans.TryGetValue(cur, out var up))
+            {
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                {
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, leaves);
+                    for (int li = 0; li < leaves.Count; li++)
+                    {
+                        var t = UnwrapNullable(coreAssembly, leaves[li]);
+                        if (t is INamedTypeSymbol rawNested)
+                        {
+                            INamedTypeSymbol nested = NormalizeTupleNamedType(rawNested);
+                            if (IsFastEligibleModelKind(coreAssembly, module, nested) && readSet.Contains(nested))
+                            {
+                                if (SymbolEqualityComparer.Default.Equals(nested, start)) return true;
+                                if (visited.Add(nested)) stack.Push(nested);
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             if (activePolyReadPlans is not null && activePolyReadPlans.TryGetValue(cur, out var pp))
             {
                 for (int di = 0; di < pp.DerivedEntries.Length; di++)
@@ -819,7 +918,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
                 var leaves = new List<ITypeSymbol>(1);
-                CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
+                CollectFastMemberLeafTypes(coreAssembly, module, elem, leaves);
                 for (int li = 0; li < leaves.Count; li++)
                 {
                     var t = UnwrapNullable(coreAssembly, leaves[li]);
@@ -838,11 +937,51 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
+    private static bool ComplexArrayMemberNeedsDispose(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol declaredItemType,
+        GeneratedArrayItemRule[] rules,
+        int nestingLevel,
+        HashSet<INamedTypeSymbol> structModels,
+        HashSet<INamedTypeSymbol> hasBuffers,
+        HashSet<INamedTypeSymbol> readSet,
+        bool canPendingBuffer)
+    {
+        bool anyAtLevel = false;
+        for (int i = 0; i < rules.Length; i++)
+        {
+            var r = rules[i];
+            if (r.NestingLevel != nestingLevel) continue;
+            anyAtLevel = true;
+            ITypeSymbol targetType = r.ItemType ?? declaredItemType;
+            if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) &&
+                TryClassifyFastCollection(coreAssembly, module, targetType, out _, out var subItem))
+            {
+                if (ComplexArrayMemberNeedsDispose(coreAssembly, module, subItem, rules, nestingLevel + 1, structModels, hasBuffers, readSet, canPendingBuffer))
+                    return true;
+            }
+            else if (TypeNeedsPendingDispose(coreAssembly, module, targetType, structModels, hasBuffers, readSet, canPendingBuffer))
+            {
+                return true;
+            }
+        }
+        if (!anyAtLevel)
+        {
+            if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) &&
+                TryClassifyFastCollection(coreAssembly, module, declaredItemType, out _, out var subItem))
+                return ComplexArrayMemberNeedsDispose(coreAssembly, module, subItem, rules, nestingLevel + 1, structModels, hasBuffers, readSet, canPendingBuffer);
+            return TypeNeedsPendingDispose(coreAssembly, module, declaredItemType, structModels, hasBuffers, readSet, canPendingBuffer);
+        }
+        return false;
+    }
+
     private static HashSet<INamedTypeSymbol> ComputeModelsWithBuffers(
         IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> readModels,
         HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer,
         bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var hasBuffers = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         if (!canPendingBuffer) return hasBuffers;
@@ -854,6 +993,19 @@ public sealed partial class XmlSerializerGenerator
             foreach (var m in readModels)
             {
                 if (hasBuffers.Contains(m)) continue;
+                if (activeUnionReadPlans is not null && activeUnionReadPlans.TryGetValue(m, out var up))
+                {
+                    for (int ci = 0; ci < up.Cases.Length; ci++)
+                    {
+                        if (TypeNeedsPendingDispose(coreAssembly, module, up.Cases[ci].CaseType, structModels, hasBuffers, readSet, canPendingBuffer))
+                        {
+                            hasBuffers.Add(m);
+                            changed = true;
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 if (activePolyReadPlans is not null && activePolyReadPlans.TryGetValue(m, out var pp))
                 {
                     bool polyHasBuf = false;
@@ -874,6 +1026,27 @@ public sealed partial class XmlSerializerGenerator
                 foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
+                    if (elem.IsChoice)
+                    {
+                        if (ChoiceMemberNeedsDispose(coreAssembly, module, elem, structModels, hasBuffers, readSet, canPendingBuffer))
+                        {
+                            hasBuffers.Add(m);
+                            changed = true;
+                            break;
+                        }
+                        continue;
+                    }
+                    if (elem.HasComplexArrayRules && !elem.IsUnwrapped &&
+                        TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var arrItemType))
+                    {
+                        if (ComplexArrayMemberNeedsDispose(coreAssembly, module, arrItemType, elem.ArrayItemRules, 0, structModels, hasBuffers, readSet, canPendingBuffer))
+                        {
+                            hasBuffers.Add(m);
+                            changed = true;
+                            break;
+                        }
+                        continue;
+                    }
                     var t = UnwrapNullable(coreAssembly, elem.Type);
                     if (t is INamedTypeSymbol rawNested)
                     {
@@ -1150,7 +1323,7 @@ public sealed partial class XmlSerializerGenerator
     /// <summary>Models whose generated read/write methods must handle namespaces: those that declare a namespaced element member, or
     /// those referenced (as a nested model or collection item) by a namespaced element member and so serialized in a namespace context.
     /// Models outside this set keep their existing generated bytes (so golden-file expectations are unchanged).</summary>
-    private static HashSet<INamedTypeSymbol> ComputeNamespaceModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
+    private static HashSet<INamedTypeSymbol> ComputeNamespaceModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
         var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -1161,15 +1334,37 @@ public sealed partial class XmlSerializerGenerator
                 set.Add(m);
                 continue;
             }
+            if (unionPlans is not null && unionPlans.TryGetValue(m, out var up))
+            {
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                {
+                    if (up.Cases[ci].XmlNamespace.Length != 0)
+                    {
+                        set.Add(m);
+                        break;
+                    }
+                }
+                continue;
+            }
             if (IsAbstractOrInterface(m)) continue;
-            int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
-            if (Properties(m).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) &&
-                    (GetNamespace(coreAssembly, p).Length != 0 ||
-                     (GetArrayItem(coreAssembly, p, out _, out var itemNs) && !string.IsNullOrEmpty(itemNs)))) ||
-                GetFastFieldsForModel(coreAssembly, m).Any(f => !IsGenericValueTupleMetadataName(m) && GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) != 1 &&
-                    ((IsExplicitlyIncludedField(coreAssembly, f) ? IncludedFieldNamespace(coreAssembly, f) : FieldNamespace(coreAssembly, f)).Length != 0 ||
-                     (GetFieldArrayItem(coreAssembly, f, out _, out var fItemNs) && !string.IsNullOrEmpty(fItemNs)))))
-                set.Add(m);
+            foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly: false, contextPropertyNamingPolicy: 0))
+            {
+                if (elem.Namespace.Length != 0 || !string.IsNullOrEmpty(elem.ArrayItemNamespace))
+                {
+                    set.Add(m);
+                    break;
+                }
+                if (elem.ChoicePlan is { } cp && cp.Branches.Any(static br => br.NamespaceUri.Length != 0))
+                {
+                    set.Add(m);
+                    break;
+                }
+                if (elem.ArrayItemRules.Any(static r => !string.IsNullOrEmpty(r.NamespaceUri)))
+                {
+                    set.Add(m);
+                    break;
+                }
+            }
         }
         bool changed = true;
         while (changed)
@@ -1177,6 +1372,24 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var m in set.ToArray())
             {
+                if (unionPlans is not null && unionPlans.TryGetValue(m, out var up))
+                {
+                    for (int ci = 0; ci < up.Cases.Length; ci++)
+                    {
+                        var leaves = new List<ITypeSymbol>(1);
+                        CollectNestedFastLeafTypes(coreAssembly, module, up.Cases[ci].NonNullCaseType, leaves);
+                        for (int li = 0; li < leaves.Count; li++)
+                        {
+                            if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol rawNamed)
+                            {
+                                var named = NormalizeTupleNamedType(rawNamed);
+                                if (modelSet.Contains(named) && set.Add(named))
+                                    changed = true;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
                 {
                     for (int di = 0; di < pp.DerivedEntries.Length; di++)
@@ -1187,28 +1400,10 @@ public sealed partial class XmlSerializerGenerator
                     }
                 }
                 if (IsAbstractOrInterface(m)) continue;
-                foreach (var p in Properties(m))
+                foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly: false, contextPropertyNamingPolicy: 0))
                 {
-                    if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
                     var leaves = new List<ITypeSymbol>(1);
-                    CollectNestedFastLeafTypes(coreAssembly, module, p.Type, leaves);
-                    for (int li = 0; li < leaves.Count; li++)
-                    {
-                        var t = UnwrapNullable(coreAssembly, leaves[li]);
-                        if (t is INamedTypeSymbol rawNamed)
-                        {
-                            INamedTypeSymbol named = NormalizeTupleNamedType(rawNamed);
-                            if (modelSet.Contains(named) && set.Add(named))
-                                changed = true;
-                        }
-                    }
-                }
-                int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
-                foreach (var f in GetFastFieldsForModel(coreAssembly, m))
-                {
-                    if (!IsGenericValueTupleMetadataName(m) && GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1) continue;
-                    var leaves = new List<ITypeSymbol>(1);
-                    CollectNestedFastLeafTypes(coreAssembly, module, f.Type, leaves);
+                    CollectFastMemberLeafTypes(coreAssembly, module, elem, leaves);
                     for (int li = 0; li < leaves.Count; li++)
                     {
                         var t = UnwrapNullable(coreAssembly, leaves[li]);
@@ -1296,7 +1491,7 @@ public sealed partial class XmlSerializerGenerator
         {
             if (elems[i].IsIgnoredWhenReading) continue;
             activeCount++;
-            if (elems[i].IsUnwrapped && !elems[i].IsLeafConverter &&
+            if (elems[i].IsUnwrapped && !elems[i].IsLeafConverter && !elems[i].IsChoice &&
                 TryGetCollectionItemModel(coreAssembly, module, UnwrapNullable(coreAssembly, elems[i].Type), readSet) is not null)
             {
                 hasUnwrappedModelCol = true;
@@ -1314,7 +1509,7 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol? contextType)
     {
         if (member.IsIgnoredWhenReading) return false;
-        if (member.IsLeafConverter) return true;
+        if (member.IsLeafConverter || member.IsChoice || member.HasComplexArrayRules) return true;
         var t = UnwrapNullable(coreAssembly, member.Type);
         if ((t is INamedTypeSymbol named && IsReadSupportedScalarOrEnum(coreAssembly, named, contextType)) || IsByteArray(t))
             return false;
@@ -1347,14 +1542,15 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> readModels,
         List<ITypeSymbol> fastReadRoots,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         var result = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
 
         void Scan(ITypeSymbol type, int depth = 0)
         {
-            if (depth > MaxNestedFastDictionaryValueDepth + 2)
+            if (depth > MaxNestedFastDictionaryValueDepth + 4)
                 return;
             if (TryClassifyFastDictionary(coreAssembly, module, type, out _, out var valType))
             {
@@ -1369,16 +1565,33 @@ public sealed partial class XmlSerializerGenerator
                     if (nm.TypeKind == TypeKind.Struct && readSet.Contains(nm))
                         result.Add(nm);
                 }
+                Scan(itemType, depth + 1);
             }
         }
 
         foreach (var m in readModels)
         {
+            if (activeUnionReadPlans is not null && activeUnionReadPlans.TryGetValue(m, out var up))
+            {
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                    Scan(up.Cases[ci].NonNullCaseType);
+                continue;
+            }
             if (IsAbstractOrInterface(m)) continue;
             foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
-                Scan(elem.Type);
+                if (elem.ChoicePlan is { } cp)
+                {
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
+                        Scan(cp.Branches[bi].BranchType);
+                }
+                else
+                {
+                    Scan(elem.Type);
+                    for (int ri = 0; ri < elem.ArrayItemRules.Length; ri++)
+                        if (elem.ArrayItemRules[ri].ItemType is { } rt) Scan(rt);
+                }
             }
         }
         foreach (var rt in fastReadRoots)
@@ -1388,13 +1601,17 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitPendingClass(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers, HashSet<INamedTypeSymbol> nullableStructColItems, DictReadPlanTable dictReadPlans, bool canPendingBuffer,
-        bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null)
     {
         var simple = FastMethodName(model);
         var pending = "Pending" + simple;
         bool isStruct = structModels.Contains(model);
         var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         bool needsMatSeq = ModelNeedsInterleavedMatSeq(coreAssembly, module, model, readSet, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        var textMember = GetTextMember(coreAssembly, model);
+        var elemMembersForChoice = textMember is null ? GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy) : [];
+        if (elemMembersForChoice.Length > 0)
+            EmitChoicePendingItemStructs(b, model, elemMembersForChoice, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
         b.Append(isStruct ? "private struct " : "private sealed class ").Append(pending).Append(" {");
         b.AppendLine();
         if (nullableStructColItems.Contains(model))
@@ -1411,7 +1628,6 @@ public sealed partial class XmlSerializerGenerator
             b.Append("    public bool A").Append(i).Append("Seen;");
             b.AppendLine();
         }
-        var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
         {
             b.Append("    public ").Append(FormatTypeNoTupleNames(textMember.Type, includeNullable: true)).Append(" B0");
@@ -1421,17 +1637,28 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
-            var elemMembers = GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            var elemMembers = elemMembersForChoice;
             for (int i = 0; i < elemMembers.Length; i++)
             {
                 var elem = elemMembers[i];
                 if (elem.IsIgnoredWhenReading)
                 {
-                    if (!elem.IsUnwrapped)
+                    if (!elem.IsUnwrapped && !(elem.ChoicePlan is { IsCollection: true }))
                     {
                         b.Append("    public bool B").Append(i).Append("Seen;");
                         b.AppendLine();
                     }
+                    continue;
+                }
+                if (elem.IsChoice)
+                {
+                    EmitChoicePendingFields(b, model, elem, i, isStruct, coreAssembly, module, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
+                    continue;
+                }
+                if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
+                {
+                    b.Append("    public global::System.Collections.Generic.List<__PendingArrItem_").Append(arrLevel.Id).Append(">? B").Append(i).AppendLine(";");
+                    b.Append("    public bool B").Append(i).AppendLine("Seen;");
                     continue;
                 }
                 if (elem.IsLeafConverter)
@@ -1457,10 +1684,12 @@ public sealed partial class XmlSerializerGenerator
                 bool isBufField = UsesPendingBuffer(coreAssembly, module, pType, structModels, canPendingBuffer);
                 bool isFastCollection = TryClassifyFastCollection(coreAssembly, module, pType, out _, out _);
                 var unwrapped = UnwrapNullable(coreAssembly, pType);
-                bool isNestedStruct = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && structModels.Contains(NormalizeTupleNamedType(rawNm));
+                bool isNestedModel = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && readSet.Contains(NormalizeTupleNamedType(rawNm));
+                bool isNestedStruct = isNestedModel && structModels.Contains(NormalizeTupleNamedType((INamedTypeSymbol)unwrapped));
+                bool isNestedClassPending = isNestedModel && !isNestedStruct;
                 b.Append("    public ").Append(PendingType(coreAssembly, module, pType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans)).Append(" B").Append(i);
                 if (!isStruct && !isBufField && !isNestedStruct)
-                    b.Append(" = ").Append((pType.IsReferenceType || isFastCollection) ? "null!" : "default");
+                    b.Append(" = ").Append((pType.IsReferenceType || isFastCollection || isNestedClassPending) ? "null!" : "default");
                 b.Append(';');
                 b.AppendLine();
                 b.Append("    public bool B").Append(i).Append("Seen;");
@@ -1493,6 +1722,17 @@ public sealed partial class XmlSerializerGenerator
                 {
                     var elem = elemMembers[i];
                     if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
+                    if (elem.IsChoice)
+                    {
+                        EmitChoiceDisposeCode(b, elem, i, coreAssembly, module, readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                        continue;
+                    }
+                    if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
+                    {
+                        if (arrLevel.NeedsDispose)
+                            b.Append("        if (B").Append(i).Append(" is not null) __DisposeArrLevel_").Append(arrLevel.Id).Append("(B").Append(i).AppendLine(");");
+                        continue;
+                    }
                     var unwrapped = UnwrapNullable(coreAssembly, elem.Type);
                     if (unwrapped is INamedTypeSymbol rawNested && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNested)) && hasBuffers.Contains(NormalizeTupleNamedType(rawNested)))
                     {
@@ -1577,9 +1817,9 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers,
-        HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, bool supportsUtf8Literals, bool canSkipElement, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, bool supportsUtf8Literals, bool canSkipElement, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
-        bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+        bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         var simple = FastMethodName(model);
         var pending = "Pending" + simple;
         bool isStruct = structModels.Contains(model);
@@ -1845,7 +2085,14 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < elemMembers.Length; i++)
             {
                 bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType);
-                EmitReadProperty(b, coreAssembly, module, elemMembers[i], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans);
+                if (elemMembers[i].IsChoice)
+                {
+                    EmitChoiceReadMember(b, model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
+                }
+                else
+                {
+                    EmitReadProperty(b, coreAssembly, module, elemMembers[i], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                }
             }
             if (modelUnmapped == 1)
             {
@@ -1983,7 +2230,7 @@ public sealed partial class XmlSerializerGenerator
     private static void EmitMaterialize(StringBuilder b, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
         HashSet<INamedTypeSymbol> leafConvModels, HashSet<INamedTypeSymbol> defaultValModels, LeafConverterRegistry leafConverters, DictReadPlanTable dictReadPlans,
-        bool canPendingBuffer, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        bool canPendingBuffer, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var full = FormatTypeNoTupleNames(model);
         var simple = FastMethodName(model);
@@ -2041,7 +2288,7 @@ public sealed partial class XmlSerializerGenerator
                     var unwrappedScalarCols = new List<int>();
                     for (int i = 0; i < elemMembers.Length; i++)
                     {
-                        if (!phase1Elems[i] || !elemMembers[i].IsUnwrapped) continue;
+                        if (!phase1Elems[i] || !elemMembers[i].IsUnwrapped || elemMembers[i].IsChoice) continue;
                         if (TryClassifyFastCollection(coreAssembly, module, elemMembers[i].Type, out var ck, out var it))
                         {
                             var itemModel = TryGetCollectionItemModel(coreAssembly, module, UnwrapNullable(coreAssembly, elemMembers[i].Type), readSet);
@@ -2069,6 +2316,8 @@ public sealed partial class XmlSerializerGenerator
                         string itemSimple = FastMethodName(itemModel);
                         string itemXmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
                         bool itemIsNullableStruct = itemModel.TypeKind == TypeKind.Struct && IsNullableValueType(it);
+                        bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
+                        string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + itemSimple;
                         string itemModelFull = FormatTypeNoTupleNames(itemModel);
                         bool isBuf = UsesPendingBuffer(coreAssembly, module, elemMembers[idx].Type, structModels, canPendingBuffer);
                         b.Append("                case ").Append(idx).AppendLine(": {");
@@ -2077,11 +2326,11 @@ public sealed partial class XmlSerializerGenerator
                             if (itemIsNullableStruct)
                             {
                                 b.Append("                    ref readonly var __rs").Append(idx).Append(" = ref p.B").Append(idx).Append(".Span[__uIdx").Append(idx).AppendLine("++];");
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __rs").Append(idx).Append(".__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(in __rs").Append(idx).Append(itemXmlArg).AppendLine(");");
+                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __rs").Append(idx).Append(".__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __rs").Append(idx).Append(itemXmlArg).AppendLine(");");
                             }
                             else
                             {
-                                b.Append("                    var __it").Append(idx).Append(" = Materialize").Append(itemSimple)
+                                b.Append("                    var __it").Append(idx).Append(" = ").Append(itemMatMethod)
                                     .Append("(in p.B").Append(idx).Append(".Span[__uIdx").Append(idx).Append("++]").Append(itemXmlArg).AppendLine(");");
                             }
                             b.Append("                    (__uList").Append(idx).Append(" ??= new global::System.Collections.Generic.List<")
@@ -2091,9 +2340,9 @@ public sealed partial class XmlSerializerGenerator
                         {
                             b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
                             if (itemIsNullableStruct)
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __raw").Append(idx).Append(".__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(in __raw").Append(idx).Append(itemXmlArg).AppendLine(");");
+                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __raw").Append(idx).Append(".__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __raw").Append(idx).Append(itemXmlArg).AppendLine(");");
                             else
-                                b.Append("                    var __it").Append(idx).Append(" = Materialize").Append(itemSimple).Append("(in __raw").Append(idx).Append(itemXmlArg).AppendLine(");");
+                                b.Append("                    var __it").Append(idx).Append(" = ").Append(itemMatMethod).Append("(in __raw").Append(idx).Append(itemXmlArg).AppendLine(");");
                             b.Append("                    (__uList").Append(idx).Append(" ??= new global::System.Collections.Generic.List<")
                                 .Append(itemDisplay).Append(">(p.B").Append(idx).Append(".Count)).Add(__it").Append(idx).AppendLine(");");
                         }
@@ -2108,7 +2357,12 @@ public sealed partial class XmlSerializerGenerator
                             else if (itemIsNullableStruct)
                             {
                                 b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = (__raw").Append(idx).Append(" is null || __raw").Append(idx).Append(".__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(__raw").Append(idx).Append(itemXmlArg).AppendLine(");");
+                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = (__raw").Append(idx).Append(" is null || __raw").Append(idx).Append(".__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__raw").Append(idx).Append(itemXmlArg).AppendLine(");");
+                            }
+                            else if (itemIsUnion)
+                            {
+                                b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
+                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __raw").Append(idx).Append(" is null ? null! : ").Append(itemMatMethod).Append("(__raw").Append(idx).Append(itemXmlArg).AppendLine(");");
                             }
                             else
                             {
@@ -2123,9 +2377,9 @@ public sealed partial class XmlSerializerGenerator
                     }
                     for (int i = 0; i < elemMembers.Length; i++)
                     {
-                        if (!phase1Elems[i] || elemMembers[i].IsUnwrapped) continue;
+                        if (!phase1Elems[i] || (elemMembers[i].IsUnwrapped && !elemMembers[i].IsChoice)) continue;
                         b.Append("                case ").Append(i).AppendLine(": {");
-                        EmitMaterializeElementIntoTarget(b, coreAssembly, module, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans);
+                        EmitMaterializeElementIntoTarget(b, coreAssembly, module, model, modelIndex, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
                         b.AppendLine("                    break;");
                         b.AppendLine("                }");
                     }
@@ -2142,7 +2396,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     foreach (int idx in unwrappedScalarCols)
                     {
-                        EmitMaterializeCollectionIntoTarget(b, coreAssembly, module, elemMembers[idx], string.Create(CultureInfo.InvariantCulture, $"__m{idx} = "), ";", readModels, structModels, leafConvModels, canPendingBuffer, idx, activePolyReadPlans);
+                        EmitMaterializeCollectionIntoTarget(b, coreAssembly, module, elemMembers[idx], string.Create(CultureInfo.InvariantCulture, $"__m{idx} = "), ";", readModels, structModels, leafConvModels, canPendingBuffer, idx, activePolyReadPlans, activeUnionReadPlans);
                     }
                 }
                 else
@@ -2157,7 +2411,7 @@ public sealed partial class XmlSerializerGenerator
                     {
                         if (!phase1Elems[i]) continue;
                         b.Append("            case ").Append(i).AppendLine(": {");
-                        EmitMaterializeElementIntoTarget(b, coreAssembly, module, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans);
+                        EmitMaterializeElementIntoTarget(b, coreAssembly, module, model, modelIndex, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
                         b.AppendLine("                break;");
                         b.AppendLine("            }");
                     }
@@ -2418,7 +2672,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (elemMembers[i].IsIgnoredWhenReading) continue;
                     b.Append("            case ").Append(i).Append(": ");
-                    EmitMaterializeProperty(b, coreAssembly, module, model, modelIndex, plan, metaProps, elemMembers[i], readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans);
+                    EmitMaterializeProperty(b, coreAssembly, module, model, modelIndex, plan, metaProps, elemMembers[i], readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
                     b.Append("                break;");
                     b.AppendLine();
                 }
@@ -2491,16 +2745,18 @@ public sealed partial class XmlSerializerGenerator
     private static void EmitMaterializeProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int modelIndex,
         FastReadConstructionPlan plan, IPropertySymbol[] metaProps, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> leafConvModels, LeafConverterRegistry leafConverters, DictReadPlanTable dictReadPlans,
-        bool canPendingBuffer, int i, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        bool canPendingBuffer, int i, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var (prefix, suffix) = FormatFastMaterializeAssignWrap(model, member, modelIndex, plan, metaProps);
-        EmitMaterializeElementIntoTarget(b, coreAssembly, module, member, prefix, suffix, readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans);
+        EmitMaterializeElementIntoTarget(b, coreAssembly, module, model, modelIndex, member, prefix, suffix, readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
     }
 
     private static void EmitMaterializeElementIntoTarget(
         StringBuilder b,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
+        INamedTypeSymbol model,
+        int modelIndex,
         in FastMember member,
         string assignPrefix,
         string assignSuffix,
@@ -2512,8 +2768,26 @@ public sealed partial class XmlSerializerGenerator
         bool canPendingBuffer,
         int i,
         INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+        ArrayItemPlanTable? arrayItemReadPlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
+        if (member.IsChoice)
+        {
+            b.AppendLine();
+            EmitChoiceMaterializeMember(b, model, modelIndex, member, i, assignPrefix, assignSuffix, coreAssembly, module, readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
+            return;
+        }
+        if (member.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
+        {
+            string arrXmlArg = arrLevel.UsesXmlForLeafConv ? ", __xml" : "";
+            string arrNullExpr = (member.Type.IsValueType && !IsNullableValueType(member.Type)) ? "default" : (IsNullableValueType(member.Type) ? "null" : "null!");
+            b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix)
+                .Append("(p.B").Append(i).Append(" is null ? ").Append(arrNullExpr)
+                .Append(" : MaterializeArrLevel_").Append(arrLevel.Id).Append("(p.B").Append(i).Append(arrXmlArg).Append("))")
+                .AppendLine(assignSuffix);
+            return;
+        }
         if (member.IsLeafConverter && leafConverters.TryGetForMember(member.Symbol, member.Type, out var lcEntry) && lcEntry is not null)
         {
             b.AppendLine();
@@ -2531,10 +2805,11 @@ public sealed partial class XmlSerializerGenerator
         {
             INamedTypeSymbol nested = NormalizeTupleNamedType(rawNested);
             bool nestedIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nested);
+            bool nestedIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nested);
             string nestedFull = FormatTypeNoTupleNames(nested);
             bool isNullableStruct = nested.TypeKind == TypeKind.Struct && IsNullableValueType(member.Type);
             string xmlArg = leafConvModels.Contains(nested) ? ", __xml" : "";
-            string matMethod = (nestedIsPoly ? "MaterializePoly" : "Materialize") + FastMethodName(nested);
+            string matMethod = (nestedIsUnion ? "MaterializeUnion" : (nestedIsPoly ? "MaterializePoly" : "Materialize")) + FastMethodName(nested);
             if (structModels.Contains(nested))
             {
                 if (isNullableStruct)
@@ -2572,7 +2847,7 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _))
         {
-            EmitMaterializeCollectionIntoTarget(b, coreAssembly, module, member, assignPrefix, assignSuffix, readModels, structModels, leafConvModels, canPendingBuffer, i, activePolyReadPlans);
+            EmitMaterializeCollectionIntoTarget(b, coreAssembly, module, member, assignPrefix, assignSuffix, readModels, structModels, leafConvModels, canPendingBuffer, i, activePolyReadPlans, activeUnionReadPlans);
         }
         else if (dictReadPlans.TryGet(member.Type, out var dictPlan) && dictPlan is not null)
         {
@@ -2601,7 +2876,7 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitMaterializeCollectionIntoTarget(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module,
         in FastMember member, string assignPrefix, string assignSuffix,
-        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> leafConvModels, bool canPendingBuffer, int i, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> leafConvModels, bool canPendingBuffer, int i, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         TryClassifyFastCollection(coreAssembly, module, member.Type, out var colKind, out var itemType);
         var itemDisplay = FormatTypeNoTupleNames(itemType, includeNullable: true);
@@ -2613,6 +2888,8 @@ public sealed partial class XmlSerializerGenerator
         {
             var itemModel = NormalizeTupleNamedType((INamedTypeSymbol)itemNamed);
             bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
+            bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
+            string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + FastMethodName(itemModel);
             bool itemIsNullableStruct = itemModel.TypeKind == TypeKind.Struct && IsNullableValueType(itemType);
             string itemModelFull = FormatTypeNoTupleNames(itemModel);
             string xmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
@@ -2645,9 +2922,9 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("                var __arr = new ").Append(itemDisplay).Append("[__span.Length];");
                     b.AppendLine();
                     if (itemIsNullableStruct)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(FastMethodName(itemModel)).Append("(in __span[__j]").Append(xmlArg).Append(");");
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append(");");
                     else
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName(itemModel)).Append("(in __span[__j]").Append(xmlArg).Append(");");
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = ").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append(");");
                     b.AppendLine();
                     b.Append("                ").Append(assignPrefix).Append(arrExpr).Append(assignSuffix);
                     b.AppendLine();
@@ -2659,9 +2936,9 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("            var __items = new System.Collections.Generic.List<").Append(itemDisplay).Append(">(__span.Length);");
                     b.AppendLine();
                     if (itemIsNullableStruct)
-                        b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(FastMethodName(itemModel)).Append("(in __span[__j]").Append(xmlArg).Append("));");
+                        b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append("));");
                     else
-                        b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(Materialize").Append(FastMethodName(itemModel)).Append("(in __span[__j]").Append(xmlArg).Append("));");
+                        b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append("));");
                     b.AppendLine();
                     b.Append("            ").Append(assignPrefix).Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).Append(assignSuffix);
                     b.AppendLine();
@@ -2691,11 +2968,13 @@ public sealed partial class XmlSerializerGenerator
                     if (itemIsPoly)
                         b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = p.B").Append(i).Append("[__j] is null ? null! : MaterializePoly").Append(FastMethodName(itemModel)).Append("(p.B").Append(i).Append("[__j]").Append(xmlArg).Append(");");
                     else if (isStructItem && itemIsNullableStruct)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = __it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(FastMethodName(itemModel)).Append("(in __it").Append(xmlArg).Append("); }");
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = __it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append("); }");
                     else if (isStructItem)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = Materialize").Append(FastMethodName(itemModel)).Append("(in __it").Append(xmlArg).Append("); }");
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = ").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append("); }");
                     else if (itemIsNullableStruct)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = (__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(FastMethodName(itemModel)).Append("(__it").Append(xmlArg).Append("); }");
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = (__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__it").Append(xmlArg).Append("); }");
+                    else if (itemIsUnion)
+                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = p.B").Append(i).Append("[__j] is null ? null! : ").Append(itemMatMethod).Append("(p.B").Append(i).Append("[__j]").Append(xmlArg).Append(");");
                     else
                         b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName(itemModel)).Append("(p.B").Append(i).Append("[__j]").Append(xmlArg).Append(");");
                     b.AppendLine();
@@ -2711,11 +2990,13 @@ public sealed partial class XmlSerializerGenerator
                     if (itemIsPoly)
                         b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(__it is null ? null! : MaterializePoly").Append(FastMethodName(itemModel)).Append("(__it").Append(xmlArg).Append("));");
                     else if (isStructItem && itemIsNullableStruct)
-                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(__it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(FastMethodName(itemModel)).Append("(in __it").Append(xmlArg).Append(")); }");
+                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(__it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append(")); }");
                     else if (isStructItem)
-                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(Materialize").Append(FastMethodName(itemModel)).Append("(in __it").Append(xmlArg).Append(")); }");
+                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append(")); }");
                     else if (itemIsNullableStruct)
-                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add((__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(FastMethodName(itemModel)).Append("(__it").Append(xmlArg).Append("));");
+                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add((__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__it").Append(xmlArg).Append("));");
+                    else if (itemIsUnion)
+                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(__it is null ? null! : ").Append(itemMatMethod).Append("(__it").Append(xmlArg).Append("));");
                     else
                         b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName(itemModel)).Append("(__it").Append(xmlArg).Append("));");
                     b.AppendLine();
@@ -2767,9 +3048,9 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, INamedTypeSymbol model,
-        string bufferVar, int slot, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool packedOrd, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, bool recordMatSeq, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        string bufferVar, int slot, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool packedOrd, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, bool recordMatSeq, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
-        bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+        bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         string pctxArg = hasPolyRead ? ", in __pctx" : "";
         string preValFalse = hasPolyRead ? ", false" : "";
         string nilDisallowGuard = hasPolyRead
@@ -2866,13 +3147,50 @@ public sealed partial class XmlSerializerGenerator
         var t = UnwrapNullable(coreAssembly, member.Type);
         var covObj = t is INamedTypeSymbol rawCovObj ? NormalizeTupleNamedType(rawCovObj) : null;
         bool covIsPoly = covObj is not null && activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(covObj);
+        bool covIsUnion = covObj is not null && activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(covObj);
         bool isNestedStruct = covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && structModels.Contains(covObj);
         bool isBufField = UsesPendingBuffer(coreAssembly, module, member.Type, structModels, canPendingBuffer);
         if (member.IsUnwrapped)
         {
-            EmitReadUnwrappedCollectionItem(b, coreAssembly, module, member, readModels, structModels, bufferVar, ordPush, matPush, canConsumeNilBody, canFastScalars, isBufField, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans);
+            EmitReadUnwrappedCollectionItem(b, coreAssembly, module, member, readModels, structModels, bufferVar, ordPush, matPush, canConsumeNilBody, canFastScalars, isBufField, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
             b.Append("    }");
             b.AppendLine();
+            return;
+        }
+        if (member.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
+        {
+            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+            b.AppendLine("        if (r.HasAttributes && r.IsNilElement()) {");
+            if (!member.ArrayIsNullable || (!member.Type.IsReferenceType && !IsNullableValueType(member.Type)))
+            {
+                b.Append("            ").AppendLine(failStmt);
+            }
+            else
+            {
+                b.Append("            ").AppendLine(nilDisallowGuard);
+                if (!member.IsSetNullable)
+                    b.Append("            if (__respectNullable) ").AppendLine(failStmt);
+                if (canConsumeNilBody)
+                    b.Append("            if (!r.TryConsumeNilElementBody()) ").AppendLine(failStmt);
+                else
+                    b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
+                b.Append("            if (").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
+                b.Append("            ").Append(bufferVar).AppendLine(" = null!;");
+                b.Append("            ").AppendLine(ordPush);
+                if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
+                b.Append("            ").Append(bufferVar).AppendLine("Seen = true;");
+                b.AppendLine("            continue;");
+            }
+            b.AppendLine("        }");
+            b.Append("        if (r.HasAttributes || r.StructuralError || ").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
+            b.Append("        var __al = ReadArrLevel_").Append(arrLevel.Id).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
+            b.Append("        if (__al is null) ").AppendLine(failStmt);
+            b.Append("        ").Append(bufferVar).AppendLine(" = __al;");
+            b.Append("        ").AppendLine(ordPush);
+            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
+            b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
+            b.AppendLine("        continue;");
+            b.AppendLine("    }");
             return;
         }
         if (member.Type.IsReferenceType || IsNullableValueType(member.Type))
@@ -2906,6 +3224,43 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine();
             b.Append("        }");
             b.AppendLine();
+        }
+        else if (covIsUnion && covObj is not null && covObj.TypeKind == TypeKind.Struct)
+        {
+            b.AppendLine("        if (r.IsNilElement()) {");
+            b.Append("            ").AppendLine(nilDisallowGuard);
+            if (canConsumeNilBody)
+                b.Append("            if (!r.TryConsumeNilElementBody()) ").AppendLine(failStmt);
+            else
+                b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
+            b.Append("            if (").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
+            b.Append("            ").Append(bufferVar).Append(" = new Pending").Append(FastMethodName(covObj)).AppendLine(" { Kind = -1 };");
+            b.Append("            ").AppendLine(ordPush);
+            if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
+            b.Append("            ").Append(bufferVar).AppendLine("Seen = true;");
+            b.AppendLine("            continue;");
+            b.AppendLine("        }");
+        }
+        if (covIsUnion && covObj is not null)
+        {
+            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+            b.Append("        if (r.StructuralError || ").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
+            if (isNestedStruct)
+            {
+                b.Append("        if (!ReadUnion").Append(FastMethodName(covObj)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out ").Append(bufferVar).Append(")) ").AppendLine(failStmt);
+            }
+            else
+            {
+                b.Append("        var __uv = ReadUnion").Append(FastMethodName(covObj)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
+                b.Append("        if (__uv is null) ").AppendLine(failStmt);
+                b.Append("        ").Append(bufferVar).AppendLine(" = __uv;");
+            }
+            b.Append("        ").AppendLine(ordPush);
+            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
+            b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
+            b.AppendLine("        continue;");
+            b.AppendLine("    }");
+            return;
         }
         if (covIsPoly && covObj is not null)
         {
@@ -3073,7 +3428,7 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _))
         {
-            EmitReadCollection(b, coreAssembly, module, member, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans);
+            EmitReadCollection(b, coreAssembly, module, member, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
         }
         else if (dictReadPlans.TryGet(member.Type, out var readDictPlan) && readDictPlan is not null)
         {
@@ -3108,9 +3463,9 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model,
-        string bufferVar, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        string bufferVar, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
-        bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+        bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         string pctxArg = hasPolyRead ? ", in __pctx" : "";
         string preValFalse = hasPolyRead ? ", false" : "";
         string nilDisallowGuard = hasPolyRead
@@ -3172,6 +3527,7 @@ public sealed partial class XmlSerializerGenerator
         var itemNorm = itemNamed is INamedTypeSymbol rawItemNm ? NormalizeTupleNamedType(rawItemNm) : null;
         bool itemIsModel = itemNorm is not null && IsFastEligibleModelKind(coreAssembly, module, itemNorm) && readModels.Contains(itemNorm);
         bool itemIsPoly = itemIsModel && activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemNorm!);
+        bool itemIsUnion = itemIsModel && activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemNorm!);
         bool itemIsNullableStruct = itemIsModel && isNullableVal && itemNorm!.TypeKind == TypeKind.Struct;
         string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
         if (itemIsScalarOrEnum)
@@ -3202,6 +3558,35 @@ public sealed partial class XmlSerializerGenerator
             b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
             b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
             b.Append(" __list.Add(null!); continue; }");
+        }
+        else if (itemIsUnion)
+        {
+            var nn = itemNorm!;
+            string nnSimple = FastMethodName(nn);
+            bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
+            b.Append("    if (!").Append(itemTagMatchExpr).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").AppendLine(failStmt);
+            b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
+            b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+            if (itemIsNonNullStructUnion)
+            {
+                if (isBuf)
+                    b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { Kind = -1 }; continue; }");
+                else
+                    b.Append(" __list.Add(new Pending").Append(nnSimple).Append(" { Kind = -1 }); continue; }");
+            }
+            else if (itemIsNullableStruct)
+            {
+                if (isBuf)
+                    b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { __IsNull = true }; continue; }");
+                else
+                    b.Append(" __list.Add(new Pending").Append(nnSimple).Append(" { __IsNull = true }); continue; }");
+            }
+            else
+            {
+                b.Append(" __list.Add(null!); continue; }");
+            }
+            b.AppendLine();
+            b.Append("    if (r.StructuralError) ").Append(failStmt);
         }
         else if (itemIsModel)
         {
@@ -3308,6 +3693,26 @@ public sealed partial class XmlSerializerGenerator
             b.Append("    if (__iv is null) ").AppendLine(failStmt);
             b.AppendLine("    __list.Add(__iv);");
         }
+        else if (itemIsUnion)
+        {
+            var nn = itemNorm!;
+            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+            if (isBuf)
+            {
+                b.Append("    if (!ReadUnion").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out ").Append(bufferVar).Append(".AddSlot())) ").AppendLine(failStmt);
+            }
+            else if (structModels.Contains(nn))
+            {
+                b.Append("    if (!ReadUnion").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __iv)) ").AppendLine(failStmt);
+                b.AppendLine("    __list.Add(__iv);");
+            }
+            else
+            {
+                b.Append("    var __iv = ReadUnion").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
+                b.Append("    if (__iv is null) ").AppendLine(failStmt);
+                b.AppendLine("    __list.Add(__iv);");
+            }
+        }
         else if (itemIsModel)
         {
             var nn = itemNorm!;
@@ -3342,9 +3747,9 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadUnwrappedCollectionItem(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
-        string bufferVar, string ordPush, string matPush, bool canConsumeNilBody, bool canFastScalars, bool isBuf, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+        string bufferVar, string ordPush, string matPush, bool canConsumeNilBody, bool canFastScalars, bool isBuf, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
-        bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+        bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         string pctxArg = hasPolyRead ? ", in __pctx" : "";
         string preValFalse = hasPolyRead ? ", false" : "";
         string nilDisallowGuard = hasPolyRead
@@ -3444,6 +3849,7 @@ public sealed partial class XmlSerializerGenerator
             var nn = itemNorm;
             string nnSimple = FastMethodName(nn);
             bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
+            bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
             string matSuffix = matPush.Length > 0 ? matPush + " " : "";
             string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
             if (itemIsPoly)
@@ -3454,6 +3860,50 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("        var __uiv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
                 b.Append("        if (__uiv is null) ").AppendLine(failStmt);
                 b.AppendLine("        __ulist.Add(__uiv);");
+                if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
+                b.AppendLine("        continue;");
+                return;
+            }
+            if (itemIsUnion)
+            {
+                bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
+                bool itemIsNullableStructUnion = isNullableVal && nn.TypeKind == TypeKind.Struct;
+                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
+                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                if (itemIsNonNullStructUnion)
+                {
+                    if (isBuf)
+                        b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { Kind = -1 }; ");
+                    else
+                        b.Append(" __ulist.Add(new Pending").Append(nnSimple).Append(" { Kind = -1 }); ");
+                }
+                else if (itemIsNullableStructUnion)
+                {
+                    if (isBuf)
+                        b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { __IsNull = true }; ");
+                    else
+                        b.Append(" __ulist.Add(new Pending").Append(nnSimple).Append(" { __IsNull = true }); ");
+                }
+                else
+                {
+                    b.Append(" __ulist.Add(null!); ");
+                }
+                b.Append(matSuffix).AppendLine("continue; }");
+                if (isBuf)
+                {
+                    b.Append("        if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out ").Append(bufferVar).Append(".AddSlot())) ").AppendLine(failStmt);
+                }
+                else if (structModels.Contains(nn))
+                {
+                    b.Append("        if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __uiv)) ").AppendLine(failStmt);
+                    b.AppendLine("        __ulist.Add(__uiv);");
+                }
+                else
+                {
+                    b.Append("        var __uiv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
+                    b.Append("        if (__uiv is null) ").AppendLine(failStmt);
+                    b.AppendLine("        __ulist.Add(__uiv);");
+                }
                 if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
                 b.AppendLine("        continue;");
                 return;
@@ -3657,9 +4107,10 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
-        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null)
+        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
-        bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+        bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
         string pctxArg = hasPolyRead ? ", in __pctx" : "";
         string preValFalse = hasPolyRead ? ", false" : "";
         string nilDisallowRoot = hasPolyRead
@@ -3793,6 +4244,8 @@ public sealed partial class XmlSerializerGenerator
                 string nnSimple = FastMethodName(nn);
                 string nnFull = ModelSymbolCache.Get(nn).FullyQualifiedName;
                 bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
+                bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
+                string nnMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + nnSimple;
                 bool itemIsNullableStruct = isNullableVal && nn.TypeKind == TypeKind.Struct;
                 bool isStructItem = structModels.Contains(nn);
                 bool usesBuf = canPendingBuffer && isStructItem;
@@ -3820,6 +4273,36 @@ public sealed partial class XmlSerializerGenerator
                     b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failReturn);
                     b.AppendLine(" __list.Add(null!); continue; }");
                     b.Append("    var __iv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", false); if (__iv is null) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
+                }
+                else if (itemIsUnion)
+                {
+                    bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
+                    b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowItem).Append(failReturn).Append(' ');
+                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failReturn);
+                    if (itemIsNonNullStructUnion)
+                    {
+                        if (usesBuf)
+                            b.Append(" __buf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }; continue; }");
+                        else
+                            b.Append(" __list.Add(new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }); continue; }");
+                    }
+                    else if (itemIsNullableStruct)
+                    {
+                        if (usesBuf)
+                            b.Append(" __buf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }; continue; }");
+                        else
+                            b.Append(" __list.Add(new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }); continue; }");
+                    }
+                    else
+                    {
+                        b.AppendLine(" __list.Add(null!); continue; }");
+                    }
+                    if (usesBuf)
+                        b.Append("    if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out __buf.AddSlot())) ").AppendLine(failReturn);
+                    else if (isStructItem)
+                        b.Append("    if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __iv)) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
+                    else
+                        b.Append("    var __iv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append("); if (__iv is null) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
                 }
                 else
                 {
@@ -3875,18 +4358,18 @@ public sealed partial class XmlSerializerGenerator
                         b.Append("if (__span.Length == 0) { value = ").Append(FormatEmptyCollectionExpr(colKind, itemDisplay)).AppendLine("; return true; }");
                         b.Append("var __arr = new ").Append(itemDisplay).AppendLine("[__span.Length];");
                         if (itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)Materialize").Append(nnSimple).Append("(in __span[__j]").Append(nnXmlArg).AppendLine(");");
+                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine(");");
                         else
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(nnSimple).Append("(in __span[__j]").Append(nnXmlArg).AppendLine(");");
+                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = ").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine(");");
                         b.Append("value = ").Append(arrExpr).AppendLine("; return true;");
                     }
                     else
                     {
                         b.Append("var __items = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">(__span.Length);");
                         if (itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)Materialize").Append(nnSimple).Append("(in __span[__j]").Append(nnXmlArg).AppendLine("));");
+                            b.Append("for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine("));");
                         else
-                            b.Append("for (int __j = 0; __j < __span.Length; __j++) __items.Add(Materialize").Append(nnSimple).Append("(in __span[__j]").Append(nnXmlArg).AppendLine("));");
+                            b.Append("for (int __j = 0; __j < __span.Length; __j++) __items.Add(").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine("));");
                         b.Append("value = ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine("; return true;");
                     }
                 }
@@ -3900,11 +4383,13 @@ public sealed partial class XmlSerializerGenerator
                         if (itemIsPoly)
                             b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __list[__j] is null ? null! : MaterializePoly").Append(nnSimple).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
                         else if (isStructItem && itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) { var __it = __list[__j]; __arr[__j] = __it.__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)Materialize").Append(nnSimple).Append("(in __it").Append(nnXmlArg).AppendLine("); }");
+                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) { var __it = __list[__j]; __arr[__j] = __it.__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine("); }");
                         else if (isStructItem)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) { var __it = __list[__j]; __arr[__j] = Materialize").Append(nnSimple).Append("(in __it").Append(nnXmlArg).AppendLine("); }");
+                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) { var __it = __list[__j]; __arr[__j] = ").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine("); }");
                         else if (itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__list[__j] is null || __list[__j].__IsNull) ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)Materialize").Append(nnSimple).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
+                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__list[__j] is null || __list[__j].__IsNull) ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
+                        else if (itemIsUnion)
+                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __list[__j] is null ? null! : ").Append(nnMatMethod).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
                         else
                             b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(nnSimple).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
                         b.Append("value = ").Append(arrExpr).AppendLine("; return true;");
@@ -3915,11 +4400,13 @@ public sealed partial class XmlSerializerGenerator
                         if (itemIsPoly)
                             b.Append("foreach (var __it in __list) __items.Add(__it is null ? null! : MaterializePoly").Append(nnSimple).Append("(__it").Append(nnXmlArg).AppendLine("));");
                         else if (isStructItem && itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __list.Count; __j++) { var __it = __list[__j]; __items.Add(__it.__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)Materialize").Append(nnSimple).Append("(in __it").Append(nnXmlArg).AppendLine(")); }");
+                            b.Append("for (int __j = 0; __j < __list.Count; __j++) { var __it = __list[__j]; __items.Add(__it.__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine(")); }");
                         else if (isStructItem)
-                            b.Append("for (int __j = 0; __j < __list.Count; __j++) { var __it = __list[__j]; __items.Add(Materialize").Append(nnSimple).Append("(in __it").Append(nnXmlArg).AppendLine(")); }");
+                            b.Append("for (int __j = 0; __j < __list.Count; __j++) { var __it = __list[__j]; __items.Add(").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine(")); }");
                         else if (itemIsNullableStruct)
-                            b.Append("foreach (var __it in __list) __items.Add((__it is null || __it.__IsNull) ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)Materialize").Append(nnSimple).Append("(__it").Append(nnXmlArg).AppendLine("));");
+                            b.Append("foreach (var __it in __list) __items.Add((__it is null || __it.__IsNull) ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(__it").Append(nnXmlArg).AppendLine("));");
+                        else if (itemIsUnion)
+                            b.Append("foreach (var __it in __list) __items.Add(__it is null ? null! : ").Append(nnMatMethod).Append("(__it").Append(nnXmlArg).AppendLine("));");
                         else
                             b.Append("foreach (var __it in __list) __items.Add(Materialize").Append(nnSimple).Append("(__it").Append(nnXmlArg).AppendLine("));");
                         b.Append("value = ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine("; return true;");
@@ -4087,7 +4574,8 @@ public sealed partial class XmlSerializerGenerator
             bool contextPreserveInitOnly,
             int contextPropertyNamingPolicy,
             INamedTypeSymbol? contextType,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
             var table = new DictReadPlanTable();
             var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
@@ -4153,14 +4641,37 @@ public sealed partial class XmlSerializerGenerator
                 return plan;
             }
 
+            void ScanTypeForDicts(ITypeSymbol t)
+            {
+                if (TryClassifyFastDictionary(coreAssembly, module, t, out _, out _))
+                    Register(t);
+                else if (TryClassifyFastCollection(coreAssembly, module, t, out _, out var it))
+                    ScanTypeForDicts(it);
+            }
+
             foreach (var m in readModels)
             {
+                if (activeUnionReadPlans is not null && activeUnionReadPlans.TryGetValue(m, out var up))
+                {
+                    for (int ci = 0; ci < up.Cases.Length; ci++)
+                        ScanTypeForDicts(up.Cases[ci].NonNullCaseType);
+                    continue;
+                }
                 if (IsAbstractOrInterface(m)) continue;
                 foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
-                    if (TryClassifyFastDictionary(coreAssembly, module, elem.Type, out _, out _))
-                        Register(elem.Type);
+                    if (elem.ChoicePlan is { } cp)
+                    {
+                        for (int bi = 0; bi < cp.Branches.Length; bi++)
+                            ScanTypeForDicts(cp.Branches[bi].BranchType);
+                    }
+                    else
+                    {
+                        ScanTypeForDicts(elem.Type);
+                        for (int ri = 0; ri < elem.ArrayItemRules.Length; ri++)
+                            if (elem.ArrayItemRules[ri].ItemType is { } rt) ScanTypeForDicts(rt);
+                    }
                 }
             }
             foreach (var rootType in fastReadRoots)
@@ -4187,7 +4698,8 @@ public sealed partial class XmlSerializerGenerator
             bool emitReqCtor,
             bool contextPreserveInitOnly,
             INamedTypeSymbol? contextType,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
             var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
             for (int pi = 0; pi < Plans.Count; pi++)
@@ -4195,8 +4707,8 @@ public sealed partial class XmlSerializerGenerator
                 var plan = Plans[pi];
                 if (plan.NeedsDispose)
                     EmitDisposeHelper(b, plan, coreAssembly, module, readSet, structModels, hasBuffers, canPendingBuffer);
-                EmitReadHelper(b, plan, coreAssembly, module, readModels, readSet, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans);
-                EmitMaterializeHelper(b, plan, coreAssembly, module, readSet, structModels, leafConvModels, canPendingBuffer, activePolyReadPlans);
+                EmitReadHelper(b, plan, coreAssembly, module, readModels, readSet, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, activeUnionReadPlans);
+                EmitMaterializeHelper(b, plan, coreAssembly, module, readSet, structModels, leafConvModels, canPendingBuffer, activePolyReadPlans, activeUnionReadPlans);
             }
         }
 
@@ -4269,9 +4781,10 @@ public sealed partial class XmlSerializerGenerator
             bool emitReqCtor,
             bool contextPreserveInitOnly,
             INamedTypeSymbol? contextType,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
-            bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+            bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
             string pctxParam = hasPolyRead ? ", in __PolyReadCtx __pctx" : "";
             string pctxArg = hasPolyRead ? ", in __pctx" : "";
             string preValFalse = hasPolyRead ? ", false" : "";
@@ -4325,7 +4838,7 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out _, out var colItem))
             {
-                EmitReadDictNestedCollectionValue(b, plan.ValueType, colItem, coreAssembly, module, readModels, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans);
+                EmitReadDictNestedCollectionValue(b, plan.ValueType, colItem, coreAssembly, module, readModels, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
             }
             else
             {
@@ -4364,6 +4877,7 @@ public sealed partial class XmlSerializerGenerator
                     var nn = NormalizeTupleNamedType(rawNn);
                     string nnSimple = FastMethodName(nn);
                     bool valIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
+                    bool valIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
                     if (valIsPoly)
                     {
                         b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
@@ -4373,6 +4887,30 @@ public sealed partial class XmlSerializerGenerator
                         b.Append("            var __mv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
                         b.Append("            if (__mv is null) ").AppendLine(failStmt);
                         b.AppendLine("            __dict.Add(__key, __mv);");
+                        b.AppendLine("        }");
+                    }
+                    else if (valIsUnion)
+                    {
+                        bool isStructVal = structModels.Contains(nn);
+                        bool valIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !valIsNullableVal;
+                        b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
+                        b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                        if (valIsNonNullStructUnion)
+                            b.Append(" __dict.Add(__key, new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }); }");
+                        else
+                            b.AppendLine(" __dict.Add(__key, null); }");
+                        b.AppendLine("        else {");
+                        if (isStructVal)
+                        {
+                            b.Append("            if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __mv)) ").AppendLine(failStmt);
+                            b.AppendLine("            __dict.Add(__key, __mv);");
+                        }
+                        else
+                        {
+                            b.Append("            var __mv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
+                            b.Append("            if (__mv is null) ").AppendLine(failStmt);
+                            b.AppendLine("            __dict.Add(__key, __mv);");
+                        }
                         b.AppendLine("        }");
                     }
                     else
@@ -4501,9 +5039,10 @@ public sealed partial class XmlSerializerGenerator
             bool contextPreserveInitOnly,
             INamedTypeSymbol? contextType,
             string failStmt,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
-            bool hasPolyRead = activePolyReadPlans is { Count: > 0 };
+            bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
             string pctxArg = hasPolyRead ? ", in __pctx" : "";
             string preValFalse = hasPolyRead ? ", false" : "";
             string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
@@ -4621,6 +5160,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 string nnSimple = FastMethodName(itemModel);
                 bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
+                bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
                 if (itemIsPoly)
                 {
                     b.Append("                if (r.IsNilElement()) { ").Append(nilDisallowC).Append(' ');
@@ -4629,6 +5169,44 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("                var __iv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
                     b.Append("                if (__iv is null) ").AppendLine(cFail);
                     b.AppendLine("                __clist.Add(__iv);");
+                }
+                else if (itemIsUnion)
+                {
+                    bool itemIsNonNullStructUnion = itemModel.TypeKind == TypeKind.Struct && !itemIsNullableVal;
+                    bool itemIsNullableStructUnion = itemIsNullableVal && itemModel.TypeKind == TypeKind.Struct;
+                    b.Append("                if (r.IsNilElement()) { ").Append(nilDisallowC).Append(' ');
+                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(cFail);
+                    if (itemIsNonNullStructUnion)
+                    {
+                        if (isBuf)
+                            b.Append(" __cbuf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }; continue; }");
+                        else
+                            b.Append(" __clist.Add(new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }); continue; }");
+                    }
+                    else if (itemIsNullableStructUnion)
+                    {
+                        if (isBuf)
+                            b.Append(" __cbuf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }; continue; }");
+                        else
+                            b.Append(" __clist.Add(new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }); continue; }");
+                    }
+                    else
+                    {
+                        b.AppendLine(" __clist.Add(null!); continue; }");
+                    }
+                    if (isBuf)
+                        b.Append("                if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out __cbuf.AddSlot())) ").AppendLine(cFail);
+                    else if (structModels.Contains(itemModel))
+                    {
+                        b.Append("                if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __iv)) ").AppendLine(cFail);
+                        b.AppendLine("                __clist.Add(__iv);");
+                    }
+                    else
+                    {
+                        b.Append("                var __iv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
+                        b.Append("                if (__iv is null) ").AppendLine(cFail);
+                        b.AppendLine("                __clist.Add(__iv);");
+                    }
                 }
                 else
                 {
@@ -4714,7 +5292,8 @@ public sealed partial class XmlSerializerGenerator
             HashSet<INamedTypeSymbol> structModels,
             HashSet<INamedTypeSymbol> leafConvModels,
             bool canPendingBuffer,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
             b.Append(plan.NeedsInstance ? "private " : "private static ").Append(plan.TargetDisplay)
                 .Append(" __MatDict_").Append(plan.Id)
@@ -4746,7 +5325,9 @@ public sealed partial class XmlSerializerGenerator
                 {
                     var itemModel = colItemNorm!;
                     bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
+                    bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
                     string itemSimple = FastMethodName(itemModel);
+                    string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + itemSimple;
                     string itemModelFull = ModelSymbolCache.Get(itemModel).FullyQualifiedName;
                     bool itemIsNullableStruct = IsNullableValueType(colItem) && itemModel.TypeKind == TypeKind.Struct;
                     string xmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
@@ -4769,9 +5350,9 @@ public sealed partial class XmlSerializerGenerator
                             b.AppendLine("            else {");
                             b.Append("                var __arr = new ").Append(itemDisplay).AppendLine("[__span.Length];");
                             if (itemIsNullableStruct)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(in __span[__j]").Append(xmlArg).AppendLine(");");
+                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine(");");
                             else
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(itemSimple).Append("(in __span[__j]").Append(xmlArg).AppendLine(");");
+                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = ").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine(");");
                             b.Append("                __res.Add(__kv.Key, ").Append(arrExpr).AppendLine(");");
                             b.AppendLine("            }");
                         }
@@ -4779,9 +5360,9 @@ public sealed partial class XmlSerializerGenerator
                         {
                             b.Append("            var __items = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">(__span.Length);");
                             if (itemIsNullableStruct)
-                                b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(in __span[__j]").Append(xmlArg).AppendLine("));");
+                                b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine("));");
                             else
-                                b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(Materialize").Append(itemSimple).Append("(in __span[__j]").Append(xmlArg).AppendLine("));");
+                                b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine("));");
                             b.Append("            __res.Add(__kv.Key, ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine(");");
                         }
                         b.AppendLine("        }");
@@ -4804,11 +5385,13 @@ public sealed partial class XmlSerializerGenerator
                             if (itemIsPoly)
                                 b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __cval[__j] is null ? null! : MaterializePoly").Append(itemSimple).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
                             else if (isStructItem && itemIsNullableStruct)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = __cval[__j]; __arr[__j] = __it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(in __it").Append(xmlArg).AppendLine("); }");
+                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = __cval[__j]; __arr[__j] = __it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine("); }");
                             else if (isStructItem)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = __cval[__j]; __arr[__j] = Materialize").Append(itemSimple).Append("(in __it").Append(xmlArg).AppendLine("); }");
+                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = __cval[__j]; __arr[__j] = ").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine("); }");
                             else if (itemIsNullableStruct)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__cval[__j] is null || __cval[__j].__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
+                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__cval[__j] is null || __cval[__j].__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
+                            else if (itemIsUnion)
+                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __cval[__j] is null ? null! : ").Append(itemMatMethod).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
                             else
                                 b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(itemSimple).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
                             b.Append("                __res.Add(__kv.Key, ").Append(arrExpr).AppendLine(");");
@@ -4820,11 +5403,13 @@ public sealed partial class XmlSerializerGenerator
                             if (itemIsPoly)
                                 b.Append("            foreach (var __it in __cval) __items.Add(__it is null ? null! : MaterializePoly").Append(itemSimple).Append("(__it").Append(xmlArg).AppendLine("));");
                             else if (isStructItem && itemIsNullableStruct)
-                                b.Append("            for (int __j = 0; __j < __cval.Count; __j++) { var __it = __cval[__j]; __items.Add(__it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(in __it").Append(xmlArg).AppendLine(")); }");
+                                b.Append("            for (int __j = 0; __j < __cval.Count; __j++) { var __it = __cval[__j]; __items.Add(__it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine(")); }");
                             else if (isStructItem)
-                                b.Append("            for (int __j = 0; __j < __cval.Count; __j++) { var __it = __cval[__j]; __items.Add(Materialize").Append(itemSimple).Append("(in __it").Append(xmlArg).AppendLine(")); }");
+                                b.Append("            for (int __j = 0; __j < __cval.Count; __j++) { var __it = __cval[__j]; __items.Add(").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine(")); }");
                             else if (itemIsNullableStruct)
-                                b.Append("            foreach (var __it in __cval) __items.Add((__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)Materialize").Append(itemSimple).Append("(__it").Append(xmlArg).AppendLine("));");
+                                b.Append("            foreach (var __it in __cval) __items.Add((__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__it").Append(xmlArg).AppendLine("));");
+                            else if (itemIsUnion)
+                                b.Append("            foreach (var __it in __cval) __items.Add(__it is null ? null! : ").Append(itemMatMethod).Append("(__it").Append(xmlArg).AppendLine("));");
                             else
                                 b.Append("            foreach (var __it in __cval) __items.Add(Materialize").Append(itemSimple).Append("(__it").Append(xmlArg).AppendLine("));");
                             b.Append("            __res.Add(__kv.Key, ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine(");");
@@ -4851,7 +5436,9 @@ public sealed partial class XmlSerializerGenerator
             {
                 var valModel = NormalizeTupleNamedType((INamedTypeSymbol)UnwrapNullable(coreAssembly, plan.ValueType));
                 bool valIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(valModel);
+                bool valIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(valModel);
                 string valSimple = FastMethodName(valModel);
+                string valMatMethod = (valIsUnion ? "MaterializeUnion" : "Materialize") + valSimple;
                 string valFull = ModelSymbolCache.Get(valModel).FullyQualifiedName;
                 string xmlArg = leafConvModels.Contains(valModel) ? ", __xml" : "";
                 bool valIsNullableStruct = IsNullableValueType(plan.ValueType) && valModel.TypeKind == TypeKind.Struct;
@@ -4865,34 +5452,34 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (valIsNonNullStruct)
                     {
-                        b.Append("        { var __v = __kv.Value.GetValueOrDefault(); __res.Add(__kv.Key, Materialize")
-                            .Append(valSimple).Append("(in __v").Append(xmlArg).AppendLine(")); }");
+                        b.Append("        { var __v = __kv.Value.GetValueOrDefault(); __res.Add(__kv.Key, ").Append(valMatMethod)
+                            .Append("(in __v").Append(xmlArg).AppendLine(")); }");
                     }
                     else if (valIsNullableStruct)
                     {
-                        b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, null); else { var __v = __kv.Value.Value; __res.Add(__kv.Key, Materialize")
-                            .Append(valSimple).Append("(in __v").Append(xmlArg).AppendLine(")); }");
+                        b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, null); else { var __v = __kv.Value.Value; __res.Add(__kv.Key, ").Append(valMatMethod)
+                            .Append("(in __v").Append(xmlArg).AppendLine(")); }");
                     }
                     else
                     {
-                        b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, null!); else { var __v = __kv.Value.Value; __res.Add(__kv.Key, Materialize")
-                            .Append(valSimple).Append("(in __v").Append(xmlArg).AppendLine(")); }");
+                        b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, null!); else { var __v = __kv.Value.Value; __res.Add(__kv.Key, ").Append(valMatMethod)
+                            .Append("(in __v").Append(xmlArg).AppendLine(")); }");
                     }
                 }
                 else if (valIsNonNullStruct)
                 {
-                    b.Append("        __res.Add(__kv.Key, Materialize")
-                        .Append(valSimple).Append("(__kv.Value!").Append(xmlArg).AppendLine("));");
+                    b.Append("        __res.Add(__kv.Key, ").Append(valMatMethod)
+                        .Append("(__kv.Value!").Append(xmlArg).AppendLine("));");
                 }
                 else if (valIsNullableStruct)
                 {
-                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? (").Append(valFull).Append("?)null : (").Append(valFull).Append("?)Materialize")
-                        .Append(valSimple).Append("(__kv.Value").Append(xmlArg).AppendLine("));");
+                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? (").Append(valFull).Append("?)null : (").Append(valFull).Append("?)").Append(valMatMethod)
+                        .Append("(__kv.Value").Append(xmlArg).AppendLine("));");
                 }
                 else
                 {
-                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? null! : Materialize")
-                        .Append(valSimple).Append("(__kv.Value").Append(xmlArg).AppendLine("));");
+                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? null! : ").Append(valMatMethod)
+                        .Append("(__kv.Value").Append(xmlArg).AppendLine("));");
                 }
             }
             b.AppendLine("    }");
