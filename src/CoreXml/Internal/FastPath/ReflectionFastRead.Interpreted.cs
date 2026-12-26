@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -13,17 +14,102 @@ internal static partial class ReflectionFastRead
     // -------------------------------------------------------------------------
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddToCollectionBuilder(CollectionShape shape, object builder, object? item)
+    {
+        if (shape.Add is not null) shape.Add(builder, item);
+        else ((IList)builder).Add(item);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static object CompleteCollectionBuilder(CollectionShape shape, object builder) =>
+        shape.Complete is not null ? shape.Complete(builder) : builder;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ApplyDefaultsHelper(FastReadPlan plan, object obj, ulong seenMask)
+    {
+        DefaultValueEntry[] defaults = plan.DefaultValues;
+        for (int i = 0; i < defaults.Length; i++)
+        {
+            ref readonly DefaultValueEntry d = ref defaults[i];
+            if ((seenMask & (1UL << d.PropIndex)) == 0 && d.Setter is not null)
+                d.Setter(obj, d.DefaultValue);
+        }
+    }
+
+    private static object? ExecuteLeafConverterRead(
+        FastReadProp prop,
+        ReadOnlySpan<byte> utf8Xml,
+        int sliceStart,
+        int sliceLength,
+        KeyValuePair<string, string>[]? ancestorNamespaces,
+        int elementDepth,
+        XmlSerializerOptions options)
+    {
+        int remainingMaxDepth = options.MaxDepth - elementDepth;
+        object? val = FastConverterBridge.ReadLeafWithConverter(
+            prop.LeafConverter!,
+            prop.MemberType,
+            utf8Xml.Slice(sliceStart, sliceLength),
+            ancestorNamespaces,
+            remainingMaxDepth,
+            options);
+        if (val is null && options.RespectNullableAnnotations && !prop.IsSetNullable)
+            ThrowHelper.ThrowXmlProcessingException($"Member '{prop.Name}' does not allow a null input.");
+        return val;
+    }
+
+    private static void ReplayDeferredConverterReads(
+        List<DeferredLeafConverterRead> deferred,
+        ReadOnlySpan<byte> utf8Xml,
+        XmlSerializerOptions options)
+    {
+        for (int i = 0; i < deferred.Count; i++)
+        {
+            DeferredLeafConverterRead entry = deferred[i];
+            object? val = ExecuteLeafConverterRead(
+                entry.Prop, utf8Xml, entry.SliceStart, entry.SliceLength, entry.AncestorNamespaces, entry.ElementDepth, options);
+            entry.Prop.Setter!(entry.Target, val);
+        }
+    }
+
+    private static bool TryCaptureLeafConverterElem(FastReadProp p, object target, ref FastXmlReader r)
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
+                return false;
+            if (p.MemberType.IsValueType && !p.IsNullableValueType)
+                return false;
+            if (r.RespectNullableAnnotations && !p.IsSetNullable)
+                return false;
+            if (!r.TryConsumeNilElementBody())
+                return false;
+            p.Setter!(target, null);
+            return true;
+        }
+        if (r.StructuralError)
+            return false;
+        if (!r.TryCaptureCurrentElementSlice(out int sliceStart, out int sliceLength, out KeyValuePair<string, string>[]? ancestorNs, out int elemDepth))
+            return false;
+        (r.DeferredConverterReads ??= []).Add(new DeferredLeafConverterRead(target, p, sliceStart, sliceLength, ancestorNs, elemDepth));
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ReadObjectDispatch(FastReadPlan plan, ref FastXmlReader r, out object? result)
     {
-        CompiledObjectReader? compiled = plan.CompiledReader;
-        if (compiled is not null)
-            return compiled(plan, ref r, out result);
-
-        if (Volatile.Read(ref plan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
+        if (!plan.RequiresDeferredMaterialization)
         {
-            compiled = TryEnsureCompiledReader(plan);
+            CompiledObjectReader? compiled = plan.CompiledReader;
             if (compiled is not null)
                 return compiled(plan, ref r, out result);
+
+            if (Volatile.Read(ref plan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
+            {
+                compiled = TryEnsureCompiledReader(plan);
+                if (compiled is not null)
+                    return compiled(plan, ref r, out result);
+            }
         }
         return ReadObjectInterpreted(plan, ref r, out result);
     }
@@ -35,6 +121,7 @@ internal static partial class ReflectionFastRead
             return ReadParameterizedObjectInterpreted(plan, ref r, out result);
 
         bool disallow = plan.EffectiveDisallow(in r);
+        bool ignoreCase = r.PropertyNameCaseInsensitive;
         if (!plan.HasAttributes)
         {
             if (disallow && r.HasAttributes && r.HasDisallowedScalarAttribute())
@@ -55,7 +142,7 @@ internal static partial class ReflectionFastRead
             int nextAttr = 0;
             while (r.TryReadNextUnqualifiedAttribute(ref attrCursor, out ReadOnlySpan<byte> attrName, out ReadOnlySpan<byte> rawVal))
             {
-                int matchedAttr = MatchAttributeIndex(attrs, attrName, ref nextAttr);
+                int matchedAttr = MatchAttributeIndex(attrs, attrName, ignoreCase, ref nextAttr);
                 if (matchedAttr < 0)
                 {
                     if (disallow) return false;
@@ -90,7 +177,7 @@ internal static partial class ReflectionFastRead
                     break;
                 }
                 if (!r.TryResolveElementTag(tagName, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-                int matchedIndex = MatchElementIndex(elems, localName, elemNs, ref nextElem);
+                int matchedIndex = MatchElementIndex(elems, localName, elemNs, ignoreCase, ref nextElem);
                 if (matchedIndex < 0)
                 {
                     if (disallow || !r.TrySkipElement(tagName)) return false;
@@ -117,13 +204,16 @@ internal static partial class ReflectionFastRead
                 {
                     if (unwrappedBuilders[i] is { } builder)
                     {
-                        FinalizeUnwrappedBuilder(elems[i], obj, builder);
+                        FastReadProp p = elems[i];
+                        p.Setter!(obj, CompleteCollectionBuilder(p.CollectionShape!, builder));
                     }
                 }
             }
         }
 
         if ((seenMask & plan.RequiredMask) != plan.RequiredMask) return false;
+        if (r.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
+            ApplyDefaultsHelper(plan, obj, seenMask);
         result = obj;
         return true;
     }
@@ -132,6 +222,7 @@ internal static partial class ReflectionFastRead
     {
         result = null;
         bool disallow = plan.EffectiveDisallow(in r);
+        bool ignoreCase = r.PropertyNameCaseInsensitive;
         if (!plan.HasAttributes)
         {
             if (disallow && r.HasAttributes && r.HasDisallowedScalarAttribute())
@@ -153,7 +244,7 @@ internal static partial class ReflectionFastRead
             int nextAttr = 0;
             while (r.TryReadNextUnqualifiedAttribute(ref attrCursor, out ReadOnlySpan<byte> attrName, out ReadOnlySpan<byte> rawVal))
             {
-                int matchedAttr = MatchAttributeIndex(attrs, attrName, ref nextAttr);
+                int matchedAttr = MatchAttributeIndex(attrs, attrName, ignoreCase, ref nextAttr);
                 if (matchedAttr < 0)
                 {
                     if (disallow) return false;
@@ -196,7 +287,7 @@ internal static partial class ReflectionFastRead
                     break;
                 }
                 if (!r.TryResolveElementTag(tagName, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-                int matchedIndex = MatchElementIndex(elems, localName, elemNs, ref nextElem);
+                int matchedIndex = MatchElementIndex(elems, localName, elemNs, ignoreCase, ref nextElem);
                 if (matchedIndex < 0)
                 {
                     if (disallow || !r.TrySkipElement(tagName)) return false;
@@ -214,6 +305,8 @@ internal static partial class ReflectionFastRead
                 {
                     if (r.StructuralError) return false;
                     if (!ReflectionFastCommon.IsReferenceScalar(matched.Scalar) && !matched.IsNullableValueType)
+                        return false;
+                    if (r.RespectNullableAnnotations && !matched.IsSetNullable)
                         return false;
                     if (!r.TryConsumeNilElementBody()) return false;
                     val = null;
@@ -234,6 +327,20 @@ internal static partial class ReflectionFastRead
         if (r.StructuralError || (seenMask & plan.RequiredMask) != plan.RequiredMask)
             return false;
 
+        if (r.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
+        {
+            DefaultValueEntry[] defaults = plan.DefaultValues;
+            for (int i = 0; i < defaults.Length; i++)
+            {
+                ref readonly DefaultValueEntry d = ref defaults[i];
+                if ((seenMask & (1UL << d.PropIndex)) != 0) continue;
+                if (d.ParamSlot >= 0)
+                    args[d.ParamSlot] = d.DefaultValue;
+                else if (d.Setter is not null)
+                    (unboundAssignments ??= []).Add((d.Setter, d.DefaultValue));
+            }
+        }
+
         object created = plan.CreateObjectWithArgs!(args);
         if (unboundAssignments is not null)
         {
@@ -247,13 +354,527 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
-    private static int MatchAttributeIndex(FastReadAttr[] attrs, ReadOnlySpan<byte> attrName, ref int nextExpected)
+    // -------------------------------------------------------------------------
+    // NativeAOT / Deferred-Materialization Interpreted Reader (Zero Side Effects on Fallback)
+    // -------------------------------------------------------------------------
+
+    private enum PendingAssignmentKind : byte
     {
-        if ((uint)nextExpected < (uint)attrs.Length && attrName.SequenceEqual(attrs[nextExpected].NameUtf8))
+        Direct = 0,
+        NestedObject = 1,
+        NestedCollection = 2,
+        LeafConverter = 3,
+    }
+
+    private readonly struct PendingAssignment
+    {
+        internal readonly PendingAssignmentKind Kind;
+        internal readonly Action<object, object?>? Setter;
+        internal readonly object? Value;
+        internal readonly PendingObject? Child;
+        internal readonly CollectionShape? Shape;
+        internal readonly List<PendingObject?>? ChildItems;
+        internal readonly FastReadProp? Prop;
+        internal readonly int SliceStart;
+        internal readonly int SliceLength;
+        internal readonly KeyValuePair<string, string>[]? AncestorNamespaces;
+        internal readonly int ElementDepth;
+        internal readonly int ParamSlot;
+
+        private PendingAssignment(
+            PendingAssignmentKind kind,
+            Action<object, object?>? setter = null,
+            object? value = null,
+            PendingObject? child = null,
+            CollectionShape? shape = null,
+            List<PendingObject?>? childItems = null,
+            FastReadProp? prop = null,
+            int sliceStart = 0,
+            int sliceLength = 0,
+            KeyValuePair<string, string>[]? ancestorNamespaces = null,
+            int elementDepth = 0,
+            int paramSlot = -1)
+        {
+            Kind = kind;
+            Setter = setter;
+            Value = value;
+            Child = child;
+            Shape = shape;
+            ChildItems = childItems;
+            Prop = prop;
+            SliceStart = sliceStart;
+            SliceLength = sliceLength;
+            AncestorNamespaces = ancestorNamespaces;
+            ElementDepth = elementDepth;
+            ParamSlot = paramSlot;
+        }
+
+        internal static PendingAssignment Direct(Action<object, object?> setter, object? value) =>
+            new(PendingAssignmentKind.Direct, setter: setter, value: value);
+
+        internal static PendingAssignment Nested(Action<object, object?> setter, PendingObject child) =>
+            new(PendingAssignmentKind.NestedObject, setter: setter, child: child);
+
+        internal static PendingAssignment NestedCollection(Action<object, object?> setter, CollectionShape shape, List<PendingObject?> items) =>
+            new(PendingAssignmentKind.NestedCollection, setter: setter, shape: shape, childItems: items);
+
+        internal static PendingAssignment LeafConverter(
+            FastReadProp prop, int sliceStart, int sliceLength, KeyValuePair<string, string>[]? ancestorNamespaces, int elementDepth, int paramSlot) =>
+            new(PendingAssignmentKind.LeafConverter, setter: prop.Setter, prop: prop, sliceStart: sliceStart, sliceLength: sliceLength,
+                ancestorNamespaces: ancestorNamespaces, elementDepth: elementDepth, paramSlot: paramSlot);
+    }
+
+    private sealed class PendingObject(FastReadPlan plan, object?[]? args)
+    {
+        internal readonly FastReadPlan Plan = plan;
+        internal readonly object?[]? Args = args;
+        internal List<PendingAssignment>? Assignments;
+        internal ulong SeenMask;
+
+        internal void Add(in PendingAssignment assignment) =>
+            (Assignments ??= []).Add(assignment);
+    }
+
+    private static bool ReadPendingObject(FastReadPlan plan, ref FastXmlReader r, out PendingObject? pending)
+    {
+        pending = null;
+        bool disallow = plan.EffectiveDisallow(in r);
+        bool ignoreCase = r.PropertyNameCaseInsensitive;
+        if (!plan.HasAttributes)
+        {
+            if (disallow && r.HasAttributes && r.HasDisallowedScalarAttribute())
+                return false;
+        }
+        else if (r.HasAttributes && disallow && r.HasDisallowedPrefixedAttribute(allowXsiType: false))
+        {
+            return false;
+        }
+
+        object?[]? args = plan.IsParameterized ? (object?[])plan.ParamDefaults!.Clone() : null;
+        var staged = new PendingObject(plan, args);
+        ulong seenMask = 0;
+
+        if (plan.HasAttributes && r.HasAttributes)
+        {
+            FastReadAttr[] attrs = plan.Attributes;
+            int attrCursor = r.AttributeStart;
+            int nextAttr = 0;
+            while (r.TryReadNextUnqualifiedAttribute(ref attrCursor, out ReadOnlySpan<byte> attrName, out ReadOnlySpan<byte> rawVal))
+            {
+                int matchedAttr = MatchAttributeIndex(attrs, attrName, ignoreCase, ref nextAttr);
+                if (matchedAttr < 0)
+                {
+                    if (disallow) return false;
+                    continue;
+                }
+                FastReadAttr a = attrs[matchedAttr];
+                ulong bit = 1UL << a.PropIndex;
+                if ((seenMask & bit) != 0) return false;
+                string raw = r.DecodeAttributeValue(rawVal);
+                if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, out object? parsed))
+                    return false;
+                if (a.ParamSlot >= 0)
+                    args![a.ParamSlot] = parsed;
+                else
+                    staged.Add(PendingAssignment.Direct(a.Setter!, parsed));
+                seenMask |= bit;
+            }
+            if (r.StructuralError) return false;
+        }
+
+        if (plan.TextProp is { } tp)
+        {
+            if (!TryReadTextPropValueBoxed(tp, ref r, out object? textVal))
+                return false;
+            if (tp.ParamSlot >= 0)
+                args![tp.ParamSlot] = textVal;
+            else
+                staged.Add(PendingAssignment.Direct(tp.Setter!, textVal));
+            seenMask |= 1UL << tp.PropIndex;
+        }
+        else if (!r.IsSelfClosing)
+        {
+            FastReadProp[] elems = plan.Elements;
+            object?[]? unwrappedScalarBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            List<PendingObject?>?[]? unwrappedNestedLists = plan.HasUnwrappedCollections ? new List<PendingObject?>?[elems.Length] : null;
+            int nextElem = 0;
+            while (true)
+            {
+                if (!r.NextTag(out ReadOnlySpan<byte> tagName))
+                {
+                    if (tagName.Length == 0 || r.StructuralError) return false;
+                    break;
+                }
+                if (!r.TryResolveElementTag(tagName, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+                int matchedIndex = MatchElementIndex(elems, localName, elemNs, ignoreCase, ref nextElem);
+                if (matchedIndex < 0)
+                {
+                    if (disallow || !r.TrySkipElement(tagName)) return false;
+                    continue;
+                }
+                FastReadProp matched = elems[matchedIndex];
+                ulong bit = 1UL << matched.PropIndex;
+                if (matched.IsUnwrapped)
+                {
+                    seenMask |= bit;
+                    if (matched.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
+                    {
+                        if (!TryReadUnwrappedItemWithShape(matched, ref unwrappedScalarBuilders![matchedIndex], ref r))
+                            return false;
+                    }
+                    else
+                    {
+                        if (!TryReadUnwrappedNestedPendingItem(matched, ref unwrappedNestedLists![matchedIndex], ref r))
+                            return false;
+                    }
+                    continue;
+                }
+
+                if ((seenMask & bit) != 0) return false;
+                seenMask |= bit;
+
+                if (!ReadPendingProperty(matched, staged, args, ref r))
+                    return false;
+            }
+
+            if (unwrappedScalarBuilders is not null)
+            {
+                for (int i = 0; i < elems.Length; i++)
+                {
+                    if (unwrappedScalarBuilders[i] is { } scalarBuilder)
+                    {
+                        FastReadProp p = elems[i];
+                        staged.Add(PendingAssignment.Direct(p.Setter!, CompleteCollectionBuilder(p.CollectionShape!, scalarBuilder)));
+                    }
+                    else if (unwrappedNestedLists![i] is { } nestedList)
+                    {
+                        FastReadProp p = elems[i];
+                        staged.Add(PendingAssignment.NestedCollection(p.Setter!, p.CollectionShape!, nestedList));
+                    }
+                }
+            }
+        }
+
+        if (r.StructuralError || (seenMask & plan.RequiredMask) != plan.RequiredMask)
+            return false;
+
+        staged.SeenMask = seenMask;
+        pending = staged;
+        return true;
+    }
+
+    private static bool ReadPendingProperty(FastReadProp p, PendingObject staged, object?[]? args, ref FastXmlReader r)
+    {
+        if (p.Kind == FastPropKind.LeafConverter)
+        {
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes())
+                    return false;
+                if (p.MemberType.IsValueType && !p.IsNullableValueType)
+                    return false;
+                if (r.RespectNullableAnnotations && !p.IsSetNullable)
+                    return false;
+                if (!r.TryConsumeNilElementBody())
+                    return false;
+                if (p.ParamSlot >= 0) args![p.ParamSlot] = null;
+                else staged.Add(PendingAssignment.Direct(p.Setter!, null));
+                return true;
+            }
+            if (r.StructuralError)
+                return false;
+            if (!r.TryCaptureCurrentElementSlice(out int sliceStart, out int sliceLength, out KeyValuePair<string, string>[]? ancestorNs, out int elemDepth))
+                return false;
+            staged.Add(PendingAssignment.LeafConverter(p, sliceStart, sliceLength, ancestorNs, elemDepth, p.ParamSlot));
+            return true;
+        }
+
+        if (p.Kind != FastPropKind.NestedElement && r.HasDisallowedRoutineElementAttributes())
+            return false;
+
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
+                return false;
+            if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+                return false;
+            if (r.RespectNullableAnnotations && !p.IsSetNullable)
+                return false;
+            if (!r.TryConsumeNilElementBody()) return false;
+            if (p.ParamSlot >= 0) args![p.ParamSlot] = null;
+            else staged.Add(PendingAssignment.Direct(p.Setter!, null));
+            return true;
+        }
+        if (r.StructuralError) return false;
+
+        if (p.Kind == FastPropKind.ScalarElement)
+        {
+            if (!TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? val)) return false;
+            if (p.ParamSlot >= 0) args![p.ParamSlot] = val;
+            else staged.Add(PendingAssignment.Direct(p.Setter!, val));
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.NestedElement)
+        {
+            if (!ReadPendingObject(p.ChildPlan!, ref r, out PendingObject? child)) return false;
+            staged.Add(PendingAssignment.Nested(p.Setter!, child!));
+            return true;
+        }
+
+        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
+        {
+            if (!TryReadScalarCollectionWithShape(p, ref r, out object? col)) return false;
+            staged.Add(PendingAssignment.Direct(p.Setter!, col));
+            return true;
+        }
+
+        if (!TryReadNestedPendingCollection(p, ref r, out List<PendingObject?>? items)) return false;
+        staged.Add(PendingAssignment.NestedCollection(p.Setter!, p.CollectionShape!, items!));
+        return true;
+    }
+
+    private static bool TryReadUnwrappedNestedPendingItem(FastReadProp p, ref List<PendingObject?>? list, ref FastXmlReader r)
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                return false;
+            (list ??= []).Add(null);
+            return true;
+        }
+        if (r.StructuralError || !ReadPendingObject(p.ChildPlan!, ref r, out PendingObject? child))
+            return false;
+        (list ??= []).Add(child);
+        return true;
+    }
+
+    private static bool TryReadNestedPendingCollection(FastReadProp p, ref FastXmlReader r, out List<PendingObject?>? items)
+    {
+        items = new List<PendingObject?>();
+        if (r.IsSelfClosing) return true;
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        FastReadPlan childPlan = p.ChildPlan!;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { items = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { items = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { items = null; return false; }
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                {
+                    items = null;
+                    return false;
+                }
+                items.Add(null);
+                continue;
+            }
+            if (r.StructuralError || !ReadPendingObject(childPlan, ref r, out PendingObject? child))
+            {
+                items = null;
+                return false;
+            }
+            items.Add(child);
+        }
+        return true;
+    }
+
+    private static object MaterializePendingObject(PendingObject pending, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options)
+    {
+        FastReadPlan plan = pending.Plan;
+        List<PendingAssignment>? assignments = pending.Assignments;
+
+        if (plan.IsParameterized)
+        {
+            object?[] args = pending.Args!;
+            if (assignments is not null)
+            {
+                for (int i = 0; i < assignments.Count; i++)
+                {
+                    PendingAssignment a = assignments[i];
+                    if (a.Kind == PendingAssignmentKind.LeafConverter && a.ParamSlot >= 0)
+                    {
+                        args[a.ParamSlot] = ExecuteLeafConverterRead(
+                            a.Prop!, utf8Xml, a.SliceStart, a.SliceLength, a.AncestorNamespaces, a.ElementDepth, options);
+                    }
+                }
+            }
+
+            if (options.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
+            {
+                DefaultValueEntry[] defaults = plan.DefaultValues;
+                for (int i = 0; i < defaults.Length; i++)
+                {
+                    ref readonly DefaultValueEntry d = ref defaults[i];
+                    if (d.ParamSlot >= 0 && (pending.SeenMask & (1UL << d.PropIndex)) == 0)
+                        args[d.ParamSlot] = d.DefaultValue;
+                }
+            }
+
+            object created = plan.CreateObjectWithArgs!(args);
+            if (created is null || !plan.Type.IsInstanceOfType(created))
+                ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
+
+            if (assignments is not null)
+            {
+                for (int i = 0; i < assignments.Count; i++)
+                {
+                    PendingAssignment a = assignments[i];
+                    if (a.ParamSlot >= 0) continue;
+                    ApplyPendingAssignment(created, in a, utf8Xml, options);
+                }
+            }
+
+            if (options.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
+            {
+                DefaultValueEntry[] defaults = plan.DefaultValues;
+                for (int i = 0; i < defaults.Length; i++)
+                {
+                    ref readonly DefaultValueEntry d = ref defaults[i];
+                    if (d.ParamSlot < 0 && (pending.SeenMask & (1UL << d.PropIndex)) == 0 && d.Setter is not null)
+                        d.Setter(created, d.DefaultValue);
+                }
+            }
+            return created;
+        }
+
+        object obj = plan.CreateObject!();
+        if (obj is null || !plan.Type.IsInstanceOfType(obj))
+            ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
+
+        if (assignments is not null)
+        {
+            for (int i = 0; i < assignments.Count; i++)
+            {
+                PendingAssignment a = assignments[i];
+                ApplyPendingAssignment(obj, in a, utf8Xml, options);
+            }
+        }
+
+        if (options.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
+            ApplyDefaultsHelper(plan, obj, pending.SeenMask);
+
+        return obj;
+    }
+
+    private static void ApplyPendingAssignment(object target, in PendingAssignment a, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options)
+    {
+        switch (a.Kind)
+        {
+            case PendingAssignmentKind.Direct:
+                a.Setter!(target, a.Value);
+                break;
+            case PendingAssignmentKind.NestedObject:
+                a.Setter!(target, MaterializePendingObject(a.Child!, utf8Xml, options));
+                break;
+            case PendingAssignmentKind.NestedCollection:
+                a.Setter!(target, MaterializeNestedCollection(a.Shape!, a.ChildItems!, utf8Xml, options));
+                break;
+            case PendingAssignmentKind.LeafConverter:
+            {
+                object? val = ExecuteLeafConverterRead(
+                    a.Prop!, utf8Xml, a.SliceStart, a.SliceLength, a.AncestorNamespaces, a.ElementDepth, options);
+                a.Setter!(target, val);
+                break;
+            }
+        }
+    }
+
+    private static object MaterializeNestedCollection(
+        CollectionShape shape, List<PendingObject?> pendingItems, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options)
+    {
+        object builder = shape.Create!();
+        for (int i = 0; i < pendingItems.Count; i++)
+        {
+            PendingObject? itemPending = pendingItems[i];
+            object? materialized = itemPending is null ? null : MaterializePendingObject(itemPending, utf8Xml, options);
+            AddToCollectionBuilder(shape, builder, materialized);
+        }
+        return CompleteCollectionBuilder(shape, builder);
+    }
+
+    private static bool TryReadUnwrappedItemWithShape(FastReadProp p, ref object? builder, ref FastXmlReader r)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+            return false;
+        object? item;
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (!p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar))
+                return false;
+            if (!r.TryConsumeNilElementBody()) return false;
+            item = null;
+        }
+        else if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out item))
+        {
+            return false;
+        }
+
+        CollectionShape shape = p.CollectionShape!;
+        builder ??= shape.Create!();
+        AddToCollectionBuilder(shape, builder, item);
+        return true;
+    }
+
+    private static bool TryReadScalarCollectionWithShape(FastReadProp p, ref FastXmlReader r, out object? result)
+    {
+        result = null;
+        CollectionShape shape = p.CollectionShape!;
+        object builder = shape.Create!();
+        if (r.IsSelfClosing)
+        {
+            result = CompleteCollectionBuilder(shape, builder);
+            return true;
+        }
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) return false;
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) return false;
+                continue;
+            }
+            if (r.HasDisallowedRoutineElementAttributes()) return false;
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || (!p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar)) || !r.TryConsumeNilElementBody())
+                    return false;
+                AddToCollectionBuilder(shape, builder, null);
+                continue;
+            }
+            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? item)) return false;
+            AddToCollectionBuilder(shape, builder, item);
+        }
+        result = CompleteCollectionBuilder(shape, builder);
+        return true;
+    }
+
+    private static int MatchAttributeIndex(FastReadAttr[] attrs, ReadOnlySpan<byte> attrName, bool ignoreCase, ref int nextExpected)
+    {
+        if ((uint)nextExpected < (uint)attrs.Length && SpanEqualsTag(attrName, attrs[nextExpected].NameUtf8, ignoreCase))
             return nextExpected++;
         for (int i = 0; i < attrs.Length; i++)
         {
-            if (attrName.SequenceEqual(attrs[i].NameUtf8))
+            if (SpanEqualsTag(attrName, attrs[i].NameUtf8, ignoreCase))
             {
                 nextExpected = i + 1;
                 return i;
@@ -262,12 +883,12 @@ internal static partial class ReflectionFastRead
         return -1;
     }
 
-    private static int MatchElementIndex(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs, ref int nextExpected)
+    private static int MatchElementIndex(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs, bool ignoreCase, ref int nextExpected)
     {
         if ((uint)nextExpected < (uint)elems.Length)
         {
             FastReadProp hint = elems[nextExpected];
-            if (tagName.SequenceEqual(hint.NameUtf8) && NamespaceEquals(currentNs, hint.NamespaceUri))
+            if (SpanEqualsTag(tagName, hint.NameUtf8, ignoreCase) && NamespaceEquals(currentNs, hint.NamespaceUri))
             {
                 int hit = nextExpected;
                 if (!hint.IsUnwrapped) nextExpected = hit + 1;
@@ -277,7 +898,7 @@ internal static partial class ReflectionFastRead
         for (int i = 0; i < elems.Length; i++)
         {
             FastReadProp p = elems[i];
-            if (tagName.SequenceEqual(p.NameUtf8) && NamespaceEquals(currentNs, p.NamespaceUri))
+            if (SpanEqualsTag(tagName, p.NameUtf8, ignoreCase) && NamespaceEquals(currentNs, p.NamespaceUri))
             {
                 nextExpected = p.IsUnwrapped ? i : i + 1;
                 return i;
@@ -286,8 +907,6 @@ internal static partial class ReflectionFastRead
         return -1;
     }
 
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Reflection fast-read is already annotated with RequiresDynamicCode at entry points.")]
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fast-read is already annotated with RequiresUnreferencedCode at entry points.")]
     private static bool TryReadUnwrappedItemInterpreted(FastReadProp p, ref object? builder, ref FastXmlReader r)
     {
         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList && r.HasDisallowedRoutineElementAttributes())
@@ -315,37 +934,17 @@ internal static partial class ReflectionFastRead
             if (!ReadObjectDispatch(p.ChildPlan!, ref r, out item)) return false;
         }
 
-        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
-        {
-            var list = (List<object?>?)(builder) ?? (List<object?>)(builder = new List<object?>());
-            list.Add(item);
-        }
-        else
-        {
-            var list = (IList?)(builder) ?? (IList)(builder = Activator.CreateInstance(typeof(List<>).MakeGenericType(p.ItemType))!);
-            list.Add(item);
-        }
+        CollectionShape shape = p.CollectionShape!;
+        builder ??= shape.Create!();
+        AddToCollectionBuilder(shape, builder, item);
         return true;
-    }
-
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Reflection fast-read is already annotated with RequiresDynamicCode at entry points.")]
-    private static void FinalizeUnwrappedBuilder(FastReadProp p, object target, object builder)
-    {
-        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
-        {
-            var items = (List<object?>)builder;
-            Array arr = Array.CreateInstance(p.ItemType, items.Count);
-            for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
-            p.Setter!(target, arr);
-        }
-        else
-        {
-            p.Setter!(target, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, builder));
-        }
     }
 
     private static bool ReadPropertyInterpreted(FastReadProp p, object target, ref FastXmlReader r)
     {
+        if (p.Kind == FastPropKind.LeafConverter)
+            return TryCaptureLeafConverterElem(p, target, ref r);
+
         if (p.Kind != FastPropKind.NestedElement && r.HasDisallowedRoutineElementAttributes())
             return false;
         if (r.HasAttributes && r.IsNilElement())
@@ -354,6 +953,8 @@ internal static partial class ReflectionFastRead
             if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
                 return false;
             if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+                return false;
+            if (r.RespectNullableAnnotations && !p.IsSetNullable)
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             p.Setter!(target, null);
@@ -375,30 +976,55 @@ internal static partial class ReflectionFastRead
             return true;
         }
 
-        if (p.Kind == FastPropKind.ScalarArray)
+        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
         {
-            if (!TryReadScalarArrayBoxed(p, ref r, out object? arr)) return false;
-            p.Setter!(target, arr);
+            if (!TryReadScalarCollectionWithShape(p, ref r, out object? col)) return false;
+            p.Setter!(target, col);
             return true;
         }
 
-        if (p.Kind == FastPropKind.ScalarList)
+        // NestedArray / NestedList
+        if (!TryReadNestedCollectionWithShape(p, ref r, out object? ncol)) return false;
+        p.Setter!(target, ncol);
+        return true;
+    }
+
+    private static bool TryReadNestedCollectionWithShape(FastReadProp p, ref FastXmlReader r, out object? result)
+    {
+        result = null;
+        CollectionShape shape = p.CollectionShape!;
+        object builder = shape.Create!();
+        if (r.IsSelfClosing)
         {
-            if (!TryReadScalarListBoxed(p, ref r, out object? list)) return false;
-            p.Setter!(target, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, list!));
+            result = CompleteCollectionBuilder(shape, builder);
             return true;
         }
-
-        if (p.Kind == FastPropKind.NestedArray)
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        FastReadPlan childPlan = p.ChildPlan!;
+        while (true)
         {
-            if (!TryReadNestedArrayBoxed(p, ref r, out object? arr)) return false;
-            p.Setter!(target, arr);
-            return true;
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) return false;
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) return false;
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
+                AddToCollectionBuilder(shape, builder, null);
+                continue;
+            }
+            if (r.StructuralError || !ReadObjectDispatch(childPlan, ref r, out object? item)) return false;
+            AddToCollectionBuilder(shape, builder, item);
         }
-
-        // NestedList
-        if (!TryReadNestedListBoxed(p, ref r, out object? nlist)) return false;
-        p.Setter!(target, ConvertListBuilderBoxed(p.CollectionKind, p.ItemType, nlist!));
+        result = CompleteCollectionBuilder(shape, builder);
         return true;
     }
 
@@ -517,162 +1143,6 @@ internal static partial class ReflectionFastRead
                 if (r.StructuralError) return false;
                 return TryParseScalarText(kind, actualType, text, out value);
         }
-    }
-
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Array.CreateInstance on reflection path is already annotated with RequiresDynamicCode at entry points.")]
-    private static bool TryReadScalarArrayBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
-    {
-        if (p.Scalar == FastScalarKind.String)
-        {
-            bool ok = TryReadStringArrayElem(p, ref r, out string?[]? sarr);
-            result = sarr;
-            return ok;
-        }
-        result = null;
-        if (r.IsSelfClosing) { result = Array.CreateInstance(p.ItemType, 0); return true; }
-        var items = new List<object?>();
-        byte[] itemName = p.ItemNameUtf8;
-        string itemNs = p.ItemNamespace;
-        while (true)
-        {
-            if (!r.NextTag(out ReadOnlySpan<byte> tag))
-            {
-                if (tag.Length == 0 || r.StructuralError) return false;
-                break;
-            }
-            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
-            {
-                if (!r.TrySkipCollectionUnknownElement(tag)) return false;
-                continue;
-            }
-            if (r.HasDisallowedRoutineElementAttributes()) return false;
-            if (r.HasAttributes && r.IsNilElement())
-            {
-                if (r.StructuralError || (!p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar)) || !r.TryConsumeNilElementBody())
-                    return false;
-                items.Add(null);
-                continue;
-            }
-            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? item)) return false;
-            items.Add(item);
-        }
-        Array arr = Array.CreateInstance(p.ItemType, items.Count);
-        for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
-        result = arr;
-        return true;
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Entry points carry RequiresUnreferencedCode.")]
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Entry points carry RequiresDynamicCode.")]
-    private static bool TryReadScalarListBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
-    {
-        result = null;
-        Type listType = typeof(List<>).MakeGenericType(p.ItemType);
-        var list = (IList)Activator.CreateInstance(listType)!;
-        if (r.IsSelfClosing) { result = list; return true; }
-        byte[] itemName = p.ItemNameUtf8;
-        string itemNs = p.ItemNamespace;
-        while (true)
-        {
-            if (!r.NextTag(out ReadOnlySpan<byte> tag))
-            {
-                if (tag.Length == 0 || r.StructuralError) return false;
-                break;
-            }
-            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
-            {
-                if (!r.TrySkipCollectionUnknownElement(tag)) return false;
-                continue;
-            }
-            if (r.HasDisallowedRoutineElementAttributes()) return false;
-            if (r.HasAttributes && r.IsNilElement())
-            {
-                if (r.StructuralError || (!p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar)) || !r.TryConsumeNilElementBody())
-                    return false;
-                list.Add(null);
-                continue;
-            }
-            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out object? item)) return false;
-            list.Add(item);
-        }
-        result = list;
-        return true;
-    }
-
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Entry points carry RequiresDynamicCode.")]
-    private static bool TryReadNestedArrayBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
-    {
-        result = null;
-        if (r.IsSelfClosing) { result = Array.CreateInstance(p.ItemType, 0); return true; }
-        var items = new List<object?>();
-        byte[] itemName = p.ItemNameUtf8;
-        string itemNs = p.ItemNamespace;
-        FastReadPlan childPlan = p.ChildPlan!;
-        while (true)
-        {
-            if (!r.NextTag(out ReadOnlySpan<byte> tag))
-            {
-                if (tag.Length == 0 || r.StructuralError) return false;
-                break;
-            }
-            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
-            {
-                if (!r.TrySkipCollectionUnknownElement(tag)) return false;
-                continue;
-            }
-            if (r.HasAttributes && r.IsNilElement())
-            {
-                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
-                items.Add(null);
-                continue;
-            }
-            if (r.StructuralError || !ReadObjectDispatch(childPlan, ref r, out object? item)) return false;
-            items.Add(item);
-        }
-        Array arr = Array.CreateInstance(p.ItemType, items.Count);
-        for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
-        result = arr;
-        return true;
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Entry points carry RequiresUnreferencedCode.")]
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Entry points carry RequiresDynamicCode.")]
-    private static bool TryReadNestedListBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
-    {
-        result = null;
-        Type listType = typeof(List<>).MakeGenericType(p.ItemType);
-        var list = (IList)Activator.CreateInstance(listType)!;
-        if (r.IsSelfClosing) { result = list; return true; }
-        byte[] itemName = p.ItemNameUtf8;
-        string itemNs = p.ItemNamespace;
-        FastReadPlan childPlan = p.ChildPlan!;
-        while (true)
-        {
-            if (!r.NextTag(out ReadOnlySpan<byte> tag))
-            {
-                if (tag.Length == 0 || r.StructuralError) return false;
-                break;
-            }
-            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) return false;
-            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
-            {
-                if (!r.TrySkipCollectionUnknownElement(tag)) return false;
-                continue;
-            }
-            if (r.HasAttributes && r.IsNilElement())
-            {
-                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
-                list.Add(null);
-                continue;
-            }
-            if (r.StructuralError || !ReadObjectDispatch(childPlan, ref r, out object? item)) return false;
-            list.Add(item);
-        }
-        result = list;
-        return true;
     }
 
     private static bool TryParseScalarText(FastScalarKind kind, Type actualType, string text, out object? value)

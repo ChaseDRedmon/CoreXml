@@ -27,6 +27,10 @@ public ref partial struct FastXmlReader
     private readonly ReadOnlySpan<byte> _bytes;
     private readonly int _maxDepth;
     internal readonly bool DisallowUnmappedOptions;
+    internal readonly bool PropertyNameCaseInsensitive;
+    internal readonly bool RespectNullableAnnotations;
+    internal readonly bool ApplyDefaultValuesOnRead;
+    internal List<ReflectionFastRead.DeferredLeafConverterRead>? DeferredConverterReads;
     private int _i;
     private int _attrStart;
     private int _attrEnd;
@@ -98,11 +102,20 @@ public ref partial struct FastXmlReader
         _maxDepth = 64;
     }
 
-    internal FastXmlReader(ReadOnlySpan<byte> bytes, int maxDepth, bool disallowUnmappedOptions = false)
+    internal FastXmlReader(
+        ReadOnlySpan<byte> bytes,
+        int maxDepth,
+        bool disallowUnmappedOptions = false,
+        bool propertyNameCaseInsensitive = false,
+        bool respectNullableAnnotations = false,
+        bool applyDefaultValuesOnRead = false)
     {
         _bytes = bytes;
         _maxDepth = maxDepth;
         DisallowUnmappedOptions = disallowUnmappedOptions;
+        PropertyNameCaseInsensitive = propertyNameCaseInsensitive;
+        RespectNullableAnnotations = respectNullableAnnotations;
+        ApplyDefaultValuesOnRead = applyDefaultValuesOnRead;
     }
 
     /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>
@@ -526,6 +539,89 @@ public ref partial struct FastXmlReader
     /// <returns><see langword="true"/> when the element and its subtree are well-formed and skipped; <see langword="false"/> to decline to reflection.</returns>
     public bool TrySkipElement(ReadOnlySpan<byte> tagName) =>
         TrySkipElementCore(tagName, validateTopName: true);
+
+    /// <summary>
+    /// Validates and captures the exact UTF-8 byte range of the current element (from its opening <c>&lt;</c> through
+    /// its matching closing tag or <c>/&gt;</c>), snapshots any inherited ancestor namespace declarations, and advances
+    /// the cursor past the element.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryCaptureCurrentElementSlice(
+        out int sliceStart,
+        out int sliceLength,
+        out KeyValuePair<string, string>[]? ancestorNamespaces,
+        out int elementDepth)
+    {
+        sliceStart = 0;
+        sliceLength = 0;
+        ancestorNamespaces = null;
+        elementDepth = 0;
+
+        if (StructuralError || _lastNameLength <= 0 || _lastNameStart <= 0 || _lastNameStart + _lastNameLength > _bytes.Length)
+            return false;
+        int elemStart = _lastNameStart - 1;
+        if (_bytes[elemStart] != (byte)'<')
+            return false;
+
+        int curDepth = _scopeDepth - 1;
+        KeyValuePair<string, string>[]? nsSnapshot = null;
+        if (_hasNamespaceState)
+        {
+            List<KeyValuePair<string, string>>? list = null;
+            if (_nsEntries is { Count: > 0 })
+            {
+                for (int k = _nsEntries.Count - 1; k >= 0; k--)
+                {
+                    if (_nsEntries[k].Depth < _scopeDepth)
+                    {
+                        string? defUri = _nsEntries[k].Uri;
+                        if (!string.IsNullOrEmpty(defUri))
+                            (list ??= []).Add(new KeyValuePair<string, string>(string.Empty, defUri));
+                        break;
+                    }
+                }
+            }
+            if (_prefixUriCount > 0)
+            {
+                PrefixUriEntry[] entries = _prefixUriEntries!;
+                HashSet<string>? seenPrefixes = null;
+                for (int k = _prefixUriCount - 1; k >= 0; k--)
+                {
+                    ref readonly PrefixUriEntry e = ref entries[k];
+                    if (e.Depth >= _scopeDepth)
+                        continue;
+                    string pfx = Encoding.UTF8.GetString(e.PrefixUtf8);
+                    if (seenPrefixes is null)
+                    {
+                        seenPrefixes = new HashSet<string>(StringComparer.Ordinal) { pfx };
+                    }
+                    else if (!seenPrefixes.Add(pfx))
+                    {
+                        continue;
+                    }
+                    if (!string.IsNullOrEmpty(e.Uri))
+                        (list ??= []).Add(new KeyValuePair<string, string>(pfx, e.Uri));
+                }
+            }
+            if (list is { Count: > 0 })
+                nsSnapshot = list.ToArray();
+        }
+
+        if (!TrySkipElementCore(_bytes.Slice(_lastNameStart, _lastNameLength), validateTopName: true))
+            return false;
+
+        sliceStart = elemStart;
+        sliceLength = _i - elemStart;
+        ancestorNamespaces = nsSnapshot;
+        elementDepth = curDepth;
+        return true;
+    }
+
+    /// <summary>Returns a UTF-8 byte slice captured by <see cref="TryCaptureCurrentElementSlice"/>.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly ReadOnlySpan<byte> GetSlice(int sliceStart, int sliceLength) =>
+        _bytes.Slice(sliceStart, sliceLength);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TrySkipCollectionUnknownElement(ReadOnlySpan<byte> tagName) =>

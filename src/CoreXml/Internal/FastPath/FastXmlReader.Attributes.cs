@@ -10,9 +10,14 @@ public ref partial struct FastXmlReader
 {
     /// <summary>Returns the value of the named attribute on the most recently read opening tag, unescaped and with
     /// literal whitespace normalized to space (XML attribute-value normalization), or <see langword="null"/> if absent.</summary>
-    public string? ReadAttribute(string name) => ReadAttributeCore(name, suffix: default);
+    public string? ReadAttribute(string name) => ReadAttributeCore(name, suffix: default, ignoreCase: false);
 
-    private string? ReadAttributeCore(string name, ReadOnlySpan<byte> suffix)
+    /// <summary>Returns the value of the named unqualified attribute matching <paramref name="name"/> ordinally ignoring case,
+    /// unescaped and with literal whitespace normalized to space, or <see langword="null"/> if absent.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public string? ReadAttributeIgnoreCase(string name) => ReadAttributeCore(name, suffix: default, ignoreCase: true);
+
+    private string? ReadAttributeCore(string name, ReadOnlySpan<byte> suffix, bool ignoreCase)
     {
         int i = _attrStart;
         while (i < _attrEnd)
@@ -26,9 +31,24 @@ public ref partial struct FastXmlReader
             eq = SkipWhitespace(eq, _attrEnd);
             bool hasEquals = eq < _attrEnd && _bytes[eq] == (byte)'=';
             ReadOnlySpan<byte> attrName = _bytes.Slice(nameStart, afterName - nameStart);
-            bool matched = hasEquals && (suffix.IsEmpty
-                ? IsName(attrName, name)
-                : attrName.Length > suffix.Length && attrName.Slice(attrName.Length - suffix.Length).SequenceEqual(suffix) && IsName(attrName.Slice(0, attrName.Length - suffix.Length), name));
+            bool matched;
+            if (!hasEquals)
+            {
+                matched = false;
+            }
+            else if (ignoreCase)
+            {
+                matched = suffix.IsEmpty &&
+                          !attrName.Contains((byte)':') &&
+                          !attrName.SequenceEqual("xmlns"u8) &&
+                          IsNameIgnoreCase(attrName, name);
+            }
+            else
+            {
+                matched = suffix.IsEmpty
+                    ? IsName(attrName, name)
+                    : attrName.Length > suffix.Length && attrName.Slice(attrName.Length - suffix.Length).SequenceEqual(suffix) && IsName(attrName.Slice(0, attrName.Length - suffix.Length), name);
+            }
             if (matched)
             {
                 int valStart = eq + 1;
@@ -411,6 +431,16 @@ public ref partial struct FastXmlReader
     /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> without allocating.</summary>
     public static bool IsName(ReadOnlySpan<byte> name, string expected) =>
         Utf8XmlPrimitives.Utf8EqualsUtf16(name, expected);
+
+    /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> ordinally ignoring case (ASCII fast path with Unicode fallback).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static bool IsNameIgnoreCase(ReadOnlySpan<byte> name, string expected) =>
+        Utf8XmlPrimitives.Utf8EqualsUtf16IgnoreCase(name, expected);
+
+    /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expectedUtf8"/> ordinally ignoring case (ASCII fast path with Unicode fallback).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static bool IsNameIgnoreCase(ReadOnlySpan<byte> name, ReadOnlySpan<byte> expectedUtf8) =>
+        Utf8XmlPrimitives.EqualsIgnoreCaseAsciiOrUtf8(name, expectedUtf8);
 
     // Parses an opening tag whose '<' is at _i. Returns the tag name; positions the cursor just past '>'.
     private ReadOnlySpan<byte> ReadOpenTag()

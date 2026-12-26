@@ -84,6 +84,8 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_writeNullableScalarImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeSingleCompiledElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteSingleElementFromCompiledHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_throwIfDisallowedNull = typeof(ReflectionFastWrite).GetMethod(nameof(ThrowIfDisallowedNullHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly FieldInfo s_literalsField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.Literals), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_elementsField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.Elements), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_childPlansField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.ChildPlans), BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -122,6 +124,10 @@ internal static partial class ReflectionFastWrite
             {
                 if (p.ChildPlan is null) return null;
             }
+            else if (p.Kind == FastPropKind.LeafConverter)
+            {
+                if (p.LeafConverter is null) return null;
+            }
             else
             {
                 return null;
@@ -138,7 +144,7 @@ internal static partial class ReflectionFastWrite
         var dm = new DynamicMethod(
             "StxFastWrite_" + plan.Type.Name,
             typeof(void),
-            [typeof(FastWritePlan), typeof(object), typeof(FastUtf8Buffer).MakeByRefType(), typeof(string), typeof(bool), typeof(bool)],
+            [typeof(FastWritePlan), typeof(object), typeof(FastUtf8Buffer).MakeByRefType(), typeof(string), typeof(int), typeof(XmlSerializerOptions), typeof(bool), typeof(bool)],
             typeof(ReflectionFastWrite).Module,
             skipVisibility: true);
 
@@ -173,26 +179,46 @@ internal static partial class ReflectionFastWrite
                 continue;
             int litBase = p.LiteralBase;
 
+            if (p.Kind == FastPropKind.LeafConverter || p.HasDefaultValue || p.DefaultValueTest is not null)
+            {
+                il.Emit(OpCodes.Ldarg_2); // ref sb
+                EmitLoadPropMember(il, typedLocal, p);
+                if (p.MemberType.IsValueType)
+                    il.Emit(OpCodes.Box, p.MemberType);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, s_elementsField);
+                il.Emit(OpCodes.Ldc_I4, i);
+                il.Emit(OpCodes.Ldelem_Ref);
+                il.Emit(OpCodes.Ldarg_3); // parentNs
+                il.Emit(OpCodes.Ldarg, 4); // depth
+                il.Emit(OpCodes.Ldarg, 5); // options
+                il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+                il.Emit(OpCodes.Call, s_writeSingleCompiledElem);
+                continue;
+            }
+
             if (p.Kind == FastPropKind.ScalarElement)
             {
+                LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, typedLocal, p, i);
                 if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
                 {
                     string elemDefaultNs = p.HasPrefix ? plan.BodyDefaultNamespace : p.NamespaceUri;
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadPropMember(il, typedLocal, p);
+                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     if (p.IsNullableValueType)
                     {
                         EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
                         il.Emit(OpCodes.Ldstr, elemDefaultNs);
-                        EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
+                        EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 6);
                         il.Emit(OpCodes.Call, s_writeNullableDcDateTimeOffsetElem);
                     }
                     else
                     {
                         il.Emit(OpCodes.Ldstr, elemDefaultNs);
-                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 5);
+                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 7);
                         il.Emit(OpCodes.Call, s_writeDcDateTimeOffsetElem);
                     }
                 }
@@ -202,12 +228,12 @@ internal static partial class ReflectionFastWrite
                         ? s_writeNullableDataContractEnumElem
                         : s_writeNullableScalarElem).MakeGenericMethod(p.ActualType);
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadPropMember(il, typedLocal, p);
+                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
-                    EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
+                    EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 6);
                     il.Emit(OpCodes.Call, helper);
                 }
                 else
@@ -221,30 +247,31 @@ internal static partial class ReflectionFastWrite
                         _ => GetCompiledScalarHelper(p.Scalar)!
                     };
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadPropMember(il, typedLocal, p);
+                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
                     {
                         EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
                         EmitLoadLiteral(il, literalsLocal, litBase + 3); // NilTag / NilWithNsTag
-                        EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
+                        EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 6);
                     }
                     else if (p.Scalar is FastScalarKind.XmlHexBinary or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte
                         or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum)
                     {
                         EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
-                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 5);
+                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 7);
                     }
                     else
                     {
-                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 5);
+                        EmitEffectiveIgnoreDefault(il, p.IgnoreMode, optIgnoreDefaultArg: 7);
                     }
                     il.Emit(OpCodes.Call, helper);
                 }
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
+                LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, typedLocal, p, i);
                 bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
                 bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet;
                 MethodInfo helper;
@@ -284,13 +311,13 @@ internal static partial class ReflectionFastWrite
                     }
                 }
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                EmitLoadPropMember(il, typedLocal, p);
+                EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Ldarg_3); // parentNs
-                EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 4);
+                EmitEffectiveIgnoreNull(il, p.IgnoreMode, optIgnoreNullArg: 6);
                 il.Emit(OpCodes.Call, helper);
             }
             else if (p.Kind == FastPropKind.NestedElement)
@@ -306,8 +333,10 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Ldarg_3); // parentNs
-                il.Emit(OpCodes.Ldarg, 4); // optIgnoreNull (evaluated per-parent via p.EffectiveIgnoreNull on null, passed unaltered into child)
-                il.Emit(OpCodes.Ldarg, 5); // optIgnoreDefault
+                il.Emit(OpCodes.Ldarg, 4); // depth
+                il.Emit(OpCodes.Ldarg, 5); // options
+                il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
                 il.Emit(OpCodes.Call, s_writeNestedElem);
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
@@ -329,8 +358,10 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldc_I4, i);
                 il.Emit(OpCodes.Ldelem_Ref);
                 il.Emit(OpCodes.Ldarg_3); // parentNs
-                il.Emit(OpCodes.Ldarg, 4); // optIgnoreNull
-                il.Emit(OpCodes.Ldarg, 5); // optIgnoreDefault
+                il.Emit(OpCodes.Ldarg, 4); // depth
+                il.Emit(OpCodes.Ldarg, 5); // options
+                il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
                 il.Emit(OpCodes.Call, genericHelper);
             }
         }
@@ -339,6 +370,65 @@ internal static partial class ReflectionFastWrite
         var compiled = dm.CreateDelegate<CompiledBodyWriter>();
         plan.CompiledBody = compiled;
         return compiled;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledWriter; only accesses Nullable<T>.HasValue.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2080", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledWriter; only accesses Nullable<T>.HasValue.")]
+    private static LocalBuilder? EmitNullableAnnotationGuardIfNeeded(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p, int propIndex)
+    {
+        if (p.IsGetNullable)
+            return null;
+        bool isNullableVal = p.Kind == FastPropKind.ScalarElement && p.IsNullableValueType;
+        if (p.MemberType.IsValueType && !isNullableVal)
+            return null;
+
+        LocalBuilder loc = il.DeclareLocal(p.MemberType);
+        EmitLoadPropMember(il, typedLocal, p);
+        il.Emit(OpCodes.Stloc, loc);
+        Label notNull = il.DefineLabel();
+        if (isNullableVal)
+        {
+            il.Emit(OpCodes.Ldloca, loc);
+            il.Emit(OpCodes.Call, p.MemberType.GetProperty("HasValue")!.GetMethod!);
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldloc, loc);
+        }
+        il.Emit(OpCodes.Brtrue, notNull);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldfld, s_elementsField);
+        il.Emit(OpCodes.Ldc_I4, propIndex);
+        il.Emit(OpCodes.Ldelem_Ref);
+        il.Emit(OpCodes.Ldarg, 5); // options
+        il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+        il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+        il.Emit(OpCodes.Call, s_throwIfDisallowedNull);
+        il.MarkLabel(notNull);
+        return loc;
+    }
+
+    private static void EmitLoadCheckedOrPropMember(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p, LocalBuilder? checkedMemberLocal)
+    {
+        if (checkedMemberLocal is not null)
+            il.Emit(OpCodes.Ldloc, checkedMemberLocal);
+        else
+            EmitLoadPropMember(il, typedLocal, p);
+    }
+
+    private static void WriteSingleElementFromCompiledHelper(
+        ref FastUtf8Buffer sb, object? member, FastWriteProp p, string parentNs,
+        int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+    {
+        WriteSingleElementInterpreted(p, member, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowIfDisallowedNullHelper(
+        FastWriteProp p, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+    {
+        if (options.RespectNullableAnnotations && p.EvaluateNullAction(options, ignoreNull, ignoreDefault) == NullWriteAction.ThrowNullable)
+            ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
     }
 
     private static void EmitLoadPropMember(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p)
@@ -1306,14 +1396,27 @@ internal static partial class ReflectionFastWrite
     }
 
     private static void WriteNestedElementHelper(ref FastUtf8Buffer sb, object? value, FastWriteProp p,
-        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault)
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
     {
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (value is null)
         {
-            if (!p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
-            return;
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+                    return;
+            }
         }
+        bool respectNullable = options.RespectNullableAnnotations;
         string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
         bool useCompiled = childCompiled is not null && string.Equals(childDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
@@ -1321,11 +1424,11 @@ internal static partial class ReflectionFastWrite
         {
             if (value.GetType() != childPlan.Type) ThrowPolymorphism();
             sb.WriteBytes(p.OpenPrefix);
-            WriteAttributes(childPlan, value, ref sb, ignoreDefault);
+            WriteAttributes(childPlan, value, ref sb, ignoreDefault, respectNullable);
             if (!sameNs) sb.WriteBytes(p.NsDecl);
             if (childPlan.TextProp is { } childTp)
             {
-                if (WriteTextPropOrSelfClose(childTp, value, ref sb))
+                if (WriteTextPropOrSelfClose(childTp, value, ref sb, respectNullable))
                     sb.WriteBytes(p.CloseTag);
                 return;
             }
@@ -1337,9 +1440,9 @@ internal static partial class ReflectionFastWrite
             int tagEnd = sb.Length;
             sb.WriteByte((byte)'>');
             if (useCompiled)
-                childCompiled!(childPlan, value, ref sb, childDefaultNs, ignoreNull, ignoreDefault);
+                childCompiled!(childPlan, value, ref sb, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
             else
-                WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+                WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, depth + 1, options, indented: false, ignoreNull, ignoreDefault);
             if (sb.Length > tagEnd + 1) sb.WriteBytes(p.CloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return;
@@ -1349,7 +1452,7 @@ internal static partial class ReflectionFastWrite
             if (value.GetType() != childPlan.Type) ThrowPolymorphism();
             sb.WriteBytes(p.OpenPrefix);
             if (!sameNs) sb.WriteBytes(p.NsDecl);
-            if (WriteTextPropOrSelfClose(childTpNoAttr, value, ref sb))
+            if (WriteTextPropOrSelfClose(childTpNoAttr, value, ref sb, respectNullable))
                 sb.WriteBytes(p.CloseTag);
             return;
         }
@@ -1357,28 +1460,40 @@ internal static partial class ReflectionFastWrite
         int bodyStart = sb.Length;
         if (useCompiled)
         {
-            childCompiled!(childPlan, value, ref sb, childDefaultNs, ignoreNull, ignoreDefault);
+            childCompiled!(childPlan, value, ref sb, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
         }
         else
         {
-            WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+            WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, depth + 1, options, indented: false, ignoreNull, ignoreDefault);
         }
         if (sb.Length > bodyStart) sb.WriteBytes(p.CloseTag);
         else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
     }
 
     private static void WriteNestedListElementHelper<TItem>(ref FastUtf8Buffer sb, List<TItem>? list, FastWriteProp p,
-        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (list is null)
         {
-            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
-            return;
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+                    return;
+            }
         }
         if (p.IsDerivedList(list))
         {
-            WriteCollectionProperty(p, list, ref sb, parentNs, 0, null, false, ignoreNull, ignoreDefault);
+            WriteCollectionProperty(p, list, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault);
             return;
         }
         ReadOnlySpan<TItem> span = CollectionsMarshal.AsSpan(list);
@@ -1387,28 +1502,40 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNestedItemsSpan(ref sb, span, p, childPlan, parentNs, sameNs, ignoreNull, ignoreDefault);
+        WriteNestedItemsSpan(ref sb, span, p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
     }
 
     private static void WriteNestedArrayElementHelper<TItem>(ref FastUtf8Buffer sb, TItem?[]? array, FastWriteProp p,
-        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (array is null)
         {
-            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
-            return;
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+                    return;
+            }
         }
         if (array.Length == 0)
         {
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNestedItemsSpan(ref sb, array.AsSpan(), p, childPlan, parentNs, sameNs, ignoreNull, ignoreDefault);
+        WriteNestedItemsSpan(ref sb, array.AsSpan(), p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
     }
 
     private static void WriteNestedItemsSpan<TItem>(ref FastUtf8Buffer sb, ReadOnlySpan<TItem?> span, FastWriteProp p,
-        FastWritePlan childPlan, string parentNs, bool sameNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+        FastWritePlan childPlan, string parentNs, bool sameNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
         if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
         string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
@@ -1418,6 +1545,8 @@ internal static partial class ReflectionFastWrite
         byte[] itemClose = p.ItemCloseTag;
         byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
         string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+        bool respectNullable = options.RespectNullableAnnotations;
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
         bool useCompiled = childCompiled is not null && string.Equals(itemDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
 
@@ -1431,11 +1560,11 @@ internal static partial class ReflectionFastWrite
                 if (item is null) { sb.WriteBytes(itemNil); continue; }
                 if (item.GetType() != childPlan.Type) ThrowPolymorphism();
                 sb.WriteBytes(itemOpenPrefix);
-                WriteAttributes(childPlan, item, ref sb, ignoreDefault);
+                WriteAttributes(childPlan, item, ref sb, ignoreDefault, respectNullable);
                 if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
                 if (itemTextProp is not null)
                 {
-                    if (WriteTextPropOrSelfClose(itemTextProp, item, ref sb))
+                    if (WriteTextPropOrSelfClose(itemTextProp, item, ref sb, respectNullable))
                         sb.WriteBytes(itemClose);
                     continue;
                 }
@@ -1446,8 +1575,8 @@ internal static partial class ReflectionFastWrite
                 }
                 int tagEnd = sb.Length;
                 sb.WriteByte((byte)'>');
-                if (useCompiled) childCompiled!(childPlan, item, ref sb, itemDefaultNs, ignoreNull, ignoreDefault);
-                else WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+                if (useCompiled) childCompiled!(childPlan, item, ref sb, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+                else WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, itemDepth, options, indented: false, ignoreNull, ignoreDefault);
                 if (sb.Length > tagEnd + 1) sb.WriteBytes(itemClose);
                 else { sb.Length = tagEnd; sb.Write(" />"u8); }
             }
@@ -1461,7 +1590,7 @@ internal static partial class ReflectionFastWrite
                 if (item.GetType() != childPlan.Type) ThrowPolymorphism();
                 sb.WriteBytes(itemOpenPrefix);
                 if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
-                if (WriteTextPropOrSelfClose(itemTpNoAttr, item, ref sb))
+                if (WriteTextPropOrSelfClose(itemTpNoAttr, item, ref sb, respectNullable))
                     sb.WriteBytes(itemClose);
             }
         }
@@ -1473,7 +1602,7 @@ internal static partial class ReflectionFastWrite
                 if (item is null) { sb.WriteBytes(itemNil); continue; }
                 sb.WriteBytes(itemOpen);
                 int bodyStart = sb.Length;
-                childCompiled!(childPlan, item, ref sb, itemDefaultNs, ignoreNull, ignoreDefault);
+                childCompiled!(childPlan, item, ref sb, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
                 if (sb.Length > bodyStart) sb.WriteBytes(itemClose);
                 else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
             }
@@ -1486,7 +1615,7 @@ internal static partial class ReflectionFastWrite
                 if (item is null) { sb.WriteBytes(itemNil); continue; }
                 sb.WriteBytes(itemOpen);
                 int bodyStart = sb.Length;
-                WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, 0, options: null, indented: false, ignoreNull, ignoreDefault);
+                WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, itemDepth, options, indented: false, ignoreNull, ignoreDefault);
                 if (sb.Length > bodyStart) sb.WriteBytes(itemClose);
                 else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
             }
@@ -1743,7 +1872,7 @@ internal static partial class ReflectionFastWrite
     }
 
     private static void WriteNestedImmutableArrayElementHelper<TItem>(ref FastUtf8Buffer sb, ImmutableArray<TItem?> imm, FastWriteProp p,
-        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (imm.IsDefault)
@@ -1757,13 +1886,13 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
-        WriteNestedItemsSpan(ref sb, imm.AsSpan(), p, childPlan, parentNs, sameNs, ignoreNull, ignoreDefault);
+        WriteNestedItemsSpan(ref sb, imm.AsSpan(), p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
     }
 
     private static void WriteNestedSequenceElementHelper<TItem>(ref FastUtf8Buffer sb, IEnumerable<TItem?>? seq, FastWriteProp p,
-        FastWritePlan childPlan, string parentNs, bool ignoreNull, bool ignoreDefault) where TItem : class
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault) where TItem : class
     {
-        if (seq is TItem?[] arr) { WriteNestedArrayElementHelper(ref sb, arr, p, childPlan, parentNs, ignoreNull, ignoreDefault); return; }
+        if (seq is TItem?[] arr) { WriteNestedArrayElementHelper(ref sb, arr, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
         if (seq is List<TItem?> list && list.GetType() == typeof(List<TItem?>))
         {
             if (list.Count == 0)
@@ -1773,16 +1902,28 @@ internal static partial class ReflectionFastWrite
                 return;
             }
             bool sameNsList = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-            WriteNestedItemsSpan(ref sb, CollectionsMarshal.AsSpan(list), p, childPlan, parentNs, sameNsList, ignoreNull, ignoreDefault);
+            WriteNestedItemsSpan(ref sb, CollectionsMarshal.AsSpan(list), p, childPlan, parentNs, sameNsList, depth, options, ignoreNull, ignoreDefault);
             return;
         }
-        if (seq is ImmutableArray<TItem?> imm) { WriteNestedImmutableArrayElementHelper(ref sb, imm, p, childPlan, parentNs, ignoreNull, ignoreDefault); return; }
+        if (seq is ImmutableArray<TItem?> imm) { WriteNestedImmutableArrayElementHelper(ref sb, imm, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
-            if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
-            return;
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+                    return;
+            }
         }
-        WriteCollectionProperty(p, seq, ref sb, parentNs, 0, null, false, ignoreNull, ignoreDefault);
+        WriteCollectionProperty(p, seq, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault);
     }
 }

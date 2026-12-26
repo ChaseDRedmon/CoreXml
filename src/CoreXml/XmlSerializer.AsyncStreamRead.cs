@@ -394,7 +394,7 @@ public static partial class XmlSerializer
             return false;
         if (context is not null && !hasExplicitTypeInfo && context.TryDeserializeFast(returnType, span, out value))
             return true;
-        return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value);
+        return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value, allowLeafConverters: false);
     }
 
     private static bool HasNonUtf8Signature(ReadOnlySpan<byte> span) =>

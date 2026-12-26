@@ -169,7 +169,7 @@ internal static partial class ReflectionFastWrite
         plan = default;
         if (value is null ||
             value.GetType() != type ||
-            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: true, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter))
+            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: true, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter, out bool hasCustomConverters))
             return false;
 
         if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null || rootInfo.Converter is not null))
@@ -200,6 +200,9 @@ internal static partial class ReflectionFastWrite
             return false;
         }
 
+        if (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter) || hasElemConverter)
+            return false;
+
         Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
         FastScalarKind scalar = ReflectionFastCommon.GetScalarKind(actualItem);
         if (scalar != FastScalarKind.None)
@@ -218,7 +221,9 @@ internal static partial class ReflectionFastWrite
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
         if (childInfo is null) return false;
-        FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null);
+        FastWritePlan? cp = (hasCustomConverters || options.UseCollectionPropertyNameAsItemName)
+            ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDataContractEnums: false, useDataContractDateTimeOffset: false, allowOptionsCache: options.IsReadOnly)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null);
         if (cp is null || cp.HasTextProp) return false;
         if (!ReflectionFastCommon.CanUseFastWritePlan(cp, options, allowNested: true, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, extraDepth: 1))
             return false;
@@ -238,7 +243,7 @@ internal static partial class ReflectionFastWrite
         using var stage = new StreamingStage(sink, options.DefaultBufferSize);
         if (plan.HasAttributes)
         {
-            WriteStartPrefixWithAttributesToStage(stage, plan, value, plan.RootOpenPrefix, plan.RootHoistedNsPrefix, plan.RootNsSuffix, includeNs: plan.RootNsSuffix.Length != 0, ignoreDefault);
+            WriteStartPrefixWithAttributesToStage(stage, plan, value, plan.RootOpenPrefix, plan.RootHoistedNsPrefix, plan.RootNsSuffix, includeNs: plan.RootNsSuffix.Length != 0, ignoreDefault, options.RespectNullableAnnotations);
         }
         else
         {
@@ -339,14 +344,35 @@ internal static partial class ReflectionFastWrite
                 continue;
             if (member is null)
             {
-                if (p.IsUnwrapped) continue;
-                if (p.EffectiveLegacyIgnoreNull(options.IgnoreNullValues)) continue;
-                if (p.MemberType.IsValueType && !p.IsNullableValueType)
-                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                if (p.EffectiveIgnoreNull(ignoreNull)) continue;
+                switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+                {
+                    case NullWriteAction.Omit:
+                        continue;
+                    case NullWriteAction.ThrowNullable:
+                        ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                        continue;
+                    case NullWriteAction.ThrowValueNull:
+                        ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                        continue;
+                    default:
+                        if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+                        if (indented) WriteLayoutToStage(stage, options, depth + 1);
+                        stage.WriteBytes(p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
+                        if (stage.ShouldFlush)
+                        {
+                            await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+                            if (stage.Sink.IsCompleted) return wrote;
+                        }
+                        continue;
+                }
+            }
+
+            if (p.Kind == FastPropKind.LeafConverter)
+            {
+                if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
-                stage.WriteBytes(p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
+                WriteLeafConverterElementToStage(stage, p, member, parentNs, depth + 1, options);
                 if (stage.ShouldFlush)
                 {
                     await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
@@ -361,7 +387,7 @@ internal static partial class ReflectionFastWrite
                 {
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
-                if (p.EffectiveIgnoreDefault(ignoreDefault) && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
+                if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
                 bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
@@ -419,6 +445,7 @@ internal static partial class ReflectionFastWrite
 
             if (p.Kind == FastPropKind.NestedElement)
             {
+                if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
                 FastWritePlan child = p.ChildPlan!;
                 if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
@@ -448,6 +475,7 @@ internal static partial class ReflectionFastWrite
             }
 
             // Collections: ScalarArray, ScalarList, NestedArray, NestedList
+            if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
             if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             if (p.IsDerivedList(member))
@@ -485,7 +513,7 @@ internal static partial class ReflectionFastWrite
     {
         if (child.HasAttributes)
         {
-            WriteStartPrefixWithAttributesToStage(stage, child, member, openPrefix, [], nsDecl, includeNs: !sameNs, ignoreDefault);
+            WriteStartPrefixWithAttributesToStage(stage, child, member, openPrefix, [], nsDecl, includeNs: !sameNs, ignoreDefault, options.RespectNullableAnnotations);
         }
         else
         {
@@ -781,7 +809,7 @@ internal static partial class ReflectionFastWrite
         Array? arr = isArray ? (Array)collectionObj : null;
         IList? list = isArray ? null : (IList)collectionObj;
 
-        if (!child.HasCollections && !child.HasNestedChildren && (child.AllAutoProperties || child.StringElements.Length == 0))
+        if (!child.HasCollections && !child.HasNestedChildren && !child.HasLeafConverters && (child.AllAutoProperties || child.StringElements.Length == 0))
         {
             int index = 0;
             while (index < count)
@@ -881,7 +909,7 @@ internal static partial class ReflectionFastWrite
                     if (item.GetType() != child.Type)
                         XmlThrowHelper.ThrowPolymorphismNotSupported();
                     sb.WriteBytes(itemOpenPrefix);
-                    if (child.HasAttributes) WriteAttributes(child, item, ref sb, ignoreDefault);
+                    if (child.HasAttributes) WriteAttributes(child, item, ref sb, ignoreDefault, options.RespectNullableAnnotations);
                     if (!itemSameNs) sb.WriteBytes(itemNsDecl);
                     int tagEnd = sb.Length;
                     sb.WriteByte((byte)'>');
@@ -908,7 +936,7 @@ internal static partial class ReflectionFastWrite
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool CanWriteFlatSynchronously(FastWritePlan child, object instance)
     {
-        if (child.HasCollections || child.HasNestedChildren) return false;
+        if (child.HasCollections || child.HasNestedChildren || child.HasLeafConverters) return false;
         if (child.StringElements.Length == 0) return true;
         if (!child.AllAutoProperties) return false;
         return !HasLargeStringElement(child, instance);
@@ -1030,15 +1058,31 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteStartPrefixWithAttributesToStage(
         StreamingStage stage, FastWritePlan plan, object instance,
-        byte[] openPrefix, byte[] hoistedNsPrefix, byte[] nsDecl, bool includeNs, bool ignoreDefault)
+        byte[] openPrefix, byte[] hoistedNsPrefix, byte[] nsDecl, bool includeNs, bool ignoreDefault, bool respectNullable)
     {
         var sb = new FastUtf8Buffer(stage.RemainingSpan);
         try
         {
             sb.WriteBytes(openPrefix);
             if (hoistedNsPrefix.Length != 0) sb.WriteBytes(hoistedNsPrefix);
-            WriteAttributes(plan, instance, ref sb, ignoreDefault);
+            WriteAttributes(plan, instance, ref sb, ignoreDefault, respectNullable);
             if (includeNs) sb.WriteBytes(nsDecl);
+            stage.CommitFrom(ref sb);
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    private static void WriteLeafConverterElementToStage(
+        StreamingStage stage, FastWriteProp p, object member, string parentNs, int depth, XmlSerializerOptions options)
+    {
+        var sb = new FastUtf8Buffer(stage.RemainingSpan);
+        try
+        {
+            FastConverterBridge.WriteLeafWithConverter(
+                ref sb, p.LeafConverter!, member, p.MemberType, p.Name, p.NamespaceUri, parentNs, depth, options);
             stage.CommitFrom(ref sb);
         }
         finally
@@ -1097,7 +1141,7 @@ internal static partial class ReflectionFastWrite
         try
         {
             sb.WriteBytes(openPrefix);
-            if (child.HasAttributes) WriteAttributes(child, member, ref sb, ignoreDefault);
+            if (child.HasAttributes) WriteAttributes(child, member, ref sb, ignoreDefault, options.RespectNullableAnnotations);
             if (!sameNs) sb.WriteBytes(nsDecl);
             int tagEnd = sb.Length;
             sb.WriteByte((byte)'>');
