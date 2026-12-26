@@ -7,6 +7,11 @@ namespace CoreXml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
+    private const int MaxDcFastEnumMembers = 256;
+
+    private static readonly System.Buffers.SearchValues<char> s_dcEnumSafeAsciiChars = System.Buffers.SearchValues.Create(
+        " !#$%()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~");
+
     private enum DcFastCollectionKind
     {
         None = 0,
@@ -110,11 +115,11 @@ public sealed partial class XmlSerializerGenerator
                 _ => 0UL
             };
 
-            bool isSafeAscii = !wireName.AsSpan().ContainsAnyExcept(s_enumSafeAsciiChars);
+            bool isSafeAscii = !wireName.AsSpan().ContainsAnyExcept(s_dcEnumSafeAsciiChars);
             bool isPrimaryValue = seenBits.Add(rawBits);
             bool isPrimaryName = seenNames.Add(wireName);
             members.Add(new DcFastEnumMember(wireName, rawBits, isPrimaryValue, isPrimaryName, isSafeAscii));
-            if (members.Count > MaxFastEnumMembers)
+            if (members.Count > MaxDcFastEnumMembers)
                 return false;
         }
 
