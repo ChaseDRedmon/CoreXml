@@ -1332,8 +1332,7 @@ public sealed partial class XmlSerializerGenerator
             }
             else
             {
-                w.WriteIndented("");
-                EmitOpenTag(w.Builder, member, nsModels, model, supportsUtf8Literals, teVar);
+                EmitOpenTag(w, member, nsModels, model, supportsUtf8Literals, teVar);
             }
 
             string levelParentNsArg = dynamicChildPrefix
