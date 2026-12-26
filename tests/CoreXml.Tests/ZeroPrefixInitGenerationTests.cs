@@ -98,10 +98,6 @@ public sealed class ZeroPrefixInitGenerationTests
             "public class Model{public int Value{get;private init;}}",
             "public class Model{public int Value{get;init;}public int Extra{get;}}",
             "public class Model{public int Value{get;init;}public int Extra{get;private set;}}",
-            "public class Model{public int Value{get;init;}public List<int> Extra{get;set;}=new();}",
-            "public class B<T>{}public class Model:B<int>{public int Value{get;init;}}",
-            "public class Model<T>{public int Value{get;init;}}",
-            "public class Outer{public class Model{public int Value{get;init;}}}",
             "internal class Model{public int Value{get;init;}}",
             "public abstract class Model{public int Value{get;init;}}",
             "public struct Model{public int Value{get;init;}}",
@@ -110,7 +106,6 @@ public sealed class ZeroPrefixInitGenerationTests
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Field;public int Value{get;init;}}",
             "public class Model{private int field;public ref int Extra=>ref this.field;public int Value{get;init;}}",
-            "public class Child{public int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
             "public class Model{[XmlAttribute(\"xmlns\")]public int Value{get;init;}}",
             "public class Model{[XmlElement(\"a:b\")]public int Value{get;init;}}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Value{get;init;}}",
@@ -118,8 +113,23 @@ public sealed class ZeroPrefixInitGenerationTests
         ];
         foreach (string body in bodies)
         {
+            foreach (string mode in new[] { "Default", "Metadata" }) Reject(body, mode, "Model");
+        }
+        string[] newlySupported = [
+            "public class Model{public int Value{get;init;}public List<int> Extra{get;set;}=new();}",
+            "public class B<T>{}public class Model:B<int>{public int Value{get;init;}}",
+            "public class Model<T>{public int Value{get;init;}}",
+            "public class Outer{public class Model{public int Value{get;init;}}}",
+            "public class Child{public int Value{get;init;}}public class Model{public Child? Child{get;set;}}"
+        ];
+        foreach (string body in newlySupported)
+        {
             string root = body.Contains("Model<T>", StringComparison.Ordinal) ? "Model<int>" : body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model";
-            foreach (string mode in new[] { "Default", "Metadata" }) Reject(body, mode, root);
+            foreach (string mode in new[] { "Default", "Metadata" })
+            {
+                var (o, r) = Generate(Input([body, Registration(mode, root)]));
+                Assert.Empty(r.Diagnostics); Emit(o);
+            }
         }
         foreach (int count in new[] { 32, 33 })
         {
@@ -278,21 +288,23 @@ public sealed class ZeroPrefixInitGenerationTests
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             foreach (string body in new[] {
-                "public class B{public int Value{get;init;}}public class Child:B{}public class Model{public Child? Child{get;set;}}",
-                "public class B{public int Value{get;init;}}public class Child:B{}public class Model{public List<Child> Children{get;set;}=new();}",
                 "public class B{[XmlIgnore]private int Value{get;set;}}public class Model:B{public int Value{get;init;}}",
                 "public class B{public static int Value{get;set;}}public class Model:B{public new int Value{get;init;}}",
                 "public class B{public virtual int Value{get;init;}}public class Model:B{public override int Value{get;init;}}",
                 "public class B{public int Extra{get;}}public class Model:B{public int Value{get;init;}}",
                 "public class B{public int Extra{get;private init;}}public class Model:B{public int Value{get;init;}}",
-                "public class B{public List<int> Extra{get;set;}=new();}public class Model:B{public int Value{get;init;}}",
-                "public class Payload{public int Item{get;set;}}public class B{public Payload? Extra{get;set;}}public class Model:B{public int Value{get;init;}}",
                 "public class B{public int Value{get;init;}}public class Model:B{[XmlConstructor]public Model(){}}",
                 "public class B{public int Value{get;init;}}public class Model:B{public new int Value;public int Extra{get;init;}}",
                 "public class B{public required int Field;}public class Model:B{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public int Value{get;init;}}",
                 "public class B{[XmlIgnore]public required int Required{get;init;}}public class Model:B{public int Value{get;init;}}",
                 "public class B{[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public int Zeta{get;init;}}public class Model:B{public int Alpha{get;init;}}"
             }) Reject(body, mode);
+            foreach (string body in new[] {
+                "public class B{public int Value{get;init;}}public class Child:B{}public class Model{public Child? Child{get;set;}}",
+                "public class B{public int Value{get;init;}}public class Child:B{}public class Model{public List<Child> Children{get;set;}=new();}",
+                "public class B{public List<int> Extra{get;set;}=new();}public class Model:B{public int Value{get;init;}}",
+                "public class Payload{public int Item{get;set;}}public class B{public Payload? Extra{get;set;}}public class Model:B{public int Value{get;init;}}"
+            }) { var (o, r) = Generate(Input([body, Registration(mode)])); Assert.Empty(r.Diagnostics); Emit(o); }
             // Complete source must include every level, not just the root or its immediate base.
             foreach (bool deep in new[] { false, true })
             {
@@ -324,7 +336,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 "public class Model{public int Value{[Obsolete(\"bad\",true)]get;init;}}",
                 "public class Model{public int Value{get;[Obsolete(\"bad\",true)]init;}}",
                 "public class Model{[Obsolete(\"bad\",true)]public Model(){}public int Value{get;init;}}",
-                "namespace System{public sealed class Guid{}}public class Model{public Guid Value{get;init;}=new();}",
+                "namespace System{public struct Guid{}}public class Model{public Guid Value{get;init;}=new();}",
                 "namespace System{public delegate R Func<T,R>(T input);}public class Model{public int Value{get;init;}}"
             }) Reject(body, mode);
             var core = References.Single(r => string.Equals(r.Display, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal));
@@ -474,19 +486,26 @@ public sealed class ZeroPrefixInitGenerationTests
             "public class Model{[XmlIgnore]public required int Value{get;init;}public int Extra{get;init;}}",
             "public class Model{public required int Value{private get;init;}}",
             "public class B{}public class Model:B{public required int Value{get;init;}}",
-            "public class Outer{public class Model{public required int Value{get;init;}}}",
-            "public class Child{public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
             "public class Model{[XmlConstructor]public Model(){}public required int Value{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
             "namespace System.Diagnostics.CodeAnalysis{public sealed class SetsRequiredMembersAttribute:Attribute{}}public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
             "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class Model{public required int Value{get;init;}}",
             "public class Model{[Obsolete(\"user\",true)]public Model(){}public required int Value{get;init;}}",
             "public class Model{[Obsolete(\"Constructors of types with required members are not supported in this version of your compiler.\",true)]public Model(){}public required int Value{get;init;}}",
-            "namespace System{public sealed class Guid{}}public class Model{public required Guid Value{get;init;}}"
+            "namespace System{public struct Guid{}}public class Model{public required Guid Value{get;init;}}"
         ];
         foreach (string mode in new[] { "Default", "Metadata" })
         {
-            foreach (string body in excluded) Reject(body, mode, body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model");
+            foreach (string body in excluded) Reject(body, mode, "Model");
+            foreach (string body in new[] {
+                "public class Outer{public class Model{public required int Value{get;init;}}}",
+                "public class Child{public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}"
+            })
+            {
+                string root = body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model";
+                var (o, r) = Generate(Input([body, Registration(mode, root)]));
+                Assert.Empty(r.Diagnostics); Emit(o);
+            }
             foreach (string name in new[] { "Alpha", "Zeta", "Optional" })
                 Reject("public class Model{" + string.Concat(new[] { "Alpha", "Zeta", "Optional" }.Select(n => (string.Equals(n, name, StringComparison.Ordinal) ? "[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]" : "") + "public " + (string.Equals(n, "Optional", StringComparison.Ordinal) ? "" : "required ") + "int " + n + "{get;init;}")) + "}", mode);
             foreach (int count in new[] { 32, 33 })

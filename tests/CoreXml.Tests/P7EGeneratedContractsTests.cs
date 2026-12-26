@@ -856,21 +856,6 @@ namespace CoreXml.Tests
                 [XmlSerializable(typeof(BadModel))]
                 public partial class BadCtx : XmlSerializerContext;
                 """,
-                // Param ctor + non-scalar [XmlIncludeMember] field
-                """
-                using System.Collections.Generic;
-                using CoreXml.Serialization;
-                public sealed class BadModel
-                {
-                    [XmlConstructor]
-                    private BadModel(int id) => Id = id;
-                    public int Id { get; }
-                    [XmlIncludeMember]
-                    private List<int> _items = new();
-                }
-                [XmlSerializable(typeof(BadModel))]
-                public partial class BadCtx : XmlSerializerContext;
-                """,
                 // required + [XmlIgnore(Condition = WhenReading)] under PreserveInitOnlyPropertyDefaults = true
                 """
                 using CoreXml.Serialization;

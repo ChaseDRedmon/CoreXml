@@ -713,6 +713,9 @@ public sealed partial class XmlSerializerGenerator
     private static bool CanEmitCollectionItemOptionGuard(IAssemblySymbol coreAssembly) =>
         HasReadableBoolOption(coreAssembly, "UseCollectionPropertyNameAsItemName");
 
+    private static bool CanEmitRespectRequiredConstructorParametersOptionGuard(IAssemblySymbol coreAssembly) =>
+        HasReadableBoolOption(coreAssembly, "RespectRequiredConstructorParameters");
+
     private static bool CanEmitXsiTypeDiscriminatorOptionGuard(IAssemblySymbol coreAssembly) =>
         HasReadableBoolOption(coreAssembly, "UseXsiTypeDiscriminator");
 

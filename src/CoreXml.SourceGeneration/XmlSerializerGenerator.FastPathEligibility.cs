@@ -106,17 +106,20 @@ public sealed partial class XmlSerializerGenerator
         public IMethodSymbol? Constructor { get; }
         public IPropertySymbol[] Initializers { get; }
         public bool UsesUnsafeConstructor { get; }
+        public bool UsesUnsafeInitSetters { get; }
 
         public FastReadConstructionPlan(
             FastReadConstructionKind kind,
             IMethodSymbol? constructor,
             IPropertySymbol[] initializers,
-            bool usesUnsafeConstructor)
+            bool usesUnsafeConstructor,
+            bool usesUnsafeInitSetters = false)
         {
             Kind = kind;
             Constructor = constructor;
             Initializers = initializers;
             UsesUnsafeConstructor = usesUnsafeConstructor;
+            UsesUnsafeInitSetters = usesUnsafeInitSetters;
         }
     }
 
@@ -1520,6 +1523,55 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
+    private static bool HasRequiredCtorParameter(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly)
+    {
+        var plan = AnalyzeFastReadConstruction(coreAssembly, module, model, contextPreserveInitOnly);
+        if (plan.Kind != FastReadConstructionKind.ScalarCtorOrInitializer || plan.Constructor is null)
+            return false;
+        var textProp = GetTextMember(coreAssembly, model);
+        var inputParams = GetInputParameters(plan.Constructor);
+        for (int i = 0; i < inputParams.Length; i++)
+        {
+            var param = inputParams[i];
+            if (param.HasExplicitDefaultValue)
+                continue;
+            if (textProp is not null &&
+                string.Equals(textProp.Name, param.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(textProp.Type, param.Type))
+                continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool IsRequiredCtorParamProperty(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        IPropertySymbol? property,
+        bool contextPreserveInitOnly)
+    {
+        if (property is null)
+            return false;
+        var plan = AnalyzeFastReadConstruction(coreAssembly, module, model, contextPreserveInitOnly);
+        if (plan.Kind != FastReadConstructionKind.ScalarCtorOrInitializer || plan.Constructor is null)
+            return false;
+        var inputParams = GetInputParameters(plan.Constructor);
+        for (int i = 0; i < inputParams.Length; i++)
+        {
+            var param = inputParams[i];
+            if (!param.HasExplicitDefaultValue &&
+                string.Equals(property.Name, param.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(property.Type, param.Type))
+                return true;
+        }
+        return false;
+    }
+
     private static FastReadConstructionPlan AnalyzeFastReadConstruction(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1527,57 +1579,71 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly)
     {
         if (AllFields(model).Any(f => f.IsRequired))
-            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
         var scalarCtor = ScalarConstructor(coreAssembly, module, model, out _, contextPreserveInitOnly);
         if (scalarCtor is not null)
         {
-            if (contextPreserveInitOnly)
-                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
-            if (scalarCtor.DeclaredAccessibility != Accessibility.Public || scalarCtor.IsVararg || IsObsolete(scalarCtor))
-                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+            if (scalarCtor.IsVararg || IsObsolete(scalarCtor))
+                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
             if (scalarCtor.Parameters.Any(IsByRefParameter))
-                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
-            if (NeedsUnsafeConstructorAccessor(model, scalarCtor, preserveInitOnly: false))
-                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
-            var initializers = Initializers(coreAssembly, model, scalarCtor, preserveInitOnly: false);
+            bool useUnsafeCtor = NeedsUnsafeConstructorAccessor(model, scalarCtor, contextPreserveInitOnly);
+            var initializers = Initializers(coreAssembly, model, scalarCtor, contextPreserveInitOnly);
             for (int i = 0; i < initializers.Length; i++)
             {
                 if (NeedsUnsafeInitializerSetter(initializers[i]) || IsShadowedByDerivedMember(model, initializers[i]))
-                    return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+                    return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
             }
-            return new FastReadConstructionPlan(FastReadConstructionKind.ScalarCtorOrInitializer, scalarCtor, initializers, false);
+            if (contextPreserveInitOnly)
+            {
+                var mappedSet = new HashSet<IPropertySymbol>(
+                    Properties(model).Where(p => GetKind(coreAssembly, p) is not null),
+                    SymbolEqualityComparer.Default);
+                foreach (var p in AllProperties(model))
+                {
+                    if (p.IsRequired && !ConstructorBound(scalarCtor, p) &&
+                        (!mappedSet.Contains(p) || p.SetMethod is not { DeclaredAccessibility: Accessibility.Public }))
+                        return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
+                }
+            }
+            return new FastReadConstructionPlan(
+                FastReadConstructionKind.ScalarCtorOrInitializer,
+                scalarCtor,
+                initializers,
+                useUnsafeCtor,
+                usesUnsafeInitSetters: contextPreserveInitOnly);
         }
 
         if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null))
-            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
         var zero = model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c));
         if (zero is null)
-            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
         bool hasRequired = AllProperties(model).Any(p => p.IsRequired);
         bool hasInitOnly = Properties(model).Any(p => GetKind(coreAssembly, p) is not null && p.SetMethod?.IsInitOnly == true);
 
         if (!hasRequired && !hasInitOnly)
-            return new FastReadConstructionPlan(FastReadConstructionKind.DirectParameterless, zero, [], false);
+            return new FastReadConstructionPlan(FastReadConstructionKind.DirectParameterless, zero, [], false, false);
 
         if (!contextPreserveInitOnly)
-            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+            return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
 
-        bool useUnsafeCtor = NeedsUnsafeConstructorAccessor(model, zero, preserveInitOnly: true);
+        bool useUnsafeZeroCtor = NeedsUnsafeConstructorAccessor(model, zero, preserveInitOnly: true);
         // Verify every required property is a mapped readable property with a public setter (init or set).
-        var mappedSet = new HashSet<IPropertySymbol>(
+        var mappedZeroSet = new HashSet<IPropertySymbol>(
             Properties(model).Where(p => GetKind(coreAssembly, p) is not null),
             SymbolEqualityComparer.Default);
         foreach (var p in AllProperties(model))
         {
-            if (p.IsRequired && (!mappedSet.Contains(p) || p.SetMethod is not { DeclaredAccessibility: Accessibility.Public }))
-                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false);
+            if (p.IsRequired && (!mappedZeroSet.Contains(p) || p.SetMethod is not { DeclaredAccessibility: Accessibility.Public }))
+                return new FastReadConstructionPlan(FastReadConstructionKind.Unsupported, null, [], false, false);
         }
-        return new FastReadConstructionPlan(FastReadConstructionKind.PreserveInitOnlyUnsafe, zero, [], useUnsafeCtor);
+        return new FastReadConstructionPlan(FastReadConstructionKind.PreserveInitOnlyUnsafe, zero, [], useUnsafeZeroCtor, usesUnsafeInitSetters: true);
     }
 
     private static string EscapeXmlText(string s)
