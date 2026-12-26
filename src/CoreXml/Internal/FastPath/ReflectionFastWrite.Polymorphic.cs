@@ -1040,7 +1040,7 @@ internal static partial class ReflectionFastWrite
     // Chunked Streaming Async Polymorphic Support
     // -------------------------------------------------------------------------
 
-    private static async Task WritePolymorphicStreamingRootAsync(
+    private static async ValueTask WritePolymorphicStreamingRootAsync(
         FastWritePlan polyPlan, object value, XmlSerializerOptions options,
         XmlSerializer.StreamingBufferSink sink, CancellationToken cancellationToken)
     {
