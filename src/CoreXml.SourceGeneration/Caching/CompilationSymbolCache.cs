@@ -868,6 +868,154 @@ internal sealed class CoreAssemblyCache
             return hasReadAttrIc && hasIsNameSpanIc && hasIsNameStringIc;
         });
 
+    public bool CanEmitPolymorphicFastWrite =>
+        GetCapability("CanEmitPolymorphicFastWrite", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastUtf8Buffer") is not INamedTypeSymbol bufType) return false;
+            if (cache.GetType("CoreXml.Internal.FastXmlEscape") is not INamedTypeSymbol escapeType) return false;
+            if (cache.GetType("CoreXml.Internal.XmlThrowHelper") is not INamedTypeSymbol throwHelperType) return false;
+            if (cache.GetType("CoreXml.XmlSerializerOptions") is not INamedTypeSymbol optType) return false;
+            if (cache.GetType("CoreXml.XmlExpandedName") is not INamedTypeSymbol expType) return false;
+            if (cache.GetType("CoreXml.XmlName") is not INamedTypeSymbol xmlNameType) return false;
+            if (cache.GetType("CoreXml.Xml10Edition") is not INamedTypeSymbol editionType) return false;
+            if (cache.GetType("CoreXml.XmlProcessingException") is null) return false;
+
+            static bool HasPublicProp(INamedTypeSymbol owner, string name) =>
+                owner.GetMembers(name).OfType<IPropertySymbol>().Any(p =>
+                    !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
+                    p.GetMethod is { IsStatic: false, DeclaredAccessibility: Accessibility.Public });
+
+            bool hasEscapeAttr = escapeType.GetMembers("WriteAttribute").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 && m.Parameters[0].RefKind == RefKind.Ref &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, bufType) &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+            bool hasEscapeText = escapeType.GetMembers("WriteText").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 && m.Parameters[0].RefKind == RefKind.Ref &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, bufType) &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+            bool hasStringNcName = xmlNameType.GetMembers("IsValidNCName").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[0].RefKind == RefKind.None && m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[1].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, editionType));
+            bool hasThrowPoly = throwHelperType.GetMembers("ThrowPolymorphismNotSupported").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 0);
+            bool hasThrowNullText = throwHelperType.GetMembers("ThrowNullTextMember").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.None &&
+                m.Parameters[0].Type.SpecialType == SpecialType.System_String);
+            bool hasEditionProp = optType.GetMembers("XmlEdition").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
+                SymbolEqualityComparer.Default.Equals(p.Type, editionType));
+
+            return hasEscapeAttr && hasEscapeText && hasStringNcName && hasThrowPoly && hasThrowNullText && hasEditionProp &&
+                   HasPublicProp(optType, "UseXsiTypeDiscriminator") &&
+                   HasPublicProp(optType, "TypeDiscriminatorAttribute") &&
+                   HasPublicProp(optType, "PropertyNameCaseInsensitive") &&
+                   HasPublicProp(optType, "IgnoreReferenceCycles") &&
+                   HasPublicProp(expType, "Name") &&
+                   HasPublicProp(expType, "Namespace");
+        });
+
+    public bool CanEmitPolymorphicFastRead =>
+        GetCapability("CanEmitPolymorphicFastRead", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastXmlReader") is not INamedTypeSymbol readerType) return false;
+            if (cache.GetType("CoreXml.XmlSerializerOptions") is not INamedTypeSymbol optType) return false;
+            if (cache.GetType("CoreXml.XmlExpandedName") is not INamedTypeSymbol expType) return false;
+            if (cache.GetType("CoreXml.XmlName") is not INamedTypeSymbol xmlNameType) return false;
+            if (cache.GetType("CoreXml.Xml10Edition") is not INamedTypeSymbol editionType) return false;
+
+            static bool HasPublicProp(INamedTypeSymbol owner, string name) =>
+                owner.GetMembers(name).OfType<IPropertySymbol>().Any(p =>
+                    !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
+                    p.GetMethod is { IsStatic: false, DeclaredAccessibility: Accessibility.Public });
+
+            static bool IsReadOnlySpanOf(ITypeSymbol type, SpecialType elem) =>
+                type is INamedTypeSymbol sp &&
+                BindingCache.HasMetadataName(sp.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                sp.TypeArguments.Length == 1 &&
+                sp.TypeArguments[0].SpecialType == elem;
+
+            bool hasCurrentElemNs = readerType.GetMembers("CurrentElementNamespaceUri").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 0 && m.ReturnType.SpecialType == SpecialType.System_String);
+            bool hasXsiTypeAttr = readerType.GetMembers("HasXsiTypeAttribute").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 0 && m.ReturnType.SpecialType == SpecialType.System_Boolean);
+            bool hasForbiddenNil = readerType.GetMembers("HasForbiddenNilDiscriminator").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 4 &&
+                m.Parameters[0].RefKind == RefKind.None && m.Parameters[0].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[1].RefKind == RefKind.None && IsReadOnlySpanOf(m.Parameters[1].Type, SpecialType.System_Byte) &&
+                m.Parameters[2].RefKind == RefKind.None && m.Parameters[2].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[3].RefKind == RefKind.None && m.Parameters[3].Type.SpecialType == SpecialType.System_Boolean);
+            bool hasOtherAttrs = readerType.GetMembers("HasOtherAttributes").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 4 &&
+                m.Parameters[0].RefKind == RefKind.None && m.Parameters[0].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[1].RefKind == RefKind.None && m.Parameters[1].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[2].RefKind == RefKind.None && IsReadOnlySpanOf(m.Parameters[2].Type, SpecialType.System_Byte) &&
+                m.Parameters[3].RefKind == RefKind.None && m.Parameters[3].Type.SpecialType == SpecialType.System_String);
+            bool hasUnmappedAttrs = readerType.GetMembers("HasUnmappedAttributes").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 6 &&
+                m.Parameters[0].RefKind == RefKind.None && IsReadOnlySpanOf(m.Parameters[0].Type, SpecialType.System_String) &&
+                m.Parameters[1].RefKind == RefKind.None && m.Parameters[1].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[2].RefKind == RefKind.None && m.Parameters[2].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[3].RefKind == RefKind.None && m.Parameters[3].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[4].RefKind == RefKind.None && IsReadOnlySpanOf(m.Parameters[4].Type, SpecialType.System_Byte) &&
+                m.Parameters[5].RefKind == RefKind.None && m.Parameters[5].Type.SpecialType == SpecialType.System_String);
+            bool hasTryReadXsi = readerType.GetMembers("TryReadXsiTypeDiscriminator").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 3 &&
+                m.Parameters[0].RefKind == RefKind.Out && m.Parameters[0].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[1].RefKind == RefKind.Out && m.Parameters[1].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[2].RefKind == RefKind.Out && m.Parameters[2].Type.SpecialType == SpecialType.System_String);
+            bool hasTryReadCustom = readerType.GetMembers("TryReadCustomDiscriminator").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 5 &&
+                m.Parameters[0].RefKind == RefKind.None && IsReadOnlySpanOf(m.Parameters[0].Type, SpecialType.System_Byte) &&
+                m.Parameters[1].RefKind == RefKind.None && m.Parameters[1].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[2].RefKind == RefKind.None && m.Parameters[2].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[3].RefKind == RefKind.Out && m.Parameters[3].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[4].RefKind == RefKind.Out && m.Parameters[4].Type.SpecialType == SpecialType.System_String);
+            bool hasSpanNcName = xmlNameType.GetMembers("IsValidNCName").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[0].RefKind == RefKind.None && IsReadOnlySpanOf(m.Parameters[0].Type, SpecialType.System_Char) &&
+                m.Parameters[1].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, editionType));
+            bool hasStringNcName = xmlNameType.GetMembers("IsValidNCName").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[0].RefKind == RefKind.None && m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[1].RefKind == RefKind.None && SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, editionType));
+            bool hasEditionProp = optType.GetMembers("XmlEdition").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
+                SymbolEqualityComparer.Default.Equals(p.Type, editionType));
+
+            return hasCurrentElemNs && hasXsiTypeAttr && hasForbiddenNil && hasOtherAttrs &&
+                   hasUnmappedAttrs && hasTryReadXsi && hasTryReadCustom && hasSpanNcName && hasStringNcName &&
+                   hasEditionProp &&
+                   HasPublicProp(optType, "UseXsiTypeDiscriminator") &&
+                   HasPublicProp(optType, "TypeDiscriminatorAttribute") &&
+                   HasPublicProp(expType, "Name") &&
+                   HasPublicProp(expType, "Namespace");
+        });
+
     public bool IsByteMemoryDefinition(INamedTypeSymbol originalDefinition)
     {
         if (originalDefinition.ContainingType is not null ||

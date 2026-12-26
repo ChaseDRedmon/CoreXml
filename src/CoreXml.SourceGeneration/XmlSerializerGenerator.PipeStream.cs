@@ -40,45 +40,36 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null)
     {
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var result = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in writeModels)
         {
-            if (HasNonReadOnlyStructGetter(coreAssembly, m))
+            if (!IsAbstractOrInterface(m) && HasNonReadOnlyStructGetter(coreAssembly, m))
                 result.Add(m);
         }
         if (result.Count == 0)
             return result;
         bool changed = true;
+        var next = new List<INamedTypeSymbol>();
         while (changed)
         {
             changed = false;
             foreach (var m in writeModels)
             {
                 if (result.Contains(m)) continue;
-                foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                next.Clear();
+                AddReferencedFastModels(coreAssembly, module, m, writeSet, activePolyWritePlans, next, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false);
+                for (int i = 0; i < next.Count; i++)
                 {
-                    if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
-                        continue;
-                    var leaves = new List<ITypeSymbol>(1);
-                    CollectNestedFastLeafTypes(coreAssembly, module, elem.Type, leaves);
-                    for (int li = 0; li < leaves.Count; li++)
+                    if (result.Contains(next[i]))
                     {
-                        ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
-                        if (child is INamedTypeSymbol rawChild)
-                        {
-                            INamedTypeSymbol childModel = NormalizeTupleNamedType(rawChild);
-                            if (writeSet.Contains(childModel) && result.Contains(childModel))
-                            {
-                                result.Add(m);
-                                changed = true;
-                                break;
-                            }
-                        }
+                        result.Add(m);
+                        changed = true;
+                        break;
                     }
-                    if (result.Contains(m)) break;
                 }
             }
         }
@@ -100,7 +91,7 @@ public sealed partial class XmlSerializerGenerator
         // Pass 1: models with direct collection members or byte[]/ArraySegment<byte>/BigInteger element/[XmlText] members.
         foreach (var m in writeModels)
         {
-            if (qNameScopeModels.Contains(m) || excludedModels.Contains(m)) continue;
+            if (IsAbstractOrInterface(m) || qNameScopeModels.Contains(m) || excludedModels.Contains(m)) continue;
             var textMember = GetTextMember(coreAssembly, m);
             if (textMember is not null)
             {
@@ -135,7 +126,7 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var m in writeModels)
             {
-                if (streamable.Contains(m) || qNameScopeModels.Contains(m) || excludedModels.Contains(m)) continue;
+                if (IsAbstractOrInterface(m) || streamable.Contains(m) || qNameScopeModels.Contains(m) || excludedModels.Contains(m)) continue;
                 foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
@@ -174,16 +165,24 @@ public sealed partial class XmlSerializerGenerator
         bool canBufferWriter,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        INamedTypeSymbol? contextType)
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null,
+        HashSet<INamedTypeSymbol>? cyclicWriteModels = null,
+        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null)
     {
-        var nonReadOnlyStructs = ComputeModelsWithNonReadOnlyStructGetter(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        bool hasPolyWrite = activePolyWritePlans is { Count: > 0 };
+        var nonReadOnlyStructs = ComputeModelsWithNonReadOnlyStructGetter(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, activePolyWritePlans);
         var streamable = ComputeStreamableModels(coreAssembly, module, writeModels, qNameScopeModels, nonReadOnlyStructs, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var flatModels = canBufferWriter
-            ? writeModels.Where(m => !streamable.Contains(m) && !nonReadOnlyStructs.Contains(m) &&
+            ? writeModels.Where(m => !IsAbstractOrInterface(m) && !streamable.Contains(m) && !nonReadOnlyStructs.Contains(m) && !(hasPolyWrite && qNameScopeModels.Contains(m)) &&
                 CanEmitFlatSmallPipeCheck(coreAssembly, module, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, contextType)).ToList()
             : [];
-        if (streamable.Count == 0 && flatModels.Count == 0)
+        var polyPipeModels = (canBufferWriter && hasPolyWrite)
+            ? writeModels.Where(m => qNameScopeModels.Contains(m) && !nonReadOnlyStructs.Contains(m) &&
+                CanEmitPolySmallPipeCheck(coreAssembly, module, m, writeSet, activePolyWritePlans!, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, contextType)).ToList()
+            : [];
+        if (streamable.Count == 0 && flatModels.Count == 0 && polyPipeModels.Count == 0)
             return;
 
         var streamableList = writeModels.Where(m => streamable.Contains(m)).ToList();
@@ -221,6 +220,31 @@ public sealed partial class XmlSerializerGenerator
         {
             if (HasFlatRuntimeCheck(coreAssembly, module, m, writeSet, streamable, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy))
                 EmitFlatSmallPipeHelper(w, coreAssembly, module, m, writeSet, streamable, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        }
+
+        if (polyPipeModels.Count > 0)
+        {
+            var polyPipeHelperSet = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            var queue = new Queue<INamedTypeSymbol>();
+            foreach (var pm in polyPipeModels)
+            {
+                if (polyPipeHelperSet.Add(pm)) queue.Enqueue(pm);
+            }
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                var refs = new List<INamedTypeSymbol>();
+                AddReferencedFastModels(coreAssembly, module, cur, writeSet, activePolyWritePlans, refs, contextPreserveInitOnly, contextPropertyNamingPolicy, isRead: false);
+                for (int ri = 0; ri < refs.Count; ri++)
+                {
+                    if (polyPipeHelperSet.Add(refs[ri])) queue.Enqueue(refs[ri]);
+                }
+            }
+            foreach (var m in writeModels)
+            {
+                if (polyPipeHelperSet.Contains(m))
+                    EmitPolySmallPipeHelper(w, coreAssembly, module, m, writeSet, activePolyWritePlans!, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            }
         }
 
         using (w.Method("public override bool TrySerializeAsync(global::System.Type type, global::System.Object? value, global::System.IO.Pipelines.PipeWriter destination, global::System.Threading.CancellationToken cancellationToken, out global::System.Threading.Tasks.Task? task)"))
@@ -338,6 +362,61 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
 
+            foreach (var m in polyPipeModels)
+            {
+                var full = ModelSymbolCache.Get(m).FullyQualifiedName;
+                var simple = FastMethodName(m);
+                bool isStruct = m.TypeKind == TypeKind.Struct;
+                bool isPoly = activePolyWritePlans!.ContainsKey(m);
+                bool emitNullableStruct = isStruct && !IsExplicitMetadataNullableRoot(coreAssembly, rootRequests, m);
+                string typeCheck = emitNullableStruct ? $"type == typeof({full}) || type == typeof({full}?)" : $"type == typeof({full})";
+                using (w.If(typeCheck))
+                {
+                    if (polyAttrConflicts is not null && polyAttrConflicts.TryGetValue(m, out var ppConf))
+                        EmitPolyAttrConflictCheck(b, ppConf, "{ task = null; return false; }");
+                    if (isPoly)
+                    {
+                        w.WriteLine($"if (value is not {full} __v) {{ task = null; return false; }}");
+                    }
+                    else if (isStruct)
+                    {
+                        w.WriteLine($"if (value is not {full} __v) {{ task = null; return false; }}");
+                    }
+                    else
+                    {
+                        w.WriteLine($"var __v = value as {full};");
+                        w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) {{ task = null; return false; }}");
+                    }
+                    using (w.If("!Options.WriteIndented && Options.DefaultBufferSize >= 4096"))
+                    {
+                        using (w.If("cancellationToken.IsCancellationRequested"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromCanceled(cancellationToken);");
+                            w.WriteReturn("true");
+                        }
+                        using (w.Try())
+                        {
+                            w.WriteLine("int __rem = 16384;");
+                            string checkCall = isPoly
+                                ? $"__IsSmallPipePoly_{simple}(__v, ref __rem, 0)"
+                                : $"__IsSmallPipePolyConcrete_{simple}({(isStruct ? "in __v" : "__v")}, ref __rem, 0)";
+                            using (w.If($"{checkCall} && TrySerialize(type, value, destination)"))
+                            {
+                                w.WriteLine("task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
+                                w.WriteReturn("true");
+                            }
+                        }
+                        using (w.Catch("global::System.Exception __ex"))
+                        {
+                            w.WriteLine("task = global::System.Threading.Tasks.Task.FromException(__ex);");
+                            w.WriteReturn("true");
+                        }
+                    }
+                    w.WriteLine("task = null;");
+                    w.WriteReturn("false");
+                }
+            }
+
             w.WriteLine("task = null;");
             w.WriteReturn("false");
         }
@@ -373,7 +452,7 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType)
     {
-        if (!visiting.Add(m))
+        if (IsAbstractOrInterface(m) || !visiting.Add(m))
             return false;
         try
         {
@@ -557,7 +636,7 @@ public sealed partial class XmlSerializerGenerator
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy)
     {
-        if (!visiting.Add(m))
+        if (IsAbstractOrInterface(m) || !visiting.Add(m))
             return false;
         try
         {
@@ -1669,7 +1748,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
                     {
-                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(b, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(b, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                     }
                     else
                     {
@@ -1681,7 +1760,7 @@ public sealed partial class XmlSerializerGenerator
                         }
                         else if (valUnwrapped is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
                         {
-                            DictWritePlanTable.EmitWriteDictModelValue(b, NormalizeTupleNamedType(rawNn), IsNullableValueType(plan.ValueType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "                ", "Value", "dictDepth + 2", "__dv");
+                            DictWritePlanTable.EmitWriteDictModelValue(b, NormalizeTupleNamedType(rawNn), IsNullableValueType(plan.ValueType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "                ", "Value", "dictDepth + 2", "__dv");
                         }
                     }
 

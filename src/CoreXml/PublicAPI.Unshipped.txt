@@ -26,7 +26,12 @@ CoreXml.Internal.FastUtf8Buffer.WriteFormat(char value) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteHex(System.ReadOnlyMemory<byte> memory) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteHex(System.ReadOnlySpan<byte> bytes) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteQualifiedNameElement(System.ReadOnlySpan<byte> openPrefix, System.ReadOnlySpan<byte> nsDecl, System.ReadOnlySpan<byte> closeTag, System.ReadOnlySpan<byte> emptyTag, System.Xml.XmlQualifiedName! value, string! activeDefaultNamespace, CoreXml.Serialization.XmlSerializerNamespaces? activeNamespaces = null, CoreXml.Xml10Edition edition = CoreXml.Xml10Edition.Fifth) -> void
+CoreXml.Internal.FastXmlReader.CurrentElementNamespaceUri() -> string?
 CoreXml.Internal.FastXmlReader.GetSlice(int sliceStart, int sliceLength) -> System.ReadOnlySpan<byte>
+CoreXml.Internal.FastXmlReader.HasForbiddenNilDiscriminator(bool useXsiType, System.ReadOnlySpan<byte> customLocalNameUtf8, string? customNamespaceUri, bool isPolymorphicRoot) -> bool
+CoreXml.Internal.FastXmlReader.HasOtherAttributes(bool allowXsiNil, bool allowXsiType, System.ReadOnlySpan<byte> allowedCustomLocalUtf8, string? allowedCustomNamespaceUri) -> bool
+CoreXml.Internal.FastXmlReader.HasUnmappedAttributes(System.ReadOnlySpan<string!> allowedUnqualifiedNames, bool ignoreCase, bool allowXmlLang, bool allowXsiType, System.ReadOnlySpan<byte> allowedCustomLocalUtf8, string? allowedCustomNamespaceUri) -> bool
+CoreXml.Internal.FastXmlReader.HasXsiTypeAttribute() -> bool
 CoreXml.Internal.FastXmlReader.ReadAttributeIgnoreCase(string! name) -> string?
 CoreXml.Internal.FastXmlReader.TryCaptureCurrentElementSlice(out int sliceStart, out int sliceLength, out System.Collections.Generic.KeyValuePair<string!, string!>[]? ancestorNamespaces, out int elementDepth) -> bool
 CoreXml.Internal.FastXmlReader.TryLookupNamespacePrefix(System.ReadOnlySpan<byte> prefixUtf8, out string? namespaceUri) -> bool
@@ -41,6 +46,7 @@ CoreXml.Internal.FastXmlReader.TryReadByte(out byte value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadChar(out char value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadComplex(out System.Numerics.Complex value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadCultureInfo(out System.Globalization.CultureInfo? value) -> bool
+CoreXml.Internal.FastXmlReader.TryReadCustomDiscriminator(System.ReadOnlySpan<byte> localNameUtf8, string! namespaceUri, bool rejectAlternativeDiscriminators, out bool found, out string? token) -> bool
 CoreXml.Internal.FastXmlReader.TryReadDateOnly(out System.DateOnly value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadDictionaryEntryKey(out string? key, bool disallowUnmapped = false) -> bool
 CoreXml.Internal.FastXmlReader.TryReadExpandedName(out CoreXml.XmlExpandedName? value) -> bool
@@ -65,6 +71,7 @@ CoreXml.Internal.FastXmlReader.TryReadUInt16(out ushort value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt32(out uint value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadUInt64(out ulong value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadVersion(out System.Version? value) -> bool
+CoreXml.Internal.FastXmlReader.TryReadXsiTypeDiscriminator(out bool found, out string? localName, out string? namespaceUri) -> bool
 CoreXml.Internal.IXmlTypedFastPath<T>
 CoreXml.Internal.IXmlTypedFastPath<T>.SupportsFastDeserialize.get -> bool
 CoreXml.Internal.IXmlTypedFastPath<T>.TryDeserialize(CoreXml.CoreXmlReader! reader, out T? value) -> bool

@@ -424,9 +424,9 @@ public sealed partial class XmlSerializerGenerator
         }
         var fastWriteIndices = providerShadowed
             ? new List<int>()
-            : ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, requests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans);
+            : ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, requests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans, out _, out _);
         var fastReadIndices = canResolveTag
-            ? ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, requests, canDcDto, dcEnumPlans)
+            ? ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, requests, canDcDto, dcEnumPlans, out _)
             : new List<int>();
         var seen = new HashSet<int>();
         foreach (int idx in fastReadIndices)
@@ -484,12 +484,31 @@ public sealed partial class XmlSerializerGenerator
                 dcEnumPlans[enums[e]] = enumPlan;
         }
 
-        var fastWriteIndices = providerShadowed
-            ? new List<int>()
-            : ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, requests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans);
-        var fastReadIndices = canResolveTag
-            ? ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, requests, canDcDto, dcEnumPlans)
-            : new List<int>();
+        List<int> fastWriteIndices;
+        HashSet<int> cyclicWriteIndices;
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived;
+        if (providerShadowed)
+        {
+            fastWriteIndices = new List<int>();
+            cyclicWriteIndices = new HashSet<int>();
+            polyWriteDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
+        }
+        else
+        {
+            fastWriteIndices = ComputeDcFastWritePlans(coreAssembly, module, plans, planByType, requests, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans, out cyclicWriteIndices, out polyWriteDerived);
+        }
+
+        List<int> fastReadIndices;
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived;
+        if (canResolveTag)
+        {
+            fastReadIndices = ComputeDcFastReadPlans(coreAssembly, module, plans, planByType, requests, canDcDto, dcEnumPlans, out polyReadDerived);
+        }
+        else
+        {
+            fastReadIndices = new List<int>();
+            polyReadDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
+        }
 
         if (fastWriteIndices.Count == 0 && fastReadIndices.Count == 0)
             return;
@@ -597,12 +616,12 @@ public sealed partial class XmlSerializerGenerator
             foreach (DcFastEnumPlan ep in readUsedEnums)
                 EmitDcFastEnumReadHelper(b, ep, supportsUtf8Literals);
 
-            EmitDcFastReadSection(b, coreAssembly, plans, planByType, fastReadIndices, dcEnumPlans, modelsUsingDto, modelsUsingEnums, modelsUsingDicts, editionCheck, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer);
+            EmitDcFastReadSection(b, coreAssembly, plans, planByType, fastReadIndices, polyReadDerived, dcEnumPlans, modelsUsingDto, modelsUsingEnums, modelsUsingDicts, editionCheck, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer);
         }
 
         if (fastWriteIndices.Count > 0)
         {
-            EmitDcFastWriteSection(b, coreAssembly, plans, planByType, fastWriteIndices, dcEnumPlans, writeUsedEnums, modelsUsingDto, modelsUsingEnums, modelsUsingDicts, editionCheck, supportsUtf8Literals);
+            EmitDcFastWriteSection(b, coreAssembly, plans, planByType, fastWriteIndices, cyclicWriteIndices, polyWriteDerived, dcEnumPlans, writeUsedEnums, modelsUsingDto, modelsUsingEnums, modelsUsingDicts, editionCheck, supportsUtf8Literals);
         }
 
         if (CoreAssemblyCache.Get(coreAssembly).CanEmitTypedFastPathInterface)
@@ -710,6 +729,7 @@ public sealed partial class XmlSerializerGenerator
             visited.Add(idx);
         foreach (int idx in visited)
         {
+            if (IsAbstractOrInterface(plans[idx].Type)) continue;
             foreach (DcMemberPlan member in plans[idx].Members)
             {
                 if (member.MemberType is INamedTypeSymbol named &&
@@ -752,6 +772,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (int idx in modelIndices)
         {
+            if (IsAbstractOrInterface(plans[idx].Type)) continue;
             foreach (DcMemberPlan member in plans[idx].Members)
                 TryAdd(member.MemberType);
         }
@@ -775,6 +796,7 @@ public sealed partial class XmlSerializerGenerator
 
         for (int i = 0; i < plans.Count; i++)
         {
+            if (IsAbstractOrInterface(plans[i].Type)) continue;
             foreach (DcMemberPlan member in plans[i].Members)
             {
                 ITypeSymbol t = UnwrapDcNullable(member.MemberType);
@@ -812,6 +834,18 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             for (int i = 0; i < plans.Count; i++)
             {
+                foreach (INamedTypeSymbol derived in plans[i].DerivedTypes)
+                {
+                    if (IsAbstractOrInterface(derived) || !planByType.TryGetValue(derived, out int dIdx))
+                        continue;
+                    if (modelsUsingDto.Contains(dIdx) && modelsUsingDto.Add(i))
+                        changed = true;
+                    if (modelsUsingEnums.Contains(dIdx) && modelsUsingEnums.Add(i))
+                        changed = true;
+                    if (modelsUsingDicts.Contains(dIdx) && modelsUsingDicts.Add(i))
+                        changed = true;
+                }
+                if (IsAbstractOrInterface(plans[i].Type)) continue;
                 foreach (DcMemberPlan member in plans[i].Members)
                 {
                     ITypeSymbol t = UnwrapDcNullable(member.MemberType);
@@ -931,17 +965,52 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static bool IsDcBaseModelEligible(IAssemblySymbol coreAssembly, IModuleSymbol module, DcModelPlan plan, Dictionary<INamedTypeSymbol, int> requests)
+    private static List<(string Disc, int Idx)> GetDcConcreteDerived(
+        DcModelPlan plan,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType)
+    {
+        var concreteDerived = new List<(string Disc, int Idx)>();
+        if (plan.DerivedTypes.Count == 0)
+            return concreteDerived;
+        var seenDisc = new HashSet<string>(StringComparer.Ordinal);
+        foreach (INamedTypeSymbol derived in plan.DerivedTypes)
+        {
+            if (IsAbstractOrInterface(derived))
+                continue;
+            if (!planByType.TryGetValue(derived, out int derivedIdx))
+                continue;
+            string disc = plans[derivedIdx].WireName;
+            if (seenDisc.Add(disc))
+                concreteDerived.Add((disc, derivedIdx));
+        }
+        return concreteDerived;
+    }
+
+    private static bool IsDcBaseModelEligible(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        DcModelPlan plan,
+        Dictionary<INamedTypeSymbol, int> requests,
+        bool allowPolymorphic = false,
+        bool hasConcreteDerived = false)
     {
         if (requests.TryGetValue(plan.Type, out int mode) && mode != 0)
             return false;
-        if (plan.Type.TypeKind != TypeKind.Class &&
+        bool isPolyEligible = allowPolymorphic && hasConcreteDerived;
+        if (isPolyEligible)
+        {
+            if (plan.Type.TypeKind is not (TypeKind.Class or TypeKind.Interface))
+                return false;
+        }
+        else if (plan.Type.TypeKind != TypeKind.Class &&
             (plan.Type.TypeKind != TypeKind.Struct || plan.Type.IsRefLikeType || IsScalar(coreAssembly, plan.Type) || IsExcludedBclStruct(module, plan.Type)))
+        {
             return false;
-        if (plan.Type.IsAbstract ||
+        }
+        if ((!isPolyEligible && (plan.Type.IsAbstract || plan.DerivedTypes.Count != 0)) ||
             plan.IsReference ||
             plan.ImplementsExtensibleData ||
-            plan.DerivedTypes.Count != 0 ||
             plan.OnSerializing.Count != 0 ||
             plan.OnSerialized.Count != 0 ||
             plan.OnDeserializing.Count != 0 ||
@@ -958,7 +1027,7 @@ public sealed partial class XmlSerializerGenerator
                 return false;
         }
 
-        if (plan.Members.Count > 1)
+        if (!IsAbstractOrInterface(plan.Type) && plan.Members.Count > 1)
         {
             var seenNames = new HashSet<(string, string)>();
             foreach (DcMemberPlan member in plan.Members)
@@ -970,6 +1039,63 @@ public sealed partial class XmlSerializerGenerator
         return true;
     }
 
+    private static bool IsDcWriteTypeCandidate(
+        IAssemblySymbol coreAssembly,
+        ITypeSymbol type,
+        bool hasCollectionItemName,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        bool extendedWriteScalars,
+        bool fastBase64,
+        bool canDcDto,
+        Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans)
+    {
+        ITypeSymbol t = UnwrapDcNullable(type);
+        if (IsDcDateTimeOffset(coreAssembly, t)) return canDcDto;
+        if (t is INamedTypeSymbol enumSym && dcEnumPlans.ContainsKey(enumSym)) return true;
+        if (IsDcFastWriteScalar(coreAssembly, t, extendedWriteScalars) || (fastBase64 && IsByteArray(t))) return true;
+        if (t is INamedTypeSymbol nested && planByType.ContainsKey(nested)) return true;
+        if (hasCollectionItemName && TryGetDcCollectionItemType(t, out ITypeSymbol? itemType))
+        {
+            ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
+            if (IsDcDateTimeOffset(coreAssembly, itemActual)) return canDcDto;
+            if (itemActual is INamedTypeSymbol itemEnum && dcEnumPlans.ContainsKey(itemEnum)) return true;
+            if (IsDcFastWriteScalar(coreAssembly, itemActual, extendedWriteScalars) || (fastBase64 && IsByteArray(itemActual))) return true;
+            if (itemActual is INamedTypeSymbol itemNested && planByType.ContainsKey(itemNested)) return true;
+        }
+        if (TryGetDcFastDictionary(t, out _, out ITypeSymbol dKeyType, out ITypeSymbol dValType, out _))
+        {
+            if (!IsDcFastDictionaryKeyWriteEligible(coreAssembly, dKeyType, extendedWriteScalars, dcEnumPlans))
+                return false;
+            ITypeSymbol valActual = UnwrapDcNullable(dValType);
+            if (IsDcDateTimeOffset(coreAssembly, valActual)) return canDcDto;
+            if (valActual is INamedTypeSymbol valEnum && dcEnumPlans.ContainsKey(valEnum)) return true;
+            if (IsDcFastWriteScalar(coreAssembly, valActual, extendedWriteScalars) || (fastBase64 && IsByteArray(valActual))) return true;
+            if (valActual is INamedTypeSymbol valNested && planByType.ContainsKey(valNested)) return true;
+        }
+        return false;
+    }
+
+    private static bool TryGetDcWriteReferencedModel(ITypeSymbol type, bool hasCollectionItemName, Dictionary<INamedTypeSymbol, int> planByType, out int refIdx)
+    {
+        ITypeSymbol t = UnwrapDcNullable(type);
+        if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out refIdx))
+            return true;
+        if (hasCollectionItemName && TryGetDcCollectionItemType(t, out ITypeSymbol? itemType))
+        {
+            ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
+            if (itemActual is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out refIdx))
+                return true;
+        }
+        if (TryGetDcFastDictionary(t, out _, out _, out ITypeSymbol dValType, out _))
+        {
+            ITypeSymbol valActual = UnwrapDcNullable(dValType);
+            if (valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out refIdx))
+                return true;
+        }
+        refIdx = -1;
+        return false;
+    }
+
     private static List<int> ComputeDcFastWritePlans(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -979,136 +1105,240 @@ public sealed partial class XmlSerializerGenerator
         bool extendedWriteScalars,
         bool fastBase64,
         bool canDcDto,
-        Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans)
+        Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
+        out HashSet<int> cyclicWriteIndices,
+        out Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived)
     {
-        var depths = new Dictionary<int, int>();
-        var ineligible = new HashSet<int>();
-        var inProgress = new HashSet<int>();
+        bool allowPolyWrite = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastWrite;
+        var allDerived = new List<(string Disc, int Idx)>[plans.Count];
+        for (int i = 0; i < plans.Count; i++)
+            allDerived[i] = allowPolyWrite ? GetDcConcreteDerived(plans[i], plans, planByType) : [];
 
-        bool CheckModel(int idx, out int maxDepth)
+        // 1. Fixed-point structural eligibility
+        var eligible = new HashSet<int>();
+        for (int i = 0; i < plans.Count; i++)
         {
-            if (depths.TryGetValue(idx, out maxDepth))
-                return true;
-            maxDepth = 1;
-            if (ineligible.Contains(idx) || !inProgress.Add(idx))
-                return false;
-
-            DcModelPlan plan = plans[idx];
-            bool ok = IsDcBaseModelEligible(coreAssembly, module, plan, requests);
-            int childMaxDepth = 0;
-
-            if (ok)
+            DcModelPlan plan = plans[i];
+            bool hasDerived = allDerived[i].Count > 0;
+            if (!IsDcBaseModelEligible(coreAssembly, module, plan, requests, allowPolyWrite, hasDerived))
+                continue;
+            if (!IsAbstractOrInterface(plan.Type))
             {
+                bool membersOk = true;
                 foreach (DcMemberPlan member in plan.Members)
                 {
                     if (IsUnsupportedFastNamespace(member.NamespaceUri) ||
-                        (member.CollectionItemNamespace is { } ins && IsUnsupportedFastNamespace(ins)))
+                        (member.CollectionItemNamespace is { } ins && IsUnsupportedFastNamespace(ins)) ||
+                        !IsDcWriteTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, extendedWriteScalars, fastBase64, canDcDto, dcEnumPlans))
                     {
-                        ok = false;
+                        membersOk = false;
                         break;
                     }
-                    if (!CheckMemberType(member.MemberType, member.CollectionItemName is not null, out int memberDepth))
-                    {
-                        ok = false;
-                        break;
-                    }
-                    if (memberDepth > childMaxDepth)
-                        childMaxDepth = memberDepth;
                 }
+                if (!membersOk) continue;
             }
-
-            inProgress.Remove(idx);
-            maxDepth = 1 + childMaxDepth;
-            if (ok && maxDepth < 60)
-            {
-                depths[idx] = maxDepth;
-                return true;
-            }
-            ineligible.Add(idx);
-            return false;
+            eligible.Add(i);
         }
 
-        bool CheckMemberType(ITypeSymbol type, bool hasCollectionItemName, out int depth)
+        void PruneToFixpoint()
         {
-            depth = 1;
-            ITypeSymbol t = UnwrapDcNullable(type);
-            if (IsDcDateTimeOffset(coreAssembly, t))
+            bool changed = true;
+            while (changed)
             {
-                if (!canDcDto) return false;
-                depth = 2; // <Member><DateTime/><OffsetMinutes/></Member>
-                return true;
-            }
-            if (t is INamedTypeSymbol enumSym && dcEnumPlans.ContainsKey(enumSym))
-                return true;
-            if (IsDcFastWriteScalar(coreAssembly, t, extendedWriteScalars))
-                return true;
-            if (fastBase64 && IsByteArray(t))
-                return true;
-            if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx))
-                return CheckModel(nIdx, out depth);
-            if (hasCollectionItemName && TryGetDcCollectionItemType(t, out ITypeSymbol? itemType))
-            {
-                ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
-                if (IsDcDateTimeOffset(coreAssembly, itemActual))
+                changed = false;
+                foreach (int idx in eligible.ToArray())
                 {
-                    if (!canDcDto) return false;
-                    depth = 3; // <Col><Item><DateTime/><OffsetMinutes/></Item></Col>
-                    return true;
-                }
-                if (itemActual is INamedTypeSymbol itemEnum && dcEnumPlans.ContainsKey(itemEnum))
-                {
-                    depth = 2;
-                    return true;
-                }
-                if (IsDcFastWriteScalar(coreAssembly, itemActual, extendedWriteScalars) ||
-                    (fastBase64 && IsByteArray(itemActual)))
-                {
-                    depth = 2;
-                    return true;
-                }
-                if (itemActual is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out int niIdx))
-                {
-                    if (!CheckModel(niIdx, out int innerDepth)) return false;
-                    depth = 1 + innerDepth;
-                    return true;
+                    bool keep = true;
+                    foreach (var (_, dIdx) in allDerived[idx])
+                    {
+                        if (!eligible.Contains(dIdx)) { keep = false; break; }
+                    }
+                    if (keep && !IsAbstractOrInterface(plans[idx].Type))
+                    {
+                        foreach (DcMemberPlan member in plans[idx].Members)
+                        {
+                            if (TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out int refIdx) &&
+                                !eligible.Contains(refIdx))
+                            {
+                                keep = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!keep)
+                    {
+                        eligible.Remove(idx);
+                        changed = true;
+                    }
                 }
             }
-            if (TryGetDcFastDictionary(t, out _, out ITypeSymbol dKeyType, out ITypeSymbol dValType, out _))
-            {
-                if (!IsDcFastDictionaryKeyWriteEligible(coreAssembly, dKeyType, extendedWriteScalars, dcEnumPlans))
-                    return false;
-                ITypeSymbol valActual = UnwrapDcNullable(dValType);
-                if (IsDcDateTimeOffset(coreAssembly, valActual))
-                {
-                    if (!canDcDto) return false;
-                    depth = 4; // <Dict><KeyValue><Value><DateTime/></Value></KeyValue></Dict>
-                    return true;
-                }
-                if (valActual is INamedTypeSymbol valEnum && dcEnumPlans.ContainsKey(valEnum))
-                {
-                    depth = 3;
-                    return true;
-                }
-                if (IsDcFastWriteScalar(coreAssembly, valActual, extendedWriteScalars) || (fastBase64 && IsByteArray(valActual)))
-                {
-                    depth = 3;
-                    return true;
-                }
-                if (valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out int nvIdx))
-                {
-                    if (!CheckModel(nvIdx, out int innerDepth)) return false;
-                    depth = 2 + innerDepth;
-                    return true;
-                }
-            }
-            return false;
         }
 
+        PruneToFixpoint();
+
+        // 2. Prune pure non-polymorphic cycles (cycles that never pass through a polymorphic base)
+        var nonPolyState = new Dictionary<int, int>();
+        var inNonPolyCycle = new HashSet<int>();
+        bool DfsNonPoly(int u)
+        {
+            if (nonPolyState.TryGetValue(u, out int st))
+                return st == 1;
+            nonPolyState[u] = 1;
+            bool bad = false;
+            if (!IsAbstractOrInterface(plans[u].Type))
+            {
+                foreach (DcMemberPlan member in plans[u].Members)
+                {
+                    if (TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out int v) &&
+                        eligible.Contains(v) && allDerived[v].Count == 0)
+                    {
+                        if (DfsNonPoly(v)) bad = true;
+                    }
+                }
+            }
+            nonPolyState[u] = 2;
+            if (bad) inNonPolyCycle.Add(u);
+            return bad;
+        }
+        foreach (int idx in eligible)
+        {
+            if (allDerived[idx].Count == 0 && !nonPolyState.ContainsKey(idx))
+                DfsNonPoly(idx);
+        }
+        if (inNonPolyCycle.Count > 0)
+        {
+            foreach (int bad in inNonPolyCycle)
+                eligible.Remove(bad);
+            PruneToFixpoint();
+        }
+
+        // 3. Identify remaining models that can reach any cycle (all pass through a polymorphic base)
+        var fullEdges = new Dictionary<int, List<int>>();
+        foreach (int idx in eligible)
+        {
+            var edges = new List<int>();
+            foreach (var (_, dIdx) in allDerived[idx])
+                if (eligible.Contains(dIdx)) edges.Add(dIdx);
+            if (!IsAbstractOrInterface(plans[idx].Type))
+            {
+                foreach (DcMemberPlan member in plans[idx].Members)
+                {
+                    if (TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out int v) &&
+                        eligible.Contains(v))
+                        edges.Add(v);
+                }
+            }
+            fullEdges[idx] = edges;
+        }
+
+        cyclicWriteIndices = new HashSet<int>();
+        var fullState = new Dictionary<int, int>();
+        bool DfsFull(int u, HashSet<int> cyclic)
+        {
+            if (fullState.TryGetValue(u, out int st))
+                return st == 1 || cyclic.Contains(u);
+            fullState[u] = 1;
+            bool reaches = false;
+            foreach (int v in fullEdges[u])
+            {
+                if (DfsFull(v, cyclic)) reaches = true;
+            }
+            fullState[u] = 2;
+            if (reaches) cyclic.Add(u);
+            return reaches;
+        }
+        foreach (int idx in eligible)
+        {
+            if (!fullState.ContainsKey(idx))
+                DfsFull(idx, cyclicWriteIndices);
+        }
+        bool propCyclic = true;
+        while (propCyclic)
+        {
+            propCyclic = false;
+            foreach (int idx in eligible)
+            {
+                if (cyclicWriteIndices.Contains(idx)) continue;
+                foreach (int v in fullEdges[idx])
+                {
+                    if (cyclicWriteIndices.Contains(v))
+                    {
+                        cyclicWriteIndices.Add(idx);
+                        propCyclic = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 4. Depth check for acyclic models
+        var depths = new Dictionary<int, int>();
+        int GetAcyclicDepth(int idx)
+        {
+            if (depths.TryGetValue(idx, out int cached)) return cached;
+            int childMax = 0;
+            foreach (var (_, dIdx) in allDerived[idx])
+            {
+                int dDepth = GetAcyclicDepth(dIdx);
+                if (dDepth - 1 > childMax) childMax = dDepth - 1;
+            }
+            if (!IsAbstractOrInterface(plans[idx].Type))
+            {
+                foreach (DcMemberPlan member in plans[idx].Members)
+                {
+                    ITypeSymbol t = UnwrapDcNullable(member.MemberType);
+                    int mDepth = 1;
+                    if (IsDcDateTimeOffset(coreAssembly, t)) mDepth = 2;
+                    else if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && eligible.Contains(nIdx))
+                        mDepth = GetAcyclicDepth(nIdx);
+                    else if (member.CollectionItemName is not null && TryGetDcCollectionItemType(t, out ITypeSymbol? itemType))
+                    {
+                        ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
+                        if (IsDcDateTimeOffset(coreAssembly, itemActual)) mDepth = 3;
+                        else if (itemActual is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out int niIdx) && eligible.Contains(niIdx))
+                            mDepth = 1 + GetAcyclicDepth(niIdx);
+                        else mDepth = 2;
+                    }
+                    else if (TryGetDcFastDictionary(t, out _, out _, out ITypeSymbol dValType, out _))
+                    {
+                        ITypeSymbol valActual = UnwrapDcNullable(dValType);
+                        if (IsDcDateTimeOffset(coreAssembly, valActual)) mDepth = 4;
+                        else if (valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out int nvIdx) && eligible.Contains(nvIdx))
+                            mDepth = 2 + GetAcyclicDepth(nvIdx);
+                        else mDepth = 3;
+                    }
+                    if (mDepth > childMax) childMax = mDepth;
+                }
+            }
+            int res = 1 + childMax;
+            depths[idx] = res;
+            return res;
+        }
+        bool removedDeep = false;
+        foreach (int idx in eligible.ToArray())
+        {
+            if (!cyclicWriteIndices.Contains(idx) && GetAcyclicDepth(idx) >= 60)
+            {
+                eligible.Remove(idx);
+                removedDeep = true;
+            }
+        }
+        if (removedDeep)
+        {
+            PruneToFixpoint();
+            cyclicWriteIndices.IntersectWith(eligible);
+        }
+
+        polyWriteDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
         var result = new List<int>();
         for (int i = 0; i < plans.Count; i++)
         {
-            if (CheckModel(i, out _))
+            if (eligible.Contains(i))
+            {
                 result.Add(i);
+                if (allDerived[i].Count > 0)
+                    polyWriteDerived[i] = allDerived[i];
+            }
         }
         return result;
     }
@@ -1120,32 +1350,42 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         Dictionary<INamedTypeSymbol, int> requests,
         bool canDcDto,
-        Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans)
+        Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
+        out Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived)
     {
+        bool allowPolyRead = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastRead;
+        var allDerived = new List<(string Disc, int Idx)>[plans.Count];
+        for (int i = 0; i < plans.Count; i++)
+            allDerived[i] = allowPolyRead ? GetDcConcreteDerived(plans[i], plans, planByType) : [];
+
         // Fixed-point elimination: start with all structurally eligible models and remove any referencing an ineligible model.
         var eligible = new HashSet<int>();
         for (int i = 0; i < plans.Count; i++)
         {
             DcModelPlan plan = plans[i];
-            if (!IsDcBaseModelEligible(coreAssembly, module, plan, requests)) continue;
-            bool membersBasicOk = true;
-            foreach (DcMemberPlan member in plan.Members)
+            bool hasDerived = allDerived[i].Count > 0;
+            if (!IsDcBaseModelEligible(coreAssembly, module, plan, requests, allowPolyRead, hasDerived)) continue;
+            if (!IsAbstractOrInterface(plan.Type))
             {
-                if (!member.HasSetter ||
-                    IsUnsupportedFastNamespace(member.NamespaceUri) ||
-                    (member.CollectionItemNamespace is { } ins && IsUnsupportedFastNamespace(ins)))
+                bool membersBasicOk = true;
+                foreach (DcMemberPlan member in plan.Members)
                 {
-                    membersBasicOk = false;
-                    break;
+                    if (!member.HasSetter ||
+                        IsUnsupportedFastNamespace(member.NamespaceUri) ||
+                        (member.CollectionItemNamespace is { } ins && IsUnsupportedFastNamespace(ins)))
+                    {
+                        membersBasicOk = false;
+                        break;
+                    }
+                    if (!IsDcReadTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, canDcDto, dcEnumPlans))
+                    {
+                        membersBasicOk = false;
+                        break;
+                    }
                 }
-                if (!IsDcReadTypeCandidate(coreAssembly, member.MemberType, member.CollectionItemName is not null, planByType, canDcDto, dcEnumPlans))
-                {
-                    membersBasicOk = false;
-                    break;
-                }
+                if (!membersBasicOk) continue;
             }
-            if (membersBasicOk)
-                eligible.Add(i);
+            eligible.Add(i);
         }
 
         bool changed = true;
@@ -1154,24 +1394,41 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (int idx in eligible.ToArray())
             {
-                foreach (DcMemberPlan member in plans[idx].Members)
+                bool keep = true;
+                foreach (var (_, dIdx) in allDerived[idx])
                 {
-                    if (TryGetDcReadReferencedModel(member.MemberType, planByType, out int refIdx) &&
-                        !eligible.Contains(refIdx))
+                    if (!eligible.Contains(dIdx)) { keep = false; break; }
+                }
+                if (keep && !IsAbstractOrInterface(plans[idx].Type))
+                {
+                    foreach (DcMemberPlan member in plans[idx].Members)
                     {
-                        eligible.Remove(idx);
-                        changed = true;
-                        break;
+                        if (TryGetDcReadReferencedModel(member.MemberType, planByType, out int refIdx) &&
+                            !eligible.Contains(refIdx))
+                        {
+                            keep = false;
+                            break;
+                        }
                     }
+                }
+                if (!keep)
+                {
+                    eligible.Remove(idx);
+                    changed = true;
                 }
             }
         }
 
+        polyReadDerived = new Dictionary<int, List<(string Disc, int Idx)>>();
         var result = new List<int>();
         for (int i = 0; i < plans.Count; i++)
         {
             if (eligible.Contains(i))
+            {
                 result.Add(i);
+                if (allDerived[i].Count > 0)
+                    polyReadDerived[i] = allDerived[i];
+            }
         }
         return result;
     }
@@ -1293,12 +1550,517 @@ public sealed partial class XmlSerializerGenerator
             : string.Create(CultureInfo.InvariantCulture, $"__xmlDcSet_{modelIdx}_{memberIdx}({unsafeReceiver}, {valueExpr});");
     }
 
+    private static bool DcHasNonScalarWriteMembers(
+        DcModelPlan plan,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        HashSet<int> writeSet)
+    {
+        if (IsAbstractOrInterface(plan.Type)) return false;
+        foreach (DcMemberPlan member in plan.Members)
+        {
+            ITypeSymbol u = UnwrapDcNullable(member.MemberType);
+            if (TryGetDcCollectionItemType(u, out _) || TryGetDcFastDictionary(u, out _, out _, out _, out _))
+                return true;
+            if (u is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && writeSet.Contains(nIdx))
+                return true;
+        }
+        return false;
+    }
+
+    private static HashSet<int> ComputeDcPolyScopeSet(
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        List<int> activeIndices,
+        Dictionary<int, List<(string Disc, int Idx)>> polyDerived,
+        bool isRead)
+    {
+        var scope = new HashSet<int>();
+        if (polyDerived.Count == 0) return scope;
+        var activeSet = new HashSet<int>(activeIndices);
+        foreach (int polyIdx in polyDerived.Keys)
+            scope.Add(polyIdx);
+
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (int idx in activeIndices)
+            {
+                bool idxIn = scope.Contains(idx);
+                if (polyDerived.TryGetValue(idx, out var derivedList))
+                {
+                    foreach (var (_, dIdx) in derivedList)
+                    {
+                        if (idxIn && activeSet.Contains(dIdx) && scope.Add(dIdx))
+                            changed = true;
+                    }
+                }
+                if (IsAbstractOrInterface(plans[idx].Type)) continue;
+                foreach (DcMemberPlan member in plans[idx].Members)
+                {
+                    bool hasRef = isRead
+                        ? TryGetDcReadReferencedModel(member.MemberType, planByType, out int childIdx)
+                        : TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out childIdx);
+                    if (!hasRef || !activeSet.Contains(childIdx)) continue;
+                    if (idxIn)
+                    {
+                        if (scope.Add(childIdx)) changed = true;
+                    }
+                    else if (scope.Contains(childIdx))
+                    {
+                        if (scope.Add(idx)) changed = true;
+                        idxIn = true;
+                    }
+                }
+            }
+        }
+        return scope;
+    }
+
+    private static void EmitDcPolyWriteScopeHelpers(StringBuilder b, bool supportsUtf8Literals)
+    {
+        string xsiNil = Utf8BytesExpr(" xsi:nil=\"true\"", supportsUtf8Literals);
+        string xmlnsXsi = Utf8BytesExpr(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals);
+        string selfClose = Utf8BytesExpr(" />", supportsUtf8Literals);
+        string closeOpen = Utf8BytesExpr("</", supportsUtf8Literals);
+
+        b.AppendLine("private struct __DcPolyScope {");
+        b.AppendLine("    public bool XsiInScope;");
+        b.AppendLine("    private global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<string, string>>? _syn;");
+        b.AppendLine("    private global::System.Collections.Generic.List<object>? _activeCycles;");
+        b.AppendLine("    public readonly bool HasSyntheticBindings => _syn is { Count: > 0 };");
+        b.AppendLine("    public readonly int Count => _syn?.Count ?? 0;");
+        b.AppendLine("    public readonly void Restore(int saved) { if (_syn is not null && _syn.Count > saved) _syn.RemoveRange(saved, _syn.Count - saved); }");
+        b.AppendLine("    public void Push(string pfx, string ns) { (_syn ??= new()).Add(new(pfx, ns)); }");
+        b.AppendLine("    public void PushCycle(object inst) {");
+        b.AppendLine("        if (_activeCycles is { } list) {");
+        b.AppendLine("            for (int i = 0; i < list.Count; i++) if (object.ReferenceEquals(list[i], inst)) throw new global::CoreXml.XmlProcessingException(\"A reference cycle was detected.\");");
+        b.AppendLine("        }");
+        b.AppendLine("        (_activeCycles ??= new()).Add(inst);");
+        b.AppendLine("    }");
+        b.AppendLine("    public readonly void PopCycle() { if (_activeCycles is { Count: > 0 } list) list.RemoveAt(list.Count - 1); }");
+        b.AppendLine("    public readonly string? TryLookup(string ns, string defaultNs) {");
+        b.AppendLine("        if (ns.Length == 0) return string.Empty;");
+        b.AppendLine("        if (_syn is { Count: > 0 } s) {");
+        b.AppendLine("            for (int i = s.Count - 1; i >= 0; i--) {");
+        b.AppendLine("                if (string.Equals(s[i].Value, ns, global::System.StringComparison.Ordinal)) {");
+        b.AppendLine("                    string cand = s[i].Key; bool shadowed = false;");
+        b.AppendLine("                    for (int j = s.Count - 1; j > i; j--) if (string.Equals(s[j].Key, cand, global::System.StringComparison.Ordinal)) { shadowed = true; break; }");
+        b.AppendLine("                    if (!shadowed) return cand;");
+        b.AppendLine("                }");
+        b.AppendLine("            }");
+        b.AppendLine("        }");
+        b.AppendLine("        return defaultNs.Length != 0 && string.Equals(ns, defaultNs, global::System.StringComparison.Ordinal) ? string.Empty : null;");
+        b.AppendLine("    }");
+        b.AppendLine("    public readonly string? TryLookupNonEmpty(string ns) {");
+        b.AppendLine("        if (ns.Length == 0) return null;");
+        b.AppendLine("        if (_syn is { Count: > 0 } s) {");
+        b.AppendLine("            for (int i = s.Count - 1; i >= 0; i--) {");
+        b.AppendLine("                if (s[i].Key.Length != 0 && string.Equals(s[i].Value, ns, global::System.StringComparison.Ordinal)) {");
+        b.AppendLine("                    string cand = s[i].Key; bool shadowed = false;");
+        b.AppendLine("                    for (int j = s.Count - 1; j > i; j--) if (string.Equals(s[j].Key, cand, global::System.StringComparison.Ordinal)) { shadowed = true; break; }");
+        b.AppendLine("                    if (!shadowed) return cand;");
+        b.AppendLine("                }");
+        b.AppendLine("            }");
+        b.AppendLine("        }");
+        b.AppendLine("        return null;");
+        b.AppendLine("    }");
+        b.AppendLine("}");
+
+        b.AppendLine("private static void __xmlDcOpenTag(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nameUtf8, string childNs, global::System.ReadOnlySpan<byte> childNsAttrUtf8, string parentNs, in __DcPolyScope scope, out string? dynPfx) {");
+        b.AppendLine("    dynPfx = childNs.Length != 0 && scope.HasSyntheticBindings ? scope.TryLookupNonEmpty(childNs) : null;");
+        b.AppendLine("    sb.WriteByte((byte)'<');");
+        b.AppendLine("    if (dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, dynPfx); sb.WriteByte((byte)':'); }");
+        b.AppendLine("    sb.Write(nameUtf8);");
+        b.AppendLine("    if (dynPfx is null && !string.Equals(parentNs, childNs, global::System.StringComparison.Ordinal)) sb.Write(childNsAttrUtf8);");
+        b.AppendLine("}");
+
+        b.AppendLine("private static void __xmlDcCloseTag(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nameUtf8, string? dynPfx) {");
+        b.Append("    sb.Write(").Append(closeOpen).AppendLine(");");
+        b.AppendLine("    if (dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, dynPfx); sb.WriteByte((byte)':'); }");
+        b.AppendLine("    sb.Write(nameUtf8); sb.WriteByte((byte)'>');");
+        b.AppendLine("}");
+
+        b.AppendLine("private static void __xmlDcNilTag(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nameUtf8, string childNs, global::System.ReadOnlySpan<byte> childNsAttrUtf8, string parentNs, in __DcPolyScope scope) {");
+        b.AppendLine("    string? __dp = childNs.Length != 0 && scope.HasSyntheticBindings ? scope.TryLookupNonEmpty(childNs) : null;");
+        b.AppendLine("    sb.WriteByte((byte)'<');");
+        b.AppendLine("    if (__dp is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dp); sb.WriteByte((byte)':'); }");
+        b.AppendLine("    sb.Write(nameUtf8);");
+        b.Append("    sb.Write(").Append(xsiNil).AppendLine(");");
+        b.Append("    if (!scope.XsiInScope) sb.Write(").Append(xmlnsXsi).AppendLine(");");
+        b.AppendLine("    if (__dp is null && !string.Equals(parentNs, childNs, global::System.StringComparison.Ordinal)) sb.Write(childNsAttrUtf8);");
+        b.Append("    sb.Write(").Append(selfClose).AppendLine(");");
+        b.AppendLine("}");
+    }
+
+    private static void EmitDcPolyAllowlistCheck(
+        StringBuilder b,
+        int baseIdx,
+        DcModelPlan basePlan,
+        List<(string Disc, int Idx)> derivedList,
+        List<DcModelPlan> plans,
+        string valVar,
+        string failStmt,
+        string indent)
+    {
+        b.Append(indent).Append("var __rt = ((global::System.Object)").Append(valVar).AppendLine(").GetType();");
+        b.Append(indent).Append("if (");
+        bool first = true;
+        if (!IsAbstractOrInterface(basePlan.Type))
+        {
+            b.Append("__rt != typeof(").Append(basePlan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(')');
+            first = false;
+        }
+        for (int i = 0; i < derivedList.Count; i++)
+        {
+            if (!first) b.Append(" && ");
+            first = false;
+            b.Append("__rt != typeof(").Append(plans[derivedList[i].Idx].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(')');
+        }
+        b.Append(") ").AppendLine(failStmt);
+    }
+
+    private static void EmitDcPolyWriteMethod(
+        StringBuilder b,
+        int baseIdx,
+        List<DcModelPlan> plans,
+        List<(string Disc, int Idx)> derivedList,
+        HashSet<int> cyclicWriteIndices,
+        bool supportIndentation,
+        bool supportsUtf8Literals)
+    {
+        DcModelPlan basePlan = plans[baseIdx];
+        string baseFqn = basePlan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool hasConcreteBase = !IsAbstractOrInterface(basePlan.Type);
+        string xmlnsD2p1 = Utf8BytesExpr(" xmlns:d2p1=\"", supportsUtf8Literals);
+        string xsiTypePfx = Utf8BytesExpr(" xsi:type=\"", supportsUtf8Literals);
+        string xmlnsXsi = Utf8BytesExpr(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals);
+        string xmlnsDef = Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals);
+        string selfClose = Utf8BytesExpr(" />", supportsUtf8Literals);
+
+        b.Append("private bool __xmlDcWritePoly_").Append(baseIdx)
+            .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(baseFqn)
+            .AppendLine(" o, global::System.ReadOnlySpan<byte> __nameUtf8, string __elemNs, string __parentNs, bool __isRoot, int __depth, ref __DcPolyScope __dcScope) {");
+        b.AppendLine("    if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+        b.AppendLine("    var __rt = ((global::System.Object)o).GetType();");
+        b.AppendLine("    int __savedSyn = __dcScope.Count;");
+        b.AppendLine("    bool __savedXsi = __dcScope.XsiInScope;");
+        b.AppendLine("    try {");
+        b.AppendLine("        string? __dynPfx = !__isRoot && __elemNs.Length != 0 && __dcScope.HasSyntheticBindings ? __dcScope.TryLookupNonEmpty(__elemNs) : null;");
+        b.AppendLine("        bool __includeNsDecl = __dynPfx is null && (__isRoot ? __elemNs.Length != 0 : !string.Equals(__elemNs, __parentNs, global::System.StringComparison.Ordinal));");
+        b.AppendLine("        string __elemDefaultNs = __dynPfx is not null ? __parentNs : __elemNs;");
+
+        void EmitBranch(int targetIdx, string? disc, bool isFirst)
+        {
+            DcModelPlan targetPlan = plans[targetIdx];
+            string targetFqn = targetPlan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            bool targetNeedsDepth = supportIndentation || cyclicWriteIndices.Contains(targetIdx);
+            b.Append(isFirst ? "        if (" : "        else if (")
+                .Append("__rt == typeof(").Append(targetFqn).AppendLine(")) {");
+            b.Append("            var __dv = (").Append(targetFqn).AppendLine(")o;");
+            b.AppendLine("            sb.WriteByte((byte)'<');");
+            b.AppendLine("            if (__dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dynPfx); sb.WriteByte((byte)':'); }");
+            b.AppendLine("            sb.Write(__nameUtf8);");
+            if (disc is not null)
+            {
+                string dNs = targetPlan.NamespaceUri;
+                string dNsEsc = EscapeXmlAttribute(dNs);
+                b.AppendLine("            string? __vp = null;");
+                if (dNs.Length != 0)
+                {
+                    b.Append("            string? __ex = __dcScope.TryLookup(").Append(Literal(dNs)).AppendLine(", __elemDefaultNs);");
+                    b.AppendLine("            if (__ex is not null) { if (__ex.Length != 0) __vp = __ex; }");
+                    b.Append("            else if (!string.Equals(").Append(Literal(dNs)).AppendLine(", __elemNs, global::System.StringComparison.Ordinal)) {");
+                    b.Append("                sb.Write(").Append(xmlnsD2p1).Append("); sb.Write(").Append(Utf8BytesExpr(dNsEsc, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'\"');");
+                    b.Append("                __dcScope.Push(\"d2p1\", ").Append(Literal(dNs)).AppendLine(");");
+                    b.AppendLine("                __vp = \"d2p1\";");
+                    b.AppendLine("            }");
+                }
+                b.Append("            sb.Write(").Append(xsiTypePfx).AppendLine(");");
+                b.AppendLine("            if (__vp is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __vp); sb.WriteByte((byte)':'); }");
+                b.Append("            sb.Write(").Append(Utf8BytesExpr(disc, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'\"');");
+                b.Append("            if (!__dcScope.XsiInScope) { sb.Write(").Append(xmlnsXsi).AppendLine("); __dcScope.XsiInScope = true; }");
+            }
+            b.Append("            if (__includeNsDecl) { sb.Write(").Append(xmlnsDef).AppendLine("); if (__elemNs.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __elemNs); sb.WriteByte((byte)'\"'); }");
+            b.AppendLine("            int __tagEnd = sb.Length;");
+            b.AppendLine("            sb.WriteByte((byte)'>');");
+            b.Append("            if (!__xmlDcWrite_").Append(targetIdx).Append("(ref sb, __dv")
+                .Append(targetNeedsDepth ? ", __depth" : "")
+                .AppendLine(", __elemDefaultNs, ref __dcScope)) return false;");
+            b.AppendLine("            if (sb.Length > __tagEnd + 1) __xmlDcCloseTag(ref sb, __nameUtf8, __dynPfx);");
+            b.Append("            else { sb.Length = __tagEnd; sb.Write(").Append(selfClose).AppendLine("); }");
+            b.AppendLine("            return true;");
+            b.AppendLine("        }");
+        }
+
+        bool firstBranch = true;
+        if (hasConcreteBase)
+        {
+            EmitBranch(baseIdx, disc: null, isFirst: true);
+            firstBranch = false;
+        }
+        for (int i = 0; i < derivedList.Count; i++)
+        {
+            EmitBranch(derivedList[i].Idx, derivedList[i].Disc, isFirst: firstBranch);
+            firstBranch = false;
+        }
+        b.AppendLine("        throw new global::System.NotSupportedException(__isRoot ? \"Runtime root type is not explicitly registered.\" : \"Runtime type is not explicitly registered.\");");
+        b.AppendLine("    } finally {");
+        b.AppendLine("        __dcScope.Restore(__savedSyn);");
+        b.AppendLine("        __dcScope.XsiInScope = __savedXsi;");
+        b.AppendLine("    }");
+        b.AppendLine("}");
+    }
+
+    private static bool CanEmitDcPolySmallPipeCheck(
+        IAssemblySymbol coreAssembly,
+        int idx,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        HashSet<int> writeSet,
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived,
+        Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
+        HashSet<int> visiting)
+    {
+        if (!visiting.Add(idx))
+            return true;
+        try
+        {
+            if (polyWriteDerived.TryGetValue(idx, out var derivedList))
+            {
+                for (int i = 0; i < derivedList.Count; i++)
+                {
+                    if (!CanEmitDcPolySmallPipeCheck(coreAssembly, derivedList[i].Idx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, visiting))
+                        return false;
+                }
+            }
+            if (IsAbstractOrInterface(plans[idx].Type))
+                return true;
+            foreach (DcMemberPlan member in plans[idx].Members)
+            {
+                ITypeSymbol u = UnwrapDcNullable(member.MemberType);
+                if (u is INamedTypeSymbol enumSym && dcEnumPlans.TryGetValue(enumSym, out var ep) && ep.MaxFormattedUtf8Bytes > 2048)
+                    return false;
+                if (u is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && writeSet.Contains(nIdx))
+                {
+                    if (!CanEmitDcPolySmallPipeCheck(coreAssembly, nIdx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, visiting))
+                        return false;
+                }
+                else if (TryGetDcCollectionItemType(u, out ITypeSymbol? itemType))
+                {
+                    ITypeSymbol ia = UnwrapDcNullable(itemType!);
+                    if (IsDcPipeBinaryScalar(coreAssembly, ia)) return false;
+                    if (ia is INamedTypeSymbol ien && dcEnumPlans.TryGetValue(ien, out var iep) && iep.MaxFormattedUtf8Bytes > 512) return false;
+                    if (ia is INamedTypeSymbol inested && planByType.TryGetValue(inested, out int niIdx) && writeSet.Contains(niIdx))
+                    {
+                        if (!CanEmitDcPolySmallPipeCheck(coreAssembly, niIdx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, visiting))
+                            return false;
+                    }
+                }
+                else if (TryGetDcFastDictionary(u, out _, out ITypeSymbol dk, out ITypeSymbol dv, out _))
+                {
+                    ITypeSymbol ka = UnwrapDcNullable(dk);
+                    if (IsDcPipeBinaryScalar(coreAssembly, ka)) return false;
+                    if (ka is INamedTypeSymbol ken && dcEnumPlans.TryGetValue(ken, out var kep) && kep.MaxFormattedUtf8Bytes > 512) return false;
+                    ITypeSymbol va = UnwrapDcNullable(dv);
+                    if (IsDcPipeBinaryScalar(coreAssembly, va)) return false;
+                    if (va is INamedTypeSymbol ven && dcEnumPlans.TryGetValue(ven, out var vep) && vep.MaxFormattedUtf8Bytes > 512) return false;
+                    if (va is INamedTypeSymbol vnested && planByType.TryGetValue(vnested, out int nvIdx) && writeSet.Contains(nvIdx))
+                    {
+                        if (!CanEmitDcPolySmallPipeCheck(coreAssembly, nvIdx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, visiting))
+                            return false;
+                    }
+                }
+            }
+            return true;
+        }
+        finally
+        {
+            visiting.Remove(idx);
+        }
+    }
+
+    private static void EmitDcPolySmallPipeHelpers(
+        StringBuilder b,
+        IAssemblySymbol coreAssembly,
+        int idx,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        HashSet<int> writeSet,
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived)
+    {
+        DcModelPlan plan = plans[idx];
+        string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool isStruct = plan.Type.TypeKind == TypeKind.Struct;
+        string paramMod = DcWriteUsesInParam(plan) ? "in " : "";
+
+        if (!IsAbstractOrInterface(plan.Type))
+        {
+            b.Append("private static bool __xmlDcIsSmallPipeConcrete_").Append(idx).Append('(').Append(paramMod).Append(full).AppendLine(" o, ref int __rem, int __d) {");
+            b.AppendLine("    if (__d > 32 || (__rem -= 64) <= 0) return false;");
+            int tmp = 0;
+            for (int m = 0; m < plan.Members.Count; m++)
+            {
+                DcMemberPlan member = plan.Members[m];
+                string getExpr = BuildDcMemberGetExpr(idx, m, plan, member, "o");
+                EmitDcPolyPipeValueCheck(b, coreAssembly, member.MemberType, getExpr, plans, planByType, writeSet, polyWriteDerived, ref tmp, "    ");
+            }
+            b.AppendLine("    return true;");
+            b.AppendLine("}");
+        }
+
+        if (polyWriteDerived.TryGetValue(idx, out var derivedList))
+        {
+            b.Append("private static bool __xmlDcIsSmallPipePoly_").Append(idx).Append('(').Append(full).AppendLine(" o, ref int __rem, int __d) {");
+            b.AppendLine("    if (__d > 32 || (__rem -= 128) <= 0) return false;");
+            b.AppendLine("    var __rt = ((global::System.Object)o).GetType();");
+            bool first = true;
+            if (!IsAbstractOrInterface(plan.Type))
+            {
+                b.Append("    if (__rt == typeof(").Append(full).Append(")) return __xmlDcIsSmallPipeConcrete_").Append(idx).AppendLine("(o, ref __rem, __d);");
+                first = false;
+            }
+            for (int i = 0; i < derivedList.Count; i++)
+            {
+                int dIdx = derivedList[i].Idx;
+                string dFqn = plans[dIdx].Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                b.Append(first ? "    if (" : "    else if (").Append("__rt == typeof(").Append(dFqn).Append(")) return __xmlDcIsSmallPipeConcrete_")
+                    .Append(dIdx).Append("((").Append(dFqn).AppendLine(")o, ref __rem, __d);");
+                first = false;
+            }
+            b.AppendLine("    return false;");
+            b.AppendLine("}");
+        }
+    }
+
+    private static void EmitDcPolyPipeValueCheck(
+        StringBuilder b,
+        IAssemblySymbol coreAssembly,
+        ITypeSymbol memberType,
+        string expr,
+        List<DcModelPlan> plans,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        HashSet<int> writeSet,
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived,
+        ref int tmp,
+        string indent)
+    {
+        var core = CoreAssemblyCache.Get(coreAssembly);
+        ITypeSymbol u = UnwrapDcNullable(memberType);
+        bool isNullableVal = IsNullableValueType(memberType);
+        string id = (tmp++).ToString(CultureInfo.InvariantCulture);
+
+        if (u.SpecialType == SpecialType.System_String)
+        {
+            b.Append(indent).Append("if (").Append(expr).Append(" is { } __ds").Append(id).Append(") { if (__ds").Append(id).Append(".Length > 2048 || (__rem -= __ds").Append(id).AppendLine(".Length) <= 0) return false; }");
+            return;
+        }
+        if (IsByteArray(u))
+        {
+            b.Append(indent).Append("if (").Append(expr).AppendLine(" is { Length: > 2048 }) return false;");
+            return;
+        }
+        if (u is INamedTypeSymbol nu && core.IsUriType(nu))
+        {
+            b.Append(indent).Append("if (").Append(expr).Append(" is { } __du").Append(id).Append(" && __du").Append(id).AppendLine(".OriginalString.Length > 2048) return false;");
+            return;
+        }
+        if (u is INamedTypeSymbol nh && core.IsXmlHexBinaryType(nh))
+        {
+            b.Append(indent).Append(isNullableVal ? $"if ({expr} is {{ }} __dh{id} && __dh{id}.Bytes.Length > 1024) return false;" : $"if ({expr}.Bytes.Length > 1024) return false;").AppendLine();
+            return;
+        }
+        if (u is INamedTypeSymbol nm && (core.IsMemoryByteType(nm) || core.IsReadOnlyMemoryByteType(nm)))
+        {
+            b.Append(indent).Append(isNullableVal ? $"if ({expr} is {{ }} __dm{id} && __dm{id}.Length > 2048) return false;" : $"if ({expr}.Length > 2048) return false;").AppendLine();
+            return;
+        }
+        if (u is INamedTypeSymbol ns && core.IsArraySegmentByteType(ns))
+        {
+            b.Append(indent).Append(isNullableVal ? $"if ({expr} is {{ }} __da{id} && __da{id}.Count > 2048) return false;" : $"if ({expr}.Count > 2048) return false;").AppendLine();
+            return;
+        }
+        if (u is INamedTypeSymbol nb && core.IsBigIntegerType(nb))
+        {
+            b.Append(indent).Append(isNullableVal ? $"if ({expr} is {{ }} __db{id} && __db{id}.GetBitLength() > 12000) return false;" : $"if ({expr}.GetBitLength() > 12000) return false;").AppendLine();
+            return;
+        }
+        if (u is INamedTypeSymbol ntz && core.IsTimeZoneInfoType(ntz))
+        {
+            b.Append(indent).Append("if (").Append(expr).Append(" is { } __dt").Append(id).Append(" && __dt").Append(id).AppendLine(".Id.Length > 128) return false;");
+            return;
+        }
+        if (u is INamedTypeSymbol nci && core.IsCultureInfoType(nci))
+        {
+            b.Append(indent).Append("if (").Append(expr).Append(" is { } __dc").Append(id).Append(" && __dc").Append(id).AppendLine(".Name.Length > 128) return false;");
+            return;
+        }
+        if (u is INamedTypeSymbol nqn && core.IsQualifiedNameType(nqn))
+        {
+            b.Append(indent).Append("if (").Append(expr).Append(" is { } __dq").Append(id).Append(" && (__dq").Append(id).Append(".Name.Length > 1024 || __dq").Append(id).AppendLine(".Namespace.Length > 2048)) return false;");
+            return;
+        }
+        if (u is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && writeSet.Contains(nIdx))
+        {
+            string nv = "__dn" + id;
+            if (polyWriteDerived.ContainsKey(nIdx))
+            {
+                b.Append(indent).Append("if (").Append(expr).Append(" is { } ").Append(nv).Append(" && !__xmlDcIsSmallPipePoly_").Append(nIdx).Append('(').Append(nv).AppendLine(", ref __rem, __d + 1)) return false;");
+            }
+            else if (nested.TypeKind == TypeKind.Struct)
+            {
+                string mod = DcWriteUsesInParam(plans[nIdx]) ? "in " : "";
+                if (isNullableVal)
+                    b.Append(indent).Append("if (").Append(expr).Append(" is { } ").Append(nv).Append(" && !__xmlDcIsSmallPipeConcrete_").Append(nIdx).Append('(').Append(mod).Append(nv).AppendLine(", ref __rem, __d + 1)) return false;");
+                else
+                    b.Append(indent).Append("{ var ").Append(nv).Append(" = ").Append(expr).Append("; if (!__xmlDcIsSmallPipeConcrete_").Append(nIdx).Append('(').Append(mod).Append(nv).AppendLine(", ref __rem, __d + 1)) return false; }");
+            }
+            else
+            {
+                string nFqn = nested.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                b.Append(indent).Append("if (").Append(expr).Append(" is { } ").Append(nv).Append(") { if (((global::System.Object)").Append(nv).Append(").GetType() != typeof(").Append(nFqn).Append(") || !__xmlDcIsSmallPipeConcrete_").Append(nIdx).Append('(').Append(nv).AppendLine(", ref __rem, __d + 1)) return false; }");
+            }
+            return;
+        }
+        if (TryGetDcCollectionItemType(u, out ITypeSymbol? colItem))
+        {
+            string cv = "__dcol" + id;
+            string iv = "__dit" + id;
+            bool isImm = u is INamedTypeSymbol cn && cn.IsGenericType && string.Equals(cn.OriginalDefinition.ToDisplayString(), "System.Collections.Immutable.ImmutableArray<T>", StringComparison.Ordinal);
+            if (isImm)
+            {
+                if (isNullableVal)
+                    b.Append(indent).Append("if (").Append(expr).Append(" is { } ").Append(cv).Append(") { if (").Append(cv).Append(".IsDefault || ").Append(cv).Append(".Length > 32) return false; foreach (var ").Append(iv).Append(" in ").Append(cv).AppendLine(") {");
+                else
+                    b.Append(indent).Append("{ var ").Append(cv).Append(" = ").Append(expr).Append("; if (").Append(cv).Append(".IsDefault || ").Append(cv).Append(".Length > 32) return false; foreach (var ").Append(iv).Append(" in ").Append(cv).AppendLine(") {");
+            }
+            else
+            {
+                b.Append(indent).Append("if (").Append(expr).Append(" is { } ").Append(cv).Append(") { int ").Append(cv).Append("n = 0; foreach (var ").Append(iv).Append(" in ").Append(cv).Append(") { if (++").Append(cv).AppendLine("n > 32) return false;");
+            }
+            EmitDcPolyPipeValueCheck(b, coreAssembly, colItem!, iv, plans, planByType, writeSet, polyWriteDerived, ref tmp, indent + "    ");
+            b.Append(indent).AppendLine("} }");
+            return;
+        }
+        if (TryGetDcFastDictionary(u, out _, out ITypeSymbol dk, out ITypeSymbol dv, out _))
+        {
+            string dd = "__ddict" + id;
+            string kv = "__dkv" + id;
+            b.Append(indent).Append("if (").Append(expr).Append(" is { } ").Append(dd).Append(") { if (").Append(dd).Append(".Count > 32) return false; foreach (var ").Append(kv).Append(" in ").Append(dd).AppendLine(") {");
+            EmitDcPolyPipeValueCheck(b, coreAssembly, dk, kv + ".Key", plans, planByType, writeSet, polyWriteDerived, ref tmp, indent + "    ");
+            EmitDcPolyPipeValueCheck(b, coreAssembly, dv, kv + ".Value", plans, planByType, writeSet, polyWriteDerived, ref tmp, indent + "    ");
+            b.Append(indent).AppendLine("} }");
+        }
+    }
+
     private static void EmitDcFastWriteSection(
         StringBuilder b,
         IAssemblySymbol coreAssembly,
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
         List<int> fastWriteIndices,
+        HashSet<int> cyclicWriteIndices,
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         List<DcFastEnumPlan> writeUsedEnums,
         HashSet<int> modelsUsingDto,
@@ -1308,6 +2070,8 @@ public sealed partial class XmlSerializerGenerator
         bool supportsUtf8Literals)
     {
         var writeSet = new HashSet<int>(fastWriteIndices);
+        bool hasDcPolyWrite = polyWriteDerived.Count > 0;
+        var polyWriteScopeSet = ComputeDcPolyScopeSet(plans, planByType, fastWriteIndices, polyWriteDerived, isRead: false);
         bool supportIndentation = CanEmitIndentation(coreAssembly);
         bool fusedValidatedEscape = CanEmitFusedValidatedEscape(coreAssembly);
         bool canBufferWriter = CanEmitTrySerializeBufferWriter(coreAssembly);
@@ -1337,8 +2101,16 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("}");
         }
 
+        if (hasDcPolyWrite)
+            EmitDcPolyWriteScopeHelpers(b, supportsUtf8Literals);
+
         foreach (int idx in fastWriteIndices)
-            EmitDcWriteModelMethod(b, coreAssembly, idx, plans, planByType, writeSet, dcEnumPlans, supportIndentation, supportsUtf8Literals);
+        {
+            if (!IsAbstractOrInterface(plans[idx].Type))
+                EmitDcWriteModelMethod(b, coreAssembly, idx, plans, planByType, writeSet, cyclicWriteIndices, polyWriteDerived, polyWriteScopeSet, dcEnumPlans, supportIndentation, supportsUtf8Literals);
+            if (polyWriteDerived.TryGetValue(idx, out var derivedList))
+                EmitDcPolyWriteMethod(b, idx, plans, derivedList, cyclicWriteIndices, supportIndentation, supportsUtf8Literals);
+        }
 
         string writeGuardPrefix = editionCheck +
             "Options.XmlVersion != global::CoreXml.XmlVersion.Xml10 || " +
@@ -1374,6 +2146,8 @@ public sealed partial class XmlSerializerGenerator
                 string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 string nsAttr = plan.NamespaceUri.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(plan.NamespaceUri) + "\"";
                 string vArg = DcWriteUsesInParam(plan) ? "in __v" : "__v";
+                bool inScope = polyWriteScopeSet.Contains(idx);
+                bool hasDepth = supportIndentation || cyclicWriteIndices.Contains(idx);
                 string localConvCall = "__xmlDcAreConvertersSafe(Options.Converters, " +
                     (modelsUsingDto.Contains(idx) ? "out bool __hasDcDto" : "out _") + ", " +
                     (modelsUsingEnums.Contains(idx) ? "out bool __hasDcEnums" : "out _") + ", " +
@@ -1381,16 +2155,20 @@ public sealed partial class XmlSerializerGenerator
 
                 b.Append("private bool __xmlDcTrySerializeTypedCore_").Append(idx).Append("(in ").Append(full).AppendLine(" __v, ref global::CoreXml.Internal.FastUtf8Buffer sb) {");
                 b.Append("    if (").Append(writeGuardPrefix).Append('!').Append(localConvCall).AppendLine(") return false;");
+                if (inScope)
+                    b.AppendLine("    if (!Options.UseXsiTypeDiscriminator) return false;");
                 if (modelsUsingDto.Contains(idx))
                     b.AppendLine("    if (!__hasDcDto) return false;");
                 if (modelsUsingEnums.Contains(idx))
                     b.AppendLine("    if (!__hasDcEnums) return false;");
                 if (modelsUsingDicts.Contains(idx))
                     b.AppendLine("    if (!__hasDcDicts || Options.WriteIndented) return false;");
+                if (inScope)
+                    b.AppendLine("    var __dcScope = new __DcPolyScope();");
                 b.Append("    sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + ">", supportsUtf8Literals)).AppendLine(");");
                 b.AppendLine("    int __bodyC = sb.Length;");
-                b.Append("    if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(supportIndentation ? ", 0" : "")
-                    .Append(", ").Append(Literal(plan.NamespaceUri)).AppendLine(")) return false;");
+                b.Append("    if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(hasDepth ? ", 0" : "")
+                    .Append(", ").Append(Literal(plan.NamespaceUri)).Append(inScope ? ", ref __dcScope" : "").AppendLine(")) return false;");
                 b.Append("    if (sb.Length > __bodyC) sb.Write(").Append(Utf8BytesExpr("</" + plan.WireName + ">", supportsUtf8Literals)).AppendLine(");");
                 b.Append("    else { sb.Length = __bodyC - 1; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 b.AppendLine("    return true;");
@@ -1398,18 +2176,22 @@ public sealed partial class XmlSerializerGenerator
 
                 b.Append("private bool __xmlDcTrySerializeTypedNullCore_").Append(idx).Append("(in ").Append(full).AppendLine("? __nv, ref global::CoreXml.Internal.FastUtf8Buffer sb) {");
                 b.Append("    if (").Append(writeGuardPrefix).Append('!').Append(localConvCall).AppendLine(") return false;");
+                if (inScope)
+                    b.AppendLine("    if (!Options.UseXsiTypeDiscriminator) return false;");
                 if (modelsUsingDto.Contains(idx))
                     b.AppendLine("    if (!__hasDcDto) return false;");
                 if (modelsUsingEnums.Contains(idx))
                     b.AppendLine("    if (!__hasDcEnums) return false;");
                 if (modelsUsingDicts.Contains(idx))
                     b.AppendLine("    if (!__hasDcDicts || Options.WriteIndented) return false;");
-                b.Append("    if (!__nv.HasValue) { sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)).AppendLine("); return true; }");
+                b.Append("    if (!__nv.HasValue) { sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + nsAttr + " />", supportsUtf8Literals)).AppendLine("); return true; }");
                 b.AppendLine("    var __v = __nv.Value;");
+                if (inScope)
+                    b.AppendLine("    var __dcScope = new __DcPolyScope();");
                 b.Append("    sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + ">", supportsUtf8Literals)).AppendLine(");");
                 b.AppendLine("    int __bodyC = sb.Length;");
-                b.Append("    if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(supportIndentation ? ", 0" : "")
-                    .Append(", ").Append(Literal(plan.NamespaceUri)).AppendLine(")) return false;");
+                b.Append("    if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(hasDepth ? ", 0" : "")
+                    .Append(", ").Append(Literal(plan.NamespaceUri)).Append(inScope ? ", ref __dcScope" : "").AppendLine(")) return false;");
                 b.Append("    if (sb.Length > __bodyC) sb.Write(").Append(Utf8BytesExpr("</" + plan.WireName + ">", supportsUtf8Literals)).AppendLine(");");
                 b.Append("    else { sb.Length = __bodyC - 1; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 b.AppendLine("    return true;");
@@ -1425,8 +2207,34 @@ public sealed partial class XmlSerializerGenerator
             string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string nsAttr = plan.NamespaceUri.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(plan.NamespaceUri) + "\"";
             bool isModelStruct = plan.Type.TypeKind == TypeKind.Struct;
+            bool inScope = polyWriteScopeSet.Contains(idx);
+            bool hasDepth = supportIndentation || cyclicWriteIndices.Contains(idx);
+
+            if (polyWriteDerived.TryGetValue(idx, out var derivedList))
+            {
+                b.Append("    if (type == typeof(").Append(full).AppendLine(")) {");
+                b.AppendLine("        if (!Options.UseXsiTypeDiscriminator) return false;");
+                if (modelsUsingDto.Contains(idx))
+                    b.AppendLine("        if (!__hasDcDto) return false;");
+                if (modelsUsingEnums.Contains(idx))
+                    b.AppendLine("        if (!__hasDcEnums) return false;");
+                if (modelsUsingDicts.Contains(idx))
+                    b.AppendLine("        if (!__hasDcDicts || Options.WriteIndented) return false;");
+                b.Append("        if (value is null) { sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + nsAttr + " />", supportsUtf8Literals)).AppendLine("); return true; }");
+                b.Append("        if (value is not ").Append(full).AppendLine(" __v) return false;");
+                EmitDcPolyAllowlistCheck(b, idx, plan, derivedList, plans, "__v", "return false;", "        ");
+                b.AppendLine("        var __dcScope = new __DcPolyScope();");
+                b.Append("        return __xmlDcWritePoly_").Append(idx).Append("(ref sb, __v, ")
+                    .Append(Utf8BytesExpr(plan.WireName, supportsUtf8Literals)).Append(", ")
+                    .Append(Literal(plan.NamespaceUri)).AppendLine(", string.Empty, true, 0, ref __dcScope);");
+                b.AppendLine("    }");
+                continue;
+            }
+
             string vArg = DcWriteUsesInParam(plan) ? "in __v" : "__v";
             b.Append("    if (type == typeof(").Append(full).AppendLine(")) {");
+            if (inScope)
+                b.AppendLine("        if (!Options.UseXsiTypeDiscriminator) return false;");
             if (modelsUsingDto.Contains(idx))
                 b.AppendLine("        if (!__hasDcDto) return false;");
             if (modelsUsingEnums.Contains(idx))
@@ -1442,10 +2250,12 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("        var __v = value as ").Append(full).AppendLine(";");
                 b.Append("        if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).AppendLine(")) return false;");
             }
+            if (inScope)
+                b.AppendLine("        var __dcScope = new __DcPolyScope();");
             b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + ">", supportsUtf8Literals)).AppendLine(");");
             b.AppendLine("        int __bodyC = sb.Length;");
-            b.Append("        if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(supportIndentation ? ", 0" : "")
-                .Append(", ").Append(Literal(plan.NamespaceUri)).AppendLine(")) return false;");
+            b.Append("        if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(hasDepth ? ", 0" : "")
+                .Append(", ").Append(Literal(plan.NamespaceUri)).Append(inScope ? ", ref __dcScope" : "").AppendLine(")) return false;");
             b.Append("        if (sb.Length > __bodyC) sb.Write(").Append(Utf8BytesExpr("</" + plan.WireName + ">", supportsUtf8Literals)).AppendLine(");");
             b.Append("        else { sb.Length = __bodyC - 1; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
             b.AppendLine("        return true;");
@@ -1453,18 +2263,22 @@ public sealed partial class XmlSerializerGenerator
             if (isModelStruct)
             {
                 b.Append("    if (type == typeof(").Append(full).AppendLine("?)) {");
+                if (inScope)
+                    b.AppendLine("        if (!Options.UseXsiTypeDiscriminator) return false;");
                 if (modelsUsingDto.Contains(idx))
                     b.AppendLine("        if (!__hasDcDto) return false;");
                 if (modelsUsingEnums.Contains(idx))
                     b.AppendLine("        if (!__hasDcEnums) return false;");
                 if (modelsUsingDicts.Contains(idx))
                     b.AppendLine("        if (!__hasDcDicts || Options.WriteIndented) return false;");
-                b.Append("        if (value is null) { sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)).AppendLine("); return true; }");
+                b.Append("        if (value is null) { sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + nsAttr + " />", supportsUtf8Literals)).AppendLine("); return true; }");
                 b.Append("        if (value is not ").Append(full).AppendLine(" __v) return false;");
+                if (inScope)
+                    b.AppendLine("        var __dcScope = new __DcPolyScope();");
                 b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + ">", supportsUtf8Literals)).AppendLine(");");
                 b.AppendLine("        int __bodyC = sb.Length;");
-                b.Append("        if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(supportIndentation ? ", 0" : "")
-                    .Append(", ").Append(Literal(plan.NamespaceUri)).AppendLine(")) return false;");
+                b.Append("        if (!__xmlDcWrite_").Append(idx).Append("(ref sb, ").Append(vArg).Append(hasDepth ? ", 0" : "")
+                    .Append(", ").Append(Literal(plan.NamespaceUri)).Append(inScope ? ", ref __dcScope" : "").AppendLine(")) return false;");
                 b.Append("        if (sb.Length > __bodyC) sb.Write(").Append(Utf8BytesExpr("</" + plan.WireName + ">", supportsUtf8Literals)).AppendLine(");");
                 b.Append("        else { sb.Length = __bodyC - 1; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 b.AppendLine("        return true;");
@@ -1529,14 +2343,50 @@ public sealed partial class XmlSerializerGenerator
         {
             var hasNestedCollectionsOrBytes = ComputeDcModelsWithCollectionsOrBytes(coreAssembly, plans, planByType, fastWriteIndices, writeSet, dcEnumPlans);
             var pipeIndices = new List<int>();
+            var polyPipeIndices = new List<int>();
             foreach (int idx in fastWriteIndices)
             {
-                if (!DcPlanHasDeepCollectionsOrBytes(coreAssembly, plans[idx], planByType, hasNestedCollectionsOrBytes, dcEnumPlans))
+                if (polyWriteScopeSet.Contains(idx))
+                {
+                    if (CanEmitDcPolySmallPipeCheck(coreAssembly, idx, plans, planByType, writeSet, polyWriteDerived, dcEnumPlans, new HashSet<int>()))
+                        polyPipeIndices.Add(idx);
+                }
+                else if (!DcPlanHasDeepCollectionsOrBytes(coreAssembly, plans[idx], planByType, hasNestedCollectionsOrBytes, dcEnumPlans))
+                {
                     pipeIndices.Add(idx);
+                }
             }
-            bool anyPipeDto = pipeIndices.Exists(modelsUsingDto.Contains);
-            bool anyPipeEnum = pipeIndices.Exists(modelsUsingEnums.Contains);
-            bool anyPipeDict = pipeIndices.Exists(modelsUsingDicts.Contains);
+            if (polyPipeIndices.Count > 0)
+            {
+                var helperSet = new HashSet<int>();
+                var queue = new Queue<int>();
+                foreach (int pi in polyPipeIndices)
+                    if (helperSet.Add(pi)) queue.Enqueue(pi);
+                while (queue.Count > 0)
+                {
+                    int cur = queue.Dequeue();
+                    if (polyWriteDerived.TryGetValue(cur, out var dl))
+                        foreach (var (_, dIdx) in dl)
+                            if (writeSet.Contains(dIdx) && helperSet.Add(dIdx)) queue.Enqueue(dIdx);
+                    if (!IsAbstractOrInterface(plans[cur].Type))
+                    {
+                        foreach (DcMemberPlan member in plans[cur].Members)
+                        {
+                            if (TryGetDcWriteReferencedModel(member.MemberType, member.CollectionItemName is not null, planByType, out int childIdx) &&
+                                writeSet.Contains(childIdx) && helperSet.Add(childIdx))
+                                queue.Enqueue(childIdx);
+                        }
+                    }
+                }
+                foreach (int idx in fastWriteIndices)
+                {
+                    if (helperSet.Contains(idx))
+                        EmitDcPolySmallPipeHelpers(b, coreAssembly, idx, plans, planByType, writeSet, polyWriteDerived);
+                }
+            }
+            bool anyPipeDto = pipeIndices.Exists(modelsUsingDto.Contains) || polyPipeIndices.Exists(modelsUsingDto.Contains);
+            bool anyPipeEnum = pipeIndices.Exists(modelsUsingEnums.Contains) || polyPipeIndices.Exists(modelsUsingEnums.Contains);
+            bool anyPipeDict = pipeIndices.Exists(modelsUsingDicts.Contains) || polyPipeIndices.Exists(modelsUsingDicts.Contains);
             string pipeConvCall = "__xmlDcAreConvertersSafe(Options.Converters, " +
                 (anyPipeDto ? "out bool __hasDcDto" : "out _") + ", " +
                 (anyPipeEnum ? "out bool __hasDcEnums" : "out _") + ", " +
@@ -1544,7 +2394,10 @@ public sealed partial class XmlSerializerGenerator
 
             b.AppendLine("public override bool TrySerializeAsync(global::System.Type type, global::System.Object? value, global::System.IO.Pipelines.PipeWriter destination, global::System.Threading.CancellationToken cancellationToken, out global::System.Threading.Tasks.Task? task) {");
             b.AppendLine("    global::System.ArgumentNullException.ThrowIfNull(destination);");
-            b.Append("    if (value is null || value.GetType() != type || Options.WriteIndented || Options.DefaultBufferSize < 4096 || ").Append(writeGuardPrefix).Append('!').Append(pipeConvCall).AppendLine(") { task = null; return false; }");
+            if (polyPipeIndices.Count > 0)
+                b.Append("    if (value is null || Options.WriteIndented || Options.DefaultBufferSize < 4096 || ").Append(writeGuardPrefix).Append('!').Append(pipeConvCall).AppendLine(") { task = null; return false; }");
+            else
+                b.Append("    if (value is null || value.GetType() != type || Options.WriteIndented || Options.DefaultBufferSize < 4096 || ").Append(writeGuardPrefix).Append('!').Append(pipeConvCall).AppendLine(") { task = null; return false; }");
             bool anyChecked = false;
             foreach (int idx in pipeIndices)
             {
@@ -1552,6 +2405,8 @@ public sealed partial class XmlSerializerGenerator
                 string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 b.Append(anyChecked ? "    else if" : "    if").Append(" (type == typeof(").Append(full).AppendLine(")) {");
                 anyChecked = true;
+                if (polyPipeIndices.Count > 0)
+                    b.Append("        if (value.GetType() != typeof(").Append(full).AppendLine(")) { task = null; return false; }");
                 if (modelsUsingDto.Contains(idx))
                     b.AppendLine("        if (!__hasDcDto) { task = null; return false; }");
                 if (modelsUsingEnums.Contains(idx))
@@ -1559,6 +2414,46 @@ public sealed partial class XmlSerializerGenerator
                 if (modelsUsingDicts.Contains(idx))
                     b.AppendLine("        if (!__hasDcDicts) { task = null; return false; }");
                 EmitDcPipeSmallBudgetCheck(b, coreAssembly, idx, plan, "((" + full + ")value)");
+                b.AppendLine("        if (cancellationToken.IsCancellationRequested) { task = global::System.Threading.Tasks.Task.FromCanceled(cancellationToken); return true; }");
+                b.AppendLine("        try {");
+                b.AppendLine("            if (TrySerialize(type, value, destination)) {");
+                b.AppendLine("                task = global::CoreXml.Internal.PipeStreamingHelper.FlushFinalTask(destination, cancellationToken);");
+                b.AppendLine("                return true;");
+                b.AppendLine("            }");
+                b.AppendLine("        } catch (global::System.Exception __ex) {");
+                b.AppendLine("            task = global::System.Threading.Tasks.Task.FromException(__ex);");
+                b.AppendLine("            return true;");
+                b.AppendLine("        }");
+                b.AppendLine("    }");
+            }
+            foreach (int idx in polyPipeIndices)
+            {
+                DcModelPlan plan = plans[idx];
+                string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                bool isPoly = polyWriteDerived.ContainsKey(idx);
+                b.Append(anyChecked ? "    else if" : "    if").Append(" (type == typeof(").Append(full).AppendLine(")) {");
+                anyChecked = true;
+                b.AppendLine("        if (!Options.UseXsiTypeDiscriminator) { task = null; return false; }");
+                if (modelsUsingDto.Contains(idx))
+                    b.AppendLine("        if (!__hasDcDto) { task = null; return false; }");
+                if (modelsUsingEnums.Contains(idx))
+                    b.AppendLine("        if (!__hasDcEnums) { task = null; return false; }");
+                if (modelsUsingDicts.Contains(idx))
+                    b.AppendLine("        if (!__hasDcDicts) { task = null; return false; }");
+                if (isPoly)
+                {
+                    b.Append("        if (value is not ").Append(full).AppendLine(" __pv) { task = null; return false; }");
+                }
+                else
+                {
+                    b.Append("        if (value.GetType() != typeof(").Append(full).AppendLine(")) { task = null; return false; }");
+                    b.Append("        var __pv = (").Append(full).AppendLine(")value;");
+                }
+                b.AppendLine("        int __rem = 16384;");
+                string callExpr = isPoly
+                    ? string.Create(CultureInfo.InvariantCulture, $"__xmlDcIsSmallPipePoly_{idx}(__pv, ref __rem, 0)")
+                    : string.Create(CultureInfo.InvariantCulture, $"__xmlDcIsSmallPipeConcrete_{idx}({(DcWriteUsesInParam(plan) ? "in " : "")}__pv, ref __rem, 0)");
+                b.Append("        if (!").Append(callExpr).AppendLine(") { task = null; return false; }");
                 b.AppendLine("        if (cancellationToken.IsCancellationRequested) { task = global::System.Threading.Tasks.Task.FromCanceled(cancellationToken); return true; }");
                 b.AppendLine("        try {");
                 b.AppendLine("            if (TrySerialize(type, value, destination)) {");
@@ -1606,6 +2501,7 @@ public sealed partial class XmlSerializerGenerator
         var result = new HashSet<int>();
         foreach (int idx in fastWriteIndices)
         {
+            if (IsAbstractOrInterface(plans[idx].Type)) continue;
             foreach (DcMemberPlan member in plans[idx].Members)
             {
                 ITypeSymbol u = UnwrapDcNullable(member.MemberType);
@@ -1626,7 +2522,7 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (int idx in fastWriteIndices)
             {
-                if (result.Contains(idx)) continue;
+                if (result.Contains(idx) || IsAbstractOrInterface(plans[idx].Type)) continue;
                 foreach (DcMemberPlan member in plans[idx].Members)
                 {
                     ITypeSymbol u = UnwrapDcNullable(member.MemberType);
@@ -1823,6 +2719,9 @@ public sealed partial class XmlSerializerGenerator
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> writeSet,
+        HashSet<int> cyclicWriteIndices,
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived,
+        HashSet<int> polyWriteScopeSet,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         bool supportIndentation,
         bool supportsUtf8Literals)
@@ -1831,8 +2730,20 @@ public sealed partial class XmlSerializerGenerator
         var core = CoreAssemblyCache.Get(coreAssembly);
         string full = plan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string paramPrefix = DcWriteUsesInParam(plan) ? "in " : "";
+        bool inPolyScope = polyWriteScopeSet.Contains(modelIdx);
+        bool hasDepth = supportIndentation || cyclicWriteIndices.Contains(modelIdx);
+        bool isCyclic = cyclicWriteIndices.Contains(modelIdx);
+        bool trackCycle = isCyclic && plan.Type.TypeKind == TypeKind.Class && DcHasNonScalarWriteMembers(plan, planByType, writeSet);
+
         b.Append("private bool __xmlDcWrite_").Append(modelIdx).Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(paramPrefix).Append(full)
-            .Append(" o").Append(supportIndentation ? ", int depth" : "").AppendLine(", string parentNs) {");
+            .Append(" o").Append(hasDepth ? ", int depth" : "").Append(", string parentNs").Append(inPolyScope ? ", ref __DcPolyScope __dcScope" : "").AppendLine(") {");
+        if (isCyclic)
+            b.AppendLine("    if (depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+        if (trackCycle)
+        {
+            b.AppendLine("    __dcScope.PushCycle(o);");
+            b.AppendLine("    try {");
+        }
         if (supportIndentation)
             b.AppendLine("    bool __wrote = false;");
 
@@ -1841,13 +2752,32 @@ public sealed partial class XmlSerializerGenerator
             DcMemberPlan member = plan.Members[m];
             string getExpr = BuildDcMemberGetExpr(modelIdx, m, plan, member, "o");
             string local = "__m" + m.ToString(CultureInfo.InvariantCulture);
+            string dpVar = "__dp" + m.ToString(CultureInfo.InvariantCulture);
             string xmlName = member.WireName;
             string childNs = member.NamespaceUri;
             string nsCond = "!string.Equals(parentNs, " + Literal(childNs) + ", global::System.StringComparison.Ordinal)";
             string nsAttrLiteral = " xmlns=\"" + EscapeXmlAttribute(childNs) + "\"";
+            string nameUtf8 = Utf8BytesExpr(xmlName, supportsUtf8Literals);
+            string nsAttrUtf8 = Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals);
+            string childDefaultNsExpr = inPolyScope ? "(" + dpVar + " is not null ? parentNs : " + Literal(childNs) + ")" : Literal(childNs);
             ITypeSymbol unwrapped = UnwrapDcNullable(member.MemberType);
             bool isNullableVal = member.MemberType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
             bool emitDefault = member.EmitDefaultValue || member.IsRequired;
+
+            void EmitOpen(string ind)
+            {
+                if (inPolyScope)
+                    b.Append(ind).Append("__xmlDcOpenTag(ref sb, ").Append(nameUtf8).Append(", ").Append(Literal(childNs)).Append(", ").Append(nsAttrUtf8).Append(", parentNs, in __dcScope, out var ").Append(dpVar).AppendLine(");");
+                else
+                    b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond).Append(") sb.Write(").Append(nsAttrUtf8).AppendLine(");");
+            }
+            void EmitClose(string ind)
+            {
+                if (inPolyScope)
+                    b.Append(ind).Append("__xmlDcCloseTag(ref sb, ").Append(nameUtf8).Append(", ").Append(dpVar).AppendLine(");");
+                else
+                    b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            }
 
             b.Append("    var ").Append(local).Append(" = ").Append(getExpr).AppendLine(";");
 
@@ -1857,15 +2787,17 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.Append("    if (!").Append(local).AppendLine(".HasValue) {");
                     if (emitDefault)
-                        EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                        EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                     b.AppendLine("    } else {");
+                    if (inPolyScope)
+                        b.AppendLine("        if (__dcScope.TryLookupNonEmpty(\"http://schemas.datacontract.org/2004/07/System\") is not null) return false;");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+                    EmitOpen("        ");
+                    b.AppendLine("        sb.WriteByte((byte)'>');");
                     b.Append("        global::CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, ").Append(local)
-                        .Append(".Value, ").Append(Literal(childNs)).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
+                        .Append(".Value, ").Append(childDefaultNsExpr).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
                         .Append(", Options, ").Append(supportIndentation ? "depth + 1" : "0").AppendLine(");");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+                    EmitClose("        ");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
                 }
@@ -1873,13 +2805,15 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (!emitDefault)
                         b.Append("    if (").Append(local).AppendLine(" != default(global::System.DateTimeOffset)) {");
+                    if (inPolyScope)
+                        b.AppendLine("        if (__dcScope.TryLookupNonEmpty(\"http://schemas.datacontract.org/2004/07/System\") is not null) return false;");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+                    EmitOpen("        ");
+                    b.AppendLine("        sb.WriteByte((byte)'>');");
                     b.Append("        global::CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, ").Append(local)
-                        .Append(", ").Append(Literal(childNs)).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
+                        .Append(", ").Append(childDefaultNsExpr).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
                         .Append(", Options, ").Append(supportIndentation ? "depth + 1" : "0").AppendLine(");");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+                    EmitClose("        ");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     if (!emitDefault)
                         b.AppendLine("    }");
@@ -1892,15 +2826,15 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.Append("    if (!").Append(local).AppendLine(".HasValue) {");
                     if (emitDefault)
-                        EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                        EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                     b.AppendLine("    } else {");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.Append("        int ").Append(teVar).AppendLine(" = sb.Length; sb.WriteByte((byte)'>');");
                     b.Append("        __xmlDcWriteEnum_").Append(enumPlan.EnumIndex).Append("(ref sb, ").Append(local).AppendLine(".Value);");
-                    b.Append("        if (sb.Length > ").Append(teVar).Append(" + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                    b.Append("        else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                    b.Append("        if (sb.Length > ").Append(teVar).AppendLine(" + 1) {");
+                    EmitClose("            ");
+                    b.Append("        } else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
                 }
@@ -1909,12 +2843,12 @@ public sealed partial class XmlSerializerGenerator
                     if (!emitDefault)
                         b.Append("    if (").Append(NonDefaultCondition(local, enumSym)).AppendLine(") {");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.Append("        int ").Append(teVar).AppendLine(" = sb.Length; sb.WriteByte((byte)'>');");
                     b.Append("        __xmlDcWriteEnum_").Append(enumPlan.EnumIndex).Append("(ref sb, ").Append(local).AppendLine(");");
-                    b.Append("        if (sb.Length > ").Append(teVar).Append(" + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                    b.Append("        else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                    b.Append("        if (sb.Length > ").Append(teVar).AppendLine(" + 1) {");
+                    EmitClose("            ");
+                    b.Append("        } else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     if (!emitDefault)
                         b.AppendLine("    }");
@@ -1922,25 +2856,24 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (unwrapped is INamedTypeSymbol namedScalar && IsDcFastWriteScalar(coreAssembly, namedScalar, extendedWriteScalars: true))
             {
-                EmitDcWriteScalarMember(b, coreAssembly, core, member.MemberType, namedScalar, local, xmlName, childNs, nsCond, nsAttrLiteral, isNullableVal, emitDefault, supportIndentation, supportsUtf8Literals);
+                EmitDcWriteScalarMember(b, coreAssembly, core, member.MemberType, namedScalar, local, xmlName, childNs, nsCond, nsAttrLiteral, isNullableVal, emitDefault, supportIndentation, supportsUtf8Literals, inPolyScope, dpVar);
             }
             else if (IsByteArray(unwrapped))
             {
                 b.Append("    if (").Append(local).AppendLine(" is null) {");
                 if (emitDefault)
-                    EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                    EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                 b.Append("    } else if (").Append(local).AppendLine(".Length == 0) {");
                 if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
-                    .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+                EmitOpen("        ");
+                b.Append("        sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
                 if (supportIndentation) b.AppendLine("        __wrote = true;");
                 b.AppendLine("    } else {");
                 if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+                EmitOpen("        ");
+                b.AppendLine("        sb.WriteByte((byte)'>');");
                 b.Append("        sb.WriteBase64(").Append(local).AppendLine(");");
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+                EmitClose("        ");
                 if (supportIndentation) b.AppendLine("        __wrote = true;");
                 b.AppendLine("    }");
             }
@@ -1948,9 +2881,26 @@ public sealed partial class XmlSerializerGenerator
             {
                 string nestedFqn = nested.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
                 bool nestedIsStruct = nested.TypeKind == TypeKind.Struct;
-                string nestedArgPrefix = DcWriteUsesInParam(plans[nestedIdx]) ? "in " : "";
-                if (nestedIsStruct && !isNullableVal)
+                bool nestedHasDepth = supportIndentation || cyclicWriteIndices.Contains(nestedIdx);
+                bool nestedInScope = polyWriteScopeSet.Contains(nestedIdx);
+                string nestedDepthArg = nestedHasDepth ? (hasDepth ? ", depth + 1" : ", 1") : "";
+                string nestedScopeArg = nestedInScope ? ", ref __dcScope" : "";
+                if (polyWriteDerived.ContainsKey(nestedIdx))
                 {
+                    b.Append("    if (").Append(local).AppendLine(" is null) {");
+                    if (emitDefault)
+                        EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
+                    b.AppendLine("    } else {");
+                    if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
+                    b.Append("        if (!__xmlDcWritePoly_").Append(nestedIdx).Append("(ref sb, ").Append(local).Append(", ")
+                        .Append(nameUtf8).Append(", ").Append(Literal(childNs)).Append(", parentNs, false, ")
+                        .Append(hasDepth ? "depth + 1" : "1").AppendLine(", ref __dcScope)) return false;");
+                    if (supportIndentation) b.AppendLine("        __wrote = true;");
+                    b.AppendLine("    }");
+                }
+                else if (nestedIsStruct && !isNullableVal)
+                {
+                    string nestedArgPrefix = DcWriteUsesInParam(plans[nestedIdx]) ? "in " : "";
                     if (!member.EmitDefaultValue && member.IsRequired)
                     {
                         b.Append("    if (global::System.Collections.Generic.EqualityComparer<").Append(nestedFqn).Append(">.Default.Equals(").Append(local).AppendLine(", default)) return false;");
@@ -1961,33 +2911,34 @@ public sealed partial class XmlSerializerGenerator
                     else
                         b.AppendLine("    {");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.AppendLine("        int __te = sb.Length;");
                     b.AppendLine("        sb.WriteByte((byte)'>');");
                     b.Append("        if (!__xmlDcWrite_").Append(nestedIdx).Append("(ref sb, ").Append(nestedArgPrefix).Append(local)
-                        .Append(supportIndentation ? ", depth + 1" : "").Append(", ").Append(Literal(childNs)).AppendLine(")) return false;");
-                    b.Append("        if (sb.Length > __te + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                    b.Append("        else { sb.Length = __te; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                        .Append(nestedDepthArg).Append(", ").Append(childDefaultNsExpr).Append(nestedScopeArg).AppendLine(")) return false;");
+                    b.AppendLine("        if (sb.Length > __te + 1) {");
+                    EmitClose("            ");
+                    b.Append("        } else { sb.Length = __te; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
                 }
                 else if (nestedIsStruct)
                 {
+                    string nestedArgPrefix = DcWriteUsesInParam(plans[nestedIdx]) ? "in " : "";
                     b.Append("    if (!").Append(local).AppendLine(".HasValue) {");
                     if (emitDefault)
-                        EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                        EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                     b.AppendLine("    } else {");
                     b.Append("        var ").Append(local).Append("v = ").Append(local).AppendLine(".Value;");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.AppendLine("        int __te = sb.Length;");
                     b.AppendLine("        sb.WriteByte((byte)'>');");
                     b.Append("        if (!__xmlDcWrite_").Append(nestedIdx).Append("(ref sb, ").Append(nestedArgPrefix).Append(local).Append('v')
-                        .Append(supportIndentation ? ", depth + 1" : "").Append(", ").Append(Literal(childNs)).AppendLine(")) return false;");
-                    b.Append("        if (sb.Length > __te + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                    b.Append("        else { sb.Length = __te; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                        .Append(nestedDepthArg).Append(", ").Append(childDefaultNsExpr).Append(nestedScopeArg).AppendLine(")) return false;");
+                    b.AppendLine("        if (sb.Length > __te + 1) {");
+                    EmitClose("            ");
+                    b.Append("        } else { sb.Length = __te; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
                 }
@@ -1995,18 +2946,18 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.Append("    if (").Append(local).AppendLine(" is null) {");
                     if (emitDefault)
-                        EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                        EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                     b.AppendLine("    } else {");
                     b.Append("        if (((global::System.Object)").Append(local).Append(").GetType() != typeof(").Append(nestedFqn).AppendLine(")) return false;");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.AppendLine("        int __te = sb.Length;");
                     b.AppendLine("        sb.WriteByte((byte)'>');");
                     b.Append("        if (!__xmlDcWrite_").Append(nestedIdx).Append("(ref sb, ").Append(local)
-                        .Append(supportIndentation ? ", depth + 1" : "").Append(", ").Append(Literal(childNs)).AppendLine(")) return false;");
-                    b.Append("        if (sb.Length > __te + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                    b.Append("        else { sb.Length = __te; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                        .Append(nestedDepthArg).Append(", ").Append(childDefaultNsExpr).Append(nestedScopeArg).AppendLine(")) return false;");
+                    b.AppendLine("        if (sb.Length > __te + 1) {");
+                    EmitClose("            ");
+                    b.Append("        } else { sb.Length = __te; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
                 }
@@ -2026,7 +2977,7 @@ public sealed partial class XmlSerializerGenerator
                     {
                         b.Append("    if (!").Append(local).AppendLine(".HasValue) {");
                         if (emitDefault)
-                            EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                            EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                         b.AppendLine("    } else {");
                         b.Append("        var ").Append(immLocal).Append(" = ").Append(local).AppendLine(".Value;");
                         b.Append("        if (").Append(immLocal).AppendLine(".IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
@@ -2040,18 +2991,17 @@ public sealed partial class XmlSerializerGenerator
                     }
 
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.Append("        if (").Append(immLocal).Append(".Length == 0) { sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     b.AppendLine("        else {");
                     b.AppendLine("            sb.WriteByte((byte)'>');");
                     b.Append("            for (int __ii = 0; __ii < ").Append(immLocal).AppendLine(".Length; __ii++) {");
                     b.Append("                var __it = ").Append(immLocal).AppendLine("[__ii];");
                     if (supportIndentation) b.AppendLine("                if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 2);");
-                    EmitDcWriteCollectionItem(b, coreAssembly, core, itemType!, itemName, itemNs, itemNsAttr, plans, planByType, writeSet, dcEnumPlans, supportIndentation, supportsUtf8Literals, "                ");
+                    EmitDcWriteCollectionItem(b, coreAssembly, core, itemType!, itemName, itemNs, itemNsAttr, plans, planByType, writeSet, cyclicWriteIndices, polyWriteDerived, polyWriteScopeSet, dcEnumPlans, supportIndentation, hasDepth, inPolyScope, childDefaultNsExpr, supportsUtf8Literals, "                ", depthOffset: 2);
                     b.AppendLine("            }");
                     if (supportIndentation) b.AppendLine("            if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("            sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+                    EmitClose("            ");
                     b.AppendLine("        }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
@@ -2060,11 +3010,10 @@ public sealed partial class XmlSerializerGenerator
                 {
                     b.Append("    if (").Append(local).AppendLine(" is null) {");
                     if (emitDefault)
-                        EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                        EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                     b.AppendLine("    } else {");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                        .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                    EmitOpen("        ");
                     b.AppendLine("        int __tec = sb.Length;");
                     b.AppendLine("        sb.WriteByte((byte)'>');");
                     if (supportIndentation) b.AppendLine("        bool __iw = false;");
@@ -2073,12 +3022,13 @@ public sealed partial class XmlSerializerGenerator
                         : $"(global::System.Collections.Generic.IEnumerable<{itemType!.ToDisplayString(NullableFullyQualifiedFormat)}>){local}";
                     b.Append("        foreach (var __it in ").Append(foreachExpr).AppendLine(") {");
                     if (supportIndentation) b.AppendLine("            if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 2);");
-                    EmitDcWriteCollectionItem(b, coreAssembly, core, itemType!, itemName, itemNs, itemNsAttr, plans, planByType, writeSet, dcEnumPlans, supportIndentation, supportsUtf8Literals, "            ");
+                    EmitDcWriteCollectionItem(b, coreAssembly, core, itemType!, itemName, itemNs, itemNsAttr, plans, planByType, writeSet, cyclicWriteIndices, polyWriteDerived, polyWriteScopeSet, dcEnumPlans, supportIndentation, hasDepth, inPolyScope, childDefaultNsExpr, supportsUtf8Literals, "            ", depthOffset: 2);
                     if (supportIndentation) b.AppendLine("            __iw = true;");
                     b.AppendLine("        }");
                     if (supportIndentation) b.AppendLine("        if (Options.WriteIndented && __iw) __xmlDcAppendLayout(ref sb, depth + 1);");
-                    b.Append("        if (sb.Length > __tec + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                    b.Append("        else { sb.Length = __tec; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                    b.AppendLine("        if (sb.Length > __tec + 1) {");
+                    EmitClose("            ");
+                    b.Append("        } else { sb.Length = __tec; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                     if (supportIndentation) b.AppendLine("        __wrote = true;");
                     b.AppendLine("    }");
                 }
@@ -2092,25 +3042,34 @@ public sealed partial class XmlSerializerGenerator
                 string entryClose = "</" + entryName + ">";
                 b.Append("    if (").Append(local).AppendLine(" is null) {");
                 if (emitDefault)
-                    EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                    EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                 b.AppendLine("    } else {");
+                if (inPolyScope)
+                    b.Append("        if (__dcScope.TryLookupNonEmpty(").Append(Literal(DcArraysNs)).AppendLine(") is not null) return false;");
                 if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(");");
+                EmitOpen("        ");
                 b.AppendLine("        int __ted = sb.Length;");
                 b.AppendLine("        sb.WriteByte((byte)'>');");
                 b.Append("        foreach (var __kv in ").Append(local).AppendLine(") {");
-                b.Append("            sb.Write(").Append(Utf8BytesExpr(entryOpen, supportsUtf8Literals)).AppendLine(");");
+                if (inPolyScope)
+                {
+                    b.Append("            sb.Write(").Append(Utf8BytesExpr("<" + entryName, supportsUtf8Literals)).Append("); if (!string.Equals(").Append(childDefaultNsExpr).Append(", ").Append(Literal(DcArraysNs)).Append(", global::System.StringComparison.Ordinal)) sb.Write(").Append(Utf8BytesExpr(" xmlns=\"" + EscapeXmlAttribute(DcArraysNs) + "\"", supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+                }
+                else
+                {
+                    b.Append("            sb.Write(").Append(Utf8BytesExpr(entryOpen, supportsUtf8Literals)).AppendLine(");");
+                }
                 b.AppendLine("            { var __it = __kv.Key;");
-                EmitDcWriteCollectionItem(b, coreAssembly, core, dKeyType, "Key", DcArraysNs, "", plans, planByType, writeSet, dcEnumPlans, supportIndentation, supportsUtf8Literals, "            ");
+                EmitDcWriteCollectionItem(b, coreAssembly, core, dKeyType, "Key", DcArraysNs, "", plans, planByType, writeSet, cyclicWriteIndices, polyWriteDerived, polyWriteScopeSet, dcEnumPlans, supportIndentation, hasDepth, inPolyScope, Literal(DcArraysNs), supportsUtf8Literals, "            ", depthOffset: 3);
                 b.AppendLine("            }");
                 b.AppendLine("            { var __it = __kv.Value;");
-                EmitDcWriteCollectionItem(b, coreAssembly, core, dValType, "Value", DcArraysNs, "", plans, planByType, writeSet, dcEnumPlans, supportIndentation, supportsUtf8Literals, "            ");
+                EmitDcWriteCollectionItem(b, coreAssembly, core, dValType, "Value", DcArraysNs, "", plans, planByType, writeSet, cyclicWriteIndices, polyWriteDerived, polyWriteScopeSet, dcEnumPlans, supportIndentation, hasDepth, inPolyScope, Literal(DcArraysNs), supportsUtf8Literals, "            ", depthOffset: 3);
                 b.AppendLine("            }");
                 b.Append("            sb.Write(").Append(Utf8BytesExpr(entryClose, supportsUtf8Literals)).AppendLine(");");
                 b.AppendLine("        }");
-                b.Append("        if (sb.Length > __ted + 1) sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
-                b.Append("        else { sb.Length = __ted; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                b.AppendLine("        if (sb.Length > __ted + 1) {");
+                EmitClose("            ");
+                b.Append("        } else { sb.Length = __ted; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 if (supportIndentation) b.AppendLine("        __wrote = true;");
                 b.AppendLine("    }");
             }
@@ -2119,6 +3078,8 @@ public sealed partial class XmlSerializerGenerator
         if (supportIndentation)
             b.AppendLine("    if (Options.WriteIndented && __wrote) __xmlDcAppendLayout(ref sb, depth);");
         b.AppendLine("    return true;");
+        if (trackCycle)
+            b.AppendLine("    } finally { __dcScope.PopCycle(); }");
         b.AppendLine("}");
     }
 
@@ -2136,25 +3097,43 @@ public sealed partial class XmlSerializerGenerator
         bool isNullableVal,
         bool emitDefault,
         bool supportIndentation,
-        bool supportsUtf8Literals)
+        bool supportsUtf8Literals,
+        bool inPolyScope,
+        string dpVar)
     {
+        string nameUtf8 = Utf8BytesExpr(xmlName, supportsUtf8Literals);
+        string nsAttrUtf8 = Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals);
+        void EmitOpen(string ind)
+        {
+            if (inPolyScope)
+                b.Append(ind).Append("__xmlDcOpenTag(ref sb, ").Append(nameUtf8).Append(", ").Append(Literal(childNs)).Append(", ").Append(nsAttrUtf8).Append(", parentNs, in __dcScope, out var ").Append(dpVar).AppendLine(");");
+            else
+                b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond).Append(") sb.Write(").Append(nsAttrUtf8).AppendLine(");");
+        }
+        void EmitClose(string ind)
+        {
+            if (inPolyScope)
+                b.Append(ind).Append("__xmlDcCloseTag(ref sb, ").Append(nameUtf8).Append(", ").Append(dpVar).AppendLine(");");
+            else
+                b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+        }
+
         if (namedScalar.SpecialType == SpecialType.System_String)
         {
             b.Append("    if (").Append(local).AppendLine(" is null) {");
             if (emitDefault)
-                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
             b.Append("    } else if (").Append(local).AppendLine(".Length == 0) {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
-                .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+            EmitOpen("        ");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    } else {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            EmitOpen("        ");
+            b.AppendLine("        sb.WriteByte((byte)'>');");
             b.Append("        __xmlDcAppendEscaped(ref sb, ").Append(local).AppendLine(");");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            EmitClose("        ");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
@@ -2162,19 +3141,18 @@ public sealed partial class XmlSerializerGenerator
         {
             b.Append("    if (").Append(local).AppendLine(" is null) {");
             if (emitDefault)
-                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
             b.Append("    } else if (").Append(local).AppendLine(".OriginalString.Length == 0) {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
-                .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+            EmitOpen("        ");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    } else {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            EmitOpen("        ");
+            b.AppendLine("        sb.WriteByte((byte)'>');");
             b.Append("        __xmlDcAppendEscaped(ref sb, ").Append(local).AppendLine(".OriginalString);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            EmitClose("        ");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
@@ -2183,19 +3161,18 @@ public sealed partial class XmlSerializerGenerator
             string strProp = core.IsCultureInfoType(namedScalar) ? ".Name" : ".Id";
             b.Append("    if (").Append(local).AppendLine(" is null) {");
             if (emitDefault)
-                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
             b.Append("    } else if (").Append(local).Append(strProp).AppendLine(".Length == 0) {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
-                .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+            EmitOpen("        ");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    } else {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            EmitOpen("        ");
+            b.AppendLine("        sb.WriteByte((byte)'>');");
             b.Append("        sb.WriteFormat(").Append(local).AppendLine(");");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            EmitClose("        ");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
@@ -2203,13 +3180,15 @@ public sealed partial class XmlSerializerGenerator
         {
             string writeMethod = core.IsXmlQualifiedNameType(namedScalar) ? "WriteQualifiedNameElement" : "WriteExpandedNameElement";
             string openPrefix = Utf8BytesExpr("<" + xmlName, supportsUtf8Literals);
-            string nsDeclExpr = "(" + nsCond + " ? " + Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals) + " : global::System.ReadOnlySpan<byte>.Empty)";
+            string nsDeclExpr = "(" + nsCond + " ? " + nsAttrUtf8 + " : global::System.ReadOnlySpan<byte>.Empty)";
             string closeTag = Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals);
             string emptyTag = "(" + nsCond + " ? " + Utf8BytesExpr("<" + xmlName + nsAttrLiteral + " />", supportsUtf8Literals) + " : " + Utf8BytesExpr("<" + xmlName + " />", supportsUtf8Literals) + ")";
             b.Append("    if (").Append(local).AppendLine(" is null) {");
             if (emitDefault)
-                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
             b.AppendLine("    } else {");
+            if (inPolyScope)
+                b.AppendLine("        if (__dcScope.HasSyntheticBindings) return false;");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
             b.Append("        sb.").Append(writeMethod).Append('(').Append(openPrefix).Append(", ").Append(nsDeclExpr).Append(", ")
                 .Append(closeTag).Append(", ").Append(emptyTag).Append(", ").Append(local).Append(", ")
@@ -2221,13 +3200,13 @@ public sealed partial class XmlSerializerGenerator
         {
             b.Append("    if (").Append(local).AppendLine(" is null) {");
             if (emitDefault)
-                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
             b.AppendLine("    } else {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            EmitOpen("        ");
+            b.AppendLine("        sb.WriteByte((byte)'>');");
             b.Append("        sb.WriteFormat(").Append(local).AppendLine(");");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            EmitClose("        ");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
@@ -2249,19 +3228,18 @@ public sealed partial class XmlSerializerGenerator
                 string valExpr = local + ".Value";
                 b.Append("    if (!").Append(local).AppendLine(".HasValue) {");
                 if (emitDefault)
-                    EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                    EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
                 b.Append("    } else if (").Append(emptyCond(valExpr)).AppendLine(") {");
                 if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
-                    .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+                EmitOpen("        ");
+                b.Append("        sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
                 if (supportIndentation) b.AppendLine("        __wrote = true;");
                 b.AppendLine("    } else {");
                 if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+                EmitOpen("        ");
+                b.AppendLine("        sb.WriteByte((byte)'>');");
                 b.Append("        "); WritePayload(valExpr); b.AppendLine();
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+                EmitClose("        ");
                 if (supportIndentation) b.AppendLine("        __wrote = true;");
                 b.AppendLine("    }");
             }
@@ -2271,15 +3249,14 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("    if (").Append(NonDefaultCondition(local, namedScalar)).AppendLine(") {");
                 b.Append("        if (").Append(emptyCond(local)).AppendLine(") {");
                 if (supportIndentation) b.AppendLine("            if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("            sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).Append("); sb.Write(")
-                    .Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+                EmitOpen("            ");
+                b.Append("            sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
                 b.AppendLine("        } else {");
                 if (supportIndentation) b.AppendLine("            if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-                b.Append("            sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                    .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+                EmitOpen("            ");
+                b.AppendLine("            sb.WriteByte((byte)'>');");
                 b.Append("            "); WritePayload(local); b.AppendLine();
-                b.Append("            sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+                EmitClose("            ");
                 b.AppendLine("        }");
                 if (supportIndentation) b.AppendLine("        __wrote = true;");
                 if (!emitDefault)
@@ -2290,15 +3267,15 @@ public sealed partial class XmlSerializerGenerator
         {
             b.Append("    if (!").Append(local).AppendLine(".HasValue) {");
             if (emitDefault)
-                EmitDcNilElement(b, xmlName, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ");
+                EmitDcNilElement(b, xmlName, childNs, nsCond, nsAttrLiteral, supportIndentation, supportsUtf8Literals, "        ", inPolyScope);
             b.AppendLine("    } else {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            EmitOpen("        ");
+            b.AppendLine("        sb.WriteByte((byte)'>');");
             b.Append("        ");
             EmitWriteScalarValue(b, coreAssembly, memberType, local, supportsUtf8Literals);
             b.AppendLine();
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            EmitClose("        ");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             b.AppendLine("    }");
         }
@@ -2307,12 +3284,12 @@ public sealed partial class XmlSerializerGenerator
             if (!emitDefault)
                 b.Append("    if (").Append(NonDefaultCondition(local, namedScalar)).AppendLine(") {");
             if (supportIndentation) b.AppendLine("        if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append("); if (").Append(nsCond)
-                .Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine("); sb.WriteByte((byte)'>');");
+            EmitOpen("        ");
+            b.AppendLine("        sb.WriteByte((byte)'>');");
             b.Append("        ");
             EmitWriteScalarValue(b, coreAssembly, memberType, local, supportsUtf8Literals);
             b.AppendLine();
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).AppendLine(");");
+            EmitClose("        ");
             if (supportIndentation) b.AppendLine("        __wrote = true;");
             if (!emitDefault)
                 b.AppendLine("    }");
@@ -2330,10 +3307,17 @@ public sealed partial class XmlSerializerGenerator
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> writeSet,
+        HashSet<int> cyclicWriteIndices,
+        Dictionary<int, List<(string Disc, int Idx)>> polyWriteDerived,
+        HashSet<int> polyWriteScopeSet,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         bool supportIndentation,
+        bool callerHasDepth,
+        bool inPolyScope,
+        string parentNsExpr,
         bool supportsUtf8Literals,
-        string indent)
+        string indent,
+        int depthOffset)
     {
         ITypeSymbol itemUnwrapped = UnwrapDcNullable(itemType);
         bool itemNullableVal = itemType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
@@ -2341,107 +3325,159 @@ public sealed partial class XmlSerializerGenerator
         string emptyTag = "<" + itemName + itemNsAttr + " />";
         string openTag = "<" + itemName + itemNsAttr + ">";
         string closeTag = "</" + itemName + ">";
+        string itemNameUtf8 = Utf8BytesExpr(itemName, supportsUtf8Literals);
+        string itemNsAttrFullUtf8 = Utf8BytesExpr(" xmlns=\"" + EscapeXmlAttribute(itemNs) + "\"", supportsUtf8Literals);
+        string itemDefaultNsExpr = inPolyScope ? "(__idp is not null ? " + parentNsExpr + " : " + Literal(itemNs) + ")" : Literal(itemNs);
+        string depthExpr = callerHasDepth ? "depth + " + depthOffset.ToString(CultureInfo.InvariantCulture) : depthOffset.ToString(CultureInfo.InvariantCulture);
+
+        void EmitItemNil(string ind)
+        {
+            if (inPolyScope)
+                b.Append(ind).Append("__xmlDcNilTag(ref sb, ").Append(itemNameUtf8).Append(", ").Append(Literal(itemNs)).Append(", ").Append(itemNsAttrFullUtf8).Append(", ").Append(parentNsExpr).AppendLine(", in __dcScope);");
+            else
+                b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
+        }
+        void EmitItemEmpty(string ind)
+        {
+            if (inPolyScope)
+                b.Append(ind).Append("{ __xmlDcOpenTag(ref sb, ").Append(itemNameUtf8).Append(", ").Append(Literal(itemNs)).Append(", ").Append(itemNsAttrFullUtf8).Append(", ").Append(parentNsExpr).Append(", in __dcScope, out _); sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+            else
+                b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
+        }
+        void EmitItemOpen(string ind)
+        {
+            if (inPolyScope)
+                b.Append(ind).Append("__xmlDcOpenTag(ref sb, ").Append(itemNameUtf8).Append(", ").Append(Literal(itemNs)).Append(", ").Append(itemNsAttrFullUtf8).Append(", ").Append(parentNsExpr).AppendLine(", in __dcScope, out var __idp);");
+            else
+                b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr, supportsUtf8Literals)).AppendLine(");");
+        }
+        void EmitItemClose(string ind)
+        {
+            if (inPolyScope)
+                b.Append(ind).Append("__xmlDcCloseTag(ref sb, ").Append(itemNameUtf8).AppendLine(", __idp);");
+            else
+                b.Append(ind).Append("sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine(");");
+        }
 
         if (IsDcDateTimeOffset(coreAssembly, itemUnwrapped))
         {
             if (itemNullableVal)
             {
-                b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals))
-                    .Append("); global::CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, __it.Value, ")
-                    .Append(Literal(itemNs)).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
-                    .Append(", Options, ").Append(supportIndentation ? "depth + 2" : "0").Append("); sb.Write(")
-                    .Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("if (!__it.HasValue) {");
+                EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {");
+                if (inPolyScope) b.Append(indent).AppendLine("    if (__dcScope.TryLookupNonEmpty(\"http://schemas.datacontract.org/2004/07/System\") is not null) return false;");
+                EmitItemOpen(indent + "    ");
+                b.Append(indent).AppendLine("    sb.WriteByte((byte)'>');");
+                b.Append(indent).Append("    global::CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, __it.Value, ")
+                    .Append(itemDefaultNsExpr).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
+                    .Append(", Options, ").Append(supportIndentation ? "depth + 2" : "0").AppendLine(");");
+                EmitItemClose(indent + "    ");
+                b.Append(indent).AppendLine("}");
             }
             else
             {
-                b.Append(indent).Append("sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals))
-                    .Append("); global::CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, __it, ")
-                    .Append(Literal(itemNs)).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
-                    .Append(", Options, ").Append(supportIndentation ? "depth + 2" : "0").Append("); sb.Write(")
-                    .Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine(");");
+                b.Append(indent).AppendLine("{");
+                if (inPolyScope) b.Append(indent).AppendLine("    if (__dcScope.TryLookupNonEmpty(\"http://schemas.datacontract.org/2004/07/System\") is not null) return false;");
+                EmitItemOpen(indent + "    ");
+                b.Append(indent).AppendLine("    sb.WriteByte((byte)'>');");
+                b.Append(indent).Append("    global::CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref sb, __it, ")
+                    .Append(itemDefaultNsExpr).Append(", ").Append(supportIndentation ? "Options.WriteIndented" : "false")
+                    .Append(", Options, ").Append(supportIndentation ? "depth + 2" : "0").AppendLine(");");
+                EmitItemClose(indent + "    ");
+                b.Append(indent).AppendLine("}");
             }
         }
         else if (itemUnwrapped is INamedTypeSymbol itemEnum && dcEnumPlans.TryGetValue(itemEnum, out DcFastEnumPlan? itemEnumPlan))
         {
             if (itemNullableVal)
             {
-                b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr, supportsUtf8Literals))
-                    .Append("); int __tei = sb.Length; sb.WriteByte((byte)'>'); __xmlDcWriteEnum_").Append(itemEnumPlan.EnumIndex)
-                    .Append("(ref sb, __it.Value); if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals))
-                    .Append("); else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); } }");
+                b.Append(indent).AppendLine("if (!__it.HasValue) {");
+                EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {");
+                EmitItemOpen(indent + "    ");
+                b.Append(indent).Append("    int __tei = sb.Length; sb.WriteByte((byte)'>'); __xmlDcWriteEnum_").Append(itemEnumPlan.EnumIndex).AppendLine("(ref sb, __it.Value);");
+                b.Append(indent).AppendLine("    if (sb.Length > __tei + 1) {");
+                EmitItemClose(indent + "        ");
+                b.Append(indent).Append("    } else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("}");
             }
             else
             {
-                b.Append(indent).Append("sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr, supportsUtf8Literals))
-                    .Append("); int __tei = sb.Length; sb.WriteByte((byte)'>'); __xmlDcWriteEnum_").Append(itemEnumPlan.EnumIndex)
-                    .Append("(ref sb, __it); if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals))
-                    .Append("); else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("{");
+                EmitItemOpen(indent + "    ");
+                b.Append(indent).Append("    int __tei = sb.Length; sb.WriteByte((byte)'>'); __xmlDcWriteEnum_").Append(itemEnumPlan.EnumIndex).AppendLine("(ref sb, __it);");
+                b.Append(indent).AppendLine("    if (sb.Length > __tei + 1) {");
+                EmitItemClose(indent + "        ");
+                b.Append(indent).Append("    } else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("}");
             }
         }
         else if (itemUnwrapped is INamedTypeSymbol itemScalar && IsDcFastWriteScalar(coreAssembly, itemScalar, extendedWriteScalars: true))
         {
             if (itemScalar.SpecialType == SpecialType.System_String)
             {
-                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else if (__it.Length == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); __xmlDcAppendEscaped(ref sb, __it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else if (__it.Length == 0) {"); EmitItemEmpty(indent + "    ");
+                b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); __xmlDcAppendEscaped(ref sb, __it);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
             }
             else if (core.IsUriType(itemScalar))
             {
-                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else if (__it.OriginalString.Length == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); __xmlDcAppendEscaped(ref sb, __it.OriginalString); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else if (__it.OriginalString.Length == 0) {"); EmitItemEmpty(indent + "    ");
+                b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); __xmlDcAppendEscaped(ref sb, __it.OriginalString);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
             }
             else if (core.IsCultureInfoType(itemScalar) || core.IsTimeZoneInfoType(itemScalar))
             {
                 string strProp = core.IsCultureInfoType(itemScalar) ? ".Name" : ".Id";
-                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else if (__it").Append(strProp).Append(".Length == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteFormat(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).Append("} else if (__it").Append(strProp).AppendLine(".Length == 0) {"); EmitItemEmpty(indent + "    ");
+                b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteFormat(__it);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
             }
             else if (core.IsQualifiedNameType(itemScalar))
             {
                 string writeMethod = core.IsXmlQualifiedNameType(itemScalar) ? "WriteQualifiedNameElement" : "WriteExpandedNameElement";
                 string nsDeclExpr = itemNsAttr.Length == 0 ? "global::System.ReadOnlySpan<byte>.Empty" : Utf8BytesExpr(itemNsAttr, supportsUtf8Literals);
-                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else sb.").Append(writeMethod).Append('(')
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {");
+                if (inPolyScope) b.Append(indent).AppendLine("    if (__dcScope.HasSyntheticBindings) return false;");
+                b.Append(indent).Append("    sb.").Append(writeMethod).Append('(')
                     .Append(Utf8BytesExpr("<" + itemName, supportsUtf8Literals)).Append(", ").Append(nsDeclExpr).Append(", ")
                     .Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).Append(", ").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals))
                     .Append(", __it, ").Append(Literal(itemNs)).AppendLine(", null, Options.XmlEdition);");
+                b.Append(indent).AppendLine("}");
             }
             else if (core.IsVersionType(itemScalar) || core.IsIPAddressType(itemScalar) || core.IsIPEndPointType(itemScalar))
             {
-                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteFormat(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteFormat(__it);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
             }
             else if (core.IsArraySegmentByteType(itemScalar))
             {
                 if (itemNullableVal)
                 {
-                    b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else if (__it.Value.Count == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(__it.Value); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                    b.Append(indent).AppendLine("if (!__it.HasValue) {"); EmitItemNil(indent + "    ");
+                    b.Append(indent).AppendLine("} else if (__it.Value.Count == 0) {"); EmitItemEmpty(indent + "    ");
+                    b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteBase64(__it.Value);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
                 }
                 else
                 {
-                    b.Append(indent).Append("if (__it.Count == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                    b.Append(indent).AppendLine("if (__it.Count == 0) {"); EmitItemEmpty(indent + "    ");
+                    b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteBase64(__it);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
                 }
             }
             else if (core.IsXmlHexBinaryType(itemScalar))
             {
                 if (itemNullableVal)
                 {
-                    b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else if (__it.Value.Bytes.IsEmpty) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteHex(__it.Value.Bytes); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                    b.Append(indent).AppendLine("if (!__it.HasValue) {"); EmitItemNil(indent + "    ");
+                    b.Append(indent).AppendLine("} else if (__it.Value.Bytes.IsEmpty) {"); EmitItemEmpty(indent + "    ");
+                    b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteHex(__it.Value.Bytes);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
                 }
                 else
                 {
-                    b.Append(indent).Append("if (__it.Bytes.IsEmpty) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteHex(__it.Bytes); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                    b.Append(indent).AppendLine("if (__it.Bytes.IsEmpty) {"); EmitItemEmpty(indent + "    ");
+                    b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteHex(__it.Bytes);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
                 }
             }
             else if (core.IsMemoryByteType(itemScalar) || core.IsReadOnlyMemoryByteType(itemScalar))
@@ -2449,91 +3485,112 @@ public sealed partial class XmlSerializerGenerator
                 string castPrefix = core.IsMemoryByteType(itemScalar) ? "(global::System.ReadOnlyMemory<byte>)" : "";
                 if (itemNullableVal)
                 {
-                    b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else if (__it.Value.IsEmpty) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(").Append(castPrefix).Append("__it.Value); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                    b.Append(indent).AppendLine("if (!__it.HasValue) {"); EmitItemNil(indent + "    ");
+                    b.Append(indent).AppendLine("} else if (__it.Value.IsEmpty) {"); EmitItemEmpty(indent + "    ");
+                    b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).Append("    sb.WriteByte((byte)'>'); sb.WriteBase64(").Append(castPrefix).AppendLine("__it.Value);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
                 }
                 else
                 {
-                    b.Append(indent).Append("if (__it.IsEmpty) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-                    b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(").Append(castPrefix).Append("__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                    b.Append(indent).AppendLine("if (__it.IsEmpty) {"); EmitItemEmpty(indent + "    ");
+                    b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).Append("    sb.WriteByte((byte)'>'); sb.WriteBase64(").Append(castPrefix).AppendLine("__it);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
                 }
             }
             else if (itemNullableVal)
             {
-                b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); ");
-                EmitWriteScalarValue(b, coreAssembly, itemType, "__it", supportsUtf8Literals);
-                b.Append(" sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+                b.Append(indent).AppendLine("if (!__it.HasValue) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).Append("    sb.WriteByte((byte)'>'); "); EmitWriteScalarValue(b, coreAssembly, itemType, "__it", supportsUtf8Literals); b.AppendLine(); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
             }
             else
             {
-                b.Append(indent).Append("sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); ");
-                EmitWriteScalarValue(b, coreAssembly, itemType, "__it", supportsUtf8Literals);
-                b.Append(" sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine(");");
+                b.Append(indent).AppendLine("{"); EmitItemOpen(indent + "    "); b.Append(indent).Append("    sb.WriteByte((byte)'>'); "); EmitWriteScalarValue(b, coreAssembly, itemType, "__it", supportsUtf8Literals); b.AppendLine(); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
             }
         }
         else if (IsByteArray(itemUnwrapped))
         {
-            b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-            b.Append(indent).Append("else if (__it.Length == 0) sb.Write(").Append(Utf8BytesExpr(emptyTag, supportsUtf8Literals)).AppendLine(");");
-            b.Append(indent).Append("else { sb.Write(").Append(Utf8BytesExpr(openTag, supportsUtf8Literals)).Append("); sb.WriteBase64(__it); sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine("); }");
+            b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+            b.Append(indent).AppendLine("} else if (__it.Length == 0) {"); EmitItemEmpty(indent + "    ");
+            b.Append(indent).AppendLine("} else {"); EmitItemOpen(indent + "    "); b.Append(indent).AppendLine("    sb.WriteByte((byte)'>'); sb.WriteBase64(__it);"); EmitItemClose(indent + "    "); b.Append(indent).AppendLine("}");
         }
         else if (itemUnwrapped is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out int itemNestedIdx) && writeSet.Contains(itemNestedIdx))
         {
             string itemFqn = itemNested.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             bool itemIsStruct = itemNested.TypeKind == TypeKind.Struct;
-            string itemArgPrefix = DcWriteUsesInParam(plans[itemNestedIdx]) ? "in " : "";
-            if (itemIsStruct && !itemNullableVal)
+            bool itemHasDepth = supportIndentation || cyclicWriteIndices.Contains(itemNestedIdx);
+            bool itemInScope = polyWriteScopeSet.Contains(itemNestedIdx);
+            string itemDepthArg = itemHasDepth ? ", " + depthExpr : "";
+            string itemScopeArg = itemInScope ? ", ref __dcScope" : "";
+            if (polyWriteDerived.ContainsKey(itemNestedIdx))
             {
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {");
+                b.Append(indent).Append("    if (!__xmlDcWritePoly_").Append(itemNestedIdx).Append("(ref sb, __it, ")
+                    .Append(itemNameUtf8).Append(", ").Append(Literal(itemNs)).Append(", ").Append(parentNsExpr)
+                    .Append(", false, ").Append(depthExpr).AppendLine(", ref __dcScope)) return false;");
+                b.Append(indent).AppendLine("}");
+            }
+            else if (itemIsStruct && !itemNullableVal)
+            {
+                string itemArgPrefix = DcWriteUsesInParam(plans[itemNestedIdx]) ? "in " : "";
                 b.Append(indent).AppendLine("{");
-                b.Append(indent).Append("    sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr, supportsUtf8Literals)).AppendLine(");");
+                EmitItemOpen(indent + "    ");
                 b.Append(indent).AppendLine("    int __tei = sb.Length;");
                 b.Append(indent).AppendLine("    sb.WriteByte((byte)'>');");
                 b.Append(indent).Append("    if (!__xmlDcWrite_").Append(itemNestedIdx).Append("(ref sb, ").Append(itemArgPrefix).Append("__it")
-                    .Append(supportIndentation ? ", depth + 2" : "").Append(", ").Append(Literal(itemNs)).AppendLine(")) return false;");
-                b.Append(indent).Append("    if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("    else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                    .Append(itemDepthArg).Append(", ").Append(itemDefaultNsExpr).Append(itemScopeArg).AppendLine(")) return false;");
+                b.Append(indent).AppendLine("    if (sb.Length > __tei + 1) {");
+                EmitItemClose(indent + "        ");
+                b.Append(indent).Append("    } else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 b.Append(indent).AppendLine("}");
             }
             else if (itemIsStruct)
             {
-                b.Append(indent).Append("if (!__it.HasValue) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).AppendLine("else {");
+                string itemArgPrefix = DcWriteUsesInParam(plans[itemNestedIdx]) ? "in " : "";
+                b.Append(indent).AppendLine("if (!__it.HasValue) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {");
                 b.Append(indent).AppendLine("    var __itv = __it.Value;");
-                b.Append(indent).Append("    sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr, supportsUtf8Literals)).AppendLine(");");
+                EmitItemOpen(indent + "    ");
                 b.Append(indent).AppendLine("    int __tei = sb.Length;");
                 b.Append(indent).AppendLine("    sb.WriteByte((byte)'>');");
                 b.Append(indent).Append("    if (!__xmlDcWrite_").Append(itemNestedIdx).Append("(ref sb, ").Append(itemArgPrefix).Append("__itv")
-                    .Append(supportIndentation ? ", depth + 2" : "").Append(", ").Append(Literal(itemNs)).AppendLine(")) return false;");
-                b.Append(indent).Append("    if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("    else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                    .Append(itemDepthArg).Append(", ").Append(itemDefaultNsExpr).Append(itemScopeArg).AppendLine(")) return false;");
+                b.Append(indent).AppendLine("    if (sb.Length > __tei + 1) {");
+                EmitItemClose(indent + "        ");
+                b.Append(indent).Append("    } else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 b.Append(indent).AppendLine("}");
             }
             else
             {
-                b.Append(indent).Append("if (__it is null) sb.Write(").Append(Utf8BytesExpr(nilTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).AppendLine("else {");
+                b.Append(indent).AppendLine("if (__it is null) {"); EmitItemNil(indent + "    ");
+                b.Append(indent).AppendLine("} else {");
                 b.Append(indent).Append("    if (((global::System.Object)__it).GetType() != typeof(").Append(itemFqn).AppendLine(")) return false;");
-                b.Append(indent).Append("    sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr, supportsUtf8Literals)).AppendLine(");");
+                EmitItemOpen(indent + "    ");
                 b.Append(indent).AppendLine("    int __tei = sb.Length;");
                 b.Append(indent).AppendLine("    sb.WriteByte((byte)'>');");
                 b.Append(indent).Append("    if (!__xmlDcWrite_").Append(itemNestedIdx).Append("(ref sb, __it")
-                    .Append(supportIndentation ? ", depth + 2" : "").Append(", ").Append(Literal(itemNs)).AppendLine(")) return false;");
-                b.Append(indent).Append("    if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr(closeTag, supportsUtf8Literals)).AppendLine(");");
-                b.Append(indent).Append("    else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
+                    .Append(itemDepthArg).Append(", ").Append(itemDefaultNsExpr).Append(itemScopeArg).AppendLine(")) return false;");
+                b.Append(indent).AppendLine("    if (sb.Length > __tei + 1) {");
+                EmitItemClose(indent + "        ");
+                b.Append(indent).Append("    } else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine("); }");
                 b.Append(indent).AppendLine("}");
             }
         }
     }
 
-    private static void EmitDcNilElement(StringBuilder b, string xmlName, string nsCond, string nsAttrLiteral, bool supportIndentation, bool supportsUtf8Literals, string indent)
+    private static void EmitDcNilElement(StringBuilder b, string xmlName, string childNs, string nsCond, string nsAttrLiteral, bool supportIndentation, bool supportsUtf8Literals, string indent, bool inPolyScope = false)
     {
         if (supportIndentation)
             b.Append(indent).AppendLine("if (Options.WriteIndented) __xmlDcAppendLayout(ref sb, depth + 1);");
-        b.Append(indent).Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals))
-            .Append("); if (").Append(nsCond).Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals))
-            .Append("); sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+        if (inPolyScope)
+        {
+            b.Append(indent).Append("__xmlDcNilTag(ref sb, ").Append(Utf8BytesExpr(xmlName, supportsUtf8Literals)).Append(", ")
+                .Append(Literal(childNs)).Append(", ").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals)).AppendLine(", parentNs, in __dcScope);");
+        }
+        else
+        {
+            b.Append(indent).Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals))
+                .Append("); if (").Append(nsCond).Append(") sb.Write(").Append(Utf8BytesExpr(nsAttrLiteral, supportsUtf8Literals))
+                .Append("); sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
+        }
         if (supportIndentation)
             b.Append(indent).AppendLine("__wrote = true;");
     }
@@ -2544,6 +3601,7 @@ public sealed partial class XmlSerializerGenerator
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
         List<int> fastReadIndices,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         HashSet<int> modelsUsingDto,
         HashSet<int> modelsUsingEnums,
@@ -2556,15 +3614,26 @@ public sealed partial class XmlSerializerGenerator
         bool canPendingBuffer)
     {
         var readSet = new HashSet<int>(fastReadIndices);
-        var structModels = ComputeDcStructPendingModels(plans, planByType, fastReadIndices, readSet, canPendingBuffer);
-        var hasBuffers = ComputeDcModelsWithBuffers(plans, planByType, fastReadIndices, readSet, structModels, canPendingBuffer);
+        bool canHasOtherAttrs = CoreAssemblyCache.Get(coreAssembly).CanEmitPolymorphicFastRead;
+        var polyReadScopeSet = ComputeDcPolyScopeSet(plans, planByType, fastReadIndices, polyReadDerived, isRead: true);
+        var structModels = ComputeDcStructPendingModels(plans, planByType, fastReadIndices, readSet, polyReadDerived, canPendingBuffer);
+        ComputeDcModelsWithBuffers(plans, planByType, fastReadIndices, readSet, structModels, polyReadDerived, canPendingBuffer, out var concreteHasBuffers, out var polyHasBuffers);
         var structCollectionItems = ComputeDcStructCollectionItemModels(plans, planByType, fastReadIndices, structModels);
 
         foreach (int idx in fastReadIndices)
         {
-            EmitDcPendingType(b, idx, plans[idx], planByType, readSet, structModels, hasBuffers, structCollectionItems, canPendingBuffer);
-            EmitDcReadMethod(b, coreAssembly, idx, plans, planByType, readSet, structModels, hasBuffers, dcEnumPlans, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer);
-            EmitDcMaterializeMethod(b, idx, plans, planByType, readSet, structModels, canPendingBuffer);
+            if (!IsAbstractOrInterface(plans[idx].Type))
+            {
+                EmitDcPendingType(b, idx, plans[idx], planByType, readSet, structModels, concreteHasBuffers, polyHasBuffers, structCollectionItems, polyReadDerived, canPendingBuffer);
+                EmitDcReadMethod(b, coreAssembly, idx, plans, planByType, readSet, structModels, concreteHasBuffers, polyHasBuffers, polyReadDerived, dcEnumPlans, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer, canHasOtherAttrs);
+                EmitDcMaterializeMethod(b, idx, plans, planByType, readSet, structModels, polyReadDerived, canPendingBuffer);
+            }
+            if (polyReadDerived.TryGetValue(idx, out var derivedList))
+            {
+                EmitDcPolyPendingType(b, idx, plans, derivedList, structModels, concreteHasBuffers, polyHasBuffers);
+                EmitDcPolyReadMethod(b, idx, plans, derivedList, structModels, concreteHasBuffers, supportsUtf8Literals);
+                EmitDcPolyMaterializeMethod(b, idx, plans, derivedList, structModels);
+            }
         }
 
         string dcReadGuardPrefix = editionCheck +
@@ -2585,15 +3654,56 @@ public sealed partial class XmlSerializerGenerator
         void EmitDcRootReadBody(int idx, bool isNullableRoot, string failStmt)
         {
             DcModelPlan plan = plans[idx];
+            bool isPolyRoot = polyReadDerived.ContainsKey(idx);
+            if (polyReadScopeSet.Contains(idx))
+                b.Append("        if (!Options.UseXsiTypeDiscriminator) ").AppendLine(failStmt);
+
+            if (isPolyRoot)
+            {
+                bool needsPolyDispose = polyHasBuffers.Contains(idx);
+                b.AppendLine("        var r = new global::CoreXml.Internal.FastXmlReader(xml);");
+                b.AppendLine("        var __root = r.SkipRootOpenTag();");
+                b.Append("        if (!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !")
+                    .Append(TagEqualsExpr("__rootLocal", plan.WireName, supportsUtf8Literals))
+                    .Append(" || r.StructuralError || ")
+                    .Append(plan.NamespaceUri.Length == 0
+                        ? "__rootNs != null"
+                        : "!string.Equals(__rootNs, " + Literal(plan.NamespaceUri) + ", global::System.StringComparison.Ordinal)")
+                    .Append(") ").AppendLine(failStmt);
+                b.AppendLine("        if (r.IsNilElement()) {");
+                b.Append("            if (r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null) || ")
+                    .Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing")
+                    .Append(" || !r.AtDocumentEnd()) ").AppendLine(failStmt);
+                b.AppendLine("            value = null; return true;");
+                b.AppendLine("        }");
+                b.Append("        var __p = __xmlDcReadPoly_").Append(idx).AppendLine("(ref r, 1);");
+                b.Append("        if (__p is null) ").AppendLine(failStmt);
+                if (needsPolyDispose)
+                {
+                    b.AppendLine("        try {");
+                    b.Append("            if (!r.AtDocumentEnd()) ").AppendLine(failStmt);
+                    b.Append("            value = __xmlDcMatPoly_").Append(idx).AppendLine("(__p);");
+                    b.AppendLine("            return true;");
+                    b.AppendLine("        } finally { __p.Dispose(); }");
+                }
+                else
+                {
+                    b.Append("        if (!r.AtDocumentEnd()) ").AppendLine(failStmt);
+                    b.Append("        value = __xmlDcMatPoly_").Append(idx).AppendLine("(__p);");
+                    b.AppendLine("        return true;");
+                }
+                return;
+            }
+
             bool isStructPending = structModels.Contains(idx);
-            bool needsDispose = hasBuffers.Contains(idx);
+            bool needsDispose = concreteHasBuffers.Contains(idx);
             bool hasRequired = plan.Members.Exists(m => m.IsRequired);
 
             if (isNullableRoot)
             {
                 string nsAttr = plan.NamespaceUri.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(plan.NamespaceUri) + "\"";
                 b.Append("        if (global::System.MemoryExtensions.SequenceEqual<byte>(xml, ")
-                    .Append(Utf8BytesExpr("<" + plan.WireName + nsAttr + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals))
+                    .Append(Utf8BytesExpr("<" + plan.WireName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + nsAttr + " />", supportsUtf8Literals))
                     .AppendLine(")) { value = null; return true; }");
             }
             b.AppendLine("        var r = new global::CoreXml.Internal.FastXmlReader(xml);");
@@ -2609,7 +3719,10 @@ public sealed partial class XmlSerializerGenerator
             if (isNullableRoot)
             {
                 b.AppendLine("        if (r.IsNilElement()) {");
-                b.Append("            if (Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null || Options.ReferenceHandler is not null || ").Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing").Append(" || !r.AtDocumentEnd()) ").AppendLine(failStmt);
+                if (canHasOtherAttrs)
+                    b.Append("            if (r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null) || ").Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing").Append(" || !r.AtDocumentEnd()) ").AppendLine(failStmt);
+                else
+                    b.Append("            if (Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null || Options.ReferenceHandler is not null || ").Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing").Append(" || !r.AtDocumentEnd()) ").AppendLine(failStmt);
                 b.AppendLine("            value = null; return true;");
                 b.AppendLine("        }");
             }
@@ -2743,18 +3856,227 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine("}");
     }
 
+    private static void EmitDcPolyPendingType(
+        StringBuilder b,
+        int baseIdx,
+        List<DcModelPlan> plans,
+        List<(string Disc, int Idx)> derivedList,
+        HashSet<int> structModels,
+        HashSet<int> concreteHasBuffers,
+        HashSet<int> polyHasBuffers)
+    {
+        bool hasConcreteBase = !IsAbstractOrInterface(plans[baseIdx].Type);
+        b.Append("private sealed class __xmlDcPolyPending_").Append(baseIdx).AppendLine(" {");
+        b.AppendLine("    public int Kind;");
+        if (hasConcreteBase)
+        {
+            b.Append("    public __xmlDcPending_").Append(baseIdx)
+                .Append(structModels.Contains(baseIdx) ? " P0;" : "? P0;").AppendLine();
+        }
+        for (int i = 0; i < derivedList.Count; i++)
+        {
+            int dIdx = derivedList[i].Idx;
+            b.Append("    public __xmlDcPending_").Append(dIdx)
+                .Append(structModels.Contains(dIdx) ? " P" : "? P").Append(i + 1).AppendLine(";");
+        }
+        if (polyHasBuffers.Contains(baseIdx))
+        {
+            b.AppendLine("    public void Dispose() {");
+            b.AppendLine("        switch (Kind) {");
+            if (hasConcreteBase && concreteHasBuffers.Contains(baseIdx))
+            {
+                b.AppendLine(structModels.Contains(baseIdx)
+                    ? "            case 0: P0.Dispose(); break;"
+                    : "            case 0: P0?.Dispose(); break;");
+            }
+            for (int i = 0; i < derivedList.Count; i++)
+            {
+                int dIdx = derivedList[i].Idx;
+                if (!concreteHasBuffers.Contains(dIdx)) continue;
+                int slot = i + 1;
+                b.Append("            case ").Append(slot).Append(": P").Append(slot)
+                    .AppendLine(structModels.Contains(dIdx) ? ".Dispose(); break;" : "?.Dispose(); break;");
+            }
+            b.AppendLine("        }");
+            b.AppendLine("    }");
+        }
+        b.AppendLine("}");
+    }
+
+    private static void EmitDcPolyReadMethod(
+        StringBuilder b,
+        int baseIdx,
+        List<DcModelPlan> plans,
+        List<(string Disc, int Idx)> derivedList,
+        HashSet<int> structModels,
+        HashSet<int> concreteHasBuffers,
+        bool supportsUtf8Literals)
+    {
+        DcModelPlan basePlan = plans[baseIdx];
+        bool hasConcreteBase = !IsAbstractOrInterface(basePlan.Type);
+        string polyPending = string.Create(CultureInfo.InvariantCulture, $"__xmlDcPolyPending_{baseIdx}");
+
+        b.Append("private static ").Append(polyPending).Append("? __xmlDcReadPoly_").Append(baseIdx)
+            .AppendLine("(ref global::CoreXml.Internal.FastXmlReader r, int __depth) {");
+        b.AppendLine("    if (__depth >= 64 || r.StructuralError) return null;");
+        b.AppendLine("    if (!r.TryReadXsiTypeDiscriminator(out bool __found, out string? __loc, out string? __ns)) return null;");
+        b.AppendLine("    int __kind = -1;");
+        b.AppendLine("    if (!__found) {");
+        b.AppendLine(hasConcreteBase ? "        __kind = 0;" : "        return null;");
+        b.AppendLine("    } else {");
+        b.AppendLine("        string __elemNs = r.CurrentElementNamespaceUri() ?? string.Empty;");
+
+        var grouped = new Dictionary<string, List<(int Slot, int Idx)>>(StringComparer.Ordinal);
+        var orderedDiscs = new List<string>();
+        for (int i = 0; i < derivedList.Count; i++)
+        {
+            string disc = derivedList[i].Disc;
+            if (!grouped.TryGetValue(disc, out var list))
+            {
+                list = [];
+                grouped[disc] = list;
+                orderedDiscs.Add(disc);
+            }
+            list.Add((i + 1, derivedList[i].Idx));
+        }
+
+        b.AppendLine("        switch (__loc) {");
+        for (int g = 0; g < orderedDiscs.Count; g++)
+        {
+            string disc = orderedDiscs[g];
+            b.Append("            case ").Append(Literal(disc)).AppendLine(":");
+            var entries = grouped[disc];
+            for (int e = 0; e < entries.Count; e++)
+            {
+                int slot = entries[e].Slot;
+                string dNs = plans[entries[e].Idx].NamespaceUri;
+                string cond = dNs.Length == 0
+                    ? "true"
+                    : "(__ns is null || string.Equals(__ns, " + Literal(dNs) + ", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal))";
+                b.Append(e == 0 ? "                if (" : "                else if (").Append(cond).Append(") __kind = ").Append(slot).AppendLine(";");
+            }
+            b.AppendLine("                break;");
+        }
+        b.AppendLine("        }");
+
+        if (hasConcreteBase)
+        {
+            string bNs = basePlan.NamespaceUri;
+            string bNsCond = bNs.Length == 0
+                ? ""
+                : " && (__ns is null || string.Equals(__ns, " + Literal(bNs) + ", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal))";
+            b.Append("        if (__kind < 0 && string.Equals(__loc, ").Append(Literal(basePlan.WireName))
+                .Append(", global::System.StringComparison.Ordinal)").Append(bNsCond).AppendLine(") __kind = 0;");
+        }
+        b.AppendLine("        if (__kind < 0) return null;");
+        b.AppendLine("    }");
+        b.AppendLine("    if (r.HasOtherAttributes(false, __found, global::System.ReadOnlySpan<byte>.Empty, null)) return null;");
+        b.AppendLine("    switch (__kind) {");
+
+        void EmitReadBranch(int slot, int targetIdx)
+        {
+            bool allowEmpty = !plans[targetIdx].Members.Exists(cm => cm.IsRequired);
+            bool isTargetStruct = structModels.Contains(targetIdx);
+            bool targetHasBuffers = concreteHasBuffers.Contains(targetIdx);
+            b.Append("        case ").Append(slot).AppendLine(": {");
+            if (allowEmpty)
+            {
+                b.Append("            if (r.IsSelfClosing) return new ").Append(polyPending).Append(" { Kind = ").Append(slot)
+                    .Append(", P").Append(slot).Append(isTargetStruct ? " = default };" : string.Create(CultureInfo.InvariantCulture, $" = new __xmlDcPending_{targetIdx}() }};")).AppendLine();
+            }
+            else
+            {
+                b.AppendLine("            if (r.IsSelfClosing) return null;");
+            }
+            if (isTargetStruct && targetHasBuffers)
+            {
+                b.Append("            __xmlDcPending_").Append(targetIdx).AppendLine(" __bp = default;");
+                b.AppendLine("            try {");
+                b.Append("                if (!__xmlDcRead_").Append(targetIdx).AppendLine("(ref r, out __bp, __depth)) return null;");
+                b.Append("                return new ").Append(polyPending).Append(" { Kind = ").Append(slot)
+                    .Append(", P").Append(slot).AppendLine(" = __bp };");
+                b.AppendLine("            } catch { __bp.Dispose(); throw; }");
+            }
+            else if (isTargetStruct)
+            {
+                b.Append("            if (!__xmlDcRead_").Append(targetIdx).AppendLine("(ref r, out var __bp, __depth)) return null;");
+                b.Append("            return new ").Append(polyPending).Append(" { Kind = ").Append(slot)
+                    .Append(", P").Append(slot).AppendLine(" = __bp };");
+            }
+            else
+            {
+                b.Append("            var __bp = __xmlDcRead_").Append(targetIdx).AppendLine("(ref r, __depth);");
+                b.AppendLine("            if (__bp is null) return null;");
+                if (targetHasBuffers)
+                {
+                    b.Append("            try { return new ").Append(polyPending).Append(" { Kind = ").Append(slot)
+                        .Append(", P").Append(slot).AppendLine(" = __bp }; } catch { __bp.Dispose(); throw; }");
+                }
+                else
+                {
+                    b.Append("            return new ").Append(polyPending).Append(" { Kind = ").Append(slot)
+                        .Append(", P").Append(slot).AppendLine(" = __bp };");
+                }
+            }
+            b.AppendLine("        }");
+        }
+
+        if (hasConcreteBase)
+            EmitReadBranch(0, baseIdx);
+        for (int i = 0; i < derivedList.Count; i++)
+            EmitReadBranch(i + 1, derivedList[i].Idx);
+
+        b.AppendLine("        default: return null;");
+        b.AppendLine("    }");
+        b.AppendLine("}");
+    }
+
+    private static void EmitDcPolyMaterializeMethod(
+        StringBuilder b,
+        int baseIdx,
+        List<DcModelPlan> plans,
+        List<(string Disc, int Idx)> derivedList,
+        HashSet<int> structModels)
+    {
+        DcModelPlan basePlan = plans[baseIdx];
+        string baseFqn = basePlan.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool hasConcreteBase = !IsAbstractOrInterface(basePlan.Type);
+
+        b.Append("private static ").Append(baseFqn).Append(" __xmlDcMatPoly_").Append(baseIdx)
+            .Append("(__xmlDcPolyPending_").Append(baseIdx).AppendLine(" p) {");
+        b.AppendLine("    switch (p.Kind) {");
+        if (hasConcreteBase)
+        {
+            b.Append("        case 0: return __xmlDcMat_").Append(baseIdx)
+                .AppendLine(structModels.Contains(baseIdx) ? "(in p.P0);" : "(p.P0!);");
+        }
+        for (int i = 0; i < derivedList.Count; i++)
+        {
+            int slot = i + 1;
+            int dIdx = derivedList[i].Idx;
+            b.Append("        case ").Append(slot).Append(": return __xmlDcMat_").Append(dIdx)
+                .Append(structModels.Contains(dIdx) ? "(in p.P" : "(p.P").Append(slot)
+                .AppendLine(structModels.Contains(dIdx) ? ");" : "!);");
+        }
+        b.AppendLine("        default: throw new global::System.InvalidOperationException();");
+        b.AppendLine("    }");
+        b.AppendLine("}");
+    }
+
     private static HashSet<int> ComputeDcStructPendingModels(
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
         List<int> fastReadIndices,
         HashSet<int> readSet,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         bool canPendingBuffer)
     {
         var structModels = new HashSet<int>();
         foreach (int idx in fastReadIndices)
         {
+            if (IsAbstractOrInterface(plans[idx].Type) || polyReadDerived.ContainsKey(idx)) continue;
             if (plans[idx].Members.Count > 16) continue;
-            if (!CanDcReachSelfInStructLayout(plans, planByType, idx, readSet, canPendingBuffer))
+            if (!CanDcReachSelfInStructLayout(plans, planByType, idx, readSet, polyReadDerived, canPendingBuffer))
                 structModels.Add(idx);
         }
         return structModels;
@@ -2765,6 +4087,7 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         int startIdx,
         HashSet<int> readSet,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         bool canPendingBuffer)
     {
         var visited = new HashSet<int>();
@@ -2773,6 +4096,16 @@ public sealed partial class XmlSerializerGenerator
         while (stack.Count > 0)
         {
             int cur = stack.Pop();
+            if (polyReadDerived.TryGetValue(cur, out var dl))
+            {
+                for (int i = 0; i < dl.Count; i++)
+                {
+                    int dIdx = dl[i].Idx;
+                    if (dIdx == startIdx) return true;
+                    if (visited.Add(dIdx)) stack.Push(dIdx);
+                }
+            }
+            if (IsAbstractOrInterface(plans[cur].Type)) continue;
             foreach (DcMemberPlan member in plans[cur].Members)
             {
                 ITypeSymbol t = UnwrapDcNullable(member.MemberType);
@@ -2795,29 +4128,52 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static HashSet<int> ComputeDcModelsWithBuffers(
+    private static void ComputeDcModelsWithBuffers(
         List<DcModelPlan> plans,
         Dictionary<INamedTypeSymbol, int> planByType,
         List<int> fastReadIndices,
         HashSet<int> readSet,
         HashSet<int> structModels,
-        bool canPendingBuffer)
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
+        bool canPendingBuffer,
+        out HashSet<int> concreteHasBuffers,
+        out HashSet<int> polyHasBuffers)
     {
-        var hasBuffers = new HashSet<int>();
-        if (!canPendingBuffer) return hasBuffers;
+        var concrete = new HashSet<int>();
+        var poly = new HashSet<int>();
+        concreteHasBuffers = concrete;
+        polyHasBuffers = poly;
+        if (!canPendingBuffer) return;
+
+        bool ChildNeedsDispose(int childIdx) =>
+            polyReadDerived.ContainsKey(childIdx) ? poly.Contains(childIdx) : concrete.Contains(childIdx);
+
         bool changed = true;
         while (changed)
         {
             changed = false;
             foreach (int idx in fastReadIndices)
             {
-                if (hasBuffers.Contains(idx)) continue;
+                if (polyReadDerived.TryGetValue(idx, out var dl) && !poly.Contains(idx))
+                {
+                    bool polyNeeds = !IsAbstractOrInterface(plans[idx].Type) && concrete.Contains(idx);
+                    if (!polyNeeds)
+                    {
+                        for (int i = 0; i < dl.Count; i++)
+                        {
+                            if (concrete.Contains(dl[i].Idx)) { polyNeeds = true; break; }
+                        }
+                    }
+                    if (polyNeeds && poly.Add(idx))
+                        changed = true;
+                }
+                if (IsAbstractOrInterface(plans[idx].Type) || concrete.Contains(idx)) continue;
                 foreach (DcMemberPlan member in plans[idx].Members)
                 {
                     ITypeSymbol t = UnwrapDcNullable(member.MemberType);
-                    if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx) && hasBuffers.Contains(nIdx))
+                    if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx) && ChildNeedsDispose(nIdx))
                     {
-                        hasBuffers.Add(idx);
+                        concrete.Add(idx);
                         changed = true;
                         break;
                     }
@@ -2825,9 +4181,9 @@ public sealed partial class XmlSerializerGenerator
                     {
                         ITypeSymbol itemActual = UnwrapDcNullable(itemType!);
                         if (itemActual is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out int niIdx) &&
-                            readSet.Contains(niIdx) && (structModels.Contains(niIdx) || hasBuffers.Contains(niIdx)))
+                            readSet.Contains(niIdx) && (structModels.Contains(niIdx) || ChildNeedsDispose(niIdx)))
                         {
-                            hasBuffers.Add(idx);
+                            concrete.Add(idx);
                             changed = true;
                             break;
                         }
@@ -2836,9 +4192,9 @@ public sealed partial class XmlSerializerGenerator
                     {
                         ITypeSymbol valActual = UnwrapDcNullable(dValType);
                         if (valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out int nvIdx) &&
-                            readSet.Contains(nvIdx) && hasBuffers.Contains(nvIdx))
+                            readSet.Contains(nvIdx) && ChildNeedsDispose(nvIdx))
                         {
-                            hasBuffers.Add(idx);
+                            concrete.Add(idx);
                             changed = true;
                             break;
                         }
@@ -2846,7 +4202,6 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return hasBuffers;
     }
 
     private static bool DcUsesPendingBuffer(ITypeSymbol memberType, Dictionary<INamedTypeSymbol, int> planByType, HashSet<int> structModels, bool canPendingBuffer, out int itemModelIdx)
@@ -2865,13 +4220,23 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static string DcCollectionItemPendingDisplay(ITypeSymbol itemType, Dictionary<INamedTypeSymbol, int> planByType, HashSet<int> readSet, HashSet<int> structModels, bool preserveNullable)
+    private static string DcCollectionItemPendingDisplay(
+        ITypeSymbol itemType,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        HashSet<int> readSet,
+        HashSet<int> structModels,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
+        bool preserveNullable)
     {
         ITypeSymbol itemActual = UnwrapDcNullable(itemType);
         if (itemActual is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx))
+        {
+            if (polyReadDerived.ContainsKey(nIdx))
+                return string.Create(CultureInfo.InvariantCulture, $"__xmlDcPolyPending_{nIdx}?");
             return structModels.Contains(nIdx)
                 ? string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}")
                 : string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}?");
+        }
         return itemType.ToDisplayString(preserveNullable ? NullableFullyQualifiedFormat : SymbolDisplayFormat.FullyQualifiedFormat);
     }
 
@@ -2884,6 +4249,7 @@ public sealed partial class XmlSerializerGenerator
         var result = new HashSet<int>();
         foreach (int idx in fastReadIndices)
         {
+            if (IsAbstractOrInterface(plans[idx].Type)) continue;
             foreach (DcMemberPlan member in plans[idx].Members)
             {
                 if (TryGetDcFastCollection(UnwrapDcNullable(member.MemberType), out ITypeSymbol? itemType, out _) &&
@@ -2906,12 +4272,14 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> readSet,
         HashSet<int> structModels,
-        HashSet<int> hasBuffers,
+        HashSet<int> concreteHasBuffers,
+        HashSet<int> polyHasBuffers,
         HashSet<int> structCollectionItems,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         bool canPendingBuffer)
     {
         bool isStruct = structModels.Contains(modelIdx);
-        bool needsDispose = hasBuffers.Contains(modelIdx);
+        bool needsDispose = concreteHasBuffers.Contains(modelIdx);
         b.Append(isStruct ? "private struct __xmlDcPending_" : "private sealed class __xmlDcPending_").Append(modelIdx).AppendLine(" {");
         if (isStruct && structCollectionItems.Contains(modelIdx))
             b.AppendLine("    public bool __IsNull;");
@@ -2924,10 +4292,17 @@ public sealed partial class XmlSerializerGenerator
             bool needNullFlag = false;
             if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx))
             {
-                fieldType = structModels.Contains(nIdx)
-                    ? string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}")
-                    : string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}?");
-                needNullFlag = structModels.Contains(nIdx) && (!member.MemberType.IsValueType || IsNullableValueType(member.MemberType));
+                if (polyReadDerived.ContainsKey(nIdx))
+                {
+                    fieldType = string.Create(CultureInfo.InvariantCulture, $"__xmlDcPolyPending_{nIdx}?");
+                }
+                else
+                {
+                    fieldType = structModels.Contains(nIdx)
+                        ? string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}")
+                        : string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}?");
+                    needNullFlag = structModels.Contains(nIdx) && (!member.MemberType.IsValueType || IsNullableValueType(member.MemberType));
+                }
             }
             else if (DcUsesPendingBuffer(member.MemberType, planByType, structModels, canPendingBuffer, out int itemIdx))
             {
@@ -2936,12 +4311,12 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (TryGetDcFastCollection(t, out ITypeSymbol? itemType, out _))
             {
-                fieldType = "global::System.Collections.Generic.List<" + DcCollectionItemPendingDisplay(itemType!, planByType, readSet, structModels, member.SetterIsPublic) + ">?";
+                fieldType = "global::System.Collections.Generic.List<" + DcCollectionItemPendingDisplay(itemType!, planByType, readSet, structModels, polyReadDerived, member.SetterIsPublic) + ">?";
             }
             else if (TryGetDcFastDictionary(t, out _, out ITypeSymbol dk, out ITypeSymbol dv, out _))
             {
                 string keyFqn = dk.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                string valPendingFqn = DcDictValuePendingDisplay(dv, planByType, readSet, member.SetterIsPublic);
+                string valPendingFqn = DcDictValuePendingDisplay(dv, planByType, readSet, polyReadDerived, member.SetterIsPublic);
                 fieldType = $"global::System.Collections.Generic.Dictionary<{keyFqn}, {valPendingFqn}>?";
             }
             else
@@ -2975,31 +4350,37 @@ public sealed partial class XmlSerializerGenerator
             {
                 DcMemberPlan member = plan.Members[m];
                 ITypeSymbol t = UnwrapDcNullable(member.MemberType);
-                if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx) && hasBuffers.Contains(nIdx))
+                if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx))
                 {
-                    if (structModels.Contains(nIdx))
-                        b.Append("        B").Append(m).AppendLine(".Dispose();");
-                    else
-                        b.Append("        B").Append(m).AppendLine("?.Dispose();");
+                    bool childHasBuf = polyReadDerived.ContainsKey(nIdx) ? polyHasBuffers.Contains(nIdx) : concreteHasBuffers.Contains(nIdx);
+                    if (childHasBuf)
+                    {
+                        if (!polyReadDerived.ContainsKey(nIdx) && structModels.Contains(nIdx))
+                            b.Append("        B").Append(m).AppendLine(".Dispose();");
+                        else
+                            b.Append("        B").Append(m).AppendLine("?.Dispose();");
+                    }
                 }
                 else if (DcUsesPendingBuffer(member.MemberType, planByType, structModels, canPendingBuffer, out int itemIdx))
                 {
-                    if (hasBuffers.Contains(itemIdx))
+                    if (concreteHasBuffers.Contains(itemIdx))
                         b.Append("        { var __sp = B").Append(m).Append(".MutableSpan; for (int __j = 0; __j < __sp.Length; __j++) __sp[__j].Dispose(); }").AppendLine();
                     b.Append("        B").Append(m).AppendLine(".Dispose();");
                 }
                 else if (TryGetDcFastCollection(t, out ITypeSymbol? itemType, out _) &&
                          UnwrapDcNullable(itemType!) is INamedTypeSymbol itemNested &&
-                         planByType.TryGetValue(itemNested, out int niIdx) && readSet.Contains(niIdx) && hasBuffers.Contains(niIdx))
+                         planByType.TryGetValue(itemNested, out int niIdx) && readSet.Contains(niIdx) &&
+                         (polyReadDerived.ContainsKey(niIdx) ? polyHasBuffers.Contains(niIdx) : concreteHasBuffers.Contains(niIdx)))
                 {
                     b.Append("        if (B").Append(m).Append(" is not null) { for (int __j = 0; __j < B").Append(m).Append(".Count; __j++) B")
                         .Append(m).AppendLine("[__j]?.Dispose(); }");
                 }
                 else if (TryGetDcFastDictionary(t, out _, out _, out ITypeSymbol dv, out _) &&
                          UnwrapDcNullable(dv) is INamedTypeSymbol valNested &&
-                         planByType.TryGetValue(valNested, out int nvIdx) && readSet.Contains(nvIdx) && hasBuffers.Contains(nvIdx))
+                         planByType.TryGetValue(valNested, out int nvIdx) && readSet.Contains(nvIdx) &&
+                         (polyReadDerived.ContainsKey(nvIdx) ? polyHasBuffers.Contains(nvIdx) : concreteHasBuffers.Contains(nvIdx)))
                 {
-                    if (structModels.Contains(nvIdx))
+                    if (!polyReadDerived.ContainsKey(nvIdx) && structModels.Contains(nvIdx))
                     {
                         b.Append("        if (B").Append(m).Append(" is not null) { foreach (var __kv in B").Append(m).AppendLine(") if (__kv.Value.HasValue) { var __v = __kv.Value.Value; __v.Dispose(); } }");
                     }
@@ -3023,21 +4404,27 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> readSet,
         HashSet<int> structModels,
-        HashSet<int> hasBuffers,
+        HashSet<int> concreteHasBuffers,
+        HashSet<int> polyHasBuffers,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         bool supportsUtf8Literals,
         bool canSkipElement,
         bool canConsumeNilBody,
         bool canFastScalars,
-        bool canPendingBuffer)
+        bool canPendingBuffer,
+        bool canHasOtherAttrs)
     {
         var core = CoreAssemblyCache.Get(coreAssembly);
         DcModelPlan plan = plans[modelIdx];
         bool isStruct = structModels.Contains(modelIdx);
-        bool needsDispose = hasBuffers.Contains(modelIdx);
+        bool needsDispose = concreteHasBuffers.Contains(modelIdx);
         bool packedOrd = plan.Members.Count <= 16;
         string pending = string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{modelIdx}");
         string failStmt = needsDispose ? "goto __fail;" : (isStruct ? "return false;" : "return null;");
+        string nilOtherAttrGuard = canHasOtherAttrs
+            ? "r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null) || "
+            : "";
 
         if (isStruct)
         {
@@ -3086,7 +4473,8 @@ public sealed partial class XmlSerializerGenerator
             bool canBeNull = !member.MemberType.IsValueType || isNullableVal;
             bool isNestedModel = t is INamedTypeSymbol nestedSym && planByType.TryGetValue(nestedSym, out int nIdx) && readSet.Contains(nIdx);
             int nestedModelIdx = isNestedModel ? planByType[(INamedTypeSymbol)t] : -1;
-            bool isNestedStruct = isNestedModel && structModels.Contains(nestedModelIdx);
+            bool isNestedPoly = isNestedModel && polyReadDerived.ContainsKey(nestedModelIdx);
+            bool isNestedStruct = isNestedModel && !isNestedPoly && structModels.Contains(nestedModelIdx);
             bool isBufField = DcUsesPendingBuffer(member.MemberType, planByType, structModels, canPendingBuffer, out int bufItemIdx);
             DcFastEnumPlan? enumPlan = t is INamedTypeSymbol enumSym && dcEnumPlans.TryGetValue(enumSym, out DcFastEnumPlan? ep) ? ep : null;
 
@@ -3095,7 +4483,9 @@ public sealed partial class XmlSerializerGenerator
             if (canBeNull)
             {
                 b.AppendLine("            if (r.IsNilElement()) {");
-                b.Append(canConsumeNilBody ? "                if (!r.TryConsumeNilElementBody()) " : "                if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
+                b.Append("                if (").Append(nilOtherAttrGuard)
+                    .Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing || r.StructuralError")
+                    .Append(") ").AppendLine(failStmt);
                 b.Append("                if (").Append(bufVar).Append("Seen) ").AppendLine(failStmt);
                 if (isNestedStruct || isBufField)
                     b.Append("                ").Append(bufVar).AppendLine("Null = true;");
@@ -3105,6 +4495,19 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("                ").Append(bufVar).AppendLine("Seen = true;");
                 b.AppendLine("                continue;");
                 b.AppendLine("            }");
+            }
+
+            if (isNestedPoly)
+            {
+                b.Append("            if (").Append(bufVar).Append("Seen) ").AppendLine(failStmt);
+                b.Append("            var __nv = __xmlDcReadPoly_").Append(nestedModelIdx).AppendLine("(ref r, __depth + 1);");
+                b.Append("            if (__nv is null) ").AppendLine(failStmt);
+                b.Append("            ").Append(bufVar).AppendLine(" = __nv;");
+                b.Append("            ").AppendLine(ordPush);
+                b.Append("            ").Append(bufVar).AppendLine("Seen = true;");
+                b.AppendLine("            continue;");
+                b.AppendLine("        }");
+                continue;
             }
 
             string? emptySelfCloseExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, member.MemberType);
@@ -3150,7 +4553,7 @@ public sealed partial class XmlSerializerGenerator
                     b.Append("                ").Append(bufVar).AppendLine(" = default;");
                 else
                     b.Append("                ").Append(bufVar).Append(" = new global::System.Collections.Generic.List<")
-                        .Append(DcCollectionItemPendingDisplay(emptyColItem!, planByType, readSet, structModels, member.SetterIsPublic)).AppendLine(">();");
+                        .Append(DcCollectionItemPendingDisplay(emptyColItem!, planByType, readSet, structModels, polyReadDerived, member.SetterIsPublic)).AppendLine(">();");
                 b.Append("                ").AppendLine(ordPush);
                 b.Append("                ").Append(bufVar).AppendLine("Seen = true;");
                 b.AppendLine("                continue;");
@@ -3159,7 +4562,7 @@ public sealed partial class XmlSerializerGenerator
             else if (TryGetDcFastDictionary(t, out _, out ITypeSymbol emptyDk, out ITypeSymbol emptyDv, out _))
             {
                 string keyFqn = emptyDk.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                string valPendingFqn = DcDictValuePendingDisplay(emptyDv, planByType, readSet, member.SetterIsPublic);
+                string valPendingFqn = DcDictValuePendingDisplay(emptyDv, planByType, readSet, polyReadDerived, member.SetterIsPublic);
                 b.AppendLine("            if (!r.HasAttributes && r.IsSelfClosing) {");
                 b.Append("                if (").Append(bufVar).Append("Seen) ").AppendLine(failStmt);
                 b.Append("                ").Append(bufVar).Append(" = new global::System.Collections.Generic.Dictionary<").Append(keyFqn).Append(", ").Append(valPendingFqn).AppendLine(">();");
@@ -3224,11 +4627,11 @@ public sealed partial class XmlSerializerGenerator
             }
             else if (TryGetDcFastCollection(t, out ITypeSymbol? colItemType, out _) && member.CollectionItemName is { } itemName)
             {
-                EmitDcReadCollection(b, coreAssembly, core, plans, planByType, readSet, structModels, dcEnumPlans, colItemType!, itemName, member.CollectionItemNamespace ?? string.Empty, bufVar, isBufField, bufItemIdx, member.SetterIsPublic, supportsUtf8Literals, canConsumeNilBody, canFastScalars, failStmt);
+                EmitDcReadCollection(b, coreAssembly, core, plans, planByType, readSet, structModels, polyReadDerived, dcEnumPlans, colItemType!, itemName, member.CollectionItemNamespace ?? string.Empty, bufVar, isBufField, bufItemIdx, member.SetterIsPublic, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canHasOtherAttrs, failStmt);
             }
             else if (TryGetDcFastDictionary(t, out _, out ITypeSymbol dKeyType, out ITypeSymbol dValType, out string dEntryName))
             {
-                EmitDcReadDictionary(b, coreAssembly, core, plans, planByType, readSet, structModels, hasBuffers, dcEnumPlans, dKeyType, dValType, dEntryName, bufVar, member.SetterIsPublic, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, failStmt);
+                EmitDcReadDictionary(b, coreAssembly, core, plans, planByType, readSet, structModels, concreteHasBuffers, polyHasBuffers, polyReadDerived, dcEnumPlans, dKeyType, dValType, dEntryName, bufVar, member.SetterIsPublic, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canHasOtherAttrs, failStmt);
             }
 
             b.Append("            ").AppendLine(ordPush);
@@ -3269,6 +4672,7 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> readSet,
         HashSet<int> structModels,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         ITypeSymbol itemType,
         string itemName,
@@ -3280,21 +4684,29 @@ public sealed partial class XmlSerializerGenerator
         bool supportsUtf8Literals,
         bool canConsumeNilBody,
         bool canFastScalars,
+        bool canHasOtherAttrs,
         string failStmt)
     {
         ITypeSymbol itemUnwrapped = UnwrapDcNullable(itemType);
         bool itemNullableVal = itemType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
         bool itemCanBeNull = !itemType.IsValueType || itemNullableVal;
         DcFastEnumPlan? itemEnumPlan = itemUnwrapped is INamedTypeSymbol itemEnumSym && dcEnumPlans.TryGetValue(itemEnumSym, out DcFastEnumPlan? ep) ? ep : null;
+        string nilOtherAttrGuard = canHasOtherAttrs
+            ? "r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null) || "
+            : "";
 
         if (!isBufField)
         {
-            string itemDisplay = DcCollectionItemPendingDisplay(itemType, planByType, readSet, structModels, preserveNullable);
+            string itemDisplay = DcCollectionItemPendingDisplay(itemType, planByType, readSet, structModels, polyReadDerived, preserveNullable);
             b.Append("            var __list = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">();");
             b.Append("            ").Append(bufVar).AppendLine(" = __list;");
         }
 
-        b.AppendLine("            while (r.NextTag(out var __it)) {");
+        b.AppendLine("            while (true) {");
+        b.AppendLine("                if (!r.NextTag(out var __it)) {");
+        b.Append("                    if (__it.Length == 0 || r.StructuralError) ").AppendLine(failStmt);
+        b.AppendLine("                    break;");
+        b.AppendLine("                }");
         b.Append("                if (__depth >= 63) ").AppendLine(failStmt);
         b.Append("                if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) ").AppendLine(failStmt);
         string itemNsFail = itemNs.Length == 0
@@ -3305,10 +4717,12 @@ public sealed partial class XmlSerializerGenerator
         if (itemCanBeNull)
         {
             b.AppendLine("                if (r.IsNilElement()) {");
-            b.Append(canConsumeNilBody ? "                    if (!r.TryConsumeNilElementBody()) " : "                    if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
+            b.Append("                    if (").Append(nilOtherAttrGuard)
+                .Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing || r.StructuralError")
+                .Append(") ").AppendLine(failStmt);
             if (isBufField)
                 b.Append("                    ").Append(bufVar).AppendLine(".AddSlot().__IsNull = true;");
-            else if (itemUnwrapped is INamedTypeSymbol nn && planByType.TryGetValue(nn, out int nIdx) && readSet.Contains(nIdx) && structModels.Contains(nIdx))
+            else if (itemUnwrapped is INamedTypeSymbol nn && planByType.TryGetValue(nn, out int nIdx) && readSet.Contains(nIdx) && !polyReadDerived.ContainsKey(nIdx) && structModels.Contains(nIdx))
                 b.Append("                    __list.Add(new __xmlDcPending_").Append(nIdx).AppendLine(" { __IsNull = true });");
             else
                 b.AppendLine("                    __list.Add(default!);");
@@ -3388,31 +4802,40 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (itemUnwrapped is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out int niIdx) && readSet.Contains(niIdx))
         {
-            bool allowEmptyNested = !plans[niIdx].Members.Exists(cm => cm.IsRequired);
-            b.Append("                if (r.HasAttributes || r.StructuralError").Append(allowEmptyNested ? "" : " || r.IsSelfClosing").Append(") ").AppendLine(failStmt);
-            if (allowEmptyNested)
+            if (polyReadDerived.ContainsKey(niIdx))
             {
-                if (isBufField)
-                    b.Append("                if (r.IsSelfClosing) { ").Append(bufVar).AppendLine(".AddSlot() = default; continue; }");
-                else if (structModels.Contains(niIdx))
-                    b.AppendLine("                if (r.IsSelfClosing) { __list.Add(default); continue; }");
-                else
-                    b.Append("                if (r.IsSelfClosing) { __list.Add(new __xmlDcPending_").Append(niIdx).AppendLine("()); continue; }");
-            }
-            if (isBufField)
-            {
-                b.Append("                if (!__xmlDcRead_").Append(bufItemIdx).Append("(ref r, out ").Append(bufVar).Append(".AddSlot(), __depth + 2)) ").AppendLine(failStmt);
-            }
-            else if (structModels.Contains(niIdx))
-            {
-                b.Append("                if (!__xmlDcRead_").Append(niIdx).Append("(ref r, out var __iv, __depth + 2)) ").AppendLine(failStmt);
+                b.Append("                var __iv = __xmlDcReadPoly_").Append(niIdx).AppendLine("(ref r, __depth + 2);");
+                b.Append("                if (__iv is null) ").AppendLine(failStmt);
                 b.AppendLine("                __list.Add(__iv);");
             }
             else
             {
-                b.Append("                var __iv = __xmlDcRead_").Append(niIdx).AppendLine("(ref r, __depth + 2);");
-                b.Append("                if (__iv is null) ").AppendLine(failStmt);
-                b.AppendLine("                __list.Add(__iv);");
+                bool allowEmptyNested = !plans[niIdx].Members.Exists(cm => cm.IsRequired);
+                b.Append("                if (r.HasAttributes || r.StructuralError").Append(allowEmptyNested ? "" : " || r.IsSelfClosing").Append(") ").AppendLine(failStmt);
+                if (allowEmptyNested)
+                {
+                    if (isBufField)
+                        b.Append("                if (r.IsSelfClosing) { ").Append(bufVar).AppendLine(".AddSlot() = default; continue; }");
+                    else if (structModels.Contains(niIdx))
+                        b.AppendLine("                if (r.IsSelfClosing) { __list.Add(default); continue; }");
+                    else
+                        b.Append("                if (r.IsSelfClosing) { __list.Add(new __xmlDcPending_").Append(niIdx).AppendLine("()); continue; }");
+                }
+                if (isBufField)
+                {
+                    b.Append("                if (!__xmlDcRead_").Append(bufItemIdx).Append("(ref r, out ").Append(bufVar).Append(".AddSlot(), __depth + 2)) ").AppendLine(failStmt);
+                }
+                else if (structModels.Contains(niIdx))
+                {
+                    b.Append("                if (!__xmlDcRead_").Append(niIdx).Append("(ref r, out var __iv, __depth + 2)) ").AppendLine(failStmt);
+                    b.AppendLine("                __list.Add(__iv);");
+                }
+                else
+                {
+                    b.Append("                var __iv = __xmlDcRead_").Append(niIdx).AppendLine("(ref r, __depth + 2);");
+                    b.Append("                if (__iv is null) ").AppendLine(failStmt);
+                    b.AppendLine("                __list.Add(__iv);");
+                }
             }
         }
 
@@ -3420,8 +4843,10 @@ public sealed partial class XmlSerializerGenerator
         b.Append("            if (r.StructuralError) ").AppendLine(failStmt);
     }
 
-    private static string FormatDcItemMatExpr(int itemModelIdx, DcModelPlan itemPlan, ITypeSymbol colItemType, string itemVar, bool isStructPending)
+    private static string FormatDcItemMatExpr(int itemModelIdx, DcModelPlan itemPlan, ITypeSymbol colItemType, string itemVar, bool isStructPending, bool isPolyItem = false)
     {
+        if (isPolyItem)
+            return string.Create(CultureInfo.InvariantCulture, $"{itemVar} is null ? null! : __xmlDcMatPoly_{itemModelIdx}({itemVar})");
         bool itemIsStruct = itemPlan.Type.TypeKind == TypeKind.Struct;
         bool itemIsNullableVal = IsNullableValueType(colItemType);
         string matCall = isStructPending
@@ -3448,6 +4873,7 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> readSet,
         HashSet<int> structModels,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         bool canPendingBuffer)
     {
         DcModelPlan plan = plans[modelIdx];
@@ -3475,9 +4901,14 @@ public sealed partial class XmlSerializerGenerator
 
                 if (t is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx))
                 {
+                    bool nestedIsPoly = polyReadDerived.ContainsKey(nIdx);
                     bool nestedIsStruct = nested.TypeKind == TypeKind.Struct;
                     string valExpr;
-                    if (nestedIsStruct && !isNullableVal)
+                    if (nestedIsPoly)
+                    {
+                        valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{m} is null ? null! : __xmlDcMatPoly_{nIdx}(p.B{m})");
+                    }
+                    else if (nestedIsStruct && !isNullableVal)
                     {
                         valExpr = structModels.Contains(nIdx)
                             ? string.Create(CultureInfo.InvariantCulture, $"__xmlDcMat_{nIdx}(in p.B{m})")
@@ -3574,8 +5005,9 @@ public sealed partial class XmlSerializerGenerator
                     string itemFqn = colItemType!.ToDisplayString(member.SetterIsPublic ? NullableFullyQualifiedFormat : SymbolDisplayFormat.FullyQualifiedFormat);
                     if (itemActual is INamedTypeSymbol itemNested && planByType.TryGetValue(itemNested, out int niIdx) && readSet.Contains(niIdx))
                     {
-                        bool isStructItem = structModels.Contains(niIdx);
-                        string itemMatExpr = FormatDcItemMatExpr(niIdx, plans[niIdx], colItemType!, "__it", isStructItem);
+                        bool isPolyItem = polyReadDerived.ContainsKey(niIdx);
+                        bool isStructItem = !isPolyItem && structModels.Contains(niIdx);
+                        string itemMatExpr = FormatDcItemMatExpr(niIdx, plans[niIdx], colItemType!, "__it", isStructItem, isPolyItem);
                         b.Append("                if (p.B").Append(m).AppendLine("Seen) {");
                         if (canBeNull)
                         {
@@ -3665,7 +5097,8 @@ public sealed partial class XmlSerializerGenerator
                     ITypeSymbol valActual = UnwrapDcNullable(dv);
                     if (valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out int nvIdx) && readSet.Contains(nvIdx))
                     {
-                        bool isStructVal = structModels.Contains(nvIdx);
+                        bool isPolyVal = polyReadDerived.ContainsKey(nvIdx);
+                        bool isStructVal = !isPolyVal && structModels.Contains(nvIdx);
                         bool valIsStructType = valNested.TypeKind == TypeKind.Struct;
                         bool valIsNullableVal = IsNullableValueType(dv);
                         string valModelFqn = valNested.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -3674,7 +5107,9 @@ public sealed partial class XmlSerializerGenerator
                         b.AppendLine("                    else {");
                         b.Append("                        var __md = new global::System.Collections.Generic.Dictionary<").Append(keyFqn).Append(", ").Append(valFqn).Append(">(p.B").Append(m).AppendLine(".Count);");
                         b.Append("                        foreach (var __kv in p.B").Append(m).AppendLine(") {");
-                        if (isStructVal)
+                        if (isPolyVal)
+                            b.Append("                            __md.Add(__kv.Key, __kv.Value is null ? null! : __xmlDcMatPoly_").Append(nvIdx).AppendLine("(__kv.Value));");
+                        else if (isStructVal)
                         {
                             if (valIsStructType && !valIsNullableVal)
                                 b.Append("                            { var __v = __kv.Value.GetValueOrDefault(); __md.Add(__kv.Key, __xmlDcMat_").Append(nvIdx).AppendLine("(in __v)); }");
@@ -3731,11 +5166,20 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine("}");
     }
 
-    private static string DcDictValuePendingDisplay(ITypeSymbol valType, Dictionary<INamedTypeSymbol, int> planByType, HashSet<int> readSet, bool preserveNullable)
+    private static string DcDictValuePendingDisplay(
+        ITypeSymbol valType,
+        Dictionary<INamedTypeSymbol, int> planByType,
+        HashSet<int> readSet,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
+        bool preserveNullable)
     {
         ITypeSymbol valActual = UnwrapDcNullable(valType);
         if (valActual is INamedTypeSymbol nested && planByType.TryGetValue(nested, out int nIdx) && readSet.Contains(nIdx))
-            return string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}?");
+        {
+            return polyReadDerived.ContainsKey(nIdx)
+                ? string.Create(CultureInfo.InvariantCulture, $"__xmlDcPolyPending_{nIdx}?")
+                : string.Create(CultureInfo.InvariantCulture, $"__xmlDcPending_{nIdx}?");
+        }
         return valType.ToDisplayString(preserveNullable ? NullableFullyQualifiedFormat : SymbolDisplayFormat.FullyQualifiedFormat);
     }
 
@@ -3747,7 +5191,9 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> readSet,
         HashSet<int> structModels,
-        HashSet<int> hasBuffers,
+        HashSet<int> concreteHasBuffers,
+        HashSet<int> polyHasBuffers,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         ITypeSymbol keyType,
         ITypeSymbol valType,
@@ -3758,15 +5204,19 @@ public sealed partial class XmlSerializerGenerator
         bool canSkipElement,
         bool canConsumeNilBody,
         bool canFastScalars,
+        bool canHasOtherAttrs,
         string failStmt)
     {
         string keyFqn = keyType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        string valPendingFqn = DcDictValuePendingDisplay(valType, planByType, readSet, preserveNullable);
+        string valPendingFqn = DcDictValuePendingDisplay(valType, planByType, readSet, polyReadDerived, preserveNullable);
         string arraysNsLit = Literal(DcArraysNs);
         ITypeSymbol valActual = UnwrapDcNullable(valType);
-        bool valNeedsDispose = valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out int nvIdx) && readSet.Contains(nvIdx) && hasBuffers.Contains(nvIdx);
+        bool valIsNested = valActual is INamedTypeSymbol valNested && planByType.TryGetValue(valNested, out int nvIdx) && readSet.Contains(nvIdx);
+        int valNestedIdx = valIsNested ? planByType[(INamedTypeSymbol)valActual] : -1;
+        bool valIsPoly = valIsNested && polyReadDerived.ContainsKey(valNestedIdx);
+        bool valNeedsDispose = valIsNested && (valIsPoly ? polyHasBuffers.Contains(valNestedIdx) : concreteHasBuffers.Contains(valNestedIdx));
         string disposeValStmt = valNeedsDispose
-            ? (structModels.Contains(planByType[(INamedTypeSymbol)valActual]) ? "if (__dv.HasValue) { var __tmpv = __dv.Value; __tmpv.Dispose(); } " : "__dv?.Dispose(); ")
+            ? (!valIsPoly && structModels.Contains(valNestedIdx) ? "if (__dv.HasValue) { var __tmpv = __dv.Value; __tmpv.Dispose(); } " : "__dv?.Dispose(); ")
             : "";
         string entryFailStmt = valNeedsDispose ? "{ " + disposeValStmt + failStmt + " }" : failStmt;
         b.Append("            var __dict = new global::System.Collections.Generic.Dictionary<").Append(keyFqn).Append(", ").Append(valPendingFqn).AppendLine(">();");
@@ -3797,14 +5247,14 @@ public sealed partial class XmlSerializerGenerator
         b.Append("                    if (!r.TryResolveElementTag(__kt, out var __ktLocal, out var __ktNs)) ").AppendLine(entryFailStmt);
         b.Append("                    if (string.Equals(__ktNs, ").Append(arraysNsLit).Append(", global::System.StringComparison.Ordinal) && ").Append(TagEqualsExpr("__ktLocal", "Key", supportsUtf8Literals)).AppendLine(") {");
         b.Append("                        if (__hasK || r.IsNilElement()) ").AppendLine(entryFailStmt);
-        EmitDcReadSingleValue(b, coreAssembly, core, plans, planByType, readSet, structModels, dcEnumPlans, keyType, "__dk", allowNil: false, depthExpr: "__depth + 3", supportsUtf8Literals, canConsumeNilBody, canFastScalars, entryFailStmt, "                        ");
+        EmitDcReadSingleValue(b, coreAssembly, core, plans, planByType, readSet, structModels, concreteHasBuffers, polyReadDerived, dcEnumPlans, keyType, "__dk", allowNil: false, depthExpr: "__depth + 3", supportsUtf8Literals, canConsumeNilBody, canFastScalars, canHasOtherAttrs, entryFailStmt, "                        ");
         b.AppendLine("                        __hasK = true;");
         b.AppendLine("                        continue;");
         b.AppendLine("                    }");
         b.Append("                    if (string.Equals(__ktNs, ").Append(arraysNsLit).Append(", global::System.StringComparison.Ordinal) && ").Append(TagEqualsExpr("__ktLocal", "Value", supportsUtf8Literals)).AppendLine(") {");
         b.Append("                        if (__hasV) ").AppendLine(entryFailStmt);
         bool valCanBeNull = !valType.IsValueType || IsNullableValueType(valType);
-        EmitDcReadSingleValue(b, coreAssembly, core, plans, planByType, readSet, structModels, dcEnumPlans, valType, "__dv", allowNil: valCanBeNull, depthExpr: "__depth + 3", supportsUtf8Literals, canConsumeNilBody, canFastScalars, entryFailStmt, "                        ");
+        EmitDcReadSingleValue(b, coreAssembly, core, plans, planByType, readSet, structModels, concreteHasBuffers, polyReadDerived, dcEnumPlans, valType, "__dv", allowNil: valCanBeNull, depthExpr: "__depth + 3", supportsUtf8Literals, canConsumeNilBody, canFastScalars, canHasOtherAttrs, entryFailStmt, "                        ");
         b.AppendLine("                        __hasV = true;");
         b.AppendLine("                        continue;");
         b.AppendLine("                    }");
@@ -3827,6 +5277,8 @@ public sealed partial class XmlSerializerGenerator
         Dictionary<INamedTypeSymbol, int> planByType,
         HashSet<int> readSet,
         HashSet<int> structModels,
+        HashSet<int> concreteHasBuffers,
+        Dictionary<int, List<(string Disc, int Idx)>> polyReadDerived,
         Dictionary<INamedTypeSymbol, DcFastEnumPlan> dcEnumPlans,
         ITypeSymbol targetType,
         string targetVar,
@@ -3835,15 +5287,21 @@ public sealed partial class XmlSerializerGenerator
         bool supportsUtf8Literals,
         bool canConsumeNilBody,
         bool canFastScalars,
+        bool canHasOtherAttrs,
         string failStmt,
         string indent)
     {
         ITypeSymbol unwrapped = UnwrapDcNullable(targetType);
         DcFastEnumPlan? enumPlan = unwrapped is INamedTypeSymbol enumSym && dcEnumPlans.TryGetValue(enumSym, out DcFastEnumPlan? ep) ? ep : null;
+        string nilOtherAttrGuard = canHasOtherAttrs
+            ? "r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null) || "
+            : "";
         if (allowNil)
         {
             b.Append(indent).AppendLine("if (r.IsNilElement()) {");
-            b.Append(indent).Append(canConsumeNilBody ? "    if (!r.TryConsumeNilElementBody()) " : "    if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
+            b.Append(indent).Append("    if (").Append(nilOtherAttrGuard)
+                .Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing || r.StructuralError")
+                .Append(") ").AppendLine(failStmt);
             b.Append(indent).Append("    ").Append(targetVar).AppendLine(" = default!;");
             b.Append(indent).AppendLine("} else {");
             indent += "    ";
@@ -3944,39 +5402,65 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (unwrapped is INamedTypeSymbol nestedSym && planByType.TryGetValue(nestedSym, out int nIdx) && readSet.Contains(nIdx))
         {
-            bool allowEmptyNested = !plans[nIdx].Members.Exists(cm => cm.IsRequired);
-            bool isStructVal = structModels.Contains(nIdx);
-            b.Append(indent).Append("if (r.HasAttributes || r.StructuralError").Append(allowEmptyNested ? "" : " || r.IsSelfClosing").Append(") ").AppendLine(failStmt);
-            if (allowEmptyNested)
+            if (polyReadDerived.ContainsKey(nIdx))
             {
-                if (isStructVal)
-                    b.Append(indent).Append("if (r.IsSelfClosing) ").Append(targetVar).Append(" = default(__xmlDcPending_").Append(nIdx).AppendLine(");");
-                else
-                    b.Append(indent).Append("if (r.IsSelfClosing) ").Append(targetVar).Append(" = new __xmlDcPending_").Append(nIdx).AppendLine("();");
-                b.Append(indent).AppendLine("else {");
-                if (isStructVal)
-                {
-                    b.Append(indent).Append("    if (!__xmlDcRead_").Append(nIdx).Append("(ref r, out var __nv, ").Append(depthExpr).Append(")) ").AppendLine(failStmt);
-                    b.Append(indent).Append("    ").Append(targetVar).AppendLine(" = __nv;");
-                }
-                else
-                {
-                    b.Append(indent).Append("    var __nv = __xmlDcRead_").Append(nIdx).Append("(ref r, ").Append(depthExpr).AppendLine(");");
-                    b.Append(indent).Append("    if (__nv is null) ").AppendLine(failStmt);
-                    b.Append(indent).Append("    ").Append(targetVar).AppendLine(" = __nv;");
-                }
-                b.Append(indent).AppendLine("}");
-            }
-            else if (isStructVal)
-            {
-                b.Append(indent).Append("if (!__xmlDcRead_").Append(nIdx).Append("(ref r, out var __nv, ").Append(depthExpr).Append(")) ").AppendLine(failStmt);
+                b.Append(indent).Append("var __nv = __xmlDcReadPoly_").Append(nIdx).Append("(ref r, ").Append(depthExpr).AppendLine(");");
+                b.Append(indent).Append("if (__nv is null) ").AppendLine(failStmt);
                 b.Append(indent).Append(targetVar).AppendLine(" = __nv;");
             }
             else
             {
-                b.Append(indent).Append("var __nv = __xmlDcRead_").Append(nIdx).Append("(ref r, ").Append(depthExpr).AppendLine(");");
-                b.Append(indent).Append("if (__nv is null) ").AppendLine(failStmt);
-                b.Append(indent).Append(targetVar).AppendLine(" = __nv;");
+                bool allowEmptyNested = !plans[nIdx].Members.Exists(cm => cm.IsRequired);
+                bool isStructVal = structModels.Contains(nIdx);
+                bool hasNestedBuffers = concreteHasBuffers.Contains(nIdx);
+                b.Append(indent).Append("if (r.HasAttributes || r.StructuralError").Append(allowEmptyNested ? "" : " || r.IsSelfClosing").Append(") ").AppendLine(failStmt);
+                if (allowEmptyNested)
+                {
+                    if (isStructVal)
+                        b.Append(indent).Append("if (r.IsSelfClosing) ").Append(targetVar).Append(" = default(__xmlDcPending_").Append(nIdx).AppendLine(");");
+                    else
+                        b.Append(indent).Append("if (r.IsSelfClosing) ").Append(targetVar).Append(" = new __xmlDcPending_").Append(nIdx).AppendLine("();");
+                    b.Append(indent).AppendLine("else {");
+                    if (isStructVal && hasNestedBuffers)
+                    {
+                        b.Append(indent).Append("    __xmlDcPending_").Append(nIdx).AppendLine(" __nv = default;");
+                        b.Append(indent).AppendLine("    try {");
+                        b.Append(indent).Append("        if (!__xmlDcRead_").Append(nIdx).Append("(ref r, out __nv, ").Append(depthExpr).Append(")) ").AppendLine(failStmt);
+                        b.Append(indent).Append("        ").Append(targetVar).AppendLine(" = __nv;");
+                        b.Append(indent).AppendLine("    } catch { __nv.Dispose(); throw; }");
+                    }
+                    else if (isStructVal)
+                    {
+                        b.Append(indent).Append("    if (!__xmlDcRead_").Append(nIdx).Append("(ref r, out var __nv, ").Append(depthExpr).Append(")) ").AppendLine(failStmt);
+                        b.Append(indent).Append("    ").Append(targetVar).AppendLine(" = __nv;");
+                    }
+                    else
+                    {
+                        b.Append(indent).Append("    var __nv = __xmlDcRead_").Append(nIdx).Append("(ref r, ").Append(depthExpr).AppendLine(");");
+                        b.Append(indent).Append("    if (__nv is null) ").AppendLine(failStmt);
+                        b.Append(indent).Append("    ").Append(targetVar).AppendLine(" = __nv;");
+                    }
+                    b.Append(indent).AppendLine("}");
+                }
+                else if (isStructVal && hasNestedBuffers)
+                {
+                    b.Append(indent).Append("__xmlDcPending_").Append(nIdx).AppendLine(" __nv = default;");
+                    b.Append(indent).AppendLine("try {");
+                    b.Append(indent).Append("    if (!__xmlDcRead_").Append(nIdx).Append("(ref r, out __nv, ").Append(depthExpr).Append(")) ").AppendLine(failStmt);
+                    b.Append(indent).Append("    ").Append(targetVar).AppendLine(" = __nv;");
+                    b.Append(indent).AppendLine("} catch { __nv.Dispose(); throw; }");
+                }
+                else if (isStructVal)
+                {
+                    b.Append(indent).Append("if (!__xmlDcRead_").Append(nIdx).Append("(ref r, out var __nv, ").Append(depthExpr).Append(")) ").AppendLine(failStmt);
+                    b.Append(indent).Append(targetVar).AppendLine(" = __nv;");
+                }
+                else
+                {
+                    b.Append(indent).Append("var __nv = __xmlDcRead_").Append(nIdx).Append("(ref r, ").Append(depthExpr).AppendLine(");");
+                    b.Append(indent).Append("if (__nv is null) ").AppendLine(failStmt);
+                    b.Append(indent).Append(targetVar).AppendLine(" = __nv;");
+                }
             }
         }
 

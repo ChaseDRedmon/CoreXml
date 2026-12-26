@@ -364,6 +364,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
         bool usesDataContract = ContextUsesDataContractAttributes(settings);
+        bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         var roots = new List<INamedTypeSymbol>();
         var rootEntries = new List<ITypeSymbol>();
         var rootEntrySet = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
@@ -377,7 +378,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             if (rawArg is ITypeSymbol rawRegType)
                 rawArg = NormalizeTupleType(compilation, rawRegType);
             if (!usesDataContract && rawArg is ITypeSymbol regType &&
-                (IsSupportedRootScalar(coreAssembly, regType, type) || IsSupportedRootCollection(coreAssembly, module, regType, type, out _, out _) || IsSupportedRootDictionary(coreAssembly, module, regType, type, out _, out _) || IsSupportedRootNullableStruct(coreAssembly, module, regType, type, out _)))
+                (IsSupportedRootScalar(coreAssembly, regType, type) || IsSupportedRootCollection(coreAssembly, module, regType, type, out _, out _, contextInferClosed) || IsSupportedRootDictionary(coreAssembly, module, regType, type, out _, out _, contextInferClosed) || IsSupportedRootNullableStruct(coreAssembly, module, regType, type, out _)))
             {
                 if (rootRequests.TryGetValue(regType, out int previousRootMode) && previousRootMode != modes[i])
                 {
@@ -453,7 +454,6 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 dcParseOptions.LanguageVersion >= LanguageVersion.CSharp11;
             return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, requests, settings, defaults, dcSupportsUtf8Literals, diagnostics, cancellationToken);
         }
-        bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         bool contextPreserveInitOnly = ContextPreservesInitOnlyDefaults(settings);
         int contextPropertyNamingPolicy = settings.SelectMany(setting => setting.NamedArguments)
             .FirstOrDefault(argument => string.Equals(argument.Key, "PropertyNamingPolicy", StringComparison.Ordinal)).Value.Value is int selectedPropPolicy && selectedPropPolicy is >= 1 and <= 6
@@ -562,19 +562,30 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
         }
         bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
-        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type);
-        var writeModels = providerShadowed ? new List<INamedTypeSymbol>() : ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type);
+        var polyPlans = BuildPolymorphicPlanMap(coreAssembly, module, compilation, fastCandidateModels, structuralRequests, contextInferClosed);
+        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans);
+        HashSet<INamedTypeSymbol> cyclicWriteModels;
+        List<INamedTypeSymbol> writeModels;
+        if (providerShadowed)
+        {
+            writeModels = new List<INamedTypeSymbol>();
+            cyclicWriteModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        }
+        else
+        {
+            writeModels = ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, cyclicWriteModels: out cyclicWriteModels);
+        }
         var readModelSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         var writeModelSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var fastReadRoots = ComputeFastReadRootEntries(coreAssembly, module, rootEntries, rootRequests, readModelSet, type);
         var fastWriteRoots = providerShadowed
             ? new List<ITypeSymbol>()
-            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type);
+            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type, polyPlans: polyPlans, cyclicWriteModels: cyclicWriteModels);
         bool supportsUtf8Literals = ctx.SemanticModel.SyntaxTree.Options is CSharpParseOptions parseOptions &&
             parseOptions.LanguageVersion >= LanguageVersion.CSharp11;
         string? editionGuard = null;
         if (CanBindEditionContract(coreAssembly, binding) &&
-            HasFifthEditionOnlyNames(coreAssembly, readModels.Concat(writeModels).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPropertyNamingPolicy, fastReadRoots.Concat(fastWriteRoots).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default)))
+            HasFifthEditionOnlyNames(coreAssembly, readModels.Concat(writeModels).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPropertyNamingPolicy, fastReadRoots.Concat(fastWriteRoots).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default), polyPlans))
         {
             bool configuredFourth = settings.SelectMany(s => s.NamedArguments)
                 .Any(a => string.Equals(a.Key, "XmlEdition", StringComparison.Ordinal) && a.Value.Value is int ed && ed == 4);
@@ -582,7 +593,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 ? "Options.XmlEdition == global::CoreXml.Xml10Edition.Fourth || "
                 : "Options.XmlEdition != global::CoreXml.Xml10Edition.Fifth || ";
         }
-        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, rootEntries, names, defaults, collections, rootCollections, structuralRequests, handlers, readModels, writeModels, fastReadRoots, fastWriteRoots, rootRequests, supportsUtf8Literals, editionGuard, cancellationToken);
+        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, rootEntries, names, defaults, collections, rootCollections, structuralRequests, handlers, readModels, writeModels, fastReadRoots, fastWriteRoots, rootRequests, supportsUtf8Literals, editionGuard, polyPlans, cancellationToken);
         return new ContextResult(SafeHint(type), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
@@ -615,6 +626,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 if (FindDirectAttributeOrSubclass(coreAssembly, leafModel, ConverterAttr) is not null ||
                     IsCSharpUnion(module, leafModel) ||
                     IsSupportedStructModel(coreAssembly, module, leafModel) ||
+                    (leafModel.TypeKind == TypeKind.Interface && IsPolymorphicCandidate(coreAssembly, module, leafModel, contextInferClosed)) ||
                     (leafModel.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, leafModel) &&
                      !TryCollection(module, leafModel, out _, out _) && !TryAsyncEnumerable(module, leafModel, out _)))
                 {
@@ -624,11 +636,20 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         }
     }
 
-    private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IEnumerable<INamedTypeSymbol> models, int contextPropertyNamingPolicy = 0, IEnumerable<ITypeSymbol>? rootEntries = null)
+    private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IEnumerable<INamedTypeSymbol> models, int contextPropertyNamingPolicy = 0, IEnumerable<ITypeSymbol>? rootEntries = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         foreach (var m in models)
         {
             if (!XmlNameCharacters.IsFourthEditionNCName(GetFastRoot(coreAssembly, m))) return true;
+            if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
+            {
+                for (int i = 0; i < pp.DerivedEntries.Length; i++)
+                {
+                    if (!XmlNameCharacters.IsFourthEditionNCName(pp.DerivedEntries[i].Token))
+                        return true;
+                }
+            }
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var p in Properties(m))
             {
                 var kind = GetKind(coreAssembly, p);
