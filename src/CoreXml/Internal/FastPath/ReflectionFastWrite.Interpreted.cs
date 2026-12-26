@@ -211,11 +211,13 @@ internal static partial class ReflectionFastWrite
             return true;
         }
 
-        // Collections: ScalarArray, ScalarList, NestedArray, NestedList
+        // Collections & Dictionaries
         if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault))
             return false;
         if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
             ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+        if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+            return WriteDictionaryProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
         return WriteCollectionProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
     }
 

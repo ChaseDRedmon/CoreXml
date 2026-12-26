@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -29,6 +30,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal readonly bool HasImmutableArray;
+        internal readonly bool HasDictionaries;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
         internal readonly FastWriteProp Prop;
@@ -54,7 +56,8 @@ internal static partial class ReflectionFastWrite
             bool allAutoProperties,
             FastWriteProp prop,
             RootCollectionCompactWriter? compactCollectionWriter,
-            PrefixBindingTable? rootPrefixes = null)
+            PrefixBindingTable? rootPrefixes = null,
+            bool hasDictionaries = false)
         {
             IsScalar = isScalar;
             ValidForFourthEdition = valid4e;
@@ -65,6 +68,7 @@ internal static partial class ReflectionFastWrite
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
             HasImmutableArray = hasImmutableArray;
+            HasDictionaries = hasDictionaries;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
             Prop = prop;
@@ -98,6 +102,7 @@ internal static partial class ReflectionFastWrite
         Type type,
         FastCollectionKind colKind,
         Type elemType,
+        bool isDictionary,
         XmlSerializerOptions options,
         bool hasDcEnum,
         bool hasDcDto)
@@ -106,7 +111,9 @@ internal static partial class ReflectionFastWrite
         if (cache.TryGetValue(key, out object? cached))
             return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootWriteEntry)cached;
 
-        FastRootWriteEntry? built = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out bool cacheable);
+        FastRootWriteEntry? built = isDictionary
+            ? BuildRootDictionaryWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out bool cacheable)
+            : BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out cacheable);
         if (cacheable)
             cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
         return built;
@@ -328,6 +335,12 @@ internal static partial class ReflectionFastWrite
             return true;
         }
 
+        if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+        {
+            WriteDictionaryProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault, ref scope);
+            return !scope.DeclinedCollision;
+        }
+
         WriteCollectionProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault, ref scope);
         return !scope.DeclinedCollision;
     }
@@ -416,26 +429,47 @@ internal static partial class ReflectionFastWrite
         if (Scalar.IsSupported(type) || Scalar.IsSupported(actualType))
             return false;
 
-        if (!ReflectionFastCommon.TryClassifyCollectionType(type, out FastCollectionKind colKind, out Type elemType))
+        bool isDictionary = false;
+        FastCollectionKind colKind;
+        Type elemType;
+        if (!ReflectionFastCommon.TryClassifyCollectionType(type, out colKind, out elemType))
+        {
+            if (!ReflectionFastCommon.TryClassifyDictionaryType(type, out colKind, out elemType))
+                return false;
+            isDictionary = true;
+        }
+
+        if (isDictionary && requireCountableForStreaming && options.DictionaryKeyPolicy is not null)
             return false;
 
         if (value is not null)
         {
             if (!type.IsInstanceOfType(value))
                 return false;
-            if (requireCountableForStreaming)
+            if (isDictionary)
             {
-                if (colKind == FastCollectionKind.ObjectModelCollection)
+                if (!ReflectionFastCommon.IsGenuineFastRuntimeDictionary(value))
+                    return false;
+            }
+            else if (requireCountableForStreaming)
+            {
+                if (colKind is FastCollectionKind.ObjectModelCollection or FastCollectionKind.ReadOnlyCollection)
                     return false;
                 if (colKind == FastCollectionKind.ImmutableArray)
                 {
                     try { _ = ((ICollection)value).Count; }
                     catch (InvalidOperationException) { return false; }
                 }
+                else if (colKind == FastCollectionKind.FrozenSet)
+                {
+                    if (!ReflectionFastCommon.IsGenuineBclFrozenSet(value.GetType()))
+                        return false;
+                }
                 else if (!value.GetType().IsSZArray &&
                          !(value.GetType().IsGenericType &&
                            (value.GetType().GetGenericTypeDefinition() == typeof(List<>) ||
-                            value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>))))
+                            value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>))) &&
+                         !ReflectionFastCommon.IsGenuineBclFrozenSet(value.GetType()))
                 {
                     return false;
                 }
@@ -454,21 +488,23 @@ internal static partial class ReflectionFastWrite
         if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, options, hasDcEnum, hasDcDto);
+                s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is DataContractXmlTypeInfoResolver dcResolver)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_dcRootCollectionWriteCache.GetOrCreateValue(dcResolver), type, colKind, elemType, options, hasDcEnum, hasDcDto);
+                s_dcRootCollectionWriteCache.GetOrCreateValue(dcResolver), type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
-                s_globalRootCollectionWriteCache, type, colKind, elemType, options, hasDcEnum, hasDcDto);
+                s_globalRootCollectionWriteCache, type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto);
         }
         else
         {
-            resolvedCol = BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, hasDcDto, out _);
+            resolvedCol = isDictionary
+                ? BuildRootDictionaryWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, hasDcDto, out _)
+                : BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo, hasDcEnum, hasDcDto, out _);
         }
 
         if (resolvedCol is null)
@@ -486,6 +522,8 @@ internal static partial class ReflectionFastWrite
         if (options.XmlEdition == Xml10Edition.Fourth && !resolvedCol.ValidForFourthEdition)
             return false;
         if (requireCountableForStreaming && !resolvedCol.AllAutoProperties)
+            return false;
+        if (requireCountableForStreaming && resolvedCol.HasDictionaries && options.DictionaryKeyPolicy is not null)
             return false;
 
         entry = resolvedCol;
@@ -697,7 +735,8 @@ internal static partial class ReflectionFastWrite
             hasTextProp: cp.HasTextProp,
             allAutoProperties: cp.AllAutoProperties && !cp.HasRequiredAttributes && !cp.HasLeafConverters,
             prop: nestedProp,
-            compactCollectionWriter: nestedCompact);
+            compactCollectionWriter: nestedCompact,
+            hasDictionaries: cp.HasDictionaries);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection writer.")]

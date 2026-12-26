@@ -368,6 +368,7 @@ internal static partial class ReflectionFastRead
         NestedObject = 1,
         NestedCollection = 2,
         LeafConverter = 3,
+        PendingDictionary = 4,
     }
 
     private readonly struct PendingAssignment
@@ -378,6 +379,7 @@ internal static partial class ReflectionFastRead
         internal readonly PendingObject? Child;
         internal readonly CollectionShape? Shape;
         internal readonly List<PendingObject?>? ChildItems;
+        internal readonly PendingDictionary? ChildDictionary;
         internal readonly FastReadProp? Prop;
         internal readonly int SliceStart;
         internal readonly int SliceLength;
@@ -392,6 +394,7 @@ internal static partial class ReflectionFastRead
             PendingObject? child = null,
             CollectionShape? shape = null,
             List<PendingObject?>? childItems = null,
+            PendingDictionary? childDictionary = null,
             FastReadProp? prop = null,
             int sliceStart = 0,
             int sliceLength = 0,
@@ -405,6 +408,7 @@ internal static partial class ReflectionFastRead
             Child = child;
             Shape = shape;
             ChildItems = childItems;
+            ChildDictionary = childDictionary;
             Prop = prop;
             SliceStart = sliceStart;
             SliceLength = sliceLength;
@@ -421,6 +425,9 @@ internal static partial class ReflectionFastRead
 
         internal static PendingAssignment NestedCollection(Action<object, object?> setter, CollectionShape shape, List<PendingObject?> items) =>
             new(PendingAssignmentKind.NestedCollection, setter: setter, shape: shape, childItems: items);
+
+        internal static PendingAssignment Dictionary(Action<object, object?> setter, PendingDictionary dictionary) =>
+            new(PendingAssignmentKind.PendingDictionary, setter: setter, childDictionary: dictionary);
 
         internal static PendingAssignment LeafConverter(
             FastReadProp prop, int sliceStart, int sliceLength, KeyValuePair<string, string>[]? ancestorNamespaces, int elementDepth, int paramSlot) =>
@@ -634,6 +641,20 @@ internal static partial class ReflectionFastRead
             return true;
         }
 
+        if (p.Kind == FastPropKind.ScalarDictionary)
+        {
+            if (!TryReadDictionaryWithShape(p, ref r, out object? dict)) return false;
+            staged.Add(PendingAssignment.Direct(p.Setter!, dict));
+            return true;
+        }
+
+        if (p.Kind is FastPropKind.NestedDictionary or FastPropKind.CollectionDictionary)
+        {
+            if (!TryReadPendingDictionary(p, ref r, out PendingDictionary? pendingDict)) return false;
+            staged.Add(PendingAssignment.Dictionary(p.Setter!, pendingDict!));
+            return true;
+        }
+
         if (!TryReadNestedPendingCollection(p, ref r, out List<PendingObject?>? items)) return false;
         staged.Add(PendingAssignment.NestedCollection(p.Setter!, p.CollectionShape!, items!));
         return true;
@@ -784,6 +805,9 @@ internal static partial class ReflectionFastRead
                 break;
             case PendingAssignmentKind.NestedCollection:
                 a.Setter!(target, MaterializeNestedCollection(a.Shape!, a.ChildItems!, utf8Xml, options));
+                break;
+            case PendingAssignmentKind.PendingDictionary:
+                a.Setter!(target, MaterializePendingDictionary(a.ChildDictionary!, utf8Xml, options));
                 break;
             case PendingAssignmentKind.LeafConverter:
             {
@@ -984,6 +1008,13 @@ internal static partial class ReflectionFastRead
         {
             if (!TryReadScalarCollectionWithShape(p, ref r, out object? col)) return false;
             p.Setter!(target, col);
+            return true;
+        }
+
+        if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+        {
+            if (!TryReadDictionaryWithShape(p, ref r, out object? dict)) return false;
+            p.Setter!(target, dict);
             return true;
         }
 

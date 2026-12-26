@@ -28,16 +28,22 @@ internal static partial class ReflectionFastWrite
     internal readonly struct StreamingCollectionPlan
     {
         internal readonly bool IsArray;
+        internal readonly bool IsEnumerableOnly;
         internal readonly FastScalarKind Scalar;
         internal readonly FastWritePlan? ChildPlan;
+        internal readonly FastWriteProp? DictionaryProp;
+        internal readonly Type? ItemType;
         internal readonly string RootName;
         internal readonly string RootNamespace;
 
-        internal StreamingCollectionPlan(bool isArray, FastScalarKind scalar, FastWritePlan? childPlan, string rootName, string rootNamespace)
+        internal StreamingCollectionPlan(bool isArray, FastScalarKind scalar, FastWritePlan? childPlan, string rootName, string rootNamespace, bool isEnumerableOnly = false, Type? itemType = null, FastWriteProp? dictionaryProp = null)
         {
             IsArray = isArray;
+            IsEnumerableOnly = isEnumerableOnly;
             Scalar = scalar;
             ChildPlan = childPlan;
+            DictionaryProp = dictionaryProp;
+            ItemType = itemType;
             RootName = rootName;
             RootNamespace = rootNamespace;
         }
@@ -169,7 +175,7 @@ internal static partial class ReflectionFastWrite
     {
         plan = default;
         if (value is null ||
-            value.GetType() != type ||
+            !type.IsInstanceOfType(value) ||
             !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: false, rejectNamespacePrefixes: true, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter, out bool hasCustomConverters))
             return false;
 
@@ -183,7 +189,28 @@ internal static partial class ReflectionFastWrite
         if (options.XmlEdition == Xml10Edition.Fourth && !valid4e)
             return false;
 
-        bool isArray;
+        if (ReflectionFastCommon.TryClassifyDictionaryType(type, out FastCollectionKind dictKind, out Type dictValType))
+        {
+            if (!ReflectionFastCommon.IsGenuineFastRuntimeDictionary(value))
+                return false;
+            FastRootWriteEntry? dictRoot = BuildRootDictionaryWriteEntry(type, dictKind, dictValType, options, rootInfo, useDcEnums: false, useDcDto: false, out _);
+            if (dictRoot is null || dictRoot.HasTextProp || options.MaxDepth < dictRoot.RequiredMaxDepth)
+                return false;
+            if (!string.Equals(dictRoot.Prop.Name, rootName, StringComparison.Ordinal) ||
+                !string.Equals(dictRoot.Prop.NamespaceUri, rootNs, StringComparison.Ordinal))
+            {
+                return false;
+            }
+            if (options.XmlEdition == Xml10Edition.Fourth && !dictRoot.ValidForFourthEdition)
+                return false;
+            if (dictRoot.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
+                return false;
+            plan = new StreamingCollectionPlan(isArray: false, FastScalarKind.None, childPlan: null, rootName, rootNs, dictionaryProp: dictRoot.Prop);
+            return true;
+        }
+
+        bool isArray = false;
+        bool isEnumerableOnly = false;
         Type elemType;
         if (type.IsSZArray)
         {
@@ -191,9 +218,20 @@ internal static partial class ReflectionFastWrite
             isArray = true;
             elemType = type.GetElementType()!;
         }
-        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>))
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>) && value.GetType() == type)
         {
-            isArray = false;
+            elemType = type.GetGenericArguments()[0];
+        }
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Collections.Frozen.FrozenSet<>) &&
+                 ReflectionFastCommon.IsGenuineBclFrozenSet(value.GetType()))
+        {
+            isEnumerableOnly = true;
+            elemType = type.GetGenericArguments()[0];
+        }
+        else if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(System.Collections.ObjectModel.ReadOnlyCollection<>) &&
+                 value.GetType() == type)
+        {
+            isEnumerableOnly = true;
             elemType = type.GetGenericArguments()[0];
         }
         else
@@ -209,7 +247,7 @@ internal static partial class ReflectionFastWrite
         if (scalar != FastScalarKind.None)
         {
             if (options.MaxDepth < 2) return false;
-            plan = new StreamingCollectionPlan(isArray, scalar, null, rootName, rootNs);
+            plan = new StreamingCollectionPlan(isArray, scalar, null, rootName, rootNs, isEnumerableOnly, elemType);
             return true;
         }
 
@@ -229,7 +267,7 @@ internal static partial class ReflectionFastWrite
         if (!ReflectionFastCommon.CanUseFastWritePlan(cp, options, allowNested: true, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, extraDepth: 1))
             return false;
 
-        plan = new StreamingCollectionPlan(isArray, FastScalarKind.None, cp, rootName, rootNs);
+        plan = new StreamingCollectionPlan(isArray, FastScalarKind.None, cp, rootName, rootNs, isEnumerableOnly, elemType);
         return true;
     }
 
@@ -283,6 +321,73 @@ internal static partial class ReflectionFastWrite
         bool itemSameNs = col.RootNamespace.Length == 0;
 
         using var stage = new StreamingStage(sink, options.DefaultBufferSize);
+        var scope = new QNameWriteScope(rootPrefixes: null, options.XmlEdition);
+
+        if (col.DictionaryProp is { } dictProp)
+        {
+            await WriteDictionaryStreamingAsync(
+                stage, dictProp, value, parentNs: string.Empty, depth: -1,
+                options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+            if (stage.Sink.IsCompleted) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            await stage.FlushFinalAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return;
+        }
+
+        if (col.IsEnumerableOnly)
+        {
+            object?[]? slot = null;
+            foreach (object? item in (IEnumerable)value)
+            {
+                if (stage.Sink.IsCompleted) return;
+                cancellationToken.ThrowIfCancellationRequested();
+                ValidateListItem(col.ItemType!, item);
+                if (slot is null)
+                {
+                    WriteUtf8RootOpenPrefix(stage, col.RootName, col.RootNamespace);
+                    stage.WriteByte((byte)'>');
+                    slot = new object?[1];
+                }
+                slot[0] = item;
+                if (col.Scalar != FastScalarKind.None)
+                {
+                    await WriteScalarItemsStreamingAsync(
+                        stage, isArray: true, slot, 1, col.Scalar,
+                        s_defaultItemOpenTag, s_defaultItemOpenPrefix, s_emptyNsDecl, s_defaultItemCloseTag,
+                        s_defaultItemEmptyTag, s_defaultItemNilTag, s_defaultItemNilWithEmptyNsTag,
+                        itemSameNs, itemDefaultNs: string.Empty, itemDepth: 1, options, indented, scope, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteNestedItemsStreamingAsync(
+                        stage, isArray: true, slot, 1, col.ChildPlan!,
+                        s_defaultItemOpenPrefix, s_emptyNsDecl, s_defaultItemCloseTag,
+                        s_defaultItemNilTag, s_defaultItemNilWithEmptyNsTag,
+                        itemNamespace: "", itemSameNs, itemDepth: 1, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                }
+                if (stage.Sink.IsCompleted) return;
+            }
+
+            if (stage.Sink.IsCompleted) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (slot is null)
+            {
+                WriteUtf8RootOpenPrefix(stage, col.RootName, col.RootNamespace);
+                stage.WriteSpan(" />"u8);
+            }
+            else
+            {
+                if (indented) WriteLayoutToStage(stage, options, depth: 0);
+                stage.WriteSpan("</"u8);
+                WriteUtf8StringToStage(stage, col.RootName);
+                stage.WriteByte((byte)'>');
+            }
+            await stage.FlushFinalAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            return;
+        }
+
         int count = col.IsArray ? ((Array)value).Length : ((IList)value).Count;
         if (count == 0)
         {
@@ -296,7 +401,6 @@ internal static partial class ReflectionFastWrite
         WriteUtf8RootOpenPrefix(stage, col.RootName, col.RootNamespace);
         stage.WriteByte((byte)'>');
 
-        var scope = new QNameWriteScope(rootPrefixes: null, options.XmlEdition);
         if (col.Scalar != FastScalarKind.None)
         {
             await WriteScalarItemsStreamingAsync(
@@ -486,11 +590,16 @@ internal static partial class ReflectionFastWrite
                 continue;
             }
 
-            // Collections: ScalarArray, ScalarList, NestedArray, NestedList
+            // Collections & Dictionaries
             if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
             if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-            if (p.IsDerivedList(member))
+            if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+            {
+                if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
+                await WriteDictionaryStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+            }
+            else if (p.IsDerivedList(member))
             {
                 wrote = await WriteDerivedListStreamingAsync(stage, p, (IEnumerable)member, parentNs, depth, options,
                     indented, ignoreNull, ignoreDefault, wrote, scope, cancellationToken).ConfigureAwait(false);

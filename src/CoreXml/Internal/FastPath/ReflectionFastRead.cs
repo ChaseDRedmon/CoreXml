@@ -233,6 +233,7 @@ internal static partial class ReflectionFastRead
         internal readonly object? DefaultValue;
         internal readonly XmlConverter? LeafConverter;
         internal readonly CollectionShape? CollectionShape;
+        internal readonly FastReadProp? ValueProp;
         internal readonly bool IsUnwrapped;
         internal readonly string Name;
         internal readonly byte[] NameUtf8;
@@ -258,7 +259,7 @@ internal static partial class ReflectionFastRead
             string itemName, string itemNamespace, int propIndex, bool isUnwrapped = false, int paramSlot = -1,
             FastCollectionKind collectionKind = FastCollectionKind.None,
             bool isSetNullable = true, bool hasDefaultValue = false, object? defaultValue = null,
-            XmlConverter? leafConverter = null, CollectionShape? collectionShape = null)
+            XmlConverter? leafConverter = null, CollectionShape? collectionShape = null, FastReadProp? valueProp = null)
         {
             Kind = kind;
             CollectionKind = collectionKind;
@@ -269,6 +270,7 @@ internal static partial class ReflectionFastRead
             DefaultValue = defaultValue;
             LeafConverter = leafConverter;
             CollectionShape = collectionShape;
+            ValueProp = valueProp;
             IsUnwrapped = isUnwrapped;
             Name = name;
             NameUtf8 = Encoding.UTF8.GetBytes(name);
@@ -975,6 +977,8 @@ internal static partial class ReflectionFastRead
                                 ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset)
                                 : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
                         if (cp is null || cp.IsParameterized) return null;
+                        if (!aotInterpreted && colKind == FastCollectionKind.FrozenSet && !ReflectionFastCommon.HasDefaultObjectEquality(elemType))
+                            requiresDeferredMaterialization = true;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
                         hasDateTimeOffset |= cp.HasDateTimeOffset;
@@ -998,6 +1002,22 @@ internal static partial class ReflectionFastRead
                 }
 
                 if (p.IsUnwrappedCollection) return null;
+
+                if (ReflectionFastCommon.TryClassifyDictionaryType(propType, out FastCollectionKind dictKind, out Type dictValType))
+                {
+                    FastReadProp? dictProp = TryBuildDictionaryReadProp(
+                        propType, dictKind, dictValType, p.Name, p.NamespaceUri,
+                        p.Set, autoProp, clrField, i, p.IsSetNullable, p.HasDefaultValue, p.DefaultValue,
+                        options, allowNested, visiting,
+                        useDataContractEnums, useDataContractDateTimeOffset, optionsScoped, forceDeferred,
+                        baseDepth: 2, nestingDepth: 0,
+                        ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
+                        ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
+                        ref hasLeafConverters, ref hasCaseInsensitiveCollision);
+                    if (dictProp is null) return null;
+                    elems.Add(dictProp);
+                    continue;
+                }
 
                 if (!allowNested) return null;
                 if (ReflectionFastCommon.IsEligibleNestedObjectType(propType, options))

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -76,6 +77,7 @@ internal static partial class ReflectionFastRead
         Type returnType,
         FastCollectionKind colKind,
         Type elemType,
+        bool isDictionary,
         XmlSerializerOptions options,
         bool requireCachedPlan,
         bool hasDcEnum,
@@ -85,8 +87,9 @@ internal static partial class ReflectionFastRead
         if (cache.TryGetValue(key, out object? cached))
             return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootReadEntry)cached;
 
-        FastRootReadEntry? built = BuildRootCollectionReadEntry(
-            returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped: false, out bool cacheable);
+        FastRootReadEntry? built = isDictionary
+            ? BuildRootDictionaryReadEntry(returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped: false, out bool cacheable)
+            : BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped: false, out cacheable);
         if (cacheable)
             cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
         return built;
@@ -160,6 +163,13 @@ internal static partial class ReflectionFastRead
 
         if (entry.RequiresDeferredMaterialization)
         {
+            if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+            {
+                if (!TryReadPendingDictionary(p, ref r, out PendingDictionary? pendingDict) || r.StructuralError || !r.AtDocumentEnd())
+                    return false;
+                value = MaterializePendingDictionary(pendingDict!, utf8Xml, options);
+                return true;
+            }
             if (!TryReadNestedPendingCollection(p, ref r, out List<PendingObject?>? pendingItems) || r.StructuralError || !r.AtDocumentEnd())
                 return false;
             value = MaterializeNestedCollection(p.CollectionShape!, pendingItems!, utf8Xml, options);
@@ -237,8 +247,15 @@ internal static partial class ReflectionFastRead
         if (Scalar.IsSupported(returnType) || Scalar.IsSupported(actualType))
             return false;
 
-        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out FastCollectionKind colKind, out Type elemType))
-            return false;
+        bool isDictionary = false;
+        FastCollectionKind colKind;
+        Type elemType;
+        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out colKind, out elemType))
+        {
+            if (!ReflectionFastCommon.TryClassifyDictionaryType(returnType, out colKind, out elemType))
+                return false;
+            isDictionary = true;
+        }
 
         bool optionsScoped = hasCustomConverters || options.UseCollectionPropertyNameAsItemName;
         bool canCacheRootCol = rootInfo is null &&
@@ -252,21 +269,23 @@ internal static partial class ReflectionFastRead
         if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
         {
             resolvedCol = GetOrBuildCachedRootCollectionReadEntry(
-                s_contextRootCollectionReadCache.GetOrCreateValue(ctx), returnType, colKind, elemType, options, requireCachedPlan, hasDcEnum, hasDcDto);
+                s_contextRootCollectionReadCache.GetOrCreateValue(ctx), returnType, colKind, elemType, isDictionary, options, requireCachedPlan, hasDcEnum, hasDcDto);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is DataContractXmlTypeInfoResolver dcResolver)
         {
             resolvedCol = GetOrBuildCachedRootCollectionReadEntry(
-                s_dcRootCollectionReadCache.GetOrCreateValue(dcResolver), returnType, colKind, elemType, options, requireCachedPlan, hasDcEnum, hasDcDto);
+                s_dcRootCollectionReadCache.GetOrCreateValue(dcResolver), returnType, colKind, elemType, isDictionary, options, requireCachedPlan, hasDcEnum, hasDcDto);
         }
         else if (canCacheRootCol && options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver)
         {
             resolvedCol = GetOrBuildCachedRootCollectionReadEntry(
-                s_globalRootCollectionReadCache, returnType, colKind, elemType, options, requireCachedPlan, hasDcEnum, hasDcDto);
+                s_globalRootCollectionReadCache, returnType, colKind, elemType, isDictionary, options, requireCachedPlan, hasDcEnum, hasDcDto);
         }
         else
         {
-            resolvedCol = BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped, out _);
+            resolvedCol = isDictionary
+                ? BuildRootDictionaryReadEntry(returnType, colKind, elemType, options, rootInfo, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped, out _)
+                : BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped, out _);
         }
 
         if (resolvedCol is null)
@@ -462,7 +481,9 @@ internal static partial class ReflectionFastRead
             TryEnsureCompiledReader(cp);
 
         valid4e &= cp.ValidForFourthEdition;
-        bool deferredRoot = cp.RequiresDeferredMaterialization || !RuntimeFeature.IsDynamicCodeSupported;
+        bool deferredRoot = cp.RequiresDeferredMaterialization ||
+            !RuntimeFeature.IsDynamicCodeSupported ||
+            (colKind == FastCollectionKind.FrozenSet && !ReflectionFastCommon.HasDefaultObjectEquality(elemType));
         if (deferredRoot && colShape is null)
             return null;
 
@@ -681,6 +702,8 @@ internal static partial class ReflectionFastRead
         FastCollectionKind.ObjectModelCollection => new Collection<T>(list),
         FastCollectionKind.HashSet => new HashSet<T>(list),
         FastCollectionKind.ImmutableArray => ImmutableCollectionsMarshal.AsImmutableArray(list.Count == 0 ? [] : list.ToArray()),
+        FastCollectionKind.ReadOnlyCollection => list.Count == 0 ? ReadOnlyCollection<T>.Empty : new ReadOnlyCollection<T>(list),
+        FastCollectionKind.FrozenSet => list.Count == 0 ? FrozenSet<T>.Empty : FrozenSet.ToFrozenSet(list),
         _ => list,
     };
 

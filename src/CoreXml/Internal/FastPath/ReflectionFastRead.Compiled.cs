@@ -203,9 +203,17 @@ internal static partial class ReflectionFastRead
                     GetCompiledScalarReader(p.Scalar) is null)
                     return null;
             }
-            else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
+            else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.ScalarDictionary)
             {
                 if (p.Scalar == FastScalarKind.None || plan.IsParameterized) return null;
+            }
+            else if (p.Kind is FastPropKind.NestedDictionary)
+            {
+                if (p.ChildPlan is null || plan.IsParameterized) return null;
+            }
+            else if (p.Kind is FastPropKind.CollectionDictionary)
+            {
+                if (p.ValueProp is null || plan.IsParameterized) return null;
             }
             else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray) || plan.IsParameterized)
             {
@@ -679,6 +687,78 @@ internal static partial class ReflectionFastRead
                             EmitRejectNullIfRespectNullable(il, listLocal, listType, isNullableValueType: false, failLabel);
                         EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
                     }
+                    else if (p.Kind == FastPropKind.ScalarDictionary)
+                    {
+                        Type dictType = typeof(Dictionary<,>).MakeGenericType(typeof(string), p.ItemType);
+                        LocalBuilder dictLocal = il.DeclareLocal(dictType);
+                        MethodInfo helper;
+                        if (p.Scalar == FastScalarKind.String)
+                            helper = s_readStringDictElem;
+                        else if (p.Scalar == FastScalarKind.ByteArray)
+                            helper = s_readByteArrayDictElem;
+                        else if (p.Scalar == FastScalarKind.Uri)
+                            helper = s_readUriDictElem;
+                        else if (p.Scalar == FastScalarKind.Version)
+                            helper = s_readVersionDictElem;
+                        else if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
+                            helper = s_readRefScalarDictElem.MakeGenericMethod(p.ItemType);
+                        else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
+                            helper = p.IsNullableValueType ? s_readNullableDcDateTimeOffsetDictElem : s_readDcDateTimeOffsetDictElem;
+                        else if (p.IsNullableValueType)
+                            helper = (p.Scalar == FastScalarKind.DataContractEnum
+                                ? s_readNullableDataContractEnumDictElem
+                                : s_readNullableScalarDictElem).MakeGenericMethod(Nullable.GetUnderlyingType(p.ItemType)!);
+                        else
+                            helper = (p.Scalar == FastScalarKind.DataContractEnum
+                                ? s_readDataContractEnumDictElem
+                                : s_readScalarDictElem).MakeGenericMethod(p.ItemType);
+                        il.Emit(OpCodes.Ldarg_1);
+                        il.Emit(OpCodes.Ldloca, dictLocal);
+                        il.Emit(OpCodes.Call, helper);
+                        il.Emit(OpCodes.Brfalse, failLabel);
+                        if (!p.IsSetNullable)
+                            EmitRejectNullIfRespectNullable(il, dictLocal, dictType, isNullableValueType: false, failLabel);
+                        EmitStoreDictionaryToInstance(il, objLocal, dictLocal, p);
+                    }
+                    else if (p.Kind == FastPropKind.NestedDictionary)
+                    {
+                        Type itemType = p.ChildPlan!.Type;
+                        Type dictType = typeof(Dictionary<,>).MakeGenericType(typeof(string), itemType);
+                        LocalBuilder dictLocal = il.DeclareLocal(dictType);
+                        MethodInfo genericHelper = s_readNestedDictElem.MakeGenericMethod(itemType);
+                        il.Emit(OpCodes.Ldarg_0);
+                        il.Emit(OpCodes.Ldfld, s_childPlansField);
+                        il.Emit(OpCodes.Ldc_I4, i);
+                        il.Emit(OpCodes.Ldelem_Ref);
+                        il.Emit(OpCodes.Ldarg_1);
+                        il.Emit(OpCodes.Ldloca, dictLocal);
+                        il.Emit(OpCodes.Call, genericHelper);
+                        il.Emit(OpCodes.Brfalse, failLabel);
+                        if (!p.IsSetNullable)
+                            EmitRejectNullIfRespectNullable(il, dictLocal, dictType, isNullableValueType: false, failLabel);
+                        EmitStoreDictionaryToInstance(il, objLocal, dictLocal, p);
+                    }
+                    else if (p.Kind == FastPropKind.CollectionDictionary)
+                    {
+                        LocalBuilder rawDictLocal = il.DeclareLocal(typeof(object));
+                        il.Emit(OpCodes.Ldarg_0);
+                        il.Emit(OpCodes.Ldfld, s_elementsField);
+                        il.Emit(OpCodes.Ldc_I4, i);
+                        il.Emit(OpCodes.Ldelem_Ref);
+                        il.Emit(OpCodes.Ldarg_1);
+                        il.Emit(OpCodes.Ldloca, rawDictLocal);
+                        il.Emit(OpCodes.Call, s_readCollectionDictElem);
+                        il.Emit(OpCodes.Brfalse, failLabel);
+                        if (!p.IsSetNullable)
+                            EmitRejectNullIfRespectNullable(il, rawDictLocal, typeof(object), isNullableValueType: false, failLabel);
+                        il.Emit(OpCodes.Ldloc, objLocal);
+                        il.Emit(OpCodes.Ldloc, rawDictLocal);
+                        il.Emit(OpCodes.Castclass, p.MemberType);
+                        if (p.ClrField is not null)
+                            il.Emit(OpCodes.Stfld, p.ClrField);
+                        else
+                            il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+                    }
                     else // NestedArray
                     {
                         Type itemType = p.ChildPlan!.Type;
@@ -768,6 +848,14 @@ internal static partial class ReflectionFastRead
                     else if (p.CollectionKind == FastCollectionKind.ImmutableArray)
                     {
                         il.Emit(OpCodes.Call, s_wrapImmutableArray.MakeGenericMethod(p.ItemType));
+                    }
+                    else if (p.CollectionKind == FastCollectionKind.ReadOnlyCollection)
+                    {
+                        il.Emit(OpCodes.Call, s_wrapReadOnlyCollectionOrNull.MakeGenericMethod(p.ItemType));
+                    }
+                    else if (p.CollectionKind == FastCollectionKind.FrozenSet)
+                    {
+                        il.Emit(OpCodes.Call, s_wrapFrozenSetOrNull.MakeGenericMethod(p.ItemType));
                     }
                     if (p.ClrField is not null)
                         il.Emit(OpCodes.Stfld, p.ClrField);
@@ -910,9 +998,50 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Ldloc, listLocal);
             il.Emit(OpCodes.Call, s_wrapHashSetOrNull.MakeGenericMethod(p.ItemType));
         }
+        else if (p.CollectionKind == FastCollectionKind.ReadOnlyCollection)
+        {
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapReadOnlyCollectionOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.FrozenSet)
+        {
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapFrozenSetOrNull.MakeGenericMethod(p.ItemType));
+        }
         else
         {
             EmitStoreToInstance(il, objLocal, listLocal, p.AutoProp, p.ClrField);
+            return;
+        }
+
+        if (p.ClrField is not null)
+            il.Emit(OpCodes.Stfld, p.ClrField);
+        else
+            il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    private static void EmitStoreDictionaryToInstance(
+        ILGenerator il, LocalBuilder objLocal, LocalBuilder dictLocal, FastReadProp p)
+    {
+        if (p.CollectionKind == FastCollectionKind.FrozenDictionary)
+        {
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, dictLocal);
+            il.Emit(OpCodes.Call, s_wrapFrozenDictionaryOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.ImmutableDictionary)
+        {
+            il.Emit(OpCodes.Ldloc, objLocal);
+            il.Emit(OpCodes.Ldloc, dictLocal);
+            il.Emit(OpCodes.Call, s_wrapImmutableDictionaryOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else
+        {
+            EmitStoreToInstance(il, objLocal, dictLocal, p.AutoProp, p.ClrField);
             return;
         }
 

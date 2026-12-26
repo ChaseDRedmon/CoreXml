@@ -541,6 +541,10 @@ internal static partial class ReflectionFastRead
         {
             return ReadObjectFromCoreReader(p.ChildPlan!, reader, currentDepth, maxDepth, options);
         }
+        if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+        {
+            return ReadDictionaryFromCoreReader(p, reader, currentDepth, maxDepth, options);
+        }
 
         // Wrapped collection: ScalarArray, ScalarList, NestedArray, NestedList
         CoreXmlFastHelper.ValidateScalarAttributes(reader, allowNil: true);
