@@ -690,14 +690,16 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitNilElement(StringBuilder b, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals)
     {
+        var w = new SourceWriter(b) { Indentation = 1 };
+        EmitNilElement(w, xmlName, childNs, model, nsModels, supportsUtf8Literals);
+    }
+
+    private static void EmitNilElement(SourceWriter w, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals)
+    {
         if (nsModels.Contains(model))
-        {
-            b.Append("    if (").Append(NamespaceCondition(childNs)).Append(") sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName, childNs ?? ""), supportsUtf8Literals)).Append("); else sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)).Append(");");
-        }
+            w.WriteIndented($"if ({NamespaceCondition(childNs)}) sb.Write({Utf8BytesExpr(NilElementText(xmlName, childNs ?? ""), supportsUtf8Literals)}); else sb.Write({Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)});");
         else
-        {
-            b.Append("    sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)).Append(");");
-        }
+            w.WriteIndented($"sb.Write({Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)});");
     }
 
     private static string NilElementText(string name, string? ns = null) =>
@@ -1437,37 +1439,30 @@ public sealed partial class XmlSerializerGenerator
     private static string NamespaceArgument(string? ns) => ns is null ? "null" : Literal(ns);
 
     /// <summary>Emits an opening element tag for a member with no attributes of its own: "&lt;name" then a conditional xmlns then "&gt;".</summary>
-    private static void EmitOpenTag(StringBuilder b, in FastMember member, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportsUtf8Literals, string? emptyCloseVar = null)
+    private static void EmitOpenTag(StringBuilder b, in FastMember member, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportsUtf8Literals, string? emptyCloseVar = null) =>
+        EmitOpenTag(new SourceWriter(b), member, nsModels, model, supportsUtf8Literals, emptyCloseVar);
+
+    private static void EmitOpenTag(SourceWriter w, in FastMember member, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportsUtf8Literals, string? emptyCloseVar = null)
     {
         var xmlName = member.XmlName;
         if (nsModels.Contains(model))
         {
-            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append(");");
-            b.AppendLine();
+            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)});");
             var ns = member.NamespaceOrNull;
-            b.Append("if (").Append(NamespaceCondition(ns)).Append(") sb.Write(").Append(Utf8BytesExpr(" xmlns=\"" + (ns is null ? "" : EscapeXmlAttribute(ns)) + "\"", supportsUtf8Literals)).Append(");");
-            b.AppendLine();
+            w.WriteLine($"if ({NamespaceCondition(ns)}) sb.Write({Utf8BytesExpr(" xmlns=\"" + (ns is null ? "" : EscapeXmlAttribute(ns)) + "\"", supportsUtf8Literals)});");
             if (emptyCloseVar is not null)
-            {
-                b.Append("int ").Append(emptyCloseVar).Append(" = sb.Length;");
-                b.AppendLine();
-            }
-            b.Append("sb.WriteByte((byte)'>');");
-            b.AppendLine();
+                w.WriteLine($"int {emptyCloseVar} = sb.Length;");
+            w.WriteLine("sb.WriteByte((byte)'>');");
         }
         else if (emptyCloseVar is not null)
         {
-            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append(");");
-            b.AppendLine();
-            b.Append("int ").Append(emptyCloseVar).Append(" = sb.Length;");
-            b.AppendLine();
-            b.Append("sb.WriteByte((byte)'>');");
-            b.AppendLine();
+            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)});");
+            w.WriteLine($"int {emptyCloseVar} = sb.Length;");
+            w.WriteLine("sb.WriteByte((byte)'>');");
         }
         else
         {
-            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName + ">", supportsUtf8Literals)).Append(");");
-            b.AppendLine();
+            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + xmlName + ">", supportsUtf8Literals)});");
         }
     }
 
@@ -1601,6 +1596,11 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitPendingClass(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers, HashSet<INamedTypeSymbol> nullableStructColItems, DictReadPlanTable dictReadPlans, bool canPendingBuffer,
+        bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null) =>
+        EmitPendingClass(new SourceWriter(b), model, coreAssembly, module, readModels, structModels, hasBuffers, nullableStructColItems, dictReadPlans, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, arrayItemReadPlans);
+
+    private static void EmitPendingClass(SourceWriter w, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers, HashSet<INamedTypeSymbol> nullableStructColItems, DictReadPlanTable dictReadPlans, bool canPendingBuffer,
         bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null)
     {
         var simple = FastMethodName(model);
@@ -1611,169 +1611,137 @@ public sealed partial class XmlSerializerGenerator
         var textMember = GetTextMember(coreAssembly, model);
         var elemMembersForChoice = textMember is null ? GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy) : [];
         if (elemMembersForChoice.Length > 0)
-            EmitChoicePendingItemStructs(new SourceWriter(b), model, elemMembersForChoice, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
-        b.Append(isStruct ? "private struct " : "private sealed class ").Append(pending).Append(" {");
-        b.AppendLine();
-        if (nullableStructColItems.Contains(model))
-            b.AppendLine("    public bool __IsNull;");
-        var attrMembers = GetFastAttributeMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
-        for (int i = 0; i < attrMembers.Length; i++)
+            EmitChoicePendingItemStructs(w, model, elemMembersForChoice, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
+        using (w.TypeDeclaration((isStruct ? "private struct " : "private sealed class ") + pending))
         {
-            if (attrMembers[i].IsIgnoredWhenReading) continue;
-            var attrType = attrMembers[i].Type;
-            b.Append("    public ").Append(FormatTypeNoTupleNames(attrType, includeNullable: true)).Append(" A").Append(i);
-            if (!isStruct) b.Append(" = ").Append(attrType.IsReferenceType ? "null!" : "default");
-            b.Append(';');
-            b.AppendLine();
-            b.Append("    public bool A").Append(i).Append("Seen;");
-            b.AppendLine();
-        }
-        if (textMember is not null)
-        {
-            b.Append("    public ").Append(FormatTypeNoTupleNames(textMember.Type, includeNullable: true)).Append(" B0");
-            if (!isStruct) b.Append(" = ").Append(textMember.Type.IsReferenceType ? "null!" : "default");
-            b.Append(';');
-            b.AppendLine();
-        }
-        else
-        {
-            var elemMembers = elemMembersForChoice;
-            for (int i = 0; i < elemMembers.Length; i++)
+            if (nullableStructColItems.Contains(model))
+                w.WriteLine("public bool __IsNull;");
+            var attrMembers = GetFastAttributeMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
+            for (int i = 0; i < attrMembers.Length; i++)
             {
-                var elem = elemMembers[i];
-                if (elem.IsIgnoredWhenReading)
-                {
-                    if (!elem.IsUnwrapped && !(elem.ChoicePlan is { IsCollection: true }))
-                    {
-                        b.Append("    public bool B").Append(i).Append("Seen;");
-                        b.AppendLine();
-                    }
-                    continue;
-                }
-                if (elem.IsChoice)
-                {
-                    EmitChoicePendingFields(new SourceWriter(b), model, elem, i, isStruct, coreAssembly, module, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
-                    continue;
-                }
-                if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
-                {
-                    b.Append("    public global::System.Collections.Generic.List<__PendingArrItem_").Append(arrLevel.Id).Append(">? B").Append(i).AppendLine(";");
-                    b.Append("    public bool B").Append(i).AppendLine("Seen;");
-                    continue;
-                }
-                if (elem.IsLeafConverter)
-                {
-                    b.Append("    public int B").Append(i).Append("Start;");
-                    b.AppendLine();
-                    b.Append("    public int B").Append(i).Append("Len;");
-                    b.AppendLine();
-                    b.Append("    public global::System.Collections.Generic.KeyValuePair<string, string>[]? B").Append(i).Append("Ns;");
-                    b.AppendLine();
-                    b.Append("    public int B").Append(i).Append("Depth;");
-                    b.AppendLine();
-                    if (elem.Type.IsReferenceType || IsNullableValueType(elem.Type))
-                    {
-                        b.Append("    public bool B").Append(i).Append("Null;");
-                        b.AppendLine();
-                    }
-                    b.Append("    public bool B").Append(i).Append("Seen;");
-                    b.AppendLine();
-                    continue;
-                }
-                var pType = elem.Type;
-                bool isBufField = UsesPendingBuffer(coreAssembly, module, pType, structModels, canPendingBuffer);
-                bool isFastCollection = TryClassifyFastCollection(coreAssembly, module, pType, out _, out _);
-                var unwrapped = UnwrapNullable(coreAssembly, pType);
-                bool isNestedModel = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && readSet.Contains(NormalizeTupleNamedType(rawNm));
-                bool isNestedStruct = isNestedModel && structModels.Contains(NormalizeTupleNamedType((INamedTypeSymbol)unwrapped));
-                bool isNestedClassPending = isNestedModel && !isNestedStruct;
-                b.Append("    public ").Append(PendingType(coreAssembly, module, pType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans)).Append(" B").Append(i);
-                if (!isStruct && !isBufField && !isNestedStruct)
-                    b.Append(" = ").Append((pType.IsReferenceType || isFastCollection || isNestedClassPending) ? "null!" : "default");
-                b.Append(';');
-                b.AppendLine();
-                b.Append("    public bool B").Append(i).Append("Seen;");
-                b.AppendLine();
-                if ((isBufField || isNestedStruct) && (pType.IsReferenceType || IsNullableValueType(pType)) && !elem.IsUnwrapped)
-                {
-                    b.Append("    public bool B").Append(i).Append("Null;");
-                    b.AppendLine();
-                }
+                if (attrMembers[i].IsIgnoredWhenReading) continue;
+                var attrType = attrMembers[i].Type;
+                w.WriteIndented($"public {FormatTypeNoTupleNames(attrType, includeNullable: true)} A{i}");
+                if (!isStruct) w.Append($" = {(attrType.IsReferenceType ? "null!" : "default")}");
+                w.AppendLine(";");
+                w.WriteLine($"public bool A{i}Seen;");
             }
-            if (elemMembers.Any(static e => !e.IsIgnoredWhenReading))
+            if (textMember is not null)
             {
-                if (elemMembers.Length <= 16)
-                    b.Append("    public ulong Ord;");
-                else
-                    b.Append("    public readonly int[] Ord = new int[").Append(elemMembers.Length.ToString(CultureInfo.InvariantCulture)).Append("];");
-                b.AppendLine();
-                b.Append("    public int OrdN;");
-                b.AppendLine();
-                if (needsMatSeq)
-                {
-                    b.AppendLine("    public global::System.Collections.Generic.List<int>? MatSeq;");
-                }
+                w.WriteIndented($"public {FormatTypeNoTupleNames(textMember.Type, includeNullable: true)} B0");
+                if (!isStruct) w.Append($" = {(textMember.Type.IsReferenceType ? "null!" : "default")}");
+                w.AppendLine(";");
             }
-            if (hasBuffers.Contains(model))
+            else
             {
-                b.Append("    public void Dispose() {");
-                b.AppendLine();
+                var elemMembers = elemMembersForChoice;
                 for (int i = 0; i < elemMembers.Length; i++)
                 {
                     var elem = elemMembers[i];
-                    if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
+                    if (elem.IsIgnoredWhenReading)
+                    {
+                        if (!elem.IsUnwrapped && !(elem.ChoicePlan is { IsCollection: true }))
+                            w.WriteLine($"public bool B{i}Seen;");
+                        continue;
+                    }
                     if (elem.IsChoice)
                     {
-                        EmitChoiceDisposeCode(new SourceWriter(b), elem, i, coreAssembly, module, readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                        EmitChoicePendingFields(w, model, elem, i, isStruct, coreAssembly, module, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
                         continue;
                     }
                     if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
                     {
-                        if (arrLevel.NeedsDispose)
-                            b.Append("        if (B").Append(i).Append(" is not null) __DisposeArrLevel_").Append(arrLevel.Id).Append("(B").Append(i).AppendLine(");");
+                        w.WriteLine($"public global::System.Collections.Generic.List<__PendingArrItem_{arrLevel.Id}>? B{i};");
+                        w.WriteLine($"public bool B{i}Seen;");
                         continue;
                     }
-                    var unwrapped = UnwrapNullable(coreAssembly, elem.Type);
-                    if (unwrapped is INamedTypeSymbol rawNested && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNested)) && hasBuffers.Contains(NormalizeTupleNamedType(rawNested)))
+                    if (elem.IsLeafConverter)
                     {
-                        INamedTypeSymbol nested = NormalizeTupleNamedType(rawNested);
-                        if (structModels.Contains(nested))
-                            b.Append("        B").Append(i).Append(".Dispose();");
-                        else
-                            b.Append("        B").Append(i).Append("?.Dispose();");
-                        b.AppendLine();
+                        w.WriteLine($"public int B{i}Start;");
+                        w.WriteLine($"public int B{i}Len;");
+                        w.WriteLine($"public global::System.Collections.Generic.KeyValuePair<string, string>[]? B{i}Ns;");
+                        w.WriteLine($"public int B{i}Depth;");
+                        if (elem.Type.IsReferenceType || IsNullableValueType(elem.Type))
+                            w.WriteLine($"public bool B{i}Null;");
+                        w.WriteLine($"public bool B{i}Seen;");
+                        continue;
                     }
-                    else if (UsesPendingBuffer(coreAssembly, module, elem.Type, structModels, canPendingBuffer))
+                    var pType = elem.Type;
+                    bool isBufField = UsesPendingBuffer(coreAssembly, module, pType, structModels, canPendingBuffer);
+                    bool isFastCollection = TryClassifyFastCollection(coreAssembly, module, pType, out _, out _);
+                    var unwrapped = UnwrapNullable(coreAssembly, pType);
+                    bool isNestedModel = unwrapped is INamedTypeSymbol rawNm && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNm)) && readSet.Contains(NormalizeTupleNamedType(rawNm));
+                    bool isNestedStruct = isNestedModel && structModels.Contains(NormalizeTupleNamedType((INamedTypeSymbol)unwrapped));
+                    bool isNestedClassPending = isNestedModel && !isNestedStruct;
+                    w.WriteIndented($"public {PendingType(coreAssembly, module, pType, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans)} B{i}");
+                    if (!isStruct && !isBufField && !isNestedStruct)
+                        w.Append($" = {((pType.IsReferenceType || isFastCollection || isNestedClassPending) ? "null!" : "default")}");
+                    w.AppendLine(";");
+                    w.WriteLine($"public bool B{i}Seen;");
+                    if ((isBufField || isNestedStruct) && (pType.IsReferenceType || IsNullableValueType(pType)) && !elem.IsUnwrapped)
+                        w.WriteLine($"public bool B{i}Null;");
+                }
+                if (elemMembers.Any(static e => !e.IsIgnoredWhenReading))
+                {
+                    if (elemMembers.Length <= 16)
+                        w.WriteLine("public ulong Ord;");
+                    else
+                        w.WriteLine($"public readonly int[] Ord = new int[{elemMembers.Length}];");
+                    w.WriteLine("public int OrdN;");
+                    if (needsMatSeq)
+                        w.WriteLine("public global::System.Collections.Generic.List<int>? MatSeq;");
+                }
+                if (hasBuffers.Contains(model))
+                {
+                    using (w.Method("public void Dispose()"))
                     {
-                        var itemModel = TryGetCollectionItemModel(coreAssembly, module, unwrapped, readSet);
-                        if (itemModel is not null && hasBuffers.Contains(itemModel))
+                        for (int i = 0; i < elemMembers.Length; i++)
                         {
-                            b.Append("        var __s").Append(i).Append(" = B").Append(i).Append(".MutableSpan;");
-                            b.AppendLine();
-                            b.Append("        for (int __i = 0; __i < __s").Append(i).Append(".Length; __i++) __s").Append(i).Append("[__i].Dispose();");
-                            b.AppendLine();
+                            var elem = elemMembers[i];
+                            if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
+                            if (elem.IsChoice)
+                            {
+                                EmitChoiceDisposeCode(w, elem, i, coreAssembly, module, readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                                continue;
+                            }
+                            if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
+                            {
+                                if (arrLevel.NeedsDispose)
+                                    w.WriteLine($"if (B{i} is not null) __DisposeArrLevel_{arrLevel.Id}(B{i});");
+                                continue;
+                            }
+                            var unwrapped = UnwrapNullable(coreAssembly, elem.Type);
+                            if (unwrapped is INamedTypeSymbol rawNested && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNested)) && hasBuffers.Contains(NormalizeTupleNamedType(rawNested)))
+                            {
+                                INamedTypeSymbol nested = NormalizeTupleNamedType(rawNested);
+                                if (structModels.Contains(nested))
+                                    w.WriteLine($"B{i}.Dispose();");
+                                else
+                                    w.WriteLine($"B{i}?.Dispose();");
+                            }
+                            else if (UsesPendingBuffer(coreAssembly, module, elem.Type, structModels, canPendingBuffer))
+                            {
+                                var itemModel = TryGetCollectionItemModel(coreAssembly, module, unwrapped, readSet);
+                                if (itemModel is not null && hasBuffers.Contains(itemModel))
+                                {
+                                    w.WriteLine($"var __s{i} = B{i}.MutableSpan;");
+                                    w.WriteLine($"for (int __i = 0; __i < __s{i}.Length; __i++) __s{i}[__i].Dispose();");
+                                }
+                                w.WriteLine($"B{i}.Dispose();");
+                            }
+                            else if (TryGetCollectionItemModel(coreAssembly, module, unwrapped, readSet) is { } clsItem && hasBuffers.Contains(clsItem))
+                            {
+                                w.WriteLine($"if (B{i} is not null) foreach (var __x in B{i}) {(structModels.Contains(clsItem) ? "__x.Dispose();" : "__x?.Dispose();")}");
+                            }
+                            else if (dictReadPlans.TryGet(elem.Type, out var dp) && dp is not null && dp.NeedsDispose)
+                            {
+                                w.WriteLine($"if (B{i} is not null) __DisposeDict_{dp.Id}(B{i});");
+                            }
                         }
-                        b.Append("        B").Append(i).Append(".Dispose();");
-                        b.AppendLine();
-                    }
-                    else if (TryGetCollectionItemModel(coreAssembly, module, unwrapped, readSet) is { } clsItem && hasBuffers.Contains(clsItem))
-                    {
-                        b.Append("        if (B").Append(i).Append(" is not null) foreach (var __x in B").Append(i).Append(") ")
-                            .Append(structModels.Contains(clsItem) ? "__x.Dispose();" : "__x?.Dispose();");
-                        b.AppendLine();
-                    }
-                    else if (dictReadPlans.TryGet(elem.Type, out var dp) && dp is not null && dp.NeedsDispose)
-                    {
-                        b.Append("        if (B").Append(i).Append(" is not null) __DisposeDict_").Append(dp.Id).Append("(B").Append(i).Append(");");
-                        b.AppendLine();
                     }
                 }
-                b.Append("    }");
-                b.AppendLine();
             }
         }
-        b.Append('}');
-        b.AppendLine();
     }
 
     private static string PendingType(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type,
@@ -1817,6 +1785,11 @@ public sealed partial class XmlSerializerGenerator
 
     private static void EmitReadMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers,
+        HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, bool supportsUtf8Literals, bool canSkipElement, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
+        EmitReadMethod(new SourceWriter(b), model, coreAssembly, module, readModels, structModels, hasBuffers, nsModels, dictReadPlans, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+
+    private static void EmitReadMethod(SourceWriter w, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers,
         HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, bool supportsUtf8Literals, bool canSkipElement, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
@@ -1830,310 +1803,249 @@ public sealed partial class XmlSerializerGenerator
         string reqCtorParam = emitReqCtor ? ", bool __respectReqCtor" : "";
         string preValParam = hasPolyRead ? ", bool __attrsPreValidated" : "";
         string failStmt = needsDispose ? "goto __fail;" : (isStruct ? "return false;" : "return null;");
-        if (isStruct)
-        {
-            b.Append("private static bool Read").Append(simple).Append("(ref global::CoreXml.Internal.FastXmlReader r").Append(pctxParam).Append(", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem").Append(reqCtorParam).Append(preValParam).Append(", out ").Append(pending).Append(" p) {");
-            b.AppendLine();
-            b.Append("p = default;");
-            b.AppendLine();
-            b.Append("if (r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-        }
-        else
-        {
-            b.Append("private static ").Append(pending).Append("? Read").Append(simple).Append("(ref global::CoreXml.Internal.FastXmlReader r").Append(pctxParam).Append(", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem").Append(reqCtorParam).Append(preValParam).Append(") {");
-            b.AppendLine();
-            if (!needsDispose)
-            {
-                b.Append("if (r.StructuralError) return null;");
-                b.AppendLine();
-            }
-            b.Append("var p = new ").Append(pending).Append("();");
-            b.AppendLine();
-            if (needsDispose)
-            {
-                b.Append("try {");
-                b.AppendLine();
-                b.Append("if (r.StructuralError) goto __fail;");
-                b.AppendLine();
-            }
-        }
         int? modelUnmapped = GetModelUnmappedHandling(coreAssembly, model);
         var attrMembers = GetFastAttributeMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var textMember = GetFastTextMember(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
-        if (attrMembers.Length > 0)
-        {
-            if (hasPolyRead)
-            {
-                b.AppendLine("if (!__attrsPreValidated) {");
-                b.Append("    if ((__pctx.UseXsiType && r.HasXsiTypeAttribute()) || (__pctx.CustomLocalUtf8 is not null && r.HasForbiddenNilDiscriminator(false, __pctx.CustomLocalUtf8, __pctx.CustomNs, false))) ").AppendLine(failStmt);
-                if (modelUnmapped == 1)
-                    b.Append("    if (r.HasAttributes) ").AppendLine(failStmt);
-                else if (modelUnmapped is null)
-                    b.Append("    if (__disallowOpt && r.HasAttributes) ").AppendLine(failStmt);
-                b.AppendLine("}");
-            }
-            else if (modelUnmapped == 1)
-            {
-                b.Append("if (r.HasAttributes) ").Append(failStmt);
-                b.AppendLine();
-            }
-            else if (modelUnmapped is null)
-            {
-                b.Append("if (__disallowOpt && r.HasAttributes) ").Append(failStmt);
-                b.AppendLine();
-            }
-            for (int i = 0; i < attrMembers.Length; i++)
-            {
-                string readAttrExpr = canCaseInsensitiveFastRead && !attrMembers[i].IsXmlLanguage
-                    ? "(__ignoreCase ? r.ReadAttributeIgnoreCase(" + Literal(attrMembers[i].FastAttrName) + ") : r.ReadAttribute(" + Literal(attrMembers[i].FastAttrName) + "))"
-                    : "r.ReadAttribute(" + Literal(attrMembers[i].FastAttrName) + ")";
-                if (attrMembers[i].IsIgnoredWhenReading && !attrMembers[i].IsRequired)
-                    b.Append("_ = ").Append(readAttrExpr).Append(';').AppendLine();
-                else
-                    b.Append("var __a").Append(i).Append(" = ").Append(readAttrExpr).Append(';').AppendLine();
-            }
-            b.Append("if (r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-            for (int i = 0; i < attrMembers.Length; i++)
-            {
-                if (attrMembers[i].IsRequired)
-                    b.Append("if (__a").Append(i).Append(" is null) ").Append(failStmt).AppendLine();
-                else if (IsRequiredCtorParamProperty(coreAssembly, module, model, attrMembers[i].Property, contextPreserveInitOnly))
-                    b.Append("if (__respectReqCtor && __a").Append(i).Append(" is null) ").Append(failStmt).AppendLine();
-            }
-            for (int i = 0; i < attrMembers.Length; i++)
-            {
-                if (attrMembers[i].IsIgnoredWhenReading)
-                    continue;
-                var attrUnwrapped = UnwrapNullable(coreAssembly, attrMembers[i].Type);
-                var cache = CoreAssemblyCache.Get(coreAssembly);
-                if (attrUnwrapped is INamedTypeSymbol attrEnum && attrEnum.TypeKind == TypeKind.Enum)
-                {
-                    b.Append("if (__a").Append(i).Append(" is not null) { if (!__TryParseEnum_").Append(FastMethodName(attrEnum))
-                        .Append("(__a").Append(i).Append(", out var __ae").Append(i).Append(")) ").Append(failStmt)
-                        .Append(" p.A").Append(i).Append(" = __ae").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-                else if (attrUnwrapped is INamedTypeSymbol attrNamed && cache.CanEmitExtendedFastReadScalars && cache.IsUriType(attrNamed))
-                {
-                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.TryParseUri(__a").Append(i)
-                        .Append(", out var __au").Append(i).Append(")) ").Append(failStmt)
-                        .Append(" p.A").Append(i).Append(" = __au").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-                else if (attrUnwrapped is INamedTypeSymbol attrVer && cache.CanEmitExtendedFastReadScalars && cache.IsVersionType(attrVer))
-                {
-                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.TryParseVersion(__a").Append(i)
-                        .Append(", out var __av").Append(i).Append(")) ").Append(failStmt)
-                        .Append(" p.A").Append(i).Append(" = __av").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-                else if (attrUnwrapped is INamedTypeSymbol attrNum && cache.CanEmitExtendedFastReadScalars && cache.IsNet11ExtendedNumeric(attrNum))
-                {
-                    var numFull = attrNum.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<").Append(numFull)
-                        .Append(">(__a").Append(i).Append(", out var __an").Append(i).Append(")) ").Append(failStmt)
-                        .Append(" p.A").Append(i).Append(" = __an").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-                else if (attrUnwrapped is INamedTypeSymbol attrQName && cache.CanEmitQNameFastRead && cache.IsQualifiedNameType(attrQName))
-                {
-                    string qParse = cache.IsXmlQualifiedNameType(attrQName) ? "TryParseQualifiedNameInScope" : "TryParseExpandedNameInScope";
-                    b.Append("if (__a").Append(i).Append(" is not null) { if (!r.").Append(qParse).Append("(__a").Append(i)
-                        .Append(", out var __aq").Append(i).Append(")) ").Append(failStmt)
-                        .Append(" p.A").Append(i).Append(" = __aq").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-                else if (attrUnwrapped is INamedTypeSymbol attrMod && cache.CanEmitModernBclFastReadScalars && TryGetModernBclFastScalarTryParseMethod(cache, attrMod) is { } attrModTryParse)
-                {
-                    b.Append("if (__a").Append(i).Append(" is not null) { if (!global::CoreXml.Internal.FastScalar.").Append(attrModTryParse).Append("(__a").Append(i)
-                        .Append(", out var __am").Append(i).Append(")) ").Append(failStmt)
-                        .Append(" p.A").Append(i).Append(" = __am").Append(i).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-                else
-                {
-                    b.Append("if (__a").Append(i).Append(" is not null) { p.A").Append(i).Append(" = ").Append(EmitScalarParse(coreAssembly, attrMembers[i].Type, string.Create(CultureInfo.InvariantCulture, $"__a{i}"))).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
-                }
-            }
-        }
-        if (textMember is { } tmVal)
-        {
-            var textUnwrapped = UnwrapNullable(coreAssembly, tmVal.Type);
-            bool textNullableVal = IsNullableValueType(tmVal.Type);
-            string textNullCheck = !tmVal.IsSetNullable ? "if (__respectNullable) " + failStmt + " " : "";
-            var textCache = CoreAssemblyCache.Get(coreAssembly);
-            if (tmVal.Type is IArrayTypeSymbol textArr && IsByteArray(textArr))
-            {
-                b.Append("if (!r.TryReadBase64(out var __b0)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("p.B0 = __b0;");
-                b.AppendLine();
-                b.Append(isStruct ? "return true;" : "return p;");
-                b.AppendLine();
-            }
-            else if (!textNullableVal && canFastScalars &&
-                     textUnwrapped is INamedTypeSymbol directTextNamed &&
-                     ((textCache.CanEmitExtendedFastReadScalars && (textCache.IsMemoryByteType(directTextNamed) || textCache.IsReadOnlyMemoryByteType(directTextNamed) || textCache.IsXmlHexBinaryType(directTextNamed))) ||
-                      (textCache.CanEmitModernBclFastReadScalars && textCache.IsModernBclScalar(directTextNamed)) ||
-                      (textCache.CanEmitQNameFastRead && textCache.IsQualifiedNameType(directTextNamed))) &&
-                     TryGetFastScalarReaderMethod(coreAssembly, tmVal.Type) is { } directReadMethod)
-            {
-                b.Append("if (!r.").Append(directReadMethod).Append("(out var __b0)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("p.B0 = __b0;");
-                b.AppendLine();
-                b.Append(isStruct ? "return true;" : "return p;");
-                b.AppendLine();
-            }
-            else
-            {
-                b.Append("var __t0 = r.ReadText();");
-                b.AppendLine();
-                b.Append("if (r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
-                if (textUnwrapped is INamedTypeSymbol textEnum && textEnum.TypeKind == TypeKind.Enum)
-                {
-                    if (textNullableVal)
-                    {
-                        b.Append("if (__t0.Length == 0) { ").Append(textNullCheck).Append("p.B0 = null; } else { if (!__TryParseEnum_").Append(FastMethodName(textEnum))
-                            .Append("(__t0, out var __et0)) ").Append(failStmt).Append(" p.B0 = __et0; }");
-                    }
-                    else
-                    {
-                        b.Append("if (!__TryParseEnum_").Append(FastMethodName(textEnum))
-                            .Append("(__t0, out var __et0)) ").Append(failStmt).Append(" p.B0 = __et0;");
-                    }
-                }
-                else if (textUnwrapped is INamedTypeSymbol textUri && textCache.CanEmitExtendedFastReadScalars && textCache.IsUriType(textUri))
-                {
-                    b.Append("if (!global::CoreXml.Internal.FastScalar.TryParseUri(__t0, out var __tu0)) ").Append(failStmt).Append(" p.B0 = __tu0;");
-                }
-                else if (textUnwrapped is INamedTypeSymbol textVer && textCache.CanEmitExtendedFastReadScalars && textCache.IsVersionType(textVer))
-                {
-                    b.Append("if (!global::CoreXml.Internal.FastScalar.TryParseVersion(__t0, out var __tv0)) ").Append(failStmt).Append(" p.B0 = __tv0;");
-                }
-                else if (textUnwrapped is INamedTypeSymbol textNum && textCache.CanEmitExtendedFastReadScalars && textCache.IsNet11ExtendedNumeric(textNum))
-                {
-                    var numFull = textNum.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    if (textNullableVal)
-                    {
-                        b.Append("if (__t0.Length == 0) { ").Append(textNullCheck).Append("p.B0 = null; } else { if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<").Append(numFull)
-                            .Append(">(__t0, out var __tn0)) ").Append(failStmt).Append(" p.B0 = __tn0; }");
-                    }
-                    else
-                    {
-                        b.Append("if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<").Append(numFull)
-                            .Append(">(__t0, out var __tn0)) ").Append(failStmt).Append(" p.B0 = __tn0;");
-                    }
-                }
-                else if (textUnwrapped is INamedTypeSymbol textMod && textCache.CanEmitModernBclFastReadScalars && TryGetModernBclFastScalarTryParseMethod(textCache, textMod) is { } textModTryParse)
-                {
-                    if (textNullableVal)
-                    {
-                        b.Append("if (__t0.Length == 0) { ").Append(textNullCheck).Append("p.B0 = null; } else { if (!global::CoreXml.Internal.FastScalar.").Append(textModTryParse)
-                            .Append("(__t0, out var __tm0)) ").Append(failStmt).Append(" p.B0 = __tm0; }");
-                    }
-                    else
-                    {
-                        b.Append("if (!global::CoreXml.Internal.FastScalar.").Append(textModTryParse)
-                            .Append("(__t0, out var __tm0)) ").Append(failStmt).Append(" p.B0 = __tm0;");
-                    }
-                }
-                else if (textNullableVal)
-                    b.Append("if (__t0.Length == 0) { ").Append(textNullCheck).Append("p.B0 = null; } else p.B0 = ").Append(EmitScalarParse(coreAssembly, tmVal.Type, "__t0")).Append(';');
-                else
-                    b.Append("p.B0 = ").Append(EmitScalarParse(coreAssembly, tmVal.Type, "__t0")).Append(';');
-                b.AppendLine();
-                b.Append(isStruct ? "return true;" : "return p;");
-                b.AppendLine();
-            }
-        }
-        else
-        {
-            var elemMembers = GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
-            bool packedOrd = elemMembers.Length <= 16;
-            if (attrMembers.Length > 0)
-            {
-                bool hasRequiredElement = elemMembers.Any(static em => em.IsRequired);
-                bool hasRequiredCtorElement = elemMembers.Any(em => !em.IsRequired && IsRequiredCtorParamProperty(coreAssembly, module, model, em.Symbol, contextPreserveInitOnly));
-                if (hasRequiredElement)
-                    b.Append("if (r.IsSelfClosing) ").Append(failStmt);
-                else if (hasRequiredCtorElement)
-                    b.Append("if (r.IsSelfClosing) { if (__respectReqCtor) ").Append(failStmt).Append(" return ").Append(isStruct ? "true; }" : "p; }");
-                else
-                    b.Append("if (r.IsSelfClosing) return ").Append(isStruct ? "true;" : "p;");
-                b.AppendLine();
-            }
-            b.Append("while (true) {");
-            b.AppendLine();
-            b.Append("    if (!r.NextTag(out var __tag)) {");
-            b.AppendLine();
-            b.Append("        if (__tag.Length == 0 || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-            for (int i = 0; i < elemMembers.Length; i++)
-            {
-                if (elemMembers[i].IsRequired)
-                    b.Append("        if (!p.B").Append(i).Append("Seen) ").Append(failStmt).AppendLine();
-                else if (IsRequiredCtorParamProperty(coreAssembly, module, model, elemMembers[i].Symbol, contextPreserveInitOnly))
-                    b.Append("        if (__respectReqCtor && !p.B").Append(i).Append("Seen) ").Append(failStmt).AppendLine();
-            }
-            b.Append("        return ").Append(isStruct ? "true;" : "p;");
-            b.AppendLine();
-            b.Append("    }");
-            b.AppendLine();
-            if (canResolveTag)
-                b.Append("    if (!r.TryResolveElementTag(__tag, out var __local, out var __ns)) ").Append(failStmt);
-            else
-                b.Append("    if (r.HasNamespacePrefix) ").Append(failStmt);
-            b.AppendLine();
-            for (int i = 0; i < elemMembers.Length; i++)
-            {
-                bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType);
-                if (elemMembers[i].IsChoice)
-                {
-                    EmitChoiceReadMember(new SourceWriter(b), model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
-                }
-                else
-                {
-                    EmitReadProperty(b, coreAssembly, module, elemMembers[i], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
-                }
-            }
-            if (modelUnmapped == 1)
-            {
-                b.Append("    ").Append(failStmt);
-                b.AppendLine();
-            }
-            else if (canSkipElement)
-            {
-                if (modelUnmapped == 0)
-                    b.Append("    if (!r.TrySkipElement(__tag)) ").Append(failStmt);
-                else
-                    b.Append("    if (__disallowOpt || !r.TrySkipElement(__tag)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("    continue;");
-                b.AppendLine();
-            }
-            else
-            {
-                b.Append("    ").Append(failStmt);
-                b.AppendLine();
-            }
-            b.Append('}');
-            b.AppendLine();
-        }
-        if (needsDispose)
+
+        string signature = isStruct
+            ? "private static bool Read" + simple + "(ref global::CoreXml.Internal.FastXmlReader r" + pctxParam + ", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem" + reqCtorParam + preValParam + ", out " + pending + " p)"
+            : "private static " + pending + "? Read" + simple + "(ref global::CoreXml.Internal.FastXmlReader r" + pctxParam + ", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem" + reqCtorParam + preValParam + ")";
+
+        using (w.Method(signature))
         {
             if (isStruct)
             {
-                b.Append("__fail: p.Dispose(); return false;");
-                b.AppendLine();
+                w.WriteLine("p = default;");
+                w.WriteLine($"if (r.StructuralError) {failStmt}");
+                EmitBody();
+                if (needsDispose)
+                    w.WriteLine("__fail: p.Dispose(); return false;");
+            }
+            else if (needsDispose)
+            {
+                w.WriteLine($"var p = new {pending}();");
+                using (w.Try())
+                {
+                    w.WriteLine("if (r.StructuralError) goto __fail;");
+                    EmitBody();
+                    w.WriteLine("__fail: p.Dispose(); return null;");
+                }
+                using (w.Catch())
+                {
+                    w.WriteLine("p.Dispose(); throw;");
+                }
             }
             else
             {
-                b.Append("__fail: p.Dispose(); return null;");
-                b.AppendLine();
-                b.Append("} catch { p.Dispose(); throw; }");
-                b.AppendLine();
+                w.WriteLine("if (r.StructuralError) return null;");
+                w.WriteLine($"var p = new {pending}();");
+                EmitBody();
             }
         }
-        b.Append('}');
-        b.AppendLine();
+
+        void EmitBody()
+        {
+            if (attrMembers.Length > 0)
+            {
+                if (hasPolyRead)
+                {
+                    using (w.If("!__attrsPreValidated"))
+                    {
+                        w.WriteLine($"if ((__pctx.UseXsiType && r.HasXsiTypeAttribute()) || (__pctx.CustomLocalUtf8 is not null && r.HasForbiddenNilDiscriminator(false, __pctx.CustomLocalUtf8, __pctx.CustomNs, false))) {failStmt}");
+                        if (modelUnmapped == 1)
+                            w.WriteLine($"if (r.HasAttributes) {failStmt}");
+                        else if (modelUnmapped is null)
+                            w.WriteLine($"if (__disallowOpt && r.HasAttributes) {failStmt}");
+                    }
+                }
+                else if (modelUnmapped == 1)
+                {
+                    w.WriteLine($"if (r.HasAttributes) {failStmt}");
+                }
+                else if (modelUnmapped is null)
+                {
+                    w.WriteLine($"if (__disallowOpt && r.HasAttributes) {failStmt}");
+                }
+                for (int i = 0; i < attrMembers.Length; i++)
+                {
+                    string readAttrExpr = canCaseInsensitiveFastRead && !attrMembers[i].IsXmlLanguage
+                        ? "(__ignoreCase ? r.ReadAttributeIgnoreCase(" + Literal(attrMembers[i].FastAttrName) + ") : r.ReadAttribute(" + Literal(attrMembers[i].FastAttrName) + "))"
+                        : "r.ReadAttribute(" + Literal(attrMembers[i].FastAttrName) + ")";
+                    if (attrMembers[i].IsIgnoredWhenReading && !attrMembers[i].IsRequired)
+                        w.WriteLine($"_ = {readAttrExpr};");
+                    else
+                        w.WriteLine($"var __a{i} = {readAttrExpr};");
+                }
+                w.WriteLine($"if (r.StructuralError) {failStmt}");
+                for (int i = 0; i < attrMembers.Length; i++)
+                {
+                    if (attrMembers[i].IsRequired)
+                        w.WriteLine($"if (__a{i} is null) {failStmt}");
+                    else if (IsRequiredCtorParamProperty(coreAssembly, module, model, attrMembers[i].Property, contextPreserveInitOnly))
+                        w.WriteLine($"if (__respectReqCtor && __a{i} is null) {failStmt}");
+                }
+                for (int i = 0; i < attrMembers.Length; i++)
+                {
+                    if (attrMembers[i].IsIgnoredWhenReading)
+                        continue;
+                    var attrUnwrapped = UnwrapNullable(coreAssembly, attrMembers[i].Type);
+                    var cache = CoreAssemblyCache.Get(coreAssembly);
+                    if (attrUnwrapped is INamedTypeSymbol attrEnum && attrEnum.TypeKind == TypeKind.Enum)
+                    {
+                        w.WriteLine($"if (__a{i} is not null) {{ if (!__TryParseEnum_{FastMethodName(attrEnum)}(__a{i}, out var __ae{i})) {failStmt} p.A{i} = __ae{i}; p.A{i}Seen = true; }}");
+                    }
+                    else if (attrUnwrapped is INamedTypeSymbol attrNamed && cache.CanEmitExtendedFastReadScalars && cache.IsUriType(attrNamed))
+                    {
+                        w.WriteLine($"if (__a{i} is not null) {{ if (!global::CoreXml.Internal.FastScalar.TryParseUri(__a{i}, out var __au{i})) {failStmt} p.A{i} = __au{i}; p.A{i}Seen = true; }}");
+                    }
+                    else if (attrUnwrapped is INamedTypeSymbol attrVer && cache.CanEmitExtendedFastReadScalars && cache.IsVersionType(attrVer))
+                    {
+                        w.WriteLine($"if (__a{i} is not null) {{ if (!global::CoreXml.Internal.FastScalar.TryParseVersion(__a{i}, out var __av{i})) {failStmt} p.A{i} = __av{i}; p.A{i}Seen = true; }}");
+                    }
+                    else if (attrUnwrapped is INamedTypeSymbol attrNum && cache.CanEmitExtendedFastReadScalars && cache.IsNet11ExtendedNumeric(attrNum))
+                    {
+                        var numFull = attrNum.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        w.WriteLine($"if (__a{i} is not null) {{ if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<{numFull}>(__a{i}, out var __an{i})) {failStmt} p.A{i} = __an{i}; p.A{i}Seen = true; }}");
+                    }
+                    else if (attrUnwrapped is INamedTypeSymbol attrQName && cache.CanEmitQNameFastRead && cache.IsQualifiedNameType(attrQName))
+                    {
+                        string qParse = cache.IsXmlQualifiedNameType(attrQName) ? "TryParseQualifiedNameInScope" : "TryParseExpandedNameInScope";
+                        w.WriteLine($"if (__a{i} is not null) {{ if (!r.{qParse}(__a{i}, out var __aq{i})) {failStmt} p.A{i} = __aq{i}; p.A{i}Seen = true; }}");
+                    }
+                    else if (attrUnwrapped is INamedTypeSymbol attrMod && cache.CanEmitModernBclFastReadScalars && TryGetModernBclFastScalarTryParseMethod(cache, attrMod) is { } attrModTryParse)
+                    {
+                        w.WriteLine($"if (__a{i} is not null) {{ if (!global::CoreXml.Internal.FastScalar.{attrModTryParse}(__a{i}, out var __am{i})) {failStmt} p.A{i} = __am{i}; p.A{i}Seen = true; }}");
+                    }
+                    else
+                    {
+                        w.WriteLine($"if (__a{i} is not null) {{ p.A{i} = {EmitScalarParse(coreAssembly, attrMembers[i].Type, string.Create(CultureInfo.InvariantCulture, $"__a{i}"))}; p.A{i}Seen = true; }}");
+                    }
+                }
+            }
+            if (textMember is { } tmVal)
+            {
+                var textUnwrapped = UnwrapNullable(coreAssembly, tmVal.Type);
+                bool textNullableVal = IsNullableValueType(tmVal.Type);
+                string textNullCheck = !tmVal.IsSetNullable ? "if (__respectNullable) " + failStmt + " " : "";
+                var textCache = CoreAssemblyCache.Get(coreAssembly);
+                if (tmVal.Type is IArrayTypeSymbol textArr && IsByteArray(textArr))
+                {
+                    w.WriteLine($"if (!r.TryReadBase64(out var __b0)) {failStmt}");
+                    w.WriteLine("p.B0 = __b0;");
+                    w.WriteLine(isStruct ? "return true;" : "return p;");
+                }
+                else if (!textNullableVal && canFastScalars &&
+                         textUnwrapped is INamedTypeSymbol directTextNamed &&
+                         ((textCache.CanEmitExtendedFastReadScalars && (textCache.IsMemoryByteType(directTextNamed) || textCache.IsReadOnlyMemoryByteType(directTextNamed) || textCache.IsXmlHexBinaryType(directTextNamed))) ||
+                          (textCache.CanEmitModernBclFastReadScalars && textCache.IsModernBclScalar(directTextNamed)) ||
+                          (textCache.CanEmitQNameFastRead && textCache.IsQualifiedNameType(directTextNamed))) &&
+                         TryGetFastScalarReaderMethod(coreAssembly, tmVal.Type) is { } directReadMethod)
+                {
+                    w.WriteLine($"if (!r.{directReadMethod}(out var __b0)) {failStmt}");
+                    w.WriteLine("p.B0 = __b0;");
+                    w.WriteLine(isStruct ? "return true;" : "return p;");
+                }
+                else
+                {
+                    w.WriteLine("var __t0 = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError) {failStmt}");
+                    if (textUnwrapped is INamedTypeSymbol textEnum && textEnum.TypeKind == TypeKind.Enum)
+                    {
+                        if (textNullableVal)
+                            w.WriteLine($"if (__t0.Length == 0) {{ {textNullCheck}p.B0 = null; }} else {{ if (!__TryParseEnum_{FastMethodName(textEnum)}(__t0, out var __et0)) {failStmt} p.B0 = __et0; }}");
+                        else
+                            w.WriteLine($"if (!__TryParseEnum_{FastMethodName(textEnum)}(__t0, out var __et0)) {failStmt} p.B0 = __et0;");
+                    }
+                    else if (textUnwrapped is INamedTypeSymbol textUri && textCache.CanEmitExtendedFastReadScalars && textCache.IsUriType(textUri))
+                    {
+                        w.WriteLine($"if (!global::CoreXml.Internal.FastScalar.TryParseUri(__t0, out var __tu0)) {failStmt} p.B0 = __tu0;");
+                    }
+                    else if (textUnwrapped is INamedTypeSymbol textVer && textCache.CanEmitExtendedFastReadScalars && textCache.IsVersionType(textVer))
+                    {
+                        w.WriteLine($"if (!global::CoreXml.Internal.FastScalar.TryParseVersion(__t0, out var __tv0)) {failStmt} p.B0 = __tv0;");
+                    }
+                    else if (textUnwrapped is INamedTypeSymbol textNum && textCache.CanEmitExtendedFastReadScalars && textCache.IsNet11ExtendedNumeric(textNum))
+                    {
+                        var numFull = textNum.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                        if (textNullableVal)
+                            w.WriteLine($"if (__t0.Length == 0) {{ {textNullCheck}p.B0 = null; }} else {{ if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<{numFull}>(__t0, out var __tn0)) {failStmt} p.B0 = __tn0; }}");
+                        else
+                            w.WriteLine($"if (!global::CoreXml.Internal.FastScalar.TryParseExtendedNumeric<{numFull}>(__t0, out var __tn0)) {failStmt} p.B0 = __tn0;");
+                    }
+                    else if (textUnwrapped is INamedTypeSymbol textMod && textCache.CanEmitModernBclFastReadScalars && TryGetModernBclFastScalarTryParseMethod(textCache, textMod) is { } textModTryParse)
+                    {
+                        if (textNullableVal)
+                            w.WriteLine($"if (__t0.Length == 0) {{ {textNullCheck}p.B0 = null; }} else {{ if (!global::CoreXml.Internal.FastScalar.{textModTryParse}(__t0, out var __tm0)) {failStmt} p.B0 = __tm0; }}");
+                        else
+                            w.WriteLine($"if (!global::CoreXml.Internal.FastScalar.{textModTryParse}(__t0, out var __tm0)) {failStmt} p.B0 = __tm0;");
+                    }
+                    else if (textNullableVal)
+                        w.WriteLine($"if (__t0.Length == 0) {{ {textNullCheck}p.B0 = null; }} else p.B0 = {EmitScalarParse(coreAssembly, tmVal.Type, "__t0")};");
+                    else
+                        w.WriteLine($"p.B0 = {EmitScalarParse(coreAssembly, tmVal.Type, "__t0")};");
+                    w.WriteLine(isStruct ? "return true;" : "return p;");
+                }
+            }
+            else
+            {
+                var elemMembers = GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                bool packedOrd = elemMembers.Length <= 16;
+                if (attrMembers.Length > 0)
+                {
+                    bool hasRequiredElement = elemMembers.Any(static em => em.IsRequired);
+                    bool hasRequiredCtorElement = elemMembers.Any(em => !em.IsRequired && IsRequiredCtorParamProperty(coreAssembly, module, model, em.Symbol, contextPreserveInitOnly));
+                    if (hasRequiredElement)
+                        w.WriteLine($"if (r.IsSelfClosing) {failStmt}");
+                    else if (hasRequiredCtorElement)
+                        w.WriteLine($"if (r.IsSelfClosing) {{ if (__respectReqCtor) {failStmt} return {(isStruct ? "true; }" : "p; }")}");
+                    else
+                        w.WriteLine($"if (r.IsSelfClosing) return {(isStruct ? "true;" : "p;")}");
+                }
+                using (w.While("true"))
+                {
+                    using (w.If("!r.NextTag(out var __tag)"))
+                    {
+                        w.WriteLine($"if (__tag.Length == 0 || r.StructuralError) {failStmt}");
+                        for (int i = 0; i < elemMembers.Length; i++)
+                        {
+                            if (elemMembers[i].IsRequired)
+                                w.WriteLine($"if (!p.B{i}Seen) {failStmt}");
+                            else if (IsRequiredCtorParamProperty(coreAssembly, module, model, elemMembers[i].Symbol, contextPreserveInitOnly))
+                                w.WriteLine($"if (__respectReqCtor && !p.B{i}Seen) {failStmt}");
+                        }
+                        w.WriteLine($"return {(isStruct ? "true;" : "p;")}");
+                    }
+                    if (canResolveTag)
+                        w.WriteLine($"if (!r.TryResolveElementTag(__tag, out var __local, out var __ns)) {failStmt}");
+                    else
+                        w.WriteLine($"if (r.HasNamespacePrefix) {failStmt}");
+                    for (int i = 0; i < elemMembers.Length; i++)
+                    {
+                        bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType);
+                        if (elemMembers[i].IsChoice)
+                            EmitChoiceReadMember(w, model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
+                        else
+                            EmitReadProperty(w, coreAssembly, module, elemMembers[i], readModels, structModels, nsModels, dictReadPlans, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, elemMatSeq, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                    }
+                    if (modelUnmapped == 1)
+                    {
+                        w.WriteLine(failStmt);
+                    }
+                    else if (canSkipElement)
+                    {
+                        if (modelUnmapped == 0)
+                            w.WriteLine($"if (!r.TrySkipElement(__tag)) {failStmt}");
+                        else
+                            w.WriteLine($"if (__disallowOpt || !r.TrySkipElement(__tag)) {failStmt}");
+                        w.WriteLine("continue;");
+                    }
+                    else
+                    {
+                        w.WriteLine(failStmt);
+                    }
+                }
+            }
+        }
     }
 
     private static string FormatFastMaterializeAssign(
@@ -2154,14 +2066,13 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitFastReadLeafConverterAssign(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         in FastMember member,
         LeafConverterEntry entry,
         int i,
         string assignStmtPrefix,
-        string assignStmtSuffix,
-        string indent)
+        string assignStmtSuffix)
     {
         var type = member.Type;
         var full = FormatTypeNoTupleNames(type);
@@ -2170,51 +2081,42 @@ public sealed partial class XmlSerializerGenerator
         bool canBeNull = type.IsReferenceType || isNullableVal;
         string bVar = string.Create(CultureInfo.InvariantCulture, $"p.B{i}");
         string lcr = string.Create(CultureInfo.InvariantCulture, $"__lcr{i}");
-        b.Append(indent).Append("if (").Append(bVar).Append("Seen) {");
-        b.AppendLine();
-        if (canBeNull)
+        bool memberIsSetNullable = member.IsSetNullable;
+        string memberXmlName = member.XmlName;
+        using (w.If(bVar + "Seen"))
         {
-            b.Append(indent).Append("    if (").Append(bVar).Append("Null) ").Append(assignStmtPrefix).Append("null!").Append(assignStmtSuffix);
-            b.AppendLine();
-            b.Append(indent).Append("    else {");
-            b.AppendLine();
-        }
-        string innerIndent = canBeNull ? indent + "        " : indent + "    ";
-        b.Append(innerIndent).Append("object? ").Append(lcr).Append(" = global::CoreXml.Internal.FastConverterBridge.ReadLeafWithConverter(")
-            .Append(entry.AccessExpr).Append(", typeof(").Append(full).Append("), __xml.Slice(")
-            .Append(bVar).Append("Start, ").Append(bVar).Append("Len), ").Append(bVar).Append("Ns, Options.MaxDepth - ")
-            .Append(bVar).Append("Depth, Options);");
-        b.AppendLine();
-        if (canBeNull)
-        {
-            if (!member.IsSetNullable)
+            if (canBeNull)
             {
-                b.Append(innerIndent).Append("if (").Append(lcr).Append(" is null && Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(")
-                    .Append(Literal($"Member '{member.XmlName}' does not allow a null input.")).Append(");");
-                b.AppendLine();
-            }
-            if (isNullableVal)
-            {
-                b.Append(innerIndent).Append(assignStmtPrefix).Append('(').Append(lcr).Append(" is null ? default(").Append(full).Append(")! : (").Append(full).Append(')').Append(lcr).Append(')').Append(assignStmtSuffix);
+                w.WriteLine($"if ({bVar}Null) {assignStmtPrefix}null!{assignStmtSuffix}");
+                using (w.Else())
+                {
+                    EmitReadBody();
+                }
             }
             else
             {
-                b.Append(innerIndent).Append(assignStmtPrefix).Append('(').Append(castType).Append(')').Append(lcr).Append('!').Append(assignStmtSuffix);
+                EmitReadBody();
             }
-            b.AppendLine();
-            b.Append(indent).Append("    }");
-            b.AppendLine();
         }
-        else
+
+        void EmitReadBody()
         {
-            b.Append(innerIndent).Append("if (").Append(lcr).Append(" is null) throw new global::CoreXml.XmlProcessingException(")
-                .Append(Literal($"Null cannot represent '{type.ToDisplayString()}'.")).Append(");");
-            b.AppendLine();
-            b.Append(innerIndent).Append(assignStmtPrefix).Append('(').Append(castType).Append(')').Append(lcr).Append(assignStmtSuffix);
-            b.AppendLine();
+            w.WriteLine($"object? {lcr} = global::CoreXml.Internal.FastConverterBridge.ReadLeafWithConverter({entry.AccessExpr}, typeof({full}), __xml.Slice({bVar}Start, {bVar}Len), {bVar}Ns, Options.MaxDepth - {bVar}Depth, Options);");
+            if (canBeNull)
+            {
+                if (!memberIsSetNullable)
+                    w.WriteLine($"if ({lcr} is null && Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{memberXmlName}' does not allow a null input.")});");
+                if (isNullableVal)
+                    w.WriteLine($"{assignStmtPrefix}({lcr} is null ? default({full})! : ({full}){lcr}){assignStmtSuffix}");
+                else
+                    w.WriteLine($"{assignStmtPrefix}({castType}){lcr}!{assignStmtSuffix}");
+            }
+            else
+            {
+                w.WriteLine($"if ({lcr} is null) throw new global::CoreXml.XmlProcessingException({Literal($"Null cannot represent '{type.ToDisplayString()}'.")});");
+                w.WriteLine($"{assignStmtPrefix}({castType}){lcr}{assignStmtSuffix}");
+            }
         }
-        b.Append(indent).Append('}');
-        b.AppendLine();
     }
 
     private static string FormatFastDefaultAssignExpr(IAssemblySymbol coreAssembly, ITypeSymbol targetType, in FastDefaultValuePlan defPlan)
@@ -2228,6 +2130,12 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitMaterialize(StringBuilder b, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
+        HashSet<INamedTypeSymbol> leafConvModels, HashSet<INamedTypeSymbol> defaultValModels, LeafConverterRegistry leafConverters, DictReadPlanTable dictReadPlans,
+        bool canPendingBuffer, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
+        EmitMaterialize(new SourceWriter(b), model, modelIndex, coreAssembly, module, readModels, structModels, leafConvModels, defaultValModels, leafConverters, dictReadPlans, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+
+    private static void EmitMaterialize(SourceWriter w, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
         HashSet<INamedTypeSymbol> leafConvModels, HashSet<INamedTypeSymbol> defaultValModels, LeafConverterRegistry leafConverters, DictReadPlanTable dictReadPlans,
         bool canPendingBuffer, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
@@ -2249,448 +2157,421 @@ public sealed partial class XmlSerializerGenerator
             : GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
 
-        b.Append(needsInstance ? "private " : "private static ").Append(full).Append(" Materialize").Append(simple)
-            .Append('(').Append(isStruct ? "in " : "").Append(pending).Append(" p")
-            .Append(needsXml ? ", global::System.ReadOnlySpan<byte> __xml" : "").Append(") {");
-        b.AppendLine();
-
-        HashSet<ISymbol>? handledByCtorOrInit = null;
-        bool[]? phase1Elems = null;
-        if (plan.Kind == FastReadConstructionKind.PreserveInitOnlyUnsafe && plan.UsesUnsafeConstructor)
+        string signature = (needsInstance ? "private " : "private static ") + full + " Materialize" + simple
+            + "(" + (isStruct ? "in " : "") + pending + " p"
+            + (needsXml ? ", global::System.ReadOnlySpan<byte> __xml" : "") + ")";
+        using (w.Method(signature))
         {
-            b.Append("    var m = ").Append(FormatUnsafeCtorCallName(modelIndex, model)).Append("();");
-            b.AppendLine();
-        }
-        else if (plan.Kind == FastReadConstructionKind.ScalarCtorOrInitializer && plan.Constructor is not null)
-        {
-            handledByCtorOrInit = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            var ctorInputParams = GetInputParameters(plan.Constructor);
-            phase1Elems = new bool[elemMembers.Length];
-            bool anyPhase1 = false;
-            for (int i = 0; i < elemMembers.Length; i++)
+            HashSet<ISymbol>? handledByCtorOrInit = null;
+            bool[]? phase1Elems = null;
+            if (plan.Kind == FastReadConstructionKind.PreserveInitOnlyUnsafe && plan.UsesUnsafeConstructor)
             {
-                if (IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType))
-                {
-                    phase1Elems[i] = true;
-                    anyPhase1 = true;
-                    b.Append("    ").Append(FormatTypeNoTupleNames(elemMembers[i].Type, includeNullable: true))
-                        .Append(" __m").Append(i).Append(" = default!;");
-                    b.AppendLine();
-                }
+                w.WriteLine($"var m = {FormatUnsafeCtorCallName(modelIndex, model)}();");
             }
-
-            if (anyPhase1)
+            else if (plan.Kind == FastReadConstructionKind.ScalarCtorOrInitializer && plan.Constructor is not null)
             {
-                bool needsMatSeq = ModelNeedsInterleavedMatSeq(coreAssembly, module, model, readSet, contextPreserveInitOnly, contextPropertyNamingPolicy);
-                if (needsMatSeq)
+                handledByCtorOrInit = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+                var ctorInputParams = GetInputParameters(plan.Constructor);
+                phase1Elems = new bool[elemMembers.Length];
+                bool anyPhase1 = false;
+                for (int i = 0; i < elemMembers.Length; i++)
                 {
-                    var unwrappedModelCols = new List<(int Index, FastCollectionKind ColKind, ITypeSymbol ItemType, INamedTypeSymbol ItemModel)>();
-                    var unwrappedScalarCols = new List<int>();
-                    for (int i = 0; i < elemMembers.Length; i++)
+                    if (IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType))
                     {
-                        if (!phase1Elems[i] || !elemMembers[i].IsUnwrapped || elemMembers[i].IsChoice) continue;
-                        if (TryClassifyFastCollection(coreAssembly, module, elemMembers[i].Type, out var ck, out var it))
-                        {
-                            var itemModel = TryGetCollectionItemModel(coreAssembly, module, UnwrapNullable(coreAssembly, elemMembers[i].Type), readSet);
-                            if (itemModel is not null)
-                            {
-                                unwrappedModelCols.Add((i, ck, it, itemModel));
-                                b.Append("    global::System.Collections.Generic.List<")
-                                    .Append(FormatTypeNoTupleNames(it, includeNullable: true))
-                                    .Append(">? __uList").Append(i).AppendLine(" = null;");
-                                b.Append("    int __uIdx").Append(i).AppendLine(" = 0;");
-                            }
-                            else
-                            {
-                                unwrappedScalarCols.Add(i);
-                            }
-                        }
+                        phase1Elems[i] = true;
+                        anyPhase1 = true;
+                        w.WriteLine($"{FormatTypeNoTupleNames(elemMembers[i].Type, includeNullable: true)} __m{i} = default!;");
                     }
+                }
 
-                    b.AppendLine("    if (p.MatSeq is not null) {");
-                    b.AppendLine("        for (int __mk = 0; __mk < p.MatSeq.Count; __mk++) {");
-                    b.AppendLine("            switch (p.MatSeq[__mk]) {");
-                    foreach (var (idx, _, it, itemModel) in unwrappedModelCols)
+                if (anyPhase1)
+                {
+                    bool needsMatSeq = ModelNeedsInterleavedMatSeq(coreAssembly, module, model, readSet, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                    if (needsMatSeq)
                     {
-                        string itemDisplay = FormatTypeNoTupleNames(it, includeNullable: true);
-                        string itemSimple = FastMethodName(itemModel);
-                        string itemXmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
-                        bool itemIsNullableStruct = itemModel.TypeKind == TypeKind.Struct && IsNullableValueType(it);
-                        bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
-                        string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + itemSimple;
-                        string itemModelFull = FormatTypeNoTupleNames(itemModel);
-                        bool isBuf = UsesPendingBuffer(coreAssembly, module, elemMembers[idx].Type, structModels, canPendingBuffer);
-                        b.Append("                case ").Append(idx).AppendLine(": {");
-                        if (isBuf)
+                        var unwrappedModelCols = new List<(int Index, FastCollectionKind ColKind, ITypeSymbol ItemType, INamedTypeSymbol ItemModel)>();
+                        var unwrappedScalarCols = new List<int>();
+                        for (int i = 0; i < elemMembers.Length; i++)
                         {
-                            if (itemIsNullableStruct)
+                            if (!phase1Elems[i] || !elemMembers[i].IsUnwrapped || elemMembers[i].IsChoice) continue;
+                            if (TryClassifyFastCollection(coreAssembly, module, elemMembers[i].Type, out var ck, out var it))
                             {
-                                b.Append("                    ref readonly var __rs").Append(idx).Append(" = ref p.B").Append(idx).Append(".Span[__uIdx").Append(idx).AppendLine("++];");
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __rs").Append(idx).Append(".__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __rs").Append(idx).Append(itemXmlArg).AppendLine(");");
+                                var itemModel = TryGetCollectionItemModel(coreAssembly, module, UnwrapNullable(coreAssembly, elemMembers[i].Type), readSet);
+                                if (itemModel is not null)
+                                {
+                                    unwrappedModelCols.Add((i, ck, it, itemModel));
+                                    w.WriteLine($"global::System.Collections.Generic.List<{FormatTypeNoTupleNames(it, includeNullable: true)}>? __uList{i} = null;");
+                                    w.WriteLine($"int __uIdx{i} = 0;");
+                                }
+                                else
+                                {
+                                    unwrappedScalarCols.Add(i);
+                                }
                             }
-                            else
-                            {
-                                b.Append("                    var __it").Append(idx).Append(" = ").Append(itemMatMethod)
-                                    .Append("(in p.B").Append(idx).Append(".Span[__uIdx").Append(idx).Append("++]").Append(itemXmlArg).AppendLine(");");
-                            }
-                            b.Append("                    (__uList").Append(idx).Append(" ??= new global::System.Collections.Generic.List<")
-                                .Append(itemDisplay).Append(">(p.B").Append(idx).Append(".Span.Length)).Add(__it").Append(idx).AppendLine(");");
                         }
-                        else if (structModels.Contains(itemModel))
+
+                        using (w.If("p.MatSeq is not null"))
+                        using (w.For("int __mk = 0; __mk < p.MatSeq.Count; __mk++"))
+                        using (w.Switch("p.MatSeq[__mk]"))
                         {
-                            b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
-                            if (itemIsNullableStruct)
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __raw").Append(idx).Append(".__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __raw").Append(idx).Append(itemXmlArg).AppendLine(");");
-                            else
-                                b.Append("                    var __it").Append(idx).Append(" = ").Append(itemMatMethod).Append("(in __raw").Append(idx).Append(itemXmlArg).AppendLine(");");
-                            b.Append("                    (__uList").Append(idx).Append(" ??= new global::System.Collections.Generic.List<")
-                                .Append(itemDisplay).Append(">(p.B").Append(idx).Append(".Count)).Add(__it").Append(idx).AppendLine(");");
+                            foreach (var (idx, _, it, itemModel) in unwrappedModelCols)
+                            {
+                                string itemDisplay = FormatTypeNoTupleNames(it, includeNullable: true);
+                                string itemSimple = FastMethodName(itemModel);
+                                string itemXmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
+                                bool itemIsNullableStruct = itemModel.TypeKind == TypeKind.Struct && IsNullableValueType(it);
+                                bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
+                                string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + itemSimple;
+                                string itemModelFull = FormatTypeNoTupleNames(itemModel);
+                                bool isBuf = UsesPendingBuffer(coreAssembly, module, elemMembers[idx].Type, structModels, canPendingBuffer);
+                                using (w.Case(idx.ToString(CultureInfo.InvariantCulture)))
+                                using (w.Block())
+                                {
+                                    if (isBuf)
+                                    {
+                                        if (itemIsNullableStruct)
+                                        {
+                                            w.WriteLine($"ref readonly var __rs{idx} = ref p.B{idx}.Span[__uIdx{idx}++];");
+                                            w.WriteLine($"{itemDisplay} __it{idx} = __rs{idx}.__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __rs{idx}{itemXmlArg});");
+                                        }
+                                        else
+                                        {
+                                            w.WriteLine($"var __it{idx} = {itemMatMethod}(in p.B{idx}.Span[__uIdx{idx}++]{itemXmlArg});");
+                                        }
+                                        w.WriteLine($"(__uList{idx} ??= new global::System.Collections.Generic.List<{itemDisplay}>(p.B{idx}.Span.Length)).Add(__it{idx});");
+                                    }
+                                    else if (structModels.Contains(itemModel))
+                                    {
+                                        w.WriteLine($"var __raw{idx} = p.B{idx}[__uIdx{idx}++];");
+                                        if (itemIsNullableStruct)
+                                            w.WriteLine($"{itemDisplay} __it{idx} = __raw{idx}.__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __raw{idx}{itemXmlArg});");
+                                        else
+                                            w.WriteLine($"{itemDisplay} __it{idx} = {itemMatMethod}(in __raw{idx}{itemXmlArg});");
+                                        w.WriteLine($"(__uList{idx} ??= new global::System.Collections.Generic.List<{itemDisplay}>(p.B{idx}.Count)).Add(__it{idx});");
+                                    }
+                                    else
+                                    {
+                                        bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
+                                        if (itemIsPoly)
+                                        {
+                                            w.WriteLine($"var __raw{idx} = p.B{idx}[__uIdx{idx}++];");
+                                            w.WriteLine($"{itemDisplay} __it{idx} = __raw{idx} is null ? null! : MaterializePoly{itemSimple}(__raw{idx}{itemXmlArg});");
+                                        }
+                                        else if (itemIsNullableStruct)
+                                        {
+                                            w.WriteLine($"var __raw{idx} = p.B{idx}[__uIdx{idx}++];");
+                                            w.WriteLine($"{itemDisplay} __it{idx} = (__raw{idx} is null || __raw{idx}.__IsNull) ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(__raw{idx}{itemXmlArg});");
+                                        }
+                                        else if (itemIsUnion)
+                                        {
+                                            w.WriteLine($"var __raw{idx} = p.B{idx}[__uIdx{idx}++];");
+                                            w.WriteLine($"{itemDisplay} __it{idx} = __raw{idx} is null ? null! : {itemMatMethod}(__raw{idx}{itemXmlArg});");
+                                        }
+                                        else
+                                        {
+                                            w.WriteLine($"var __it{idx} = Materialize{itemSimple}(p.B{idx}[__uIdx{idx}++]{itemXmlArg});");
+                                        }
+                                        w.WriteLine($"(__uList{idx} ??= new global::System.Collections.Generic.List<{itemDisplay}>(p.B{idx}.Count)).Add(__it{idx});");
+                                    }
+                                    w.WriteLine("break;");
+                                }
+                            }
+                            for (int i = 0; i < elemMembers.Length; i++)
+                            {
+                                if (!phase1Elems[i] || (elemMembers[i].IsUnwrapped && !elemMembers[i].IsChoice)) continue;
+                                using (w.Case(i.ToString(CultureInfo.InvariantCulture)))
+                                using (w.Block())
+                                {
+                                    EmitMaterializeElementIntoTarget(w, coreAssembly, module, model, modelIndex, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                                    w.WriteLine("break;");
+                                }
+                            }
                         }
-                        else
+                        foreach (var (idx, ck, it, _) in unwrappedModelCols)
                         {
-                            bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
-                            if (itemIsPoly)
-                            {
-                                b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __raw").Append(idx).Append(" is null ? null! : MaterializePoly").Append(itemSimple).Append("(__raw").Append(idx).Append(itemXmlArg).AppendLine(");");
-                            }
-                            else if (itemIsNullableStruct)
-                            {
-                                b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = (__raw").Append(idx).Append(" is null || __raw").Append(idx).Append(".__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__raw").Append(idx).Append(itemXmlArg).AppendLine(");");
-                            }
-                            else if (itemIsUnion)
-                            {
-                                b.Append("                    var __raw").Append(idx).Append(" = p.B").Append(idx).Append("[__uIdx").Append(idx).AppendLine("++];");
-                                b.Append("                    ").Append(itemDisplay).Append(" __it").Append(idx).Append(" = __raw").Append(idx).Append(" is null ? null! : ").Append(itemMatMethod).Append("(__raw").Append(idx).Append(itemXmlArg).AppendLine(");");
-                            }
-                            else
-                            {
-                                b.Append("                    var __it").Append(idx).Append(" = Materialize").Append(itemSimple)
-                                    .Append("(p.B").Append(idx).Append("[__uIdx").Append(idx).Append("++]").Append(itemXmlArg).AppendLine(");");
-                            }
-                            b.Append("                    (__uList").Append(idx).Append(" ??= new global::System.Collections.Generic.List<")
-                                .Append(itemDisplay).Append(">(p.B").Append(idx).Append(".Count)).Add(__it").Append(idx).AppendLine(");");
+                            string itemDisplay = FormatTypeNoTupleNames(it, includeNullable: true);
+                            w.WriteLine($"if (p.B{idx}Seen) __m{idx} = __uList{idx} is null ? {FormatEmptyCollectionExpr(ck, itemDisplay)} : {FormatCoreMaterializeCollectionExpr(string.Create(CultureInfo.InvariantCulture, $"__uList{idx}"), ck)};");
                         }
-                        b.AppendLine("                    break;");
-                        b.AppendLine("                }");
+                        foreach (int idx in unwrappedScalarCols)
+                        {
+                            EmitMaterializeCollectionIntoTarget(w, coreAssembly, module, elemMembers[idx], string.Create(CultureInfo.InvariantCulture, $"__m{idx} = "), ";", readModels, structModels, leafConvModels, canPendingBuffer, idx, activePolyReadPlans, activeUnionReadPlans);
+                        }
                     }
-                    for (int i = 0; i < elemMembers.Length; i++)
+                    else
                     {
-                        if (!phase1Elems[i] || (elemMembers[i].IsUnwrapped && !elemMembers[i].IsChoice)) continue;
-                        b.Append("                case ").Append(i).AppendLine(": {");
-                        EmitMaterializeElementIntoTarget(b, coreAssembly, module, model, modelIndex, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
-                        b.AppendLine("                    break;");
-                        b.AppendLine("                }");
+                        using (w.For("int __k = 0; __k < p.OrdN; __k++"))
+                        {
+                            w.WriteLine(elemMembers.Length <= 16
+                                ? "int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);"
+                                : "int __slot = p.Ord[__k];");
+                            using (w.Switch("__slot"))
+                            {
+                                for (int i = 0; i < elemMembers.Length; i++)
+                                {
+                                    if (!phase1Elems[i]) continue;
+                                    using (w.Case(i.ToString(CultureInfo.InvariantCulture)))
+                                    using (w.Block())
+                                    {
+                                        EmitMaterializeElementIntoTarget(w, coreAssembly, module, model, modelIndex, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                                        w.WriteLine("break;");
+                                    }
+                                }
+                            }
+                        }
                     }
-                    b.AppendLine("            }");
-                    b.AppendLine("        }");
-                    b.AppendLine("    }");
-                    foreach (var (idx, ck, it, _) in unwrappedModelCols)
-                    {
-                        string itemDisplay = FormatTypeNoTupleNames(it, includeNullable: true);
-                        b.Append("    if (p.B").Append(idx).Append("Seen) __m").Append(idx)
-                            .Append(" = __uList").Append(idx).Append(" is null ? ")
-                            .Append(FormatEmptyCollectionExpr(ck, itemDisplay)).Append(" : ")
-                            .Append(FormatCoreMaterializeCollectionExpr(string.Create(CultureInfo.InvariantCulture, $"__uList{idx}"), ck)).AppendLine(";");
-                    }
-                    foreach (int idx in unwrappedScalarCols)
-                    {
-                        EmitMaterializeCollectionIntoTarget(b, coreAssembly, module, elemMembers[idx], string.Create(CultureInfo.InvariantCulture, $"__m{idx} = "), ";", readModels, structModels, leafConvModels, canPendingBuffer, idx, activePolyReadPlans, activeUnionReadPlans);
-                    }
+                }
+
+                var pendingLookup = new Dictionary<ISymbol, (string ValueExpr, string? SeenExpr, FastMember Member)>(SymbolEqualityComparer.Default);
+                for (int i = 0; i < attrMembers.Length; i++)
+                {
+                    if (attrMembers[i].IsIgnoredWhenReading) continue;
+                    var ap = attrMembers[i].Symbol;
+                    var force = IsNullableValueType(attrMembers[i].Type) || attrMembers[i].Type.IsReferenceType ? "!" : "";
+                    pendingLookup[ap] = (string.Create(CultureInfo.InvariantCulture, $"p.A{i}{force}"), string.Create(CultureInfo.InvariantCulture, $"p.A{i}Seen"), attrMembers[i]);
+                }
+                if (textMember is { } tmPropVal)
+                {
+                    var force = IsNullableValueType(tmPropVal.Type) || tmPropVal.Type.IsReferenceType ? "!" : "";
+                    pendingLookup[tmPropVal.Symbol] = ("p.B0" + force, null, tmPropVal);
                 }
                 else
                 {
-                    b.AppendLine("    for (int __k = 0; __k < p.OrdN; __k++) {");
-                    if (elemMembers.Length <= 16)
-                        b.AppendLine("        int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);");
-                    else
-                        b.AppendLine("        int __slot = p.Ord[__k];");
-                    b.AppendLine("        switch (__slot) {");
                     for (int i = 0; i < elemMembers.Length; i++)
                     {
-                        if (!phase1Elems[i]) continue;
-                        b.Append("            case ").Append(i).AppendLine(": {");
-                        EmitMaterializeElementIntoTarget(b, coreAssembly, module, model, modelIndex, elemMembers[i], string.Create(CultureInfo.InvariantCulture, $"__m{i} = "), ";", readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
-                        b.AppendLine("                break;");
-                        b.AppendLine("            }");
+                        if (elemMembers[i].IsIgnoredWhenReading) continue;
+                        var force = IsNullableValueType(elemMembers[i].Type) || elemMembers[i].Type.IsReferenceType ? "!" : "";
+                        string valSrc = phase1Elems[i]
+                            ? string.Create(CultureInfo.InvariantCulture, $"__m{i}")
+                            : string.Create(CultureInfo.InvariantCulture, $"p.B{i}{force}");
+                        pendingLookup[elemMembers[i].Symbol] = (valSrc, string.Create(CultureInfo.InvariantCulture, $"p.B{i}Seen"), elemMembers[i]);
                     }
-                    b.AppendLine("        }");
-                    b.AppendLine("    }");
+                }
+
+                w.WriteIndented(plan.UsesUnsafeConstructor
+                    ? $"var m = {FormatUnsafeCtorCallName(modelIndex, model)}("
+                    : $"var m = new {full}(");
+                for (int cIdx = 0; cIdx < ctorInputParams.Length; cIdx++)
+                {
+                    if (cIdx > 0) w.Append(", ");
+                    var param = ctorInputParams[cIdx];
+                    ISymbol? match = null;
+                    foreach (var kv in pendingLookup)
+                    {
+                        if (string.Equals(kv.Key.Name, param.Name, StringComparison.OrdinalIgnoreCase) &&
+                            SymbolEqualityComparer.Default.Equals(kv.Value.Member.Type, param.Type))
+                        {
+                            match = kv.Key;
+                            break;
+                        }
+                    }
+                    if (match is not null)
+                    {
+                        handledByCtorOrInit.Add(match);
+                        var (rawValExpr, seenExpr, matchedMember) = pendingLookup[match];
+                        bool paramBang = param.Type.IsReferenceType || IsNullableValueType(param.Type);
+                        string valExpr = paramBang && !rawValExpr.EndsWith('!')
+                            ? rawValExpr + "!"
+                            : rawValExpr;
+                        string defExpr = FormatFastCtorDefault(param);
+                        if (matchedMember.HasDefaultValue && !matchedMember.IsIgnoredWhenReading)
+                        {
+                            string dvExpr = FormatFastDefaultAssignExpr(coreAssembly, param.Type, matchedMember.DefaultValue);
+                            if (paramBang && !dvExpr.EndsWith('!')) dvExpr += "!";
+                            defExpr = "(Options.ApplyDefaultValuesOnRead ? " + dvExpr + " : " + defExpr + ")";
+                        }
+                        if (seenExpr is null)
+                            w.Append(valExpr);
+                        else
+                            w.Append($"{seenExpr} ? {valExpr} : {defExpr}");
+                    }
+                    else
+                    {
+                        w.Append(FormatFastCtorDefault(param));
+                    }
+                }
+                w.Append(')');
+                if (!plan.UsesUnsafeConstructor && plan.Initializers.Length > 0)
+                {
+                    w.Append(" { ");
+                    for (int initIdx = 0; initIdx < plan.Initializers.Length; initIdx++)
+                    {
+                        if (initIdx > 0) w.Append(", ");
+                        var initProp = plan.Initializers[initIdx];
+                        handledByCtorOrInit.Add(initProp);
+                        var (rawValExpr, seenExpr, matchedMember) = pendingLookup[initProp];
+                        bool initBang = initProp.Type.IsReferenceType || IsNullableValueType(initProp.Type);
+                        string valExpr = initBang && !rawValExpr.EndsWith('!')
+                            ? rawValExpr + "!"
+                            : rawValExpr;
+                        string initTypeDisplay = FormatTypeNoTupleNames(initProp.Type, includeNullable: true);
+                        string defExpr = "default(" + initTypeDisplay + ")" + (initBang ? "!" : "");
+                        if (matchedMember.HasDefaultValue && !matchedMember.IsIgnoredWhenReading)
+                        {
+                            string dvExpr = FormatFastDefaultAssignExpr(coreAssembly, initProp.Type, matchedMember.DefaultValue);
+                            if (initBang && !dvExpr.EndsWith('!')) dvExpr += "!";
+                            defExpr = "(Options.ApplyDefaultValuesOnRead ? " + dvExpr + " : " + defExpr + ")";
+                        }
+                        w.Append($"{Escape(initProp.Name)} = ");
+                        if (seenExpr is null)
+                            w.Append(valExpr);
+                        else
+                            w.Append($"{seenExpr} ? {valExpr} : {defExpr}");
+                    }
+                    w.Append(" }");
+                }
+                w.AppendLine(";");
+                if (plan.UsesUnsafeConstructor && plan.Initializers.Length > 0)
+                {
+                    for (int initIdx = 0; initIdx < plan.Initializers.Length; initIdx++)
+                    {
+                        var initProp = plan.Initializers[initIdx];
+                        handledByCtorOrInit.Add(initProp);
+                        var (rawValExpr, seenExpr, matchedMember) = pendingLookup[initProp];
+                        bool initBang = initProp.Type.IsReferenceType || IsNullableValueType(initProp.Type);
+                        string valExpr = initBang && !rawValExpr.EndsWith('!')
+                            ? rawValExpr + "!"
+                            : rawValExpr;
+                        string initTypeDisplay = FormatTypeNoTupleNames(initProp.Type, includeNullable: true);
+                        string defExpr = "default(" + initTypeDisplay + ")" + (initBang ? "!" : "");
+                        if (matchedMember.HasDefaultValue && !matchedMember.IsIgnoredWhenReading)
+                        {
+                            string dvExpr = FormatFastDefaultAssignExpr(coreAssembly, initProp.Type, matchedMember.DefaultValue);
+                            if (initBang && !dvExpr.EndsWith('!')) dvExpr += "!";
+                            defExpr = "(Options.ApplyDefaultValuesOnRead ? " + dvExpr + " : " + defExpr + ")";
+                        }
+                        int metaIdx = Array.FindIndex(metaProps, q => SymbolEqualityComparer.Default.Equals(q, initProp));
+                        string targetArg = initProp.ContainingType.IsValueType ? "ref m" : "m";
+                        w.WriteLine($"{FormatUnsafeAccessorCallTarget(modelIndex, "Set", metaIdx, initProp.ContainingType)}({targetArg}, {(seenExpr is null ? valExpr : seenExpr + " ? " + valExpr + " : " + defExpr)});");
+                    }
                 }
             }
+            else if (model.TypeKind == TypeKind.Struct && plan.Constructor is { IsImplicitlyDeclared: true })
+            {
+                w.WriteLine($"var m = default({full});");
+            }
+            else
+            {
+                w.WriteLine($"var m = new {full}();");
+            }
 
-            var pendingLookup = new Dictionary<ISymbol, (string ValueExpr, string? SeenExpr, FastMember Member)>(SymbolEqualityComparer.Default);
             for (int i = 0; i < attrMembers.Length; i++)
             {
-                if (attrMembers[i].IsIgnoredWhenReading) continue;
-                var ap = attrMembers[i].Symbol;
-                var force = IsNullableValueType(attrMembers[i].Type) || attrMembers[i].Type.IsReferenceType ? "!" : "";
-                pendingLookup[ap] = (string.Create(CultureInfo.InvariantCulture, $"p.A{i}{force}"), string.Create(CultureInfo.InvariantCulture, $"p.A{i}Seen"), attrMembers[i]);
-            }
-            if (textMember is { } tmPropVal)
-            {
-                var force = IsNullableValueType(tmPropVal.Type) || tmPropVal.Type.IsReferenceType ? "!" : "";
-                pendingLookup[tmPropVal.Symbol] = ("p.B0" + force, null, tmPropVal);
-            }
-            else
-            {
-                for (int i = 0; i < elemMembers.Length; i++)
-                {
-                    if (elemMembers[i].IsIgnoredWhenReading) continue;
-                    var force = IsNullableValueType(elemMembers[i].Type) || elemMembers[i].Type.IsReferenceType ? "!" : "";
-                    string valSrc = phase1Elems[i]
-                        ? string.Create(CultureInfo.InvariantCulture, $"__m{i}")
-                        : string.Create(CultureInfo.InvariantCulture, $"p.B{i}{force}");
-                    pendingLookup[elemMembers[i].Symbol] = (valSrc, string.Create(CultureInfo.InvariantCulture, $"p.B{i}Seen"), elemMembers[i]);
-                }
-            }
-
-            if (plan.UsesUnsafeConstructor)
-                b.Append("    var m = ").Append(FormatUnsafeCtorCallName(modelIndex, model)).Append('(');
-            else
-                b.Append("    var m = new ").Append(full).Append('(');
-            for (int cIdx = 0; cIdx < ctorInputParams.Length; cIdx++)
-            {
-                if (cIdx > 0) b.Append(", ");
-                var param = ctorInputParams[cIdx];
-                ISymbol? match = null;
-                foreach (var kv in pendingLookup)
-                {
-                    if (string.Equals(kv.Key.Name, param.Name, StringComparison.OrdinalIgnoreCase) &&
-                        SymbolEqualityComparer.Default.Equals(kv.Value.Member.Type, param.Type))
-                    {
-                        match = kv.Key;
-                        break;
-                    }
-                }
-                if (match is not null)
-                {
-                    handledByCtorOrInit.Add(match);
-                    var (rawValExpr, seenExpr, matchedMember) = pendingLookup[match];
-                    bool paramBang = param.Type.IsReferenceType || IsNullableValueType(param.Type);
-                    string valExpr = paramBang && !rawValExpr.EndsWith('!')
-                        ? rawValExpr + "!"
-                        : rawValExpr;
-                    string defExpr = FormatFastCtorDefault(param);
-                    if (matchedMember.HasDefaultValue && !matchedMember.IsIgnoredWhenReading)
-                    {
-                        string dvExpr = FormatFastDefaultAssignExpr(coreAssembly, param.Type, matchedMember.DefaultValue);
-                        if (paramBang && !dvExpr.EndsWith('!')) dvExpr += "!";
-                        defExpr = "(Options.ApplyDefaultValuesOnRead ? " + dvExpr + " : " + defExpr + ")";
-                    }
-                    if (seenExpr is null)
-                        b.Append(valExpr);
-                    else
-                        b.Append(seenExpr).Append(" ? ").Append(valExpr).Append(" : ").Append(defExpr);
-                }
-                else
-                {
-                    b.Append(FormatFastCtorDefault(param));
-                }
-            }
-            b.Append(')');
-            if (!plan.UsesUnsafeConstructor && plan.Initializers.Length > 0)
-            {
-                b.Append(" { ");
-                for (int initIdx = 0; initIdx < plan.Initializers.Length; initIdx++)
-                {
-                    if (initIdx > 0) b.Append(", ");
-                    var initProp = plan.Initializers[initIdx];
-                    handledByCtorOrInit.Add(initProp);
-                    var (rawValExpr, seenExpr, matchedMember) = pendingLookup[initProp];
-                    bool initBang = initProp.Type.IsReferenceType || IsNullableValueType(initProp.Type);
-                    string valExpr = initBang && !rawValExpr.EndsWith('!')
-                        ? rawValExpr + "!"
-                        : rawValExpr;
-                    string initTypeDisplay = FormatTypeNoTupleNames(initProp.Type, includeNullable: true);
-                    string defExpr = "default(" + initTypeDisplay + ")" + (initBang ? "!" : "");
-                    if (matchedMember.HasDefaultValue && !matchedMember.IsIgnoredWhenReading)
-                    {
-                        string dvExpr = FormatFastDefaultAssignExpr(coreAssembly, initProp.Type, matchedMember.DefaultValue);
-                        if (initBang && !dvExpr.EndsWith('!')) dvExpr += "!";
-                        defExpr = "(Options.ApplyDefaultValuesOnRead ? " + dvExpr + " : " + defExpr + ")";
-                    }
-                    b.Append(Escape(initProp.Name)).Append(" = ");
-                    if (seenExpr is null)
-                        b.Append(valExpr);
-                    else
-                        b.Append(seenExpr).Append(" ? ").Append(valExpr).Append(" : ").Append(defExpr);
-                }
-                b.Append(" }");
-            }
-            b.Append(';');
-            b.AppendLine();
-            if (plan.UsesUnsafeConstructor && plan.Initializers.Length > 0)
-            {
-                for (int initIdx = 0; initIdx < plan.Initializers.Length; initIdx++)
-                {
-                    var initProp = plan.Initializers[initIdx];
-                    handledByCtorOrInit.Add(initProp);
-                    var (rawValExpr, seenExpr, matchedMember) = pendingLookup[initProp];
-                    bool initBang = initProp.Type.IsReferenceType || IsNullableValueType(initProp.Type);
-                    string valExpr = initBang && !rawValExpr.EndsWith('!')
-                        ? rawValExpr + "!"
-                        : rawValExpr;
-                    string initTypeDisplay = FormatTypeNoTupleNames(initProp.Type, includeNullable: true);
-                    string defExpr = "default(" + initTypeDisplay + ")" + (initBang ? "!" : "");
-                    if (matchedMember.HasDefaultValue && !matchedMember.IsIgnoredWhenReading)
-                    {
-                        string dvExpr = FormatFastDefaultAssignExpr(coreAssembly, initProp.Type, matchedMember.DefaultValue);
-                        if (initBang && !dvExpr.EndsWith('!')) dvExpr += "!";
-                        defExpr = "(Options.ApplyDefaultValuesOnRead ? " + dvExpr + " : " + defExpr + ")";
-                    }
-                    int metaIdx = Array.FindIndex(metaProps, q => SymbolEqualityComparer.Default.Equals(q, initProp));
-                    string targetArg = initProp.ContainingType.IsValueType ? "ref m" : "m";
-                    b.Append("    ").Append(FormatUnsafeAccessorCallTarget(modelIndex, "Set", metaIdx, initProp.ContainingType))
-                        .Append('(').Append(targetArg).Append(", ").Append(seenExpr is null ? valExpr : seenExpr + " ? " + valExpr + " : " + defExpr).AppendLine(");");
-                }
-            }
-        }
-        else if (model.TypeKind == TypeKind.Struct && plan.Constructor is { IsImplicitlyDeclared: true })
-        {
-            b.Append("    var m = default(").Append(full).Append(");");
-            b.AppendLine();
-        }
-        else
-        {
-            b.Append("    var m = new ").Append(full).Append("();");
-            b.AppendLine();
-        }
-
-        for (int i = 0; i < attrMembers.Length; i++)
-        {
-            var am = attrMembers[i];
-            if (am.IsIgnoredWhenReading) continue;
-            if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(am.Symbol))
-                continue;
-            var force = IsNullableValueType(am.Type) || am.Type.IsReferenceType ? "!" : "";
-            string assign = FormatFastMaterializeAssign(model, am, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.A{i}{force}"));
-            b.Append("    if (p.A").Append(i).Append("Seen) ").Append(assign);
-            b.AppendLine();
-        }
-        if (textMember is { } tm)
-        {
-            if (handledByCtorOrInit is null || !handledByCtorOrInit.Contains(tm.Symbol))
-            {
-                var force = IsNullableValueType(tm.Type) || tm.Type.IsReferenceType ? "!" : "";
-                b.Append("    ").Append(FormatFastMaterializeAssign(model, tm, modelIndex, plan, metaProps, "p.B0" + force));
-                b.AppendLine();
-            }
-            EmitFastApplyDefaultsOnRead(b, coreAssembly, model, modelIndex, plan, metaProps, attrMembers, [], handledByCtorOrInit);
-            b.Append("    return m;");
-            b.AppendLine();
-        }
-        else if (phase1Elems is not null)
-        {
-            bool anyUnboundNonUnwrapped = false;
-            bool anyUnboundUnwrapped = false;
-            for (int i = 0; i < elemMembers.Length; i++)
-            {
-                if (elemMembers[i].IsIgnoredWhenReading) continue;
-                if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(elemMembers[i].Symbol))
+                var am = attrMembers[i];
+                if (am.IsIgnoredWhenReading) continue;
+                if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(am.Symbol))
                     continue;
-                if (elemMembers[i].IsUnwrapped) anyUnboundUnwrapped = true;
-                else anyUnboundNonUnwrapped = true;
+                var force = IsNullableValueType(am.Type) || am.Type.IsReferenceType ? "!" : "";
+                string assign = FormatFastMaterializeAssign(model, am, modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"p.A{i}{force}"));
+                w.WriteLine($"if (p.A{i}Seen) {assign}");
             }
-            if (anyUnboundNonUnwrapped)
+            if (textMember is { } tm)
             {
-                b.AppendLine("    for (int __k = 0; __k < p.OrdN; __k++)");
-                b.AppendLine("    {");
-                if (elemMembers.Length <= 16)
-                    b.AppendLine("        int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);");
-                else
-                    b.AppendLine("        int __slot = p.Ord[__k];");
-                b.AppendLine("        switch (__slot)");
-                b.AppendLine("        {");
-                for (int i = 0; i < elemMembers.Length; i++)
+                if (handledByCtorOrInit is null || !handledByCtorOrInit.Contains(tm.Symbol))
                 {
-                    if (elemMembers[i].IsIgnoredWhenReading || elemMembers[i].IsUnwrapped) continue;
-                    if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(elemMembers[i].Symbol))
-                        continue;
-                    var force = IsNullableValueType(elemMembers[i].Type) || elemMembers[i].Type.IsReferenceType ? "!" : "";
-                    string valSrc = phase1Elems[i]
-                        ? string.Create(CultureInfo.InvariantCulture, $"__m{i}{force}")
-                        : string.Create(CultureInfo.InvariantCulture, $"p.B{i}{force}");
-                    string assign = FormatFastMaterializeAssign(model, elemMembers[i], modelIndex, plan, metaProps, valSrc);
-                    b.Append("            case ").Append(i).Append(": if (p.B").Append(i).Append("Seen) ").Append(assign).AppendLine(" break;");
+                    var force = IsNullableValueType(tm.Type) || tm.Type.IsReferenceType ? "!" : "";
+                    w.WriteLine(FormatFastMaterializeAssign(model, tm, modelIndex, plan, metaProps, "p.B0" + force));
                 }
-                b.AppendLine("        }");
-                b.AppendLine("    }");
+                EmitFastApplyDefaultsOnRead(w, coreAssembly, model, modelIndex, plan, metaProps, attrMembers, [], handledByCtorOrInit);
+                w.WriteReturn("m");
             }
-            if (anyUnboundUnwrapped)
+            else if (phase1Elems is not null)
             {
-                b.AppendLine("    for (int __k = 0; __k < p.OrdN; __k++)");
-                b.AppendLine("    {");
-                if (elemMembers.Length <= 16)
-                    b.AppendLine("        int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);");
-                else
-                    b.AppendLine("        int __slot = p.Ord[__k];");
-                b.AppendLine("        switch (__slot)");
-                b.AppendLine("        {");
-                for (int i = 0; i < elemMembers.Length; i++)
-                {
-                    if (elemMembers[i].IsIgnoredWhenReading || !elemMembers[i].IsUnwrapped) continue;
-                    if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(elemMembers[i].Symbol))
-                        continue;
-                    var force = IsNullableValueType(elemMembers[i].Type) || elemMembers[i].Type.IsReferenceType ? "!" : "";
-                    string assign = FormatFastMaterializeAssign(model, elemMembers[i], modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"__m{i}{force}"));
-                    b.Append("            case ").Append(i).Append(": if (p.B").Append(i).Append("Seen) ").Append(assign).AppendLine(" break;");
-                }
-                b.AppendLine("        }");
-                b.AppendLine("    }");
-            }
-            EmitFastApplyDefaultsOnRead(b, coreAssembly, model, modelIndex, plan, metaProps, attrMembers, elemMembers, handledByCtorOrInit);
-            b.Append("    return m;");
-            b.AppendLine();
-        }
-        else
-        {
-            bool anyRemainingElem = false;
-            for (int i = 0; i < elemMembers.Length; i++)
-            {
-                if (elemMembers[i].IsIgnoredWhenReading) continue;
-                anyRemainingElem = true;
-                break;
-            }
-            if (anyRemainingElem)
-            {
-                b.Append("    for (int __k = 0; __k < p.OrdN; __k++)");
-                b.AppendLine();
-                b.Append("    {");
-                b.AppendLine();
-                if (elemMembers.Length <= 16)
-                    b.Append("        int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);");
-                else
-                    b.Append("        int __slot = p.Ord[__k];");
-                b.AppendLine();
-                b.Append("        switch (__slot)");
-                b.AppendLine();
-                b.Append("        {");
-                b.AppendLine();
+                bool anyUnboundNonUnwrapped = false;
+                bool anyUnboundUnwrapped = false;
                 for (int i = 0; i < elemMembers.Length; i++)
                 {
                     if (elemMembers[i].IsIgnoredWhenReading) continue;
-                    b.Append("            case ").Append(i).Append(": ");
-                    EmitMaterializeProperty(b, coreAssembly, module, model, modelIndex, plan, metaProps, elemMembers[i], readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
-                    b.Append("                break;");
-                    b.AppendLine();
+                    if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(elemMembers[i].Symbol))
+                        continue;
+                    if (elemMembers[i].IsUnwrapped) anyUnboundUnwrapped = true;
+                    else anyUnboundNonUnwrapped = true;
                 }
-                b.Append("        }");
-                b.AppendLine();
-                b.Append("    }");
-                b.AppendLine();
+                if (anyUnboundNonUnwrapped)
+                {
+                    using (w.For("int __k = 0; __k < p.OrdN; __k++"))
+                    {
+                        w.WriteLine(elemMembers.Length <= 16
+                            ? "int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);"
+                            : "int __slot = p.Ord[__k];");
+                        using (w.Switch("__slot"))
+                        {
+                            for (int i = 0; i < elemMembers.Length; i++)
+                            {
+                                if (elemMembers[i].IsIgnoredWhenReading || elemMembers[i].IsUnwrapped) continue;
+                                if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(elemMembers[i].Symbol))
+                                    continue;
+                                var force = IsNullableValueType(elemMembers[i].Type) || elemMembers[i].Type.IsReferenceType ? "!" : "";
+                                string valSrc = phase1Elems[i]
+                                    ? string.Create(CultureInfo.InvariantCulture, $"__m{i}{force}")
+                                    : string.Create(CultureInfo.InvariantCulture, $"p.B{i}{force}");
+                                string assign = FormatFastMaterializeAssign(model, elemMembers[i], modelIndex, plan, metaProps, valSrc);
+                                w.WriteLine($"case {i}: if (p.B{i}Seen) {assign} break;");
+                            }
+                        }
+                    }
+                }
+                if (anyUnboundUnwrapped)
+                {
+                    using (w.For("int __k = 0; __k < p.OrdN; __k++"))
+                    {
+                        w.WriteLine(elemMembers.Length <= 16
+                            ? "int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);"
+                            : "int __slot = p.Ord[__k];");
+                        using (w.Switch("__slot"))
+                        {
+                            for (int i = 0; i < elemMembers.Length; i++)
+                            {
+                                if (elemMembers[i].IsIgnoredWhenReading || !elemMembers[i].IsUnwrapped) continue;
+                                if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(elemMembers[i].Symbol))
+                                    continue;
+                                var force = IsNullableValueType(elemMembers[i].Type) || elemMembers[i].Type.IsReferenceType ? "!" : "";
+                                string assign = FormatFastMaterializeAssign(model, elemMembers[i], modelIndex, plan, metaProps, string.Create(CultureInfo.InvariantCulture, $"__m{i}{force}"));
+                                w.WriteLine($"case {i}: if (p.B{i}Seen) {assign} break;");
+                            }
+                        }
+                    }
+                }
+                EmitFastApplyDefaultsOnRead(w, coreAssembly, model, modelIndex, plan, metaProps, attrMembers, elemMembers, handledByCtorOrInit);
+                w.WriteReturn("m");
             }
-            EmitFastApplyDefaultsOnRead(b, coreAssembly, model, modelIndex, plan, metaProps, attrMembers, elemMembers, handledByCtorOrInit);
-            b.Append("    return m;");
-            b.AppendLine();
+            else
+            {
+                bool anyRemainingElem = false;
+                for (int i = 0; i < elemMembers.Length; i++)
+                {
+                    if (elemMembers[i].IsIgnoredWhenReading) continue;
+                    anyRemainingElem = true;
+                    break;
+                }
+                if (anyRemainingElem)
+                {
+                    using (w.For("int __k = 0; __k < p.OrdN; __k++"))
+                    {
+                        w.WriteLine(elemMembers.Length <= 16
+                            ? "int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);"
+                            : "int __slot = p.Ord[__k];");
+                        using (w.Switch("__slot"))
+                        {
+                            for (int i = 0; i < elemMembers.Length; i++)
+                            {
+                                if (elemMembers[i].IsIgnoredWhenReading) continue;
+                                using (w.Case(i.ToString(CultureInfo.InvariantCulture)))
+                                {
+                                    EmitMaterializeProperty(w, coreAssembly, module, model, modelIndex, plan, metaProps, elemMembers[i], readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+                                    w.WriteLine("break;");
+                                }
+                            }
+                        }
+                    }
+                }
+                EmitFastApplyDefaultsOnRead(w, coreAssembly, model, modelIndex, plan, metaProps, attrMembers, elemMembers, handledByCtorOrInit);
+                w.WriteReturn("m");
+            }
         }
-        b.Append('}');
-        b.AppendLine();
     }
 
     private static void EmitFastApplyDefaultsOnRead(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         INamedTypeSymbol model,
         int modelIndex,
@@ -2722,37 +2603,38 @@ public sealed partial class XmlSerializerGenerator
         }
         if (!any) return;
 
-        b.AppendLine("    if (Options.ApplyDefaultValuesOnRead) {");
-        for (int i = 0; i < attrMembers.Length; i++)
+        using (w.If("Options.ApplyDefaultValuesOnRead"))
         {
-            var am = attrMembers[i];
-            if (am.IsIgnoredWhenReading || !am.HasDefaultValue) continue;
-            if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(am.Symbol)) continue;
-            string assign = FormatFastMaterializeAssign(model, am, modelIndex, plan, metaProps, FormatFastDefaultAssignExpr(coreAssembly, am.Type, am.DefaultValue));
-            b.Append("        if (!p.A").Append(i).Append("Seen) ").Append(assign).AppendLine();
+            for (int i = 0; i < attrMembers.Length; i++)
+            {
+                var am = attrMembers[i];
+                if (am.IsIgnoredWhenReading || !am.HasDefaultValue) continue;
+                if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(am.Symbol)) continue;
+                string assign = FormatFastMaterializeAssign(model, am, modelIndex, plan, metaProps, FormatFastDefaultAssignExpr(coreAssembly, am.Type, am.DefaultValue));
+                w.WriteLine($"if (!p.A{i}Seen) {assign}");
+            }
+            for (int i = 0; i < elemMembers.Length; i++)
+            {
+                var em = elemMembers[i];
+                if (em.IsIgnoredWhenReading || !em.HasDefaultValue) continue;
+                if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(em.Symbol)) continue;
+                string assign = FormatFastMaterializeAssign(model, em, modelIndex, plan, metaProps, FormatFastDefaultAssignExpr(coreAssembly, em.Type, em.DefaultValue));
+                w.WriteLine($"if (!p.B{i}Seen) {assign}");
+            }
         }
-        for (int i = 0; i < elemMembers.Length; i++)
-        {
-            var em = elemMembers[i];
-            if (em.IsIgnoredWhenReading || !em.HasDefaultValue) continue;
-            if (handledByCtorOrInit is not null && handledByCtorOrInit.Contains(em.Symbol)) continue;
-            string assign = FormatFastMaterializeAssign(model, em, modelIndex, plan, metaProps, FormatFastDefaultAssignExpr(coreAssembly, em.Type, em.DefaultValue));
-            b.Append("        if (!p.B").Append(i).Append("Seen) ").Append(assign).AppendLine();
-        }
-        b.AppendLine("    }");
     }
 
-    private static void EmitMaterializeProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int modelIndex,
+    private static void EmitMaterializeProperty(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int modelIndex,
         FastReadConstructionPlan plan, IPropertySymbol[] metaProps, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> leafConvModels, LeafConverterRegistry leafConverters, DictReadPlanTable dictReadPlans,
         bool canPendingBuffer, int i, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         var (prefix, suffix) = FormatFastMaterializeAssignWrap(model, member, modelIndex, plan, metaProps);
-        EmitMaterializeElementIntoTarget(b, coreAssembly, module, model, modelIndex, member, prefix, suffix, readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
+        EmitMaterializeElementIntoTarget(w, coreAssembly, module, model, modelIndex, member, prefix, suffix, readModels, structModels, leafConvModels, leafConverters, dictReadPlans, canPendingBuffer, i, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
     }
 
     private static void EmitMaterializeElementIntoTarget(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol model,
@@ -2774,32 +2656,26 @@ public sealed partial class XmlSerializerGenerator
     {
         if (member.IsChoice)
         {
-            b.AppendLine();
-            EmitChoiceMaterializeMember(new SourceWriter(b), model, modelIndex, member, i, assignPrefix, assignSuffix, coreAssembly, module, readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
+            EmitChoiceMaterializeMember(w, model, modelIndex, member, i, assignPrefix, assignSuffix, coreAssembly, module, readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
             return;
         }
         if (member.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
         {
             string arrXmlArg = arrLevel.UsesXmlForLeafConv ? ", __xml" : "";
             string arrNullExpr = (member.Type.IsValueType && !IsNullableValueType(member.Type)) ? "default" : (IsNullableValueType(member.Type) ? "null" : "null!");
-            b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix)
-                .Append("(p.B").Append(i).Append(" is null ? ").Append(arrNullExpr)
-                .Append(" : MaterializeArrLevel_").Append(arrLevel.Id).Append("(p.B").Append(i).Append(arrXmlArg).Append("))")
-                .AppendLine(assignSuffix);
+            w.WriteLine($"if (p.B{i}Seen) {assignPrefix}(p.B{i} is null ? {arrNullExpr} : MaterializeArrLevel_{arrLevel.Id}(p.B{i}{arrXmlArg})){assignSuffix}");
             return;
         }
         if (member.IsLeafConverter && leafConverters.TryGetForMember(member.Symbol, member.Type, out var lcEntry) && lcEntry is not null)
         {
-            b.AppendLine();
-            EmitFastReadLeafConverterAssign(b, coreAssembly, member, lcEntry, i, assignPrefix, assignSuffix, "                ");
+            EmitFastReadLeafConverterAssign(w, coreAssembly, member, lcEntry, i, assignPrefix, assignSuffix);
             return;
         }
         var t = UnwrapNullable(coreAssembly, member.Type);
         if ((t is INamedTypeSymbol named && IsReadSupportedScalarOrEnum(coreAssembly, named, contextType)) || IsByteArray(t))
         {
             var force = IsNullableValueType(member.Type) || member.Type.IsReferenceType ? "!" : "";
-            b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append("p.B").Append(i).Append(force).Append(assignSuffix);
-            b.AppendLine();
+            w.WriteLine($"if (p.B{i}Seen) {assignPrefix}p.B{i}{force}{assignSuffix}");
         }
         else if (t is INamedTypeSymbol rawNested && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNested)) && readModels.Contains(NormalizeTupleNamedType(rawNested)))
         {
@@ -2810,51 +2686,39 @@ public sealed partial class XmlSerializerGenerator
             bool isNullableStruct = nested.TypeKind == TypeKind.Struct && IsNullableValueType(member.Type);
             string xmlArg = leafConvModels.Contains(nested) ? ", __xml" : "";
             string matMethod = (nestedIsUnion ? "MaterializeUnion" : (nestedIsPoly ? "MaterializePoly" : "Materialize")) + FastMethodName(nested);
+            string valExpr;
             if (structModels.Contains(nested))
             {
                 if (isNullableStruct)
-                {
-                    string valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i}Null ? ({nestedFull}?)null : ({nestedFull}?){matMethod}(in p.B{i}{xmlArg})");
-                    b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
-                }
+                    valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i}Null ? ({nestedFull}?)null : ({nestedFull}?){matMethod}(in p.B{i}{xmlArg})");
                 else if (member.Type.IsReferenceType)
-                {
-                    string valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i}Null ? null! : {matMethod}(in p.B{i}{xmlArg})");
-                    b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
-                }
+                    valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i}Null ? null! : {matMethod}(in p.B{i}{xmlArg})");
                 else
-                {
-                    string valExpr = string.Create(CultureInfo.InvariantCulture, $"{matMethod}(in p.B{i}{xmlArg})");
-                    b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
-                }
+                    valExpr = string.Create(CultureInfo.InvariantCulture, $"{matMethod}(in p.B{i}{xmlArg})");
             }
             else if (isNullableStruct)
             {
-                string valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? ({nestedFull}?)null : ({nestedFull}?){matMethod}(p.B{i}{xmlArg})");
-                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
+                valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? ({nestedFull}?)null : ({nestedFull}?){matMethod}(p.B{i}{xmlArg})");
             }
             else if (nested.TypeKind == TypeKind.Struct)
             {
-                string valExpr = string.Create(CultureInfo.InvariantCulture, $"{matMethod}(p.B{i}!{xmlArg})");
-                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
+                valExpr = string.Create(CultureInfo.InvariantCulture, $"{matMethod}(p.B{i}!{xmlArg})");
             }
             else
             {
-                string valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? null! : {matMethod}(p.B{i}{xmlArg})");
-                b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
+                valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? null! : {matMethod}(p.B{i}{xmlArg})");
             }
-            b.AppendLine();
+            w.WriteLine($"if (p.B{i}Seen) {assignPrefix}{valExpr}{assignSuffix}");
         }
         else if (TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _))
         {
-            EmitMaterializeCollectionIntoTarget(b, coreAssembly, module, member, assignPrefix, assignSuffix, readModels, structModels, leafConvModels, canPendingBuffer, i, activePolyReadPlans, activeUnionReadPlans);
+            EmitMaterializeCollectionIntoTarget(w, coreAssembly, module, member, assignPrefix, assignSuffix, readModels, structModels, leafConvModels, canPendingBuffer, i, activePolyReadPlans, activeUnionReadPlans);
         }
         else if (dictReadPlans.TryGet(member.Type, out var dictPlan) && dictPlan is not null)
         {
             string xmlArg = dictPlan.NeedsXml ? ", __xml" : "";
             string valExpr = string.Create(CultureInfo.InvariantCulture, $"p.B{i} is null ? null! : __MatDict_{dictPlan.Id}(p.B{i}{xmlArg})");
-            b.Append("    if (p.B").Append(i).Append("Seen) ").Append(assignPrefix).Append(valExpr).Append(assignSuffix);
-            b.AppendLine();
+            w.WriteLine($"if (p.B{i}Seen) {assignPrefix}{valExpr}{assignSuffix}");
         }
     }
 
@@ -2874,7 +2738,7 @@ public sealed partial class XmlSerializerGenerator
         return (FormatFastMemberAccess(model, member, "m") + " = ", ";");
     }
 
-    private static void EmitMaterializeCollectionIntoTarget(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module,
+    private static void EmitMaterializeCollectionIntoTarget(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module,
         in FastMember member, string assignPrefix, string assignSuffix,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> leafConvModels, bool canPendingBuffer, int i, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
@@ -2884,6 +2748,7 @@ public sealed partial class XmlSerializerGenerator
         var isNestedPending = itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && readModels.Contains(NormalizeTupleNamedType(rawNn));
         bool isNullableVal = IsNullableValueType(member.Type);
         string nullAssignExpr = "null!";
+        string bVar = string.Create(CultureInfo.InvariantCulture, $"p.B{i}");
         if (isNestedPending)
         {
             var itemModel = NormalizeTupleNamedType((INamedTypeSymbol)itemNamed);
@@ -2895,158 +2760,133 @@ public sealed partial class XmlSerializerGenerator
             string xmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
             bool isStructItem = structModels.Contains(itemModel);
             bool usesBuf = canPendingBuffer && isStructItem;
-            b.Append("    if (p.B").Append(i).Append("Seen) {");
-            b.AppendLine();
-            if (usesBuf)
+            using (w.If(bVar + "Seen"))
             {
-                bool hasNullFlag = (member.Type.IsReferenceType || IsNullableValueType(member.Type)) && !member.IsUnwrapped;
-                if (hasNullFlag)
+                if (usesBuf)
                 {
-                    b.Append("        if (p.B").Append(i).Append("Null) ").Append(assignPrefix).Append(nullAssignExpr).Append(assignSuffix);
-                    b.AppendLine();
-                    b.Append("        else {");
-                    b.AppendLine();
-                }
-                b.Append("            var __span = p.B").Append(i).Append(".Span;");
-                b.AppendLine();
-                if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
-                {
-                    string emptyExpr = colKind == FastCollectionKind.ImmutableArray
-                        ? "global::System.Collections.Immutable.ImmutableArray<" + itemDisplay + ">.Empty"
-                        : "global::System.Array.Empty<" + itemDisplay + ">()";
-                    string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
-                    b.Append("            if (__span.Length == 0) ").Append(assignPrefix).Append(emptyExpr).Append(assignSuffix);
-                    b.AppendLine();
-                    b.Append("            else {");
-                    b.AppendLine();
-                    b.Append("                var __arr = new ").Append(itemDisplay).Append("[__span.Length];");
-                    b.AppendLine();
-                    if (itemIsNullableStruct)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append(");");
+                    bool hasNullFlag = (member.Type.IsReferenceType || IsNullableValueType(member.Type)) && !member.IsUnwrapped;
+                    if (hasNullFlag)
+                    {
+                        w.WriteLine($"if ({bVar}Null) {assignPrefix}{nullAssignExpr}{assignSuffix}");
+                        using (w.Else())
+                        {
+                            EmitBufBody();
+                        }
+                    }
                     else
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = ").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append(");");
-                    b.AppendLine();
-                    b.Append("                ").Append(assignPrefix).Append(arrExpr).Append(assignSuffix);
-                    b.AppendLine();
-                    b.Append("            }");
-                    b.AppendLine();
+                    {
+                        EmitBufBody();
+                    }
+
+                    void EmitBufBody()
+                    {
+                        w.WriteLine($"var __span = {bVar}.Span;");
+                        if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+                        {
+                            string emptyExpr = colKind == FastCollectionKind.ImmutableArray
+                                ? "global::System.Collections.Immutable.ImmutableArray<" + itemDisplay + ">.Empty"
+                                : "global::System.Array.Empty<" + itemDisplay + ">()";
+                            string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                            w.WriteLine($"if (__span.Length == 0) {assignPrefix}{emptyExpr}{assignSuffix}");
+                            using (w.Else())
+                            {
+                                w.WriteLine($"var __arr = new {itemDisplay}[__span.Length];");
+                                if (itemIsNullableStruct)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __span[__j]{xmlArg});");
+                                else
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = {itemMatMethod}(in __span[__j]{xmlArg});");
+                                w.WriteLine($"{assignPrefix}{arrExpr}{assignSuffix}");
+                            }
+                        }
+                        else
+                        {
+                            w.WriteLine($"var __items = new System.Collections.Generic.List<{itemDisplay}>(__span.Length);");
+                            if (itemIsNullableStruct)
+                                w.WriteLine($"for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __span[__j]{xmlArg}));");
+                            else
+                                w.WriteLine($"for (int __j = 0; __j < __span.Length; __j++) __items.Add({itemMatMethod}(in __span[__j]{xmlArg}));");
+                            w.WriteLine($"{assignPrefix}{FormatCoreMaterializeCollectionExpr("__items", colKind)}{assignSuffix}");
+                        }
+                    }
                 }
                 else
                 {
-                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemDisplay).Append(">(__span.Length);");
-                    b.AppendLine();
-                    if (itemIsNullableStruct)
-                        b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append("));");
-                    else
-                        b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).Append("));");
-                    b.AppendLine();
-                    b.Append("            ").Append(assignPrefix).Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).Append(assignSuffix);
-                    b.AppendLine();
-                }
-                if (hasNullFlag)
-                {
-                    b.Append("        }");
-                    b.AppendLine();
+                    using (w.If(bVar + " is not null"))
+                    {
+                        if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+                        {
+                            string emptyExpr = colKind == FastCollectionKind.ImmutableArray
+                                ? "global::System.Collections.Immutable.ImmutableArray<" + itemDisplay + ">.Empty"
+                                : "global::System.Array.Empty<" + itemDisplay + ">()";
+                            string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                            w.WriteLine($"if ({bVar}.Count == 0) {assignPrefix}{emptyExpr}{assignSuffix}");
+                            using (w.Else())
+                            {
+                                w.WriteLine($"var __arr = new {itemDisplay}[{bVar}.Count];");
+                                if (itemIsPoly)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = {bVar}[__j] is null ? null! : MaterializePoly{FastMethodName(itemModel)}({bVar}[__j]{xmlArg});");
+                                else if (isStructItem && itemIsNullableStruct)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = {bVar}[__j]; __arr[__j] = __it.__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __it{xmlArg}); }}");
+                                else if (isStructItem)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = {bVar}[__j]; __arr[__j] = {itemMatMethod}(in __it{xmlArg}); }}");
+                                else if (itemIsNullableStruct)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = {bVar}[__j]; __arr[__j] = (__it is null || __it.__IsNull) ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(__it{xmlArg}); }}");
+                                else if (itemIsUnion)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = {bVar}[__j] is null ? null! : {itemMatMethod}({bVar}[__j]{xmlArg});");
+                                else
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize{FastMethodName(itemModel)}({bVar}[__j]{xmlArg});");
+                                w.WriteLine($"{assignPrefix}{arrExpr}{assignSuffix}");
+                            }
+                        }
+                        else
+                        {
+                            w.WriteLine($"var __items = new System.Collections.Generic.List<{itemDisplay}>({bVar}.Count);");
+                            if (itemIsPoly)
+                                w.WriteLine($"foreach (var __it in {bVar}) __items.Add(__it is null ? null! : MaterializePoly{FastMethodName(itemModel)}(__it{xmlArg}));");
+                            else if (isStructItem && itemIsNullableStruct)
+                                w.WriteLine($"for (int __j = 0; __j < {bVar}.Count; __j++) {{ var __it = {bVar}[__j]; __items.Add(__it.__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __it{xmlArg})); }}");
+                            else if (isStructItem)
+                                w.WriteLine($"for (int __j = 0; __j < {bVar}.Count; __j++) {{ var __it = {bVar}[__j]; __items.Add({itemMatMethod}(in __it{xmlArg})); }}");
+                            else if (itemIsNullableStruct)
+                                w.WriteLine($"foreach (var __it in {bVar}) __items.Add((__it is null || __it.__IsNull) ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(__it{xmlArg}));");
+                            else if (itemIsUnion)
+                                w.WriteLine($"foreach (var __it in {bVar}) __items.Add(__it is null ? null! : {itemMatMethod}(__it{xmlArg}));");
+                            else
+                                w.WriteLine($"foreach (var __it in {bVar}) __items.Add(Materialize{FastMethodName(itemModel)}(__it{xmlArg}));");
+                            w.WriteLine($"{assignPrefix}{FormatCoreMaterializeCollectionExpr("__items", colKind)}{assignSuffix}");
+                        }
+                    }
+                    if (colKind != FastCollectionKind.ImmutableArray || isNullableVal)
+                    {
+                        using (w.Else())
+                        {
+                            w.WriteLine($"{assignPrefix}{nullAssignExpr}{assignSuffix}");
+                        }
+                    }
                 }
             }
-            else
-            {
-                b.Append("        if (p.B").Append(i).Append(" is not null) {");
-                b.AppendLine();
-                if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
-                {
-                    string emptyExpr = colKind == FastCollectionKind.ImmutableArray
-                        ? "global::System.Collections.Immutable.ImmutableArray<" + itemDisplay + ">.Empty"
-                        : "global::System.Array.Empty<" + itemDisplay + ">()";
-                    string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
-                    b.Append("            if (p.B").Append(i).Append(".Count == 0) ").Append(assignPrefix).Append(emptyExpr).Append(assignSuffix);
-                    b.AppendLine();
-                    b.Append("            else {");
-                    b.AppendLine();
-                    b.Append("                var __arr = new ").Append(itemDisplay).Append("[p.B").Append(i).Append(".Count];");
-                    b.AppendLine();
-                    if (itemIsPoly)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = p.B").Append(i).Append("[__j] is null ? null! : MaterializePoly").Append(FastMethodName(itemModel)).Append("(p.B").Append(i).Append("[__j]").Append(xmlArg).Append(");");
-                    else if (isStructItem && itemIsNullableStruct)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = __it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append("); }");
-                    else if (isStructItem)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = ").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append("); }");
-                    else if (itemIsNullableStruct)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = (__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__it").Append(xmlArg).Append("); }");
-                    else if (itemIsUnion)
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = p.B").Append(i).Append("[__j] is null ? null! : ").Append(itemMatMethod).Append("(p.B").Append(i).Append("[__j]").Append(xmlArg).Append(");");
-                    else
-                        b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName(itemModel)).Append("(p.B").Append(i).Append("[__j]").Append(xmlArg).Append(");");
-                    b.AppendLine();
-                    b.Append("                ").Append(assignPrefix).Append(arrExpr).Append(assignSuffix);
-                    b.AppendLine();
-                    b.Append("            }");
-                    b.AppendLine();
-                }
-                else
-                {
-                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemDisplay).Append(">(p.B").Append(i).Append(".Count);");
-                    b.AppendLine();
-                    if (itemIsPoly)
-                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(__it is null ? null! : MaterializePoly").Append(FastMethodName(itemModel)).Append("(__it").Append(xmlArg).Append("));");
-                    else if (isStructItem && itemIsNullableStruct)
-                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(__it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append(")); }");
-                    else if (isStructItem)
-                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(").Append(itemMatMethod).Append("(in __it").Append(xmlArg).Append(")); }");
-                    else if (itemIsNullableStruct)
-                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add((__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__it").Append(xmlArg).Append("));");
-                    else if (itemIsUnion)
-                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(__it is null ? null! : ").Append(itemMatMethod).Append("(__it").Append(xmlArg).Append("));");
-                    else
-                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName(itemModel)).Append("(__it").Append(xmlArg).Append("));");
-                    b.AppendLine();
-                    b.Append("            ").Append(assignPrefix).Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).Append(assignSuffix);
-                    b.AppendLine();
-                }
-                if (colKind == FastCollectionKind.ImmutableArray && !isNullableVal)
-                {
-                    b.Append("        }");
-                }
-                else
-                {
-                    b.Append("        } else ").Append(assignPrefix).Append(nullAssignExpr).Append(assignSuffix);
-                }
-                b.AppendLine();
-            }
-            b.Append("    }");
-            b.AppendLine();
         }
         else
         {
-            string bVar = string.Create(CultureInfo.InvariantCulture, $"p.B{i}");
             if (colKind is FastCollectionKind.ExactList or FastCollectionKind.ListInterface)
             {
-                b.Append("    if (").Append(bVar).Append("Seen) ").Append(assignPrefix).Append(bVar).Append('!').Append(assignSuffix);
+                w.WriteLine($"if ({bVar}Seen) {assignPrefix}{bVar}!{assignSuffix}");
             }
             else if (colKind == FastCollectionKind.ImmutableArray)
             {
                 if (isNullableVal)
-                {
-                    b.Append("    if (").Append(bVar).Append("Seen) { if (").Append(bVar).Append(" is null) ")
-                        .Append(assignPrefix).Append("null!").Append(assignSuffix)
-                        .Append(" else ")
-                        .Append(assignPrefix).Append("__ToImmutableArray(").Append(bVar).Append(')').Append(assignSuffix)
-                        .Append(" }");
-                }
+                    w.WriteLine($"if ({bVar}Seen) {{ if ({bVar} is null) {assignPrefix}null!{assignSuffix} else {assignPrefix}__ToImmutableArray({bVar}){assignSuffix} }}");
                 else
-                {
-                    b.Append("    if (").Append(bVar).Append("Seen) ").Append(assignPrefix).Append("__ToImmutableArray(").Append(bVar).Append("!)").Append(assignSuffix);
-                }
+                    w.WriteLine($"if ({bVar}Seen) {assignPrefix}__ToImmutableArray({bVar}!){assignSuffix}");
             }
             else
             {
-                b.Append("    if (").Append(bVar).Append("Seen) ").Append(assignPrefix).Append(bVar).Append(" is null ? null! : ").Append(FormatCoreMaterializeCollectionExpr(bVar, colKind)).Append(assignSuffix);
+                w.WriteLine($"if ({bVar}Seen) {assignPrefix}{bVar} is null ? null! : {FormatCoreMaterializeCollectionExpr(bVar, colKind)}{assignSuffix}");
             }
-            b.AppendLine();
         }
     }
 
-    private static void EmitReadProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
+    private static void EmitReadProperty(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, INamedTypeSymbol model,
         string bufferVar, int slot, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool packedOrd, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, bool recordMatSeq, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
@@ -3064,391 +2904,293 @@ public sealed partial class XmlSerializerGenerator
         var tagCheck = canCaseInsensitiveFastRead
             ? "(__ignoreCase ? " + TagEqualsIgnoreCaseExpr(tagVar, xmlName, supportsUtf8Literals) + " : " + TagEqualsExpr(tagVar, xmlName, supportsUtf8Literals) + ")"
             : TagEqualsExpr(tagVar, xmlName, supportsUtf8Literals);
-        b.Append("    if (").Append(tagCheck).Append(nsCheck).Append(") {");
-        b.AppendLine();
-        if (member.IsIgnoredWhenReading)
+        using (w.If(tagCheck + nsCheck))
         {
-            if (!member.IsUnwrapped)
+            if (member.IsIgnoredWhenReading)
             {
-                b.Append("        if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-                b.AppendLine();
+                if (!member.IsUnwrapped)
+                    w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                w.WriteLine($"if (!r.TrySkipElement(__tag)) {failStmt}");
+                if (!member.IsUnwrapped)
+                    w.WriteLine($"{bufferVar}Seen = true;");
+                w.WriteLine("continue;");
+                return;
             }
-            b.Append("        if (!r.TrySkipElement(__tag)) ").Append(failStmt);
-            b.AppendLine();
-            if (!member.IsUnwrapped)
+            string ordPush = packedOrd
+                ? string.Create(CultureInfo.InvariantCulture, $"p.Ord |= ((ulong){slot} << (p.OrdN * 4)); p.OrdN++;")
+                : string.Create(CultureInfo.InvariantCulture, $"p.Ord[p.OrdN] = {slot}; p.OrdN++;");
+            string matPush = recordMatSeq
+                ? string.Create(CultureInfo.InvariantCulture, $"(p.MatSeq ??= new global::System.Collections.Generic.List<int>()).Add({slot});")
+                : "";
+            if (member.IsLeafConverter)
             {
-                b.Append("        ").Append(bufferVar).Append("Seen = true;");
-                b.AppendLine();
-            }
-            b.Append("        continue;");
-            b.AppendLine();
-            b.Append("    }");
-            b.AppendLine();
-            return;
-        }
-        string ordPush = packedOrd
-            ? string.Create(CultureInfo.InvariantCulture, $"p.Ord |= ((ulong){slot} << (p.OrdN * 4)); p.OrdN++;")
-            : string.Create(CultureInfo.InvariantCulture, $"p.Ord[p.OrdN] = {slot}; p.OrdN++;");
-        string matPush = recordMatSeq
-            ? string.Create(CultureInfo.InvariantCulture, $"(p.MatSeq ??= new global::System.Collections.Generic.List<int>()).Add({slot});")
-            : "";
-        if (member.IsLeafConverter)
-        {
-            bool lcCanBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
-            b.Append("        if (r.HasAttributes && r.IsNilElement()) {");
-            b.AppendLine();
-            b.Append("            ").AppendLine(nilDisallowGuard);
-            if (!lcCanBeNull)
-            {
-                b.Append("            ").Append(failStmt);
-                b.AppendLine();
-            }
-            else
-            {
-                if (!member.IsSetNullable)
+                bool lcCanBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
+                using (w.If("r.HasAttributes && r.IsNilElement()"))
                 {
-                    b.Append("            if (__respectNullable) ").Append(failStmt);
-                    b.AppendLine();
+                    w.WriteLine(nilDisallowGuard);
+                    if (!lcCanBeNull)
+                    {
+                        w.WriteLine(failStmt);
+                    }
+                    else
+                    {
+                        if (!member.IsSetNullable)
+                            w.WriteLine($"if (__respectNullable) {failStmt}");
+                        w.WriteLine(canConsumeNilBody
+                            ? $"if (!r.TryConsumeNilElementBody()) {failStmt}"
+                            : $"if (!r.IsSelfClosing || r.StructuralError) {failStmt}");
+                        w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                        w.WriteLine($"{bufferVar}Null = true;");
+                        w.WriteLine(ordPush);
+                        if (matPush.Length > 0) w.WriteLine(matPush);
+                        w.WriteLine($"{bufferVar}Seen = true;");
+                        w.WriteLine("continue;");
+                    }
                 }
-                if (canConsumeNilBody)
-                    b.Append("            if (!r.TryConsumeNilElementBody()) ").Append(failStmt);
-                else
-                    b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("            ").Append(bufferVar).Append("Null = true;");
-                b.AppendLine();
-                b.Append("            ").Append(ordPush);
-                b.AppendLine();
-                if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
-                b.Append("            ").Append(bufferVar).Append("Seen = true;");
-                b.AppendLine();
-                b.Append("            continue;");
-                b.AppendLine();
+                w.WriteLine($"if (r.StructuralError || {bufferVar}Seen) {failStmt}");
+                w.WriteLine($"if (!r.TryCaptureCurrentElementSlice(out {bufferVar}Start, out {bufferVar}Len, out {bufferVar}Ns, out {bufferVar}Depth)) {failStmt}");
+                w.WriteLine(ordPush);
+                if (matPush.Length > 0) w.WriteLine(matPush);
+                w.WriteLine($"{bufferVar}Seen = true;");
+                w.WriteLine("continue;");
+                return;
             }
-            b.Append("        }");
-            b.AppendLine();
-            b.Append("        if (r.StructuralError || ").Append(bufferVar).Append("Seen) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("        if (!r.TryCaptureCurrentElementSlice(out ").Append(bufferVar).Append("Start, out ").Append(bufferVar).Append("Len, out ").Append(bufferVar).Append("Ns, out ").Append(bufferVar).Append("Depth)) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("        ").Append(ordPush);
-            b.AppendLine();
-            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-            b.Append("        ").Append(bufferVar).Append("Seen = true;");
-            b.AppendLine();
-            b.Append("        continue;");
-            b.AppendLine();
-            b.Append("    }");
-            b.AppendLine();
-            return;
-        }
-        var t = UnwrapNullable(coreAssembly, member.Type);
-        var covObj = t is INamedTypeSymbol rawCovObj ? NormalizeTupleNamedType(rawCovObj) : null;
-        bool covIsPoly = covObj is not null && activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(covObj);
-        bool covIsUnion = covObj is not null && activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(covObj);
-        bool isNestedStruct = covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && structModels.Contains(covObj);
-        bool isBufField = UsesPendingBuffer(coreAssembly, module, member.Type, structModels, canPendingBuffer);
-        if (member.IsUnwrapped)
-        {
-            EmitReadUnwrappedCollectionItem(b, coreAssembly, module, member, readModels, structModels, bufferVar, ordPush, matPush, canConsumeNilBody, canFastScalars, isBufField, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
-            b.Append("    }");
-            b.AppendLine();
-            return;
-        }
-        if (member.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
-        {
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            b.AppendLine("        if (r.HasAttributes && r.IsNilElement()) {");
-            if (!member.ArrayIsNullable || (!member.Type.IsReferenceType && !IsNullableValueType(member.Type)))
+            var t = UnwrapNullable(coreAssembly, member.Type);
+            var covObj = t is INamedTypeSymbol rawCovObj ? NormalizeTupleNamedType(rawCovObj) : null;
+            bool covIsPoly = covObj is not null && activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(covObj);
+            bool covIsUnion = covObj is not null && activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(covObj);
+            bool isNestedStruct = covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && structModels.Contains(covObj);
+            bool isBufField = UsesPendingBuffer(coreAssembly, module, member.Type, structModels, canPendingBuffer);
+            if (member.IsUnwrapped)
             {
-                b.Append("            ").AppendLine(failStmt);
+                EmitReadUnwrappedCollectionItem(w, coreAssembly, module, member, readModels, structModels, bufferVar, ordPush, matPush, canConsumeNilBody, canFastScalars, isBufField, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
+                return;
             }
-            else
+            if (member.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
             {
-                b.Append("            ").AppendLine(nilDisallowGuard);
-                if (!member.IsSetNullable)
-                    b.Append("            if (__respectNullable) ").AppendLine(failStmt);
-                if (canConsumeNilBody)
-                    b.Append("            if (!r.TryConsumeNilElementBody()) ").AppendLine(failStmt);
-                else
-                    b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
-                b.Append("            if (").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-                b.Append("            ").Append(bufferVar).AppendLine(" = null!;");
-                b.Append("            ").AppendLine(ordPush);
-                if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
-                b.Append("            ").Append(bufferVar).AppendLine("Seen = true;");
-                b.AppendLine("            continue;");
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                using (w.If("r.HasAttributes && r.IsNilElement()"))
+                {
+                    if (!member.ArrayIsNullable || (!member.Type.IsReferenceType && !IsNullableValueType(member.Type)))
+                    {
+                        w.WriteLine(failStmt);
+                    }
+                    else
+                    {
+                        w.WriteLine(nilDisallowGuard);
+                        if (!member.IsSetNullable)
+                            w.WriteLine($"if (__respectNullable) {failStmt}");
+                        w.WriteLine(canConsumeNilBody
+                            ? $"if (!r.TryConsumeNilElementBody()) {failStmt}"
+                            : $"if (!r.IsSelfClosing || r.StructuralError) {failStmt}");
+                        w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                        w.WriteLine($"{bufferVar} = null!;");
+                        w.WriteLine(ordPush);
+                        if (matPush.Length > 0) w.WriteLine(matPush);
+                        w.WriteLine($"{bufferVar}Seen = true;");
+                        w.WriteLine("continue;");
+                    }
+                }
+                w.WriteLine($"if (r.HasAttributes || r.StructuralError || {bufferVar}Seen) {failStmt}");
+                w.WriteLine($"var __al = ReadArrLevel_{arrLevel.Id}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                w.WriteLine($"if (__al is null) {failStmt}");
+                w.WriteLine($"{bufferVar} = __al;");
+                w.WriteLine(ordPush);
+                if (matPush.Length > 0) w.WriteLine(matPush);
+                w.WriteLine($"{bufferVar}Seen = true;");
+                w.WriteLine("continue;");
+                return;
             }
-            b.AppendLine("        }");
-            b.Append("        if (r.HasAttributes || r.StructuralError || ").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-            b.Append("        var __al = ReadArrLevel_").Append(arrLevel.Id).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-            b.Append("        if (__al is null) ").AppendLine(failStmt);
-            b.Append("        ").Append(bufferVar).AppendLine(" = __al;");
-            b.Append("        ").AppendLine(ordPush);
-            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-            b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
-            b.AppendLine("        continue;");
-            b.AppendLine("    }");
-            return;
-        }
-        if (member.Type.IsReferenceType || IsNullableValueType(member.Type))
-        {
-            b.Append("        if (r.IsNilElement()) {");
-            b.AppendLine();
-            b.Append("            ").AppendLine(nilDisallowGuard);
-            if (!member.IsSetNullable)
+            if (member.Type.IsReferenceType || IsNullableValueType(member.Type))
             {
-                b.Append("            if (__respectNullable) ").Append(failStmt);
-                b.AppendLine();
+                using (w.If("r.IsNilElement()"))
+                {
+                    w.WriteLine(nilDisallowGuard);
+                    if (!member.IsSetNullable)
+                        w.WriteLine($"if (__respectNullable) {failStmt}");
+                    w.WriteLine(canConsumeNilBody
+                        ? $"if (!r.TryConsumeNilElementBody()) {failStmt}"
+                        : $"if (!r.IsSelfClosing || r.StructuralError) {failStmt}");
+                    w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                    w.WriteLine(isNestedStruct || isBufField ? $"{bufferVar}Null = true;" : $"{bufferVar} = null!;");
+                    w.WriteLine(ordPush);
+                    if (matPush.Length > 0) w.WriteLine(matPush);
+                    w.WriteLine($"{bufferVar}Seen = true;");
+                    w.WriteLine("continue;");
+                }
             }
-            if (canConsumeNilBody)
-                b.Append("            if (!r.TryConsumeNilElementBody()) ").Append(failStmt);
-            else
-                b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-            b.AppendLine();
-            if (isNestedStruct || isBufField)
-                b.Append("            ").Append(bufferVar).Append("Null = true;");
-            else
-                b.Append("            ").Append(bufferVar).Append(" = null!;");
-            b.AppendLine();
-            b.Append("            ").Append(ordPush);
-            b.AppendLine();
-            if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
-            b.Append("            ").Append(bufferVar).Append("Seen = true;");
-            b.AppendLine();
-            b.Append("            continue;");
-            b.AppendLine();
-            b.Append("        }");
-            b.AppendLine();
-        }
-        else if (covIsUnion && covObj is not null && covObj.TypeKind == TypeKind.Struct)
-        {
-            b.AppendLine("        if (r.IsNilElement()) {");
-            b.Append("            ").AppendLine(nilDisallowGuard);
-            if (canConsumeNilBody)
-                b.Append("            if (!r.TryConsumeNilElementBody()) ").AppendLine(failStmt);
-            else
-                b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
-            b.Append("            if (").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-            b.Append("            ").Append(bufferVar).Append(" = new Pending").Append(FastMethodName(covObj)).AppendLine(" { Kind = -1 };");
-            b.Append("            ").AppendLine(ordPush);
-            if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
-            b.Append("            ").Append(bufferVar).AppendLine("Seen = true;");
-            b.AppendLine("            continue;");
-            b.AppendLine("        }");
-        }
-        if (covIsUnion && covObj is not null)
-        {
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            b.Append("        if (r.StructuralError || ").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-            if (isNestedStruct)
+            else if (covIsUnion && covObj is not null && covObj.TypeKind == TypeKind.Struct)
             {
-                b.Append("        if (!ReadUnion").Append(FastMethodName(covObj)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out ").Append(bufferVar).Append(")) ").AppendLine(failStmt);
+                using (w.If("r.IsNilElement()"))
+                {
+                    w.WriteLine(nilDisallowGuard);
+                    w.WriteLine(canConsumeNilBody
+                        ? $"if (!r.TryConsumeNilElementBody()) {failStmt}"
+                        : $"if (!r.IsSelfClosing || r.StructuralError) {failStmt}");
+                    w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                    w.WriteLine($"{bufferVar} = new Pending{FastMethodName(covObj)} {{ Kind = -1 }};");
+                    w.WriteLine(ordPush);
+                    if (matPush.Length > 0) w.WriteLine(matPush);
+                    w.WriteLine($"{bufferVar}Seen = true;");
+                    w.WriteLine("continue;");
+                }
             }
-            else
+            if (covIsUnion && covObj is not null)
             {
-                b.Append("        var __uv = ReadUnion").Append(FastMethodName(covObj)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-                b.Append("        if (__uv is null) ").AppendLine(failStmt);
-                b.Append("        ").Append(bufferVar).AppendLine(" = __uv;");
-            }
-            b.Append("        ").AppendLine(ordPush);
-            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-            b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
-            b.AppendLine("        continue;");
-            b.AppendLine("    }");
-            return;
-        }
-        if (covIsPoly && covObj is not null)
-        {
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            b.Append("        if (r.StructuralError || ").Append(bufferVar).Append("Seen) ").AppendLine(failStmt);
-            b.Append("        var __v = ReadPoly").Append(FastMethodName(covObj)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-            b.Append("        if (__v is null) ").AppendLine(failStmt);
-            b.Append("        ").Append(bufferVar).AppendLine(" = __v;");
-            b.Append("        ").AppendLine(ordPush);
-            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-            b.Append("        ").Append(bufferVar).AppendLine("Seen = true;");
-            b.AppendLine("        continue;");
-            b.AppendLine("    }");
-            return;
-        }
-        bool branchModelAttrs = covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj)
-            && readModels.Contains(covObj) && HasAttributeProperties(coreAssembly, covObj);
-        bool branchAttrSelfClosing = branchModelAttrs && GetTextMember(coreAssembly, covObj!) is null;
-        string? emptyScalarExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, t, contextType);
-        if (emptyScalarExpr is not null)
-        {
-            b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
-            b.AppendLine();
-            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("            ").Append(bufferVar).Append(" = ").Append(emptyScalarExpr).Append(';');
-            b.AppendLine();
-            b.Append("            ").Append(ordPush);
-            b.AppendLine();
-            b.Append("            ").Append(bufferVar).Append("Seen = true;");
-            b.AppendLine();
-            b.Append("            continue;");
-            b.AppendLine();
-            b.Append("        }");
-            b.AppendLine();
-        }
-        bool covNested = !branchAttrSelfClosing && covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && readModels.Contains(covObj)
-            && GetTextMember(coreAssembly, covObj) is null && !HasEffectiveRequiredMember(coreAssembly, module, covObj, contextPreserveInitOnly);
-        bool covColl = !covNested && !branchAttrSelfClosing && TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _);
-        DictReadPlan? covDictPlan = null;
-        bool covDict = !covNested && !covColl && !branchAttrSelfClosing && dictReadPlans.TryGet(member.Type, out covDictPlan) && covDictPlan is not null;
-        if (covNested || covColl || covDict)
-        {
-            b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
-            b.AppendLine();
-            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-            b.AppendLine();
-            if (covNested)
-            {
-                if (HasRequiredCtorParameter(coreAssembly, module, covObj!, contextPreserveInitOnly))
-                    b.Append("            if (__respectReqCtor) ").AppendLine(failStmt);
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                w.WriteLine($"if (r.StructuralError || {bufferVar}Seen) {failStmt}");
                 if (isNestedStruct)
-                    b.Append("            ").Append(bufferVar).Append(" = default;");
-                else
-                    b.Append("            ").Append(bufferVar).Append(" = new Pending").Append(FastMethodName(covObj!)).Append("();");
-                b.AppendLine();
-            }
-            else if (covDict)
-            {
-                b.Append("            ").Append(bufferVar).Append(" = new global::System.Collections.Generic.Dictionary<string, ").Append(covDictPlan!.PendingValueDisplay).Append(">();");
-                b.AppendLine();
-            }
-            else if (isBufField)
-            {
-                b.Append("            ").Append(bufferVar).Append(" = default;");
-                b.AppendLine();
-            }
-            else
-            {
-                b.Append("            ").Append(bufferVar).Append(" = new System.Collections.Generic.List<").Append(CollectionItemDisplay(coreAssembly, module, t, readModels, activePolyReadPlans)).Append(">();");
-                b.AppendLine();
-            }
-            b.Append("            ").Append(ordPush);
-            b.AppendLine();
-            if (matPush.Length > 0) b.Append("            ").AppendLine(matPush);
-            b.Append("            ").Append(bufferVar).Append("Seen = true;");
-            b.AppendLine();
-            b.Append("            continue;");
-            b.AppendLine();
-            b.Append("        }");
-            b.AppendLine();
-        }
-        if (branchAttrSelfClosing)
-        {
-            b.Append("        if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-        }
-        else if (branchModelAttrs)
-        {
-            b.Append("        if (r.IsSelfClosing || r.IsNilElement() || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-        }
-        else
-        {
-            b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-        }
-        b.Append("        if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
-        b.AppendLine();
-        if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalarOrEnum(coreAssembly, namedScalar, contextType))
-        {
-            if (namedScalar.TypeKind == TypeKind.Enum)
-            {
-                b.Append("        var __txt = r.ReadText();");
-                b.AppendLine();
-                b.Append("        if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(namedScalar)).Append("(__txt, out var __ev)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        ").Append(bufferVar).Append(" = __ev;");
-                b.AppendLine();
-            }
-            else if (CoreAssemblyCache.Get(coreAssembly).IsUriType(namedScalar))
-            {
-                b.Append("        var __txt = r.ReadText();");
-                b.AppendLine();
-                b.Append("        if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        ").Append(bufferVar).Append(" = __sv;");
-                b.AppendLine();
-            }
-            else
-            {
-                string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, member.Type) : null;
-                if (fastRead is not null)
                 {
-                    b.Append("        if (!r.").Append(fastRead).Append("(out var __sv)) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("        ").Append(bufferVar).Append(" = __sv;");
-                    b.AppendLine();
+                    w.WriteLine($"if (!ReadUnion{FastMethodName(covObj)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out {bufferVar})) {failStmt}");
                 }
                 else
                 {
-                    b.Append("        var __txt = r.ReadText();");
-                    b.AppendLine();
-                    b.Append("        if (r.StructuralError) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("        ").Append(bufferVar).Append(" = ").Append(EmitScalarParse(coreAssembly, member.Type, "__txt")).Append(';');
-                    b.AppendLine();
+                    w.WriteLine($"var __uv = ReadUnion{FastMethodName(covObj)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                    w.WriteLine($"if (__uv is null) {failStmt}");
+                    w.WriteLine($"{bufferVar} = __uv;");
+                }
+                w.WriteLine(ordPush);
+                if (matPush.Length > 0) w.WriteLine(matPush);
+                w.WriteLine($"{bufferVar}Seen = true;");
+                w.WriteLine("continue;");
+                return;
+            }
+            if (covIsPoly && covObj is not null)
+            {
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                w.WriteLine($"if (r.StructuralError || {bufferVar}Seen) {failStmt}");
+                w.WriteLine($"var __v = ReadPoly{FastMethodName(covObj)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
+                w.WriteLine($"if (__v is null) {failStmt}");
+                w.WriteLine($"{bufferVar} = __v;");
+                w.WriteLine(ordPush);
+                if (matPush.Length > 0) w.WriteLine(matPush);
+                w.WriteLine($"{bufferVar}Seen = true;");
+                w.WriteLine("continue;");
+                return;
+            }
+            bool branchModelAttrs = covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj)
+                && readModels.Contains(covObj) && HasAttributeProperties(coreAssembly, covObj);
+            bool branchAttrSelfClosing = branchModelAttrs && GetTextMember(coreAssembly, covObj!) is null;
+            string? emptyScalarExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, t, contextType);
+            if (emptyScalarExpr is not null)
+            {
+                using (w.If("!r.HasAttributes && r.IsSelfClosing"))
+                {
+                    w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                    w.WriteLine($"{bufferVar} = {emptyScalarExpr};");
+                    w.WriteLine(ordPush);
+                    w.WriteLine($"{bufferVar}Seen = true;");
+                    w.WriteLine("continue;");
                 }
             }
-        }
-        else if (IsByteArray(t))
-        {
-            b.Append("        if (!r.TryReadBase64(out var __sv)) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("        ").Append(bufferVar).Append(" = __sv;");
-            b.AppendLine();
-        }
-        else if (covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && readModels.Contains(covObj))
-        {
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            if (isNestedStruct)
+            bool covNested = !branchAttrSelfClosing && covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && readModels.Contains(covObj)
+                && GetTextMember(coreAssembly, covObj) is null && !HasEffectiveRequiredMember(coreAssembly, module, covObj, contextPreserveInitOnly);
+            bool covColl = !covNested && !branchAttrSelfClosing && TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _);
+            DictReadPlan? covDictPlan = null;
+            bool covDict = !covNested && !covColl && !branchAttrSelfClosing && dictReadPlans.TryGet(member.Type, out covDictPlan) && covDictPlan is not null;
+            if (covNested || covColl || covDict)
             {
-                b.Append("        if (!Read").Append(FastMethodName(covObj)).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out ").Append(bufferVar).Append(")) ").Append(failStmt);
-                b.AppendLine();
+                using (w.If("!r.HasAttributes && r.IsSelfClosing"))
+                {
+                    w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+                    if (covNested)
+                    {
+                        if (HasRequiredCtorParameter(coreAssembly, module, covObj!, contextPreserveInitOnly))
+                            w.WriteLine($"if (__respectReqCtor) {failStmt}");
+                        w.WriteLine(isNestedStruct
+                            ? $"{bufferVar} = default;"
+                            : $"{bufferVar} = new Pending{FastMethodName(covObj!)}();");
+                    }
+                    else if (covDict)
+                    {
+                        w.WriteLine($"{bufferVar} = new global::System.Collections.Generic.Dictionary<string, {covDictPlan!.PendingValueDisplay}>();");
+                    }
+                    else if (isBufField)
+                    {
+                        w.WriteLine($"{bufferVar} = default;");
+                    }
+                    else
+                    {
+                        w.WriteLine($"{bufferVar} = new System.Collections.Generic.List<{CollectionItemDisplay(coreAssembly, module, t, readModels, activePolyReadPlans)}>();");
+                    }
+                    w.WriteLine(ordPush);
+                    if (matPush.Length > 0) w.WriteLine(matPush);
+                    w.WriteLine($"{bufferVar}Seen = true;");
+                    w.WriteLine("continue;");
+                }
             }
+            if (branchAttrSelfClosing)
+                w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failStmt}");
+            else if (branchModelAttrs)
+                w.WriteLine($"if (r.IsSelfClosing || r.IsNilElement() || r.StructuralError) {failStmt}");
             else
+                w.WriteLine($"if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) {failStmt}");
+            w.WriteLine($"if ({bufferVar}Seen) {failStmt}");
+            if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalarOrEnum(coreAssembly, namedScalar, contextType))
             {
-                b.Append("        var __v = Read").Append(FastMethodName(covObj)).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(");");
-                b.AppendLine();
-                b.Append("        if (__v is null) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        ").Append(bufferVar).Append(" = __v;");
-                b.AppendLine();
+                if (namedScalar.TypeKind == TypeKind.Enum)
+                {
+                    w.WriteLine("var __txt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(namedScalar)}(__txt, out var __ev)) {failStmt}");
+                    w.WriteLine($"{bufferVar} = __ev;");
+                }
+                else if (CoreAssemblyCache.Get(coreAssembly).IsUriType(namedScalar))
+                {
+                    w.WriteLine("var __txt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv)) {failStmt}");
+                    w.WriteLine($"{bufferVar} = __sv;");
+                }
+                else
+                {
+                    string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, member.Type) : null;
+                    if (fastRead is not null)
+                    {
+                        w.WriteLine($"if (!r.{fastRead}(out var __sv)) {failStmt}");
+                        w.WriteLine($"{bufferVar} = __sv;");
+                    }
+                    else
+                    {
+                        w.WriteLine("var __txt = r.ReadText();");
+                        w.WriteLine($"if (r.StructuralError) {failStmt}");
+                        w.WriteLine($"{bufferVar} = {EmitScalarParse(coreAssembly, member.Type, "__txt")};");
+                    }
+                }
             }
+            else if (IsByteArray(t))
+            {
+                w.WriteLine($"if (!r.TryReadBase64(out var __sv)) {failStmt}");
+                w.WriteLine($"{bufferVar} = __sv;");
+            }
+            else if (covObj is not null && IsFastEligibleModelKind(coreAssembly, module, covObj) && readModels.Contains(covObj))
+            {
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                if (isNestedStruct)
+                {
+                    w.WriteLine($"if (!Read{FastMethodName(covObj)}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out {bufferVar})) {failStmt}");
+                }
+                else
+                {
+                    w.WriteLine($"var __v = Read{FastMethodName(covObj)}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse});");
+                    w.WriteLine($"if (__v is null) {failStmt}");
+                    w.WriteLine($"{bufferVar} = __v;");
+                }
+            }
+            else if (TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _))
+            {
+                EmitReadCollection(w, coreAssembly, module, member, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
+            }
+            else if (dictReadPlans.TryGet(member.Type, out var readDictPlan) && readDictPlan is not null)
+            {
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                w.WriteLine($"var __dv = __ReadDict_{readDictPlan.Id}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                w.WriteLine($"if (__dv is null) {failStmt}");
+                w.WriteLine($"{bufferVar} = __dv;");
+            }
+            w.WriteLine(ordPush);
+            if (matPush.Length > 0) w.WriteLine(matPush);
+            w.WriteLine($"{bufferVar}Seen = true;");
+            w.WriteLine("continue;");
         }
-        else if (TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out _))
-        {
-            EmitReadCollection(b, coreAssembly, module, member, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
-        }
-        else if (dictReadPlans.TryGet(member.Type, out var readDictPlan) && readDictPlan is not null)
-        {
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            b.Append("        var __dv = __ReadDict_").Append(readDictPlan.Id).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(");");
-            b.AppendLine();
-            b.Append("        if (__dv is null) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("        ").Append(bufferVar).Append(" = __dv;");
-            b.AppendLine();
-        }
-        b.Append("        ").Append(ordPush);
-        b.AppendLine();
-        if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-        b.Append("        ").Append(bufferVar).Append("Seen = true;");
-        b.AppendLine();
-        b.Append("        continue;");
-        b.AppendLine();
-        b.Append("    }");
-        b.AppendLine();
     }
 
     private static string CollectionItemDisplay(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol propType, List<INamedTypeSymbol> readModels, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null)
@@ -3461,7 +3203,7 @@ public sealed partial class XmlSerializerGenerator
             : FormatTypeNoTupleNames(itemType, includeNullable: true);
     }
 
-    private static void EmitReadCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
+    private static void EmitReadCollection(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model,
         string bufferVar, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
@@ -3480,272 +3222,203 @@ public sealed partial class XmlSerializerGenerator
         if (!isBuf)
         {
             var itemDisplay = CollectionItemDisplay(coreAssembly, module, member.Type, readModels, activePolyReadPlans);
-            b.Append("var __list = new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
-            b.AppendLine();
-            b.Append(bufferVar).Append(" = __list;");
-            b.AppendLine();
+            w.WriteLine($"var __list = new System.Collections.Generic.List<{itemDisplay}>();");
+            w.WriteLine($"{bufferVar} = __list;");
         }
-        b.Append("while (r.NextTag(out var __it)) {");
-        b.AppendLine();
-        if (canResolveTag)
+        using (w.While("r.NextTag(out var __it)"))
         {
-            b.Append("    if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) ").Append(failStmt);
-            b.AppendLine();
-        }
-        var itTagVar = canResolveTag ? "__itLocal" : "__it";
-        var itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
-        var itPrefixGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-        string itemTagMatchExpr;
-        if (member.ArrayItemElementName is { } explicitItemName)
-        {
-            itemTagMatchExpr = TagEqualsExpr(itTagVar, explicitItemName, supportsUtf8Literals);
-        }
-        else if (canUsePropItem && !string.Equals(member.XmlName, "Item", StringComparison.Ordinal))
-        {
-            itemTagMatchExpr = "(__usePropItem ? " + TagEqualsExpr(itTagVar, member.XmlName, supportsUtf8Literals) + " : " + TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals) + ")";
-        }
-        else
-        {
-            itemTagMatchExpr = TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals);
-        }
-        string itemNsCheck;
-        if (member.ArrayItemNamespace is { } explicitItemNs)
-        {
-            itemNsCheck = explicitItemNs.Length == 0
-                ? " || " + itNsVar + " != null"
-                : " || !string.Equals(" + itNsVar + ", " + Literal(explicitItemNs) + ", global::System.StringComparison.Ordinal)";
-        }
-        else if (canUsePropItem && member.NamespaceOrNull is { } propItemNs)
-        {
-            itemNsCheck = " || (__usePropItem ? !string.Equals(" + itNsVar + ", " + Literal(propItemNs) + ", global::System.StringComparison.Ordinal) : " + itNsVar + " != null)";
-        }
-        else
-        {
-            itemNsCheck = " || " + itNsVar + " != null";
-        }
-        var itemCache = CoreAssemblyCache.Get(coreAssembly);
-        var itemNorm = itemNamed is INamedTypeSymbol rawItemNm ? NormalizeTupleNamedType(rawItemNm) : null;
-        bool itemIsModel = itemNorm is not null && IsFastEligibleModelKind(coreAssembly, module, itemNorm) && readModels.Contains(itemNorm);
-        bool itemIsPoly = itemIsModel && activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemNorm!);
-        bool itemIsUnion = itemIsModel && activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemNorm!);
-        bool itemIsNullableStruct = itemIsModel && isNullableVal && itemNorm!.TypeKind == TypeKind.Struct;
-        string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
-        if (itemIsScalarOrEnum)
-        {
-            b.Append("    if (!").Append(itemTagMatchExpr).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").Append(failStmt);
-            b.AppendLine();
-            if (itemCanBeNull)
+            if (canResolveTag)
+                w.WriteLine($"if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) {failStmt}");
+            var itTagVar = canResolveTag ? "__itLocal" : "__it";
+            var itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
+            var itPrefixGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+            string itemTagMatchExpr;
+            if (member.ArrayItemElementName is { } explicitItemName)
+                itemTagMatchExpr = TagEqualsExpr(itTagVar, explicitItemName, supportsUtf8Literals);
+            else if (canUsePropItem && !string.Equals(member.XmlName, "Item", StringComparison.Ordinal))
+                itemTagMatchExpr = "(__usePropItem ? " + TagEqualsExpr(itTagVar, member.XmlName, supportsUtf8Literals) + " : " + TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals) + ")";
+            else
+                itemTagMatchExpr = TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals);
+            string itemNsCheck;
+            if (member.ArrayItemNamespace is { } explicitItemNs)
             {
-                b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.Append(" __list.Add(").Append(isNullableVal ? "null" : "null!").Append("); continue; }");
-                b.AppendLine();
+                itemNsCheck = explicitItemNs.Length == 0
+                    ? " || " + itNsVar + " != null"
+                    : " || !string.Equals(" + itNsVar + ", " + Literal(explicitItemNs) + ", global::System.StringComparison.Ordinal)";
             }
-            if (itemEmptyExpr is not null)
+            else if (canUsePropItem && member.NamespaceOrNull is { } propItemNs)
             {
-                b.Append("    if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("    if (r.IsSelfClosing) { __list.Add(").Append(itemEmptyExpr).Append("); continue; }");
+                itemNsCheck = " || (__usePropItem ? !string.Equals(" + itNsVar + ", " + Literal(propItemNs) + ", global::System.StringComparison.Ordinal) : " + itNsVar + " != null)";
             }
             else
             {
-                b.Append("    if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                itemNsCheck = " || " + itNsVar + " != null";
             }
-        }
-        else if (itemIsPoly)
-        {
-            b.Append("    if (!").Append(itemTagMatchExpr).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").AppendLine(failStmt);
-            b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-            b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-            b.Append(" __list.Add(null!); continue; }");
-        }
-        else if (itemIsUnion)
-        {
-            var nn = itemNorm!;
-            string nnSimple = FastMethodName(nn);
-            bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
-            b.Append("    if (!").Append(itemTagMatchExpr).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").AppendLine(failStmt);
-            b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-            b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-            if (itemIsNonNullStructUnion)
+            var itemCache = CoreAssemblyCache.Get(coreAssembly);
+            var itemNorm = itemNamed is INamedTypeSymbol rawItemNm ? NormalizeTupleNamedType(rawItemNm) : null;
+            bool itemIsModel = itemNorm is not null && IsFastEligibleModelKind(coreAssembly, module, itemNorm) && readModels.Contains(itemNorm);
+            bool itemIsPoly = itemIsModel && activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemNorm!);
+            bool itemIsUnion = itemIsModel && activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemNorm!);
+            bool itemIsNullableStruct = itemIsModel && isNullableVal && itemNorm!.TypeKind == TypeKind.Struct;
+            string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
+            string nilConsumeCheck = canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ";
+            if (itemIsScalarOrEnum)
             {
-                if (isBuf)
-                    b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { Kind = -1 }; continue; }");
+                w.WriteLine($"if (!{itemTagMatchExpr}{itPrefixGuard}{itemNsCheck}) {failStmt}");
+                if (itemCanBeNull)
+                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __list.Add({(isNullableVal ? "null" : "null!")}); continue; }}");
+                if (itemEmptyExpr is not null)
+                {
+                    w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failStmt}");
+                    w.WriteLine($"if (r.IsSelfClosing) {{ __list.Add({itemEmptyExpr}); continue; }}");
+                }
                 else
-                    b.Append(" __list.Add(new Pending").Append(nnSimple).Append(" { Kind = -1 }); continue; }");
+                {
+                    w.WriteLine($"if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) {failStmt}");
+                }
             }
-            else if (itemIsNullableStruct)
+            else if (itemIsPoly)
             {
-                if (isBuf)
-                    b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { __IsNull = true }; continue; }");
+                w.WriteLine($"if (!{itemTagMatchExpr}{itPrefixGuard}{itemNsCheck}) {failStmt}");
+                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __list.Add(null!); continue; }}");
+            }
+            else if (itemIsUnion)
+            {
+                var nn = itemNorm!;
+                string nnSimple = FastMethodName(nn);
+                bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
+                w.WriteLine($"if (!{itemTagMatchExpr}{itPrefixGuard}{itemNsCheck}) {failStmt}");
+                if (itemIsNonNullStructUnion)
+                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} {(isBuf ? bufferVar + ".AddSlot() = " : "__list.Add(")}new Pending{nnSimple} {{ Kind = -1 }}{(isBuf ? "" : ")")}; continue; }}");
+                else if (itemIsNullableStruct)
+                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} {(isBuf ? bufferVar + ".AddSlot() = " : "__list.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(isBuf ? "" : ")")}; continue; }}");
                 else
-                    b.Append(" __list.Add(new Pending").Append(nnSimple).Append(" { __IsNull = true }); continue; }");
+                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __list.Add(null!); continue; }}");
+                w.WriteLine($"if (r.StructuralError) {failStmt}");
+            }
+            else if (itemIsModel)
+            {
+                var nn = itemNorm!;
+                string nnSimple = FastMethodName(nn);
+                bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
+                bool hasText = GetTextMember(coreAssembly, nn) is not null;
+                w.WriteLine($"if (!{itemTagMatchExpr}{itPrefixGuard}{itemNsCheck}) {failStmt}");
+                if (itemIsNullableStruct)
+                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} {(isBuf ? bufferVar + ".AddSlot() = " : "__list.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(isBuf ? "" : ")")}; continue; }}");
+                if (hasAttrs && !hasText)
+                {
+                    w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failStmt}");
+                }
+                else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
+                {
+                    string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failStmt + " " : "";
+                    w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failStmt}");
+                    if (isBuf)
+                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}{bufferVar}.AddSlot() = default; continue; }}");
+                    else if (structModels.Contains(nn))
+                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__list.Add(default); continue; }}");
+                    else
+                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__list.Add(new Pending{nnSimple}()); continue; }}");
+                }
+                else
+                {
+                    w.WriteLine($"if ({(hasAttrs ? "" : "r.HasAttributes || ")}r.IsSelfClosing || r.StructuralError) {failStmt}");
+                    if (hasAttrs)
+                        w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failStmt}");
+                }
             }
             else
             {
-                b.Append(" __list.Add(null!); continue; }");
+                w.WriteLine($"if (!{itemTagMatchExpr} || r.HasAttributes{itPrefixGuard} || r.IsSelfClosing{itemNsCheck}) {failStmt}");
             }
-            b.AppendLine();
-            b.Append("    if (r.StructuralError) ").Append(failStmt);
-        }
-        else if (itemIsModel)
-        {
-            var nn = itemNorm!;
-            string nnSimple = FastMethodName(nn);
-            bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
-            bool hasText = GetTextMember(coreAssembly, nn) is not null;
-            b.Append("    if (!").Append(itemTagMatchExpr).Append(itPrefixGuard).Append(itemNsCheck).Append(") ").Append(failStmt);
-            b.AppendLine();
-            if (itemIsNullableStruct)
+            if (IsByteArray(itemNamed))
             {
-                b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                if (isBuf)
-                    b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { __IsNull = true }; continue; }");
+                w.WriteLine($"if (!r.TryReadBase64(out var __isv)) {failStmt}");
+                w.WriteLine("__list.Add(__isv);");
+            }
+            else if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalarOrEnum(coreAssembly, n, contextType))
+            {
+                if (n.TypeKind == TypeKind.Enum)
+                {
+                    w.WriteLine("var __itTxt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(n)}(__itTxt, out var __iev)) {failStmt}");
+                    w.WriteLine("__list.Add(__iev);");
+                }
+                else if (itemCache.IsUriType(n))
+                {
+                    w.WriteLine("var __itTxt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) {failStmt}");
+                    w.WriteLine("__list.Add(__isv);");
+                }
                 else
-                    b.Append(" __list.Add(new Pending").Append(nnSimple).Append(" { __IsNull = true }); continue; }");
-                b.AppendLine();
+                {
+                    string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+                    if (fastRead is not null)
+                    {
+                        w.WriteLine($"if (!r.{fastRead}(out var __isv)) {failStmt}");
+                        w.WriteLine("__list.Add(__isv);");
+                    }
+                    else
+                    {
+                        w.WriteLine("var __itTxt = r.ReadText();");
+                        w.WriteLine($"if (r.StructuralError) {failStmt}");
+                        w.WriteLine($"__list.Add({EmitScalarParse(coreAssembly, itemType, "__itTxt")});");
+                    }
+                }
             }
-            if (hasAttrs && !hasText)
+            else if (itemIsPoly)
             {
-                b.Append("    if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+                var nn = itemNorm!;
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                w.WriteLine($"var __iv = ReadPoly{FastMethodName(nn)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
+                w.WriteLine($"if (__iv is null) {failStmt}");
+                w.WriteLine("__list.Add(__iv);");
             }
-            else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
+            else if (itemIsUnion)
             {
-                string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failStmt + " " : "";
-                b.Append("    if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
+                var nn = itemNorm!;
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
                 if (isBuf)
-                    b.Append("    if (r.IsSelfClosing) { ").Append(reqCheck).Append(bufferVar).Append(".AddSlot() = default; continue; }");
+                {
+                    w.WriteLine($"if (!ReadUnion{FastMethodName(nn)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out {bufferVar}.AddSlot())) {failStmt}");
+                }
                 else if (structModels.Contains(nn))
-                    b.Append("    if (r.IsSelfClosing) { ").Append(reqCheck).Append("__list.Add(default); continue; }");
-                else
-                    b.Append("    if (r.IsSelfClosing) { ").Append(reqCheck).Append("__list.Add(new Pending").Append(nnSimple).Append("()); continue; }");
-            }
-            else
-            {
-                b.Append("    if (").Append(hasAttrs ? "" : "r.HasAttributes || ").Append("r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                if (hasAttrs)
                 {
-                    b.AppendLine();
-                    b.Append("    if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
-                }
-            }
-        }
-        else
-        {
-            b.Append("    if (!").Append(itemTagMatchExpr).Append(" || r.HasAttributes").Append(itPrefixGuard).Append(" || r.IsSelfClosing").Append(itemNsCheck).Append(") ").Append(failStmt);
-        }
-        b.AppendLine();
-        if (IsByteArray(itemNamed))
-        {
-            b.Append("    if (!r.TryReadBase64(out var __isv)) ").Append(failStmt);
-            b.AppendLine();
-            b.Append("    __list.Add(__isv);");
-            b.AppendLine();
-        }
-        else if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalarOrEnum(coreAssembly, n, contextType))
-        {
-            if (n.TypeKind == TypeKind.Enum)
-            {
-                b.Append("    var __itTxt = r.ReadText();");
-                b.AppendLine();
-                b.Append("    if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__itTxt, out var __iev)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("    __list.Add(__iev);");
-                b.AppendLine();
-            }
-            else if (itemCache.IsUriType(n))
-            {
-                b.Append("    var __itTxt = r.ReadText();");
-                b.AppendLine();
-                b.Append("    if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("    __list.Add(__isv);");
-                b.AppendLine();
-            }
-            else
-            {
-                string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
-                if (fastRead is not null)
-                {
-                    b.Append("    if (!r.").Append(fastRead).Append("(out var __isv)) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("    __list.Add(__isv);");
-                    b.AppendLine();
+                    w.WriteLine($"if (!ReadUnion{FastMethodName(nn)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __iv)) {failStmt}");
+                    w.WriteLine("__list.Add(__iv);");
                 }
                 else
                 {
-                    b.Append("    var __itTxt = r.ReadText();");
-                    b.AppendLine();
-                    b.Append("    if (r.StructuralError) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("    __list.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__itTxt")).Append(");");
-                    b.AppendLine();
+                    w.WriteLine($"var __iv = ReadUnion{FastMethodName(nn)}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                    w.WriteLine($"if (__iv is null) {failStmt}");
+                    w.WriteLine("__list.Add(__iv);");
+                }
+            }
+            else if (itemIsModel)
+            {
+                var nn = itemNorm!;
+                string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+                if (isBuf)
+                {
+                    w.WriteLine($"if (!Read{FastMethodName(nn)}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out {bufferVar}.AddSlot())) {failStmt}");
+                }
+                else if (structModels.Contains(nn))
+                {
+                    w.WriteLine($"if (!Read{FastMethodName(nn)}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out var __iv)) {failStmt}");
+                    w.WriteLine("__list.Add(__iv);");
+                }
+                else
+                {
+                    w.WriteLine($"var __iv = Read{FastMethodName(nn)}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse});");
+                    w.WriteLine($"if (__iv is null) {failStmt}");
+                    w.WriteLine("__list.Add(__iv);");
                 }
             }
         }
-        else if (itemIsPoly)
-        {
-            var nn = itemNorm!;
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            b.Append("    var __iv = ReadPoly").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-            b.Append("    if (__iv is null) ").AppendLine(failStmt);
-            b.AppendLine("    __list.Add(__iv);");
-        }
-        else if (itemIsUnion)
-        {
-            var nn = itemNorm!;
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            if (isBuf)
-            {
-                b.Append("    if (!ReadUnion").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out ").Append(bufferVar).Append(".AddSlot())) ").AppendLine(failStmt);
-            }
-            else if (structModels.Contains(nn))
-            {
-                b.Append("    if (!ReadUnion").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __iv)) ").AppendLine(failStmt);
-                b.AppendLine("    __list.Add(__iv);");
-            }
-            else
-            {
-                b.Append("    var __iv = ReadUnion").Append(FastMethodName(nn)).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-                b.Append("    if (__iv is null) ").AppendLine(failStmt);
-                b.AppendLine("    __list.Add(__iv);");
-            }
-        }
-        else if (itemIsModel)
-        {
-            var nn = itemNorm!;
-            string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            if (isBuf)
-            {
-                b.Append("    if (!Read").Append(FastMethodName(nn)).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out ").Append(bufferVar).Append(".AddSlot())) ").Append(failStmt);
-                b.AppendLine();
-            }
-            else if (structModels.Contains(nn))
-            {
-                b.Append("    if (!Read").Append(FastMethodName(nn)).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out var __iv)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("    __list.Add(__iv);");
-                b.AppendLine();
-            }
-            else
-            {
-                b.Append("    var __iv = Read").Append(FastMethodName(nn)).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(");");
-                b.AppendLine();
-                b.Append("    if (__iv is null) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("    __list.Add(__iv);");
-                b.AppendLine();
-            }
-        }
-        b.Append('}');
-        b.AppendLine();
-        b.Append("if (r.StructuralError) ").Append(failStmt);
-        b.AppendLine();
+        w.WriteLine($"if (r.StructuralError) {failStmt}");
     }
 
-    private static void EmitReadUnwrappedCollectionItem(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
+    private static void EmitReadUnwrappedCollectionItem(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, in FastMember member,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
         string bufferVar, string ordPush, string matPush, bool canConsumeNilBody, bool canFastScalars, bool isBuf, bool emitReqCtor, bool contextPreserveInitOnly, INamedTypeSymbol? contextType, string failStmt, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
@@ -3755,20 +3428,18 @@ public sealed partial class XmlSerializerGenerator
         string nilDisallowGuard = hasPolyRead
             ? "if (r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, false) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null))) " + failStmt
             : "if (__disallowOpt) " + failStmt;
+        string nilConsumeCheck = canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ";
         TryClassifyFastCollection(coreAssembly, module, member.Type, out _, out var itemType);
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
         bool isNullableVal = IsNullableValueType(itemType);
         bool itemCanBeNull = isNullableVal || itemType.IsReferenceType;
         bool itemIsScalarOrEnum = (itemNamed is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns, contextType)) || IsByteArray(itemNamed);
 
-        b.Append("        if (!").Append(bufferVar).Append("Seen) { ");
-        b.Append(ordPush).Append(' ').Append(bufferVar).Append("Seen = true; }");
-        b.AppendLine();
+        w.WriteLine($"if (!{bufferVar}Seen) {{ {ordPush} {bufferVar}Seen = true; }}");
         if (!isBuf)
         {
             var itemDisplay = CollectionItemDisplay(coreAssembly, module, member.Type, readModels, activePolyReadPlans);
-            b.Append("        var __ulist = ").Append(bufferVar).Append(" ??= new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
-            b.AppendLine();
+            w.WriteLine($"var __ulist = {bufferVar} ??= new System.Collections.Generic.List<{itemDisplay}>();");
         }
 
         if (itemIsScalarOrEnum)
@@ -3776,70 +3447,52 @@ public sealed partial class XmlSerializerGenerator
             var itemCache = CoreAssemblyCache.Get(coreAssembly);
             string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
             if (itemCanBeNull)
-            {
-                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.Append(" __ulist.Add(").Append(isNullableVal ? "null" : "null!").Append("); continue; }");
-                b.AppendLine();
-            }
+                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __ulist.Add({(isNullableVal ? "null" : "null!")}); continue; }}");
             if (itemEmptyExpr is not null)
             {
-                b.Append("        if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        if (r.IsSelfClosing) { __ulist.Add(").Append(itemEmptyExpr).Append("); continue; }");
-                b.AppendLine();
+                w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failStmt}");
+                w.WriteLine($"if (r.IsSelfClosing) {{ __ulist.Add({itemEmptyExpr}); continue; }}");
             }
             else
             {
-                b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
+                w.WriteLine($"if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) {failStmt}");
             }
             if (IsByteArray(itemNamed))
             {
-                b.Append("        if (!r.TryReadBase64(out var __usv)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        __ulist.Add(__usv);");
+                w.WriteLine($"if (!r.TryReadBase64(out var __usv)) {failStmt}");
+                w.WriteLine("__ulist.Add(__usv);");
             }
             else if (itemNamed is INamedTypeSymbol n)
             {
                 if (n.TypeKind == TypeKind.Enum)
                 {
-                    b.Append("        var __uTxt = r.ReadText();");
-                    b.AppendLine();
-                    b.Append("        if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__uTxt, out var __uev)) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("        __ulist.Add(__uev);");
+                    w.WriteLine("var __uTxt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(n)}(__uTxt, out var __uev)) {failStmt}");
+                    w.WriteLine("__ulist.Add(__uev);");
                 }
                 else if (itemCache.IsUriType(n))
                 {
-                    b.Append("        var __uTxt = r.ReadText();");
-                    b.AppendLine();
-                    b.Append("        if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__uTxt, out var __usv)) ").Append(failStmt);
-                    b.AppendLine();
-                    b.Append("        __ulist.Add(__usv);");
+                    w.WriteLine("var __uTxt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__uTxt, out var __usv)) {failStmt}");
+                    w.WriteLine("__ulist.Add(__usv);");
                 }
                 else
                 {
                     string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
                     if (fastRead is not null)
                     {
-                        b.Append("        if (!r.").Append(fastRead).Append("(out var __usv)) ").Append(failStmt);
-                        b.AppendLine();
-                        b.Append("        __ulist.Add(__usv);");
+                        w.WriteLine($"if (!r.{fastRead}(out var __usv)) {failStmt}");
+                        w.WriteLine("__ulist.Add(__usv);");
                     }
                     else
                     {
-                        b.Append("        var __uTxt = r.ReadText();");
-                        b.AppendLine();
-                        b.Append("        if (r.StructuralError) ").Append(failStmt);
-                        b.AppendLine();
-                        b.Append("        __ulist.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__uTxt")).Append(");");
+                        w.WriteLine("var __uTxt = r.ReadText();");
+                        w.WriteLine($"if (r.StructuralError) {failStmt}");
+                        w.WriteLine($"__ulist.Add({EmitScalarParse(coreAssembly, itemType, "__uTxt")});");
                     }
                 }
             }
-            b.AppendLine();
-            b.Append("        continue;");
-            b.AppendLine();
+            w.WriteLine("continue;");
             return;
         }
 
@@ -3854,126 +3507,89 @@ public sealed partial class XmlSerializerGenerator
             string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
             if (itemIsPoly)
             {
-                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.Append(" __ulist.Add(null!); ").Append(matSuffix).AppendLine("continue; }");
-                b.Append("        var __uiv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-                b.Append("        if (__uiv is null) ").AppendLine(failStmt);
-                b.AppendLine("        __ulist.Add(__uiv);");
-                if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-                b.AppendLine("        continue;");
+                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __ulist.Add(null!); {matSuffix}continue; }}");
+                w.WriteLine($"var __uiv = ReadPoly{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
+                w.WriteLine($"if (__uiv is null) {failStmt}");
+                w.WriteLine("__ulist.Add(__uiv);");
+                if (matPush.Length > 0) w.WriteLine(matPush);
+                w.WriteLine("continue;");
                 return;
             }
             if (itemIsUnion)
             {
                 bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
                 bool itemIsNullableStructUnion = isNullableVal && nn.TypeKind == TypeKind.Struct;
-                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                string nilAssign;
                 if (itemIsNonNullStructUnion)
-                {
-                    if (isBuf)
-                        b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { Kind = -1 }; ");
-                    else
-                        b.Append(" __ulist.Add(new Pending").Append(nnSimple).Append(" { Kind = -1 }); ");
-                }
+                    nilAssign = isBuf ? $"{bufferVar}.AddSlot() = new Pending{nnSimple} {{ Kind = -1 }}; " : $"__ulist.Add(new Pending{nnSimple} {{ Kind = -1 }}); ";
                 else if (itemIsNullableStructUnion)
-                {
-                    if (isBuf)
-                        b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { __IsNull = true }; ");
-                    else
-                        b.Append(" __ulist.Add(new Pending").Append(nnSimple).Append(" { __IsNull = true }); ");
-                }
+                    nilAssign = isBuf ? $"{bufferVar}.AddSlot() = new Pending{nnSimple} {{ __IsNull = true }}; " : $"__ulist.Add(new Pending{nnSimple} {{ __IsNull = true }}); ";
                 else
-                {
-                    b.Append(" __ulist.Add(null!); ");
-                }
-                b.Append(matSuffix).AppendLine("continue; }");
+                    nilAssign = "__ulist.Add(null!); ";
+                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} {nilAssign}{matSuffix}continue; }}");
                 if (isBuf)
                 {
-                    b.Append("        if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out ").Append(bufferVar).Append(".AddSlot())) ").AppendLine(failStmt);
+                    w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out {bufferVar}.AddSlot())) {failStmt}");
                 }
                 else if (structModels.Contains(nn))
                 {
-                    b.Append("        if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __uiv)) ").AppendLine(failStmt);
-                    b.AppendLine("        __ulist.Add(__uiv);");
+                    w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __uiv)) {failStmt}");
+                    w.WriteLine("__ulist.Add(__uiv);");
                 }
                 else
                 {
-                    b.Append("        var __uiv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-                    b.Append("        if (__uiv is null) ").AppendLine(failStmt);
-                    b.AppendLine("        __ulist.Add(__uiv);");
+                    w.WriteLine($"var __uiv = ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                    w.WriteLine($"if (__uiv is null) {failStmt}");
+                    w.WriteLine("__ulist.Add(__uiv);");
                 }
-                if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-                b.AppendLine("        continue;");
+                if (matPush.Length > 0) w.WriteLine(matPush);
+                w.WriteLine("continue;");
                 return;
             }
             bool itemIsNullableStruct = isNullableVal && nn.TypeKind == TypeKind.Struct;
             bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
             bool hasText = GetTextMember(coreAssembly, nn) is not null;
             if (itemIsNullableStruct)
-            {
-                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                if (isBuf)
-                    b.Append(' ').Append(bufferVar).Append(".AddSlot() = new Pending").Append(nnSimple).Append(" { __IsNull = true }; ").Append(matSuffix).Append("continue; }");
-                else
-                    b.Append(" __ulist.Add(new Pending").Append(nnSimple).Append(" { __IsNull = true }); ").Append(matSuffix).Append("continue; }");
-                b.AppendLine();
-            }
+                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} {(isBuf ? $"{bufferVar}.AddSlot() = " : "__ulist.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(isBuf ? "" : ")")}; {matSuffix}continue; }}");
             if (hasAttrs && !hasText)
             {
-                b.Append("        if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
+                w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failStmt}");
             }
             else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
             {
                 string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failStmt + " " : "";
-                b.Append("        if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
+                w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failStmt}");
                 if (isBuf)
-                    b.Append("        if (r.IsSelfClosing) { ").Append(reqCheck).Append(bufferVar).Append(".AddSlot() = default; ").Append(matSuffix).Append("continue; }");
+                    w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}{bufferVar}.AddSlot() = default; {matSuffix}continue; }}");
                 else if (structModels.Contains(nn))
-                    b.Append("        if (r.IsSelfClosing) { ").Append(reqCheck).Append("__ulist.Add(default); ").Append(matSuffix).Append("continue; }");
+                    w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__ulist.Add(default); {matSuffix}continue; }}");
                 else
-                    b.Append("        if (r.IsSelfClosing) { ").Append(reqCheck).Append("__ulist.Add(new Pending").Append(nnSimple).Append("()); ").Append(matSuffix).Append("continue; }");
-                b.AppendLine();
+                    w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__ulist.Add(new Pending{nnSimple}()); {matSuffix}continue; }}");
             }
             else
             {
-                b.Append("        if (").Append(hasAttrs ? "" : "r.HasAttributes || ").Append("r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.AppendLine();
+                w.WriteLine($"if ({(hasAttrs ? "" : "r.HasAttributes || ")}r.IsSelfClosing || r.StructuralError) {failStmt}");
                 if (hasAttrs)
-                {
-                    b.Append("        if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
-                    b.AppendLine();
-                }
+                    w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failStmt}");
             }
 
             if (isBuf)
             {
-                b.Append("        if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out ").Append(bufferVar).Append(".AddSlot())) ").Append(failStmt);
-                b.AppendLine();
+                w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out {bufferVar}.AddSlot())) {failStmt}");
             }
             else if (structModels.Contains(nn))
             {
-                b.Append("        if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out var __uiv)) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        __ulist.Add(__uiv);");
-                b.AppendLine();
+                w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out var __uiv)) {failStmt}");
+                w.WriteLine("__ulist.Add(__uiv);");
             }
             else
             {
-                b.Append("        var __uiv = Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(");");
-                b.AppendLine();
-                b.Append("        if (__uiv is null) ").Append(failStmt);
-                b.AppendLine();
-                b.Append("        __ulist.Add(__uiv);");
-                b.AppendLine();
+                w.WriteLine($"var __uiv = Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse});");
+                w.WriteLine($"if (__uiv is null) {failStmt}");
+                w.WriteLine("__ulist.Add(__uiv);");
             }
-            if (matPush.Length > 0) b.Append("        ").AppendLine(matPush);
-            b.Append("        continue;");
-            b.AppendLine();
+            if (matPush.Length > 0) w.WriteLine(matPush);
+            w.WriteLine("continue;");
         }
     }
 
@@ -4108,6 +3724,31 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol? contextType,
         Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
         Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
+        EmitFastReadRootEntryDispatch(new SourceWriter(b), coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvModels, dictReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, polyAttrConflicts, activeUnionReadPlans);
+
+    private static void EmitFastReadRootEntryDispatch(
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        List<INamedTypeSymbol> readModels,
+        HashSet<INamedTypeSymbol> structModels,
+        HashSet<INamedTypeSymbol> hasBuffers,
+        HashSet<INamedTypeSymbol> ciCollisionModels,
+        HashSet<INamedTypeSymbol> xmlLangModels,
+        HashSet<INamedTypeSymbol> leafConvModels,
+        DictReadPlanTable dictReadPlans,
+        bool supportsUtf8Literals,
+        bool canConsumeNilBody,
+        bool canFastScalars,
+        bool canPendingBuffer,
+        bool canResolveTag,
+        bool emitReqCtor,
+        bool contextPreserveInitOnly,
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
         Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
     {
         bool hasPolyRead = (activePolyReadPlans is { Count: > 0 }) || (activeUnionReadPlans is { Count: > 0 });
@@ -4119,391 +3760,373 @@ public sealed partial class XmlSerializerGenerator
         string nilDisallowItem = hasPolyRead
             ? "if (r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, false) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null))) "
             : "if (__disallowOpt) ";
+        string nilConsumeCheck = canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ";
         string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
         string full = FormatTypeNoTupleNames(rootType, includeNullable: false);
         string rootName = GetRootScalarOrCollectionWireName(coreAssembly, rootType);
         bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
-        b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
-        if (polyAttrConflicts is { Count: > 0 })
-            EmitPolyAttrConflictCheck(new SourceWriter(b), CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), "{ value = null; return false; }");
-        var rootLeaves = new List<ITypeSymbol>(1);
-        CollectNestedFastLeafTypes(coreAssembly, module, rootType, rootLeaves);
-        for (int li = 0; li < rootLeaves.Count; li++)
+        using (w.If("type == typeof(" + full + ")"))
         {
-            if (UnwrapNullable(coreAssembly, rootLeaves[li]) is INamedTypeSymbol rawLeafModel &&
-                (ciCollisionModels.Contains(NormalizeTupleNamedType(rawLeafModel)) || xmlLangModels.Contains(NormalizeTupleNamedType(rawLeafModel))))
+            if (polyAttrConflicts is { Count: > 0 })
+                EmitPolyAttrConflictCheck(w, CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), "{ value = null; return false; }");
+            var rootLeaves = new List<ITypeSymbol>(1);
+            CollectNestedFastLeafTypes(coreAssembly, module, rootType, rootLeaves);
+            for (int li = 0; li < rootLeaves.Count; li++)
             {
-                b.AppendLine("if (__ignoreCase) { value = null; return false; }");
-                break;
-            }
-        }
-        b.AppendLine("var r = new global::CoreXml.Internal.FastXmlReader(xml);");
-        b.AppendLine("var __root = r.SkipRootOpenTag();");
-        if (canResolveTag)
-            b.Append("if (!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !").Append(TagEqualsExpr("__rootLocal", rootName, supportsUtf8Literals)).AppendLine(" || __rootNs != null || r.StructuralError) { value = null; return false; }");
-        else
-            b.Append("if (!").Append(TagEqualsExpr("__root", rootName, supportsUtf8Literals)).AppendLine(" || r.HasNamespacePrefix || r.NamespaceUri != null || r.StructuralError) { value = null; return false; }");
-
-        b.AppendLine("if (r.HasAttributes && r.IsNilElement()) {");
-        if (canBeNull)
-        {
-            b.Append("if (").Append(nilDisallowRoot).Append("r.StructuralError || ");
-            b.Append(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing");
-            b.AppendLine(" || !r.AtDocumentEnd()) { value = null; return false; }");
-            b.AppendLine("value = null; return true;");
-        }
-        else
-        {
-            b.AppendLine("value = null; return false;");
-        }
-        b.AppendLine("}");
-        b.AppendLine("if (r.HasAttributes || r.StructuralError) { value = null; return false; }");
-
-        if (TryClassifyFastCollection(coreAssembly, module, rootType, out var colKind, out var itemType))
-        {
-            string itemDisplay = FormatTypeNoTupleNames(itemType, includeNullable: true);
-            var itemNamed = UnwrapNullable(coreAssembly, itemType);
-            bool isNullableVal = IsNullableValueType(itemType);
-            bool itemCanBeNull = isNullableVal || itemType.IsReferenceType;
-            bool itemIsScalarOrEnum = (itemNamed is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns, contextType)) || IsByteArray(itemNamed);
-
-            b.Append("if (r.IsSelfClosing) { if (!r.AtDocumentEnd()) { value = null; return false; } value = ")
-                .Append(FormatEmptyCollectionExpr(colKind, itemDisplay)).AppendLine("; return true; }");
-
-            if (itemIsScalarOrEnum)
-            {
-                b.Append("var __list = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">();");
-                b.AppendLine("while (r.NextTag(out var __it)) {");
-                if (canResolveTag)
-                    b.AppendLine("    if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) { value = null; return false; }");
-                string itTagVar = canResolveTag ? "__itLocal" : "__it";
-                string itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
-                string itPrefixGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-                b.Append("    if (!").Append(TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals)).Append(itPrefixGuard).Append(" || ").Append(itNsVar).AppendLine(" != null) { value = null; return false; }");
-                if (itemCanBeNull)
+                if (UnwrapNullable(coreAssembly, rootLeaves[li]) is INamedTypeSymbol rawLeafModel &&
+                    (ciCollisionModels.Contains(NormalizeTupleNamedType(rawLeafModel)) || xmlLangModels.Contains(NormalizeTupleNamedType(rawLeafModel))))
                 {
-                    b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowItem).Append("{ value = null; return false; } ");
-                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ");
-                    b.Append("{ value = null; return false; } __list.Add(").Append(isNullableVal ? "null" : "null!").AppendLine("); continue; }");
+                    w.WriteLine("if (__ignoreCase) { value = null; return false; }");
+                    break;
                 }
-                string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
-                if (itemEmptyExpr is not null)
+            }
+            w.WriteLine("var r = new global::CoreXml.Internal.FastXmlReader(xml);");
+            w.WriteLine("var __root = r.SkipRootOpenTag();");
+            if (canResolveTag)
+                w.WriteLine($"if (!r.TryResolveElementTag(__root, out var __rootLocal, out var __rootNs) || !{TagEqualsExpr("__rootLocal", rootName, supportsUtf8Literals)} || __rootNs != null || r.StructuralError) {{ value = null; return false; }}");
+            else
+                w.WriteLine($"if (!{TagEqualsExpr("__root", rootName, supportsUtf8Literals)} || r.HasNamespacePrefix || r.NamespaceUri != null || r.StructuralError) {{ value = null; return false; }}");
+
+            using (w.If("r.HasAttributes && r.IsNilElement()"))
+            {
+                if (canBeNull)
                 {
-                    b.AppendLine("    if (r.HasAttributes || r.StructuralError) { value = null; return false; }");
-                    b.Append("    if (r.IsSelfClosing) { __list.Add(").Append(itemEmptyExpr).AppendLine("); continue; }");
+                    w.WriteLine($"if ({nilDisallowRoot}r.StructuralError || {(canConsumeNilBody ? "!r.TryConsumeNilElementBody()" : "!r.IsSelfClosing")} || !r.AtDocumentEnd()) {{ value = null; return false; }}");
+                    w.WriteLine("value = null; return true;");
                 }
                 else
                 {
-                    b.AppendLine("    if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) { value = null; return false; }");
+                    w.WriteLine("value = null; return false;");
                 }
+            }
+            w.WriteLine("if (r.HasAttributes || r.StructuralError) { value = null; return false; }");
 
-                if (IsByteArray(itemNamed))
+            if (TryClassifyFastCollection(coreAssembly, module, rootType, out var colKind, out var itemType))
+            {
+                string itemDisplay = FormatTypeNoTupleNames(itemType, includeNullable: true);
+                var itemNamed = UnwrapNullable(coreAssembly, itemType);
+                bool isNullableVal = IsNullableValueType(itemType);
+                bool itemCanBeNull = isNullableVal || itemType.IsReferenceType;
+                bool itemIsScalarOrEnum = (itemNamed is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns, contextType)) || IsByteArray(itemNamed);
+
+                w.WriteLine($"if (r.IsSelfClosing) {{ if (!r.AtDocumentEnd()) {{ value = null; return false; }} value = {FormatEmptyCollectionExpr(colKind, itemDisplay)}; return true; }}");
+
+                if (itemIsScalarOrEnum)
                 {
-                    b.AppendLine("    if (!r.TryReadBase64(out var __isv)) { value = null; return false; }");
-                    b.AppendLine("    __list.Add(__isv);");
-                }
-                else if (itemNamed is INamedTypeSymbol n)
-                {
-                    var itemCache = CoreAssemblyCache.Get(coreAssembly);
-                    if (n.TypeKind == TypeKind.Enum)
+                    w.WriteLine($"var __list = new global::System.Collections.Generic.List<{itemDisplay}>();");
+                    using (w.While("r.NextTag(out var __it)"))
                     {
-                        b.AppendLine("    var __itTxt = r.ReadText();");
-                        b.Append("    if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).AppendLine("(__itTxt, out var __iev)) { value = null; return false; }");
-                        b.AppendLine("    __list.Add(__iev);");
+                        if (canResolveTag)
+                            w.WriteLine("if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) { value = null; return false; }");
+                        string itTagVar = canResolveTag ? "__itLocal" : "__it";
+                        string itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
+                        string itPrefixGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                        w.WriteLine($"if (!{TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals)}{itPrefixGuard} || {itNsVar} != null) {{ value = null; return false; }}");
+                        if (itemCanBeNull)
+                            w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowItem}{{ value = null; return false; }} {nilConsumeCheck}{{ value = null; return false; }} __list.Add({(isNullableVal ? "null" : "null!")}); continue; }}");
+                        string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
+                        if (itemEmptyExpr is not null)
+                        {
+                            w.WriteLine("if (r.HasAttributes || r.StructuralError) { value = null; return false; }");
+                            w.WriteLine($"if (r.IsSelfClosing) {{ __list.Add({itemEmptyExpr}); continue; }}");
+                        }
+                        else
+                        {
+                            w.WriteLine("if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) { value = null; return false; }");
+                        }
+
+                        if (IsByteArray(itemNamed))
+                        {
+                            w.WriteLine("if (!r.TryReadBase64(out var __isv)) { value = null; return false; }");
+                            w.WriteLine("__list.Add(__isv);");
+                        }
+                        else if (itemNamed is INamedTypeSymbol n)
+                        {
+                            var itemCache = CoreAssemblyCache.Get(coreAssembly);
+                            if (n.TypeKind == TypeKind.Enum)
+                            {
+                                w.WriteLine("var __itTxt = r.ReadText();");
+                                w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(n)}(__itTxt, out var __iev)) {{ value = null; return false; }}");
+                                w.WriteLine("__list.Add(__iev);");
+                            }
+                            else if (itemCache.IsUriType(n))
+                            {
+                                w.WriteLine("var __itTxt = r.ReadText();");
+                                w.WriteLine("if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) { value = null; return false; }");
+                                w.WriteLine("__list.Add(__isv);");
+                            }
+                            else
+                            {
+                                string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+                                if (fastRead is not null)
+                                {
+                                    w.WriteLine($"if (!r.{fastRead}(out var __isv)) {{ value = null; return false; }}");
+                                    w.WriteLine("__list.Add(__isv);");
+                                }
+                                else
+                                {
+                                    w.WriteLine("var __itTxt = r.ReadText();");
+                                    w.WriteLine("if (r.StructuralError) { value = null; return false; }");
+                                    w.WriteLine($"__list.Add({EmitScalarParse(coreAssembly, itemType, "__itTxt")});");
+                                }
+                            }
+                        }
                     }
-                    else if (itemCache.IsUriType(n))
+                    w.WriteLine("if (r.StructuralError || !r.AtDocumentEnd()) { value = null; return false; }");
+                    w.WriteLine($"value = {FormatCoreMaterializeCollectionExpr("__list", colKind)};");
+                    w.WriteLine("return true;");
+                }
+                else if (itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && readModels.Contains(NormalizeTupleNamedType(rawNn)))
+                {
+                    var nn = NormalizeTupleNamedType(rawNn);
+                    string nnSimple = FastMethodName(nn);
+                    string nnFull = ModelSymbolCache.Get(nn).FullyQualifiedName;
+                    bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
+                    bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
+                    string nnMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + nnSimple;
+                    bool itemIsNullableStruct = isNullableVal && nn.TypeKind == TypeKind.Struct;
+                    bool isStructItem = structModels.Contains(nn);
+                    bool usesBuf = canPendingBuffer && isStructItem;
+                    bool itemHasBuf = hasBuffers.Contains(nn);
+                    bool needsCleanup = usesBuf || itemHasBuf;
+                    if (usesBuf)
+                        w.WriteLine($"global::CoreXml.Internal.PendingBuffer<Pending{nnSimple}> __buf = default;");
+                    else
+                        w.WriteLine($"var __list = new global::System.Collections.Generic.List<{(itemIsPoly ? "PendingPoly" : "Pending")}{nnSimple}>();");
+
+                    void EmitModelCollectionBody()
                     {
-                        b.AppendLine("    var __itTxt = r.ReadText();");
-                        b.AppendLine("    if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) { value = null; return false; }");
-                        b.AppendLine("    __list.Add(__isv);");
+                        string failReturn = "{ value = null; return false; }";
+                        using (w.While("r.NextTag(out var __it)"))
+                        {
+                            if (canResolveTag)
+                                w.WriteLine($"if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) {failReturn}");
+                            string itTagVar = canResolveTag ? "__itLocal" : "__it";
+                            string itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
+                            string itPrefixGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                            w.WriteLine($"if (!{TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals)}{itPrefixGuard} || {itNsVar} != null) {failReturn}");
+                            if (itemIsPoly)
+                            {
+                                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowItem}{failReturn} {nilConsumeCheck}{failReturn} __list.Add(null!); continue; }}");
+                                w.WriteLine($"var __iv = ReadPoly{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false); if (__iv is null) {failReturn} __list.Add(__iv);");
+                            }
+                            else if (itemIsUnion)
+                            {
+                                bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
+                                if (itemIsNonNullStructUnion)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowItem}{failReturn} {nilConsumeCheck}{failReturn} {(usesBuf ? "__buf.AddSlot() = " : "__list.Add(")}new Pending{nnSimple} {{ Kind = -1 }}{(usesBuf ? "" : ")")}; continue; }}");
+                                else if (itemIsNullableStruct)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowItem}{failReturn} {nilConsumeCheck}{failReturn} {(usesBuf ? "__buf.AddSlot() = " : "__list.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(usesBuf ? "" : ")")}; continue; }}");
+                                else
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowItem}{failReturn} {nilConsumeCheck}{failReturn} __list.Add(null!); continue; }}");
+                                if (usesBuf)
+                                    w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out __buf.AddSlot())) {failReturn}");
+                                else if (isStructItem)
+                                    w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __iv)) {failReturn} __list.Add(__iv);");
+                                else
+                                    w.WriteLine($"var __iv = ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}); if (__iv is null) {failReturn} __list.Add(__iv);");
+                            }
+                            else
+                            {
+                                bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
+                                bool hasText = GetTextMember(coreAssembly, nn) is not null;
+                                if (itemIsNullableStruct)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowItem}{failReturn} {nilConsumeCheck}{failReturn} {(usesBuf ? "__buf.AddSlot() = " : "__list.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(usesBuf ? "" : ")")}; continue; }}");
+                                if (hasAttrs && !hasText)
+                                {
+                                    w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failReturn}");
+                                }
+                                else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
+                                {
+                                    string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failReturn + " " : "";
+                                    w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failReturn}");
+                                    if (usesBuf)
+                                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__buf.AddSlot() = default; continue; }}");
+                                    else if (isStructItem)
+                                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__list.Add(default); continue; }}");
+                                    else
+                                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__list.Add(new Pending{nnSimple}()); continue; }}");
+                                }
+                                else
+                                {
+                                    w.WriteLine($"if ({(hasAttrs ? "" : "r.HasAttributes || ")}r.IsSelfClosing || r.StructuralError) {failReturn}");
+                                    if (hasAttrs)
+                                        w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {failReturn}");
+                                }
+
+                                if (usesBuf)
+                                    w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out __buf.AddSlot())) {failReturn}");
+                                else if (isStructItem)
+                                    w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out var __iv)) {failReturn} __list.Add(__iv);");
+                                else
+                                    w.WriteLine($"var __iv = Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}); if (__iv is null) {failReturn} __list.Add(__iv);");
+                            }
+                        }
+                        w.WriteLine($"if (r.StructuralError || !r.AtDocumentEnd()) {failReturn}");
+
+                        string nnXmlArg = leafConvModels.Contains(nn) ? ", xml" : "";
+                        if (usesBuf)
+                        {
+                            w.WriteLine("var __span = __buf.Span;");
+                            if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+                            {
+                                string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                                w.WriteLine($"if (__span.Length == 0) {{ value = {FormatEmptyCollectionExpr(colKind, itemDisplay)}; return true; }}");
+                                w.WriteLine($"var __arr = new {itemDisplay}[__span.Length];");
+                                if (itemIsNullableStruct)
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? ({nnFull}?)null : ({nnFull}?){nnMatMethod}(in __span[__j]{nnXmlArg});");
+                                else
+                                    w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = {nnMatMethod}(in __span[__j]{nnXmlArg});");
+                                w.WriteLine($"value = {arrExpr}; return true;");
+                            }
+                            else
+                            {
+                                w.WriteLine($"var __items = new global::System.Collections.Generic.List<{itemDisplay}>(__span.Length);");
+                                if (itemIsNullableStruct)
+                                    w.WriteLine($"for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? ({nnFull}?)null : ({nnFull}?){nnMatMethod}(in __span[__j]{nnXmlArg}));");
+                                else
+                                    w.WriteLine($"for (int __j = 0; __j < __span.Length; __j++) __items.Add({nnMatMethod}(in __span[__j]{nnXmlArg}));");
+                                w.WriteLine($"value = {FormatCoreMaterializeCollectionExpr("__items", colKind)}; return true;");
+                            }
+                        }
+                        else if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+                        {
+                            string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                            w.WriteLine($"if (__list.Count == 0) {{ value = {FormatEmptyCollectionExpr(colKind, itemDisplay)}; return true; }}");
+                            w.WriteLine($"var __arr = new {itemDisplay}[__list.Count];");
+                            if (itemIsPoly)
+                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __list[__j] is null ? null! : MaterializePoly{nnSimple}(__list[__j]{nnXmlArg});");
+                            else if (isStructItem && itemIsNullableStruct)
+                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = __list[__j]; __arr[__j] = __it.__IsNull ? ({nnFull}?)null : ({nnFull}?){nnMatMethod}(in __it{nnXmlArg}); }}");
+                            else if (isStructItem)
+                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = __list[__j]; __arr[__j] = {nnMatMethod}(in __it{nnXmlArg}); }}");
+                            else if (itemIsNullableStruct)
+                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__list[__j] is null || __list[__j].__IsNull) ? ({nnFull}?)null : ({nnFull}?){nnMatMethod}(__list[__j]{nnXmlArg});");
+                            else if (itemIsUnion)
+                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __list[__j] is null ? null! : {nnMatMethod}(__list[__j]{nnXmlArg});");
+                            else
+                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize{nnSimple}(__list[__j]{nnXmlArg});");
+                            w.WriteLine($"value = {arrExpr}; return true;");
+                        }
+                        else
+                        {
+                            w.WriteLine($"var __items = new global::System.Collections.Generic.List<{itemDisplay}>(__list.Count);");
+                            if (itemIsPoly)
+                                w.WriteLine($"foreach (var __it in __list) __items.Add(__it is null ? null! : MaterializePoly{nnSimple}(__it{nnXmlArg}));");
+                            else if (isStructItem && itemIsNullableStruct)
+                                w.WriteLine($"for (int __j = 0; __j < __list.Count; __j++) {{ var __it = __list[__j]; __items.Add(__it.__IsNull ? ({nnFull}?)null : ({nnFull}?){nnMatMethod}(in __it{nnXmlArg})); }}");
+                            else if (isStructItem)
+                                w.WriteLine($"for (int __j = 0; __j < __list.Count; __j++) {{ var __it = __list[__j]; __items.Add({nnMatMethod}(in __it{nnXmlArg})); }}");
+                            else if (itemIsNullableStruct)
+                                w.WriteLine($"foreach (var __it in __list) __items.Add((__it is null || __it.__IsNull) ? ({nnFull}?)null : ({nnFull}?){nnMatMethod}(__it{nnXmlArg}));");
+                            else if (itemIsUnion)
+                                w.WriteLine($"foreach (var __it in __list) __items.Add(__it is null ? null! : {nnMatMethod}(__it{nnXmlArg}));");
+                            else
+                                w.WriteLine($"foreach (var __it in __list) __items.Add(Materialize{nnSimple}(__it{nnXmlArg}));");
+                            w.WriteLine($"value = {FormatCoreMaterializeCollectionExpr("__items", colKind)}; return true;");
+                        }
+                    }
+
+                    if (needsCleanup)
+                    {
+                        using (w.Try())
+                        {
+                            EmitModelCollectionBody();
+                        }
+                        using (w.Finally())
+                        {
+                            if (usesBuf)
+                            {
+                                if (itemHasBuf)
+                                    w.WriteLine("var __ms = __buf.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
+                                w.WriteLine("__buf.Dispose();");
+                            }
+                            else if (itemHasBuf)
+                            {
+                                w.WriteLine(isStructItem ? "foreach (var __x in __list) __x.Dispose();" : "foreach (var __x in __list) __x?.Dispose();");
+                            }
+                        }
                     }
                     else
                     {
-                        string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+                        EmitModelCollectionBody();
+                    }
+                }
+            }
+            else if (dictReadPlans.TryGet(rootType, out var rootDictPlan) && rootDictPlan is not null)
+            {
+                w.WriteLine($"if (r.IsSelfClosing) {{ if (!r.AtDocumentEnd()) {{ value = null; return false; }} value = {FormatEmptyDictionaryExpr(rootDictPlan.Kind, rootDictPlan.ValueDisplay)}; return true; }}");
+                w.WriteLine($"var __pd = __ReadDict_{rootDictPlan.Id}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                w.WriteLine("if (__pd is null) { value = null; return false; }");
+                string xmlArg = rootDictPlan.NeedsXml ? ", xml" : "";
+                if (rootDictPlan.NeedsDispose)
+                {
+                    using (w.Try())
+                    {
+                        w.WriteLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
+                        w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                        w.WriteLine("return true;");
+                    }
+                    using (w.Finally())
+                    {
+                        w.WriteLine($"__DisposeDict_{rootDictPlan.Id}(__pd);");
+                    }
+                }
+                else
+                {
+                    w.WriteLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
+                    w.WriteLine($"value = __MatDict_{rootDictPlan.Id}(__pd{xmlArg});");
+                    w.WriteLine("return true;");
+                }
+            }
+            else
+            {
+                // Root scalar
+                var unwrapped = UnwrapNullable(coreAssembly, rootType);
+                string? emptyScalarExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, unwrapped, contextType);
+                if (emptyScalarExpr is not null)
+                    w.WriteLine($"if (r.IsSelfClosing) {{ if (!r.AtDocumentEnd()) {{ value = null; return false; }} value = {emptyScalarExpr}; return true; }}");
+                else
+                    w.WriteLine("if (r.IsSelfClosing) { value = null; return false; }");
+
+                if (IsByteArray(unwrapped))
+                {
+                    w.WriteLine("if (!r.TryReadBase64(out var __sv) || !r.AtDocumentEnd()) { value = null; return false; }");
+                    w.WriteLine("value = __sv; return true;");
+                }
+                else if (unwrapped is INamedTypeSymbol namedScalar)
+                {
+                    var cache = CoreAssemblyCache.Get(coreAssembly);
+                    if (namedScalar.TypeKind == TypeKind.Enum)
+                    {
+                        w.WriteLine("var __txt = r.ReadText();");
+                        w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(namedScalar)}(__txt, out var __ev) || !r.AtDocumentEnd()) {{ value = null; return false; }}");
+                        w.WriteLine("value = __ev; return true;");
+                    }
+                    else if (cache.IsUriType(namedScalar))
+                    {
+                        w.WriteLine("var __txt = r.ReadText();");
+                        w.WriteLine("if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv) || !r.AtDocumentEnd()) { value = null; return false; }");
+                        w.WriteLine("value = __sv; return true;");
+                    }
+                    else
+                    {
+                        string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, rootType) : null;
                         if (fastRead is not null)
                         {
-                            b.Append("    if (!r.").Append(fastRead).AppendLine("(out var __isv)) { value = null; return false; }");
-                            b.AppendLine("    __list.Add(__isv);");
+                            w.WriteLine($"if (!r.{fastRead}(out var __sv) || !r.AtDocumentEnd()) {{ value = null; return false; }}");
+                            w.WriteLine("value = __sv; return true;");
                         }
                         else
                         {
-                            b.AppendLine("    var __itTxt = r.ReadText();");
-                            b.AppendLine("    if (r.StructuralError) { value = null; return false; }");
-                            b.Append("    __list.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__itTxt")).AppendLine(");");
+                            w.WriteLine("var __txt = r.ReadText();");
+                            w.WriteLine("if (r.StructuralError || !r.AtDocumentEnd()) { value = null; return false; }");
+                            w.WriteLine($"value = {EmitScalarParse(coreAssembly, rootType, "__txt")}; return true;");
                         }
                     }
                 }
-                b.AppendLine("}");
-                b.AppendLine("if (r.StructuralError || !r.AtDocumentEnd()) { value = null; return false; }");
-                b.Append("value = ").Append(FormatCoreMaterializeCollectionExpr("__list", colKind)).AppendLine(";");
-                b.AppendLine("return true;");
-            }
-            else if (itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && readModels.Contains(NormalizeTupleNamedType(rawNn)))
-            {
-                var nn = NormalizeTupleNamedType(rawNn);
-                string nnSimple = FastMethodName(nn);
-                string nnFull = ModelSymbolCache.Get(nn).FullyQualifiedName;
-                bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
-                bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
-                string nnMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + nnSimple;
-                bool itemIsNullableStruct = isNullableVal && nn.TypeKind == TypeKind.Struct;
-                bool isStructItem = structModels.Contains(nn);
-                bool usesBuf = canPendingBuffer && isStructItem;
-                bool itemHasBuf = hasBuffers.Contains(nn);
-                bool needsCleanup = usesBuf || itemHasBuf;
-                if (usesBuf)
-                    b.Append("global::CoreXml.Internal.PendingBuffer<Pending").Append(nnSimple).AppendLine("> __buf = default;");
-                else
-                    b.Append("var __list = new global::System.Collections.Generic.List<").Append(itemIsPoly ? "PendingPoly" : "Pending").Append(nnSimple).AppendLine(">();");
-                if (needsCleanup)
-                    b.AppendLine("try {");
-
-                string failReturn = "{ value = null; return false; }";
-                b.AppendLine("while (r.NextTag(out var __it)) {");
-                if (canResolveTag)
-                    b.Append("    if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) ").AppendLine(failReturn);
-                string itTagVar = canResolveTag ? "__itLocal" : "__it";
-                string itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
-                string itPrefixGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-                b.Append("    if (!").Append(TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals)).Append(itPrefixGuard).Append(" || ").Append(itNsVar).Append(" != null) ").AppendLine(failReturn);
-                string nnXmlArg = leafConvModels.Contains(nn) ? ", xml" : "";
-                if (itemIsPoly)
-                {
-                    b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowItem).Append(failReturn).Append(' ');
-                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failReturn);
-                    b.AppendLine(" __list.Add(null!); continue; }");
-                    b.Append("    var __iv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", false); if (__iv is null) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
-                }
-                else if (itemIsUnion)
-                {
-                    bool itemIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !isNullableVal;
-                    b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowItem).Append(failReturn).Append(' ');
-                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failReturn);
-                    if (itemIsNonNullStructUnion)
-                    {
-                        if (usesBuf)
-                            b.Append(" __buf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }; continue; }");
-                        else
-                            b.Append(" __list.Add(new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }); continue; }");
-                    }
-                    else if (itemIsNullableStruct)
-                    {
-                        if (usesBuf)
-                            b.Append(" __buf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }; continue; }");
-                        else
-                            b.Append(" __list.Add(new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }); continue; }");
-                    }
-                    else
-                    {
-                        b.AppendLine(" __list.Add(null!); continue; }");
-                    }
-                    if (usesBuf)
-                        b.Append("    if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out __buf.AddSlot())) ").AppendLine(failReturn);
-                    else if (isStructItem)
-                        b.Append("    if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __iv)) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
-                    else
-                        b.Append("    var __iv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append("); if (__iv is null) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
-                }
-                else
-                {
-                    bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
-                    bool hasText = GetTextMember(coreAssembly, nn) is not null;
-                    if (itemIsNullableStruct)
-                    {
-                        b.Append("    if (r.IsNilElement()) { ").Append(nilDisallowItem).Append(failReturn).Append(' ');
-                        b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failReturn);
-                        if (usesBuf)
-                            b.Append(" __buf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }; continue; }");
-                        else
-                            b.Append(" __list.Add(new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }); continue; }");
-                    }
-                    if (hasAttrs && !hasText)
-                    {
-                        b.Append("    if (r.IsNilElement() || r.StructuralError) ").AppendLine(failReturn);
-                    }
-                    else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
-                    {
-                        string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failReturn + " " : "";
-                        b.Append("    if (r.HasAttributes || r.StructuralError) ").AppendLine(failReturn);
-                        if (usesBuf)
-                            b.Append("    if (r.IsSelfClosing) { ").Append(reqCheck).AppendLine("__buf.AddSlot() = default; continue; }");
-                        else if (isStructItem)
-                            b.Append("    if (r.IsSelfClosing) { ").Append(reqCheck).AppendLine("__list.Add(default); continue; }");
-                        else
-                            b.Append("    if (r.IsSelfClosing) { ").Append(reqCheck).Append("__list.Add(new Pending").Append(nnSimple).AppendLine("()); continue; }");
-                    }
-                    else
-                    {
-                        b.Append("    if (").Append(hasAttrs ? "" : "r.HasAttributes || ").Append("r.IsSelfClosing || r.StructuralError) ").AppendLine(failReturn);
-                        if (hasAttrs)
-                            b.Append("    if (r.IsNilElement() || r.StructuralError) ").AppendLine(failReturn);
-                    }
-
-                    if (usesBuf)
-                        b.Append("    if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out __buf.AddSlot())) ").AppendLine(failReturn);
-                    else if (isStructItem)
-                        b.Append("    if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out var __iv)) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
-                    else
-                        b.Append("    var __iv = Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append("); if (__iv is null) ").Append(failReturn).AppendLine(" __list.Add(__iv);");
-                }
-                b.AppendLine("}");
-                b.Append("if (r.StructuralError || !r.AtDocumentEnd()) ").AppendLine(failReturn);
-
-                if (usesBuf)
-                {
-                    b.AppendLine("var __span = __buf.Span;");
-                    if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
-                    {
-                        string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
-                        b.Append("if (__span.Length == 0) { value = ").Append(FormatEmptyCollectionExpr(colKind, itemDisplay)).AppendLine("; return true; }");
-                        b.Append("var __arr = new ").Append(itemDisplay).AppendLine("[__span.Length];");
-                        if (itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine(");");
-                        else
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = ").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine(");");
-                        b.Append("value = ").Append(arrExpr).AppendLine("; return true;");
-                    }
-                    else
-                    {
-                        b.Append("var __items = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">(__span.Length);");
-                        if (itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine("));");
-                        else
-                            b.Append("for (int __j = 0; __j < __span.Length; __j++) __items.Add(").Append(nnMatMethod).Append("(in __span[__j]").Append(nnXmlArg).AppendLine("));");
-                        b.Append("value = ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine("; return true;");
-                    }
-                }
-                else
-                {
-                    if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
-                    {
-                        string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
-                        b.Append("if (__list.Count == 0) { value = ").Append(FormatEmptyCollectionExpr(colKind, itemDisplay)).AppendLine("; return true; }");
-                        b.Append("var __arr = new ").Append(itemDisplay).AppendLine("[__list.Count];");
-                        if (itemIsPoly)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __list[__j] is null ? null! : MaterializePoly").Append(nnSimple).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
-                        else if (isStructItem && itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) { var __it = __list[__j]; __arr[__j] = __it.__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine("); }");
-                        else if (isStructItem)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) { var __it = __list[__j]; __arr[__j] = ").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine("); }");
-                        else if (itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__list[__j] is null || __list[__j].__IsNull) ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
-                        else if (itemIsUnion)
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __list[__j] is null ? null! : ").Append(nnMatMethod).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
-                        else
-                            b.Append("for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(nnSimple).Append("(__list[__j]").Append(nnXmlArg).AppendLine(");");
-                        b.Append("value = ").Append(arrExpr).AppendLine("; return true;");
-                    }
-                    else
-                    {
-                        b.Append("var __items = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">(__list.Count);");
-                        if (itemIsPoly)
-                            b.Append("foreach (var __it in __list) __items.Add(__it is null ? null! : MaterializePoly").Append(nnSimple).Append("(__it").Append(nnXmlArg).AppendLine("));");
-                        else if (isStructItem && itemIsNullableStruct)
-                            b.Append("for (int __j = 0; __j < __list.Count; __j++) { var __it = __list[__j]; __items.Add(__it.__IsNull ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine(")); }");
-                        else if (isStructItem)
-                            b.Append("for (int __j = 0; __j < __list.Count; __j++) { var __it = __list[__j]; __items.Add(").Append(nnMatMethod).Append("(in __it").Append(nnXmlArg).AppendLine(")); }");
-                        else if (itemIsNullableStruct)
-                            b.Append("foreach (var __it in __list) __items.Add((__it is null || __it.__IsNull) ? (").Append(nnFull).Append("?)null : (").Append(nnFull).Append("?)").Append(nnMatMethod).Append("(__it").Append(nnXmlArg).AppendLine("));");
-                        else if (itemIsUnion)
-                            b.Append("foreach (var __it in __list) __items.Add(__it is null ? null! : ").Append(nnMatMethod).Append("(__it").Append(nnXmlArg).AppendLine("));");
-                        else
-                            b.Append("foreach (var __it in __list) __items.Add(Materialize").Append(nnSimple).Append("(__it").Append(nnXmlArg).AppendLine("));");
-                        b.Append("value = ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine("; return true;");
-                    }
-                }
-
-                if (needsCleanup)
-                {
-                    b.AppendLine("} finally {");
-                    if (usesBuf)
-                    {
-                        if (itemHasBuf)
-                            b.AppendLine("var __ms = __buf.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
-                        b.AppendLine("__buf.Dispose();");
-                    }
-                    else if (itemHasBuf)
-                    {
-                        b.AppendLine(isStructItem ? "foreach (var __x in __list) __x.Dispose();" : "foreach (var __x in __list) __x?.Dispose();");
-                    }
-                    b.AppendLine("}");
-                }
             }
         }
-        else if (dictReadPlans.TryGet(rootType, out var rootDictPlan) && rootDictPlan is not null)
-        {
-            b.Append("if (r.IsSelfClosing) { if (!r.AtDocumentEnd()) { value = null; return false; } value = ")
-                .Append(FormatEmptyDictionaryExpr(rootDictPlan.Kind, rootDictPlan.ValueDisplay)).AppendLine("; return true; }");
-            b.Append("var __pd = __ReadDict_").Append(rootDictPlan.Id).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-            b.AppendLine("if (__pd is null) { value = null; return false; }");
-            string xmlArg = rootDictPlan.NeedsXml ? ", xml" : "";
-            if (rootDictPlan.NeedsDispose)
-            {
-                b.AppendLine("try {");
-                b.AppendLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
-                b.Append("value = __MatDict_").Append(rootDictPlan.Id).Append("(__pd").Append(xmlArg).AppendLine(");");
-                b.AppendLine("return true;");
-                b.Append("} finally { __DisposeDict_").Append(rootDictPlan.Id).AppendLine("(__pd); }");
-            }
-            else
-            {
-                b.AppendLine("if (!r.AtDocumentEnd()) { value = null; return false; }");
-                b.Append("value = __MatDict_").Append(rootDictPlan.Id).Append("(__pd").Append(xmlArg).AppendLine(");");
-                b.AppendLine("return true;");
-            }
-        }
-        else
-        {
-            // Root scalar
-            var unwrapped = UnwrapNullable(coreAssembly, rootType);
-            string? emptyScalarExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, unwrapped, contextType);
-            if (emptyScalarExpr is not null)
-            {
-                b.Append("if (r.IsSelfClosing) { if (!r.AtDocumentEnd()) { value = null; return false; } value = ").Append(emptyScalarExpr).AppendLine("; return true; }");
-            }
-            else
-            {
-                b.AppendLine("if (r.IsSelfClosing) { value = null; return false; }");
-            }
-
-            if (IsByteArray(unwrapped))
-            {
-                b.AppendLine("if (!r.TryReadBase64(out var __sv) || !r.AtDocumentEnd()) { value = null; return false; }");
-                b.AppendLine("value = __sv; return true;");
-            }
-            else if (unwrapped is INamedTypeSymbol namedScalar)
-            {
-                var cache = CoreAssemblyCache.Get(coreAssembly);
-                if (namedScalar.TypeKind == TypeKind.Enum)
-                {
-                    b.AppendLine("var __txt = r.ReadText();");
-                    b.Append("if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(namedScalar)).AppendLine("(__txt, out var __ev) || !r.AtDocumentEnd()) { value = null; return false; }");
-                    b.AppendLine("value = __ev; return true;");
-                }
-                else if (cache.IsUriType(namedScalar))
-                {
-                    b.AppendLine("var __txt = r.ReadText();");
-                    b.AppendLine("if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv) || !r.AtDocumentEnd()) { value = null; return false; }");
-                    b.AppendLine("value = __sv; return true;");
-                }
-                else
-                {
-                    string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, rootType) : null;
-                    if (fastRead is not null)
-                    {
-                        b.Append("if (!r.").Append(fastRead).AppendLine("(out var __sv) || !r.AtDocumentEnd()) { value = null; return false; }");
-                        b.AppendLine("value = __sv; return true;");
-                    }
-                    else
-                    {
-                        b.AppendLine("var __txt = r.ReadText();");
-                        b.AppendLine("if (r.StructuralError || !r.AtDocumentEnd()) { value = null; return false; }");
-                        b.Append("value = ").Append(EmitScalarParse(coreAssembly, rootType, "__txt")).AppendLine("; return true;");
-                    }
-                }
-            }
-        }
-        b.AppendLine("}");
     }
 
     private sealed class DictReadPlan
@@ -4699,6 +4322,26 @@ public sealed partial class XmlSerializerGenerator
             bool contextPreserveInitOnly,
             INamedTypeSymbol? contextType,
             Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
+            EmitHelpers(new SourceWriter(b), coreAssembly, module, readModels, structModels, hasBuffers, leafConvModels, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, activeUnionReadPlans);
+
+        public void EmitHelpers(
+            SourceWriter w,
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            List<INamedTypeSymbol> readModels,
+            HashSet<INamedTypeSymbol> structModels,
+            HashSet<INamedTypeSymbol> hasBuffers,
+            HashSet<INamedTypeSymbol> leafConvModels,
+            bool supportsUtf8Literals,
+            bool canConsumeNilBody,
+            bool canFastScalars,
+            bool canPendingBuffer,
+            bool canResolveTag,
+            bool emitReqCtor,
+            bool contextPreserveInitOnly,
+            INamedTypeSymbol? contextType,
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
             Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
             var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
@@ -4706,14 +4349,14 @@ public sealed partial class XmlSerializerGenerator
             {
                 var plan = Plans[pi];
                 if (plan.NeedsDispose)
-                    EmitDisposeHelper(b, plan, coreAssembly, module, readSet, structModels, hasBuffers, canPendingBuffer);
-                EmitReadHelper(b, plan, coreAssembly, module, readModels, readSet, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, activeUnionReadPlans);
-                EmitMaterializeHelper(b, plan, coreAssembly, module, readSet, structModels, leafConvModels, canPendingBuffer, activePolyReadPlans, activeUnionReadPlans);
+                    EmitDisposeHelper(w, plan, coreAssembly, module, readSet, structModels, hasBuffers, canPendingBuffer);
+                EmitReadHelper(w, plan, coreAssembly, module, readModels, readSet, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, activeUnionReadPlans);
+                EmitMaterializeHelper(w, plan, coreAssembly, module, readSet, structModels, leafConvModels, canPendingBuffer, activePolyReadPlans, activeUnionReadPlans);
             }
         }
 
         private static void EmitDisposeHelper(
-            StringBuilder b,
+            SourceWriter w,
             DictReadPlan plan,
             IAssemblySymbol coreAssembly,
             IModuleSymbol module,
@@ -4722,50 +4365,51 @@ public sealed partial class XmlSerializerGenerator
             HashSet<INamedTypeSymbol> hasBuffers,
             bool canPendingBuffer)
         {
-            b.Append("private static void __DisposeDict_").Append(plan.Id)
-                .Append("(global::System.Collections.Generic.Dictionary<string, ").Append(plan.PendingValueDisplay).AppendLine("> __d) {");
-            b.AppendLine("    foreach (var __kv in __d) {");
-            if (plan.InnerDictPlan is { } inner)
+            string signature = "private static void __DisposeDict_" + plan.Id.ToString(CultureInfo.InvariantCulture)
+                + "(global::System.Collections.Generic.Dictionary<string, " + plan.PendingValueDisplay + "> __d)";
+            using (w.Method(signature))
+            using (w.ForEach("var __kv in __d"))
             {
-                b.Append("        if (__kv.Value is not null) __DisposeDict_").Append(inner.Id).AppendLine("(__kv.Value);");
-            }
-            else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out _, out var colItem))
-            {
-                var itemModel = UnwrapNullable(coreAssembly, colItem) is INamedTypeSymbol rawItemModel ? NormalizeTupleNamedType(rawItemModel) : null;
-                bool usesBuf = UsesPendingBuffer(coreAssembly, module, plan.ValueType, structModels, canPendingBuffer);
-                if (usesBuf)
+                if (plan.InnerDictPlan is { } inner)
                 {
-                    b.AppendLine("        if (__kv.Value.HasValue) {");
-                    b.AppendLine("            var __b = __kv.Value.Value;");
-                    if (itemModel is not null && hasBuffers.Contains(itemModel))
-                        b.AppendLine("            var __ms = __b.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
-                    b.AppendLine("            __b.Dispose();");
-                    b.AppendLine("        }");
+                    w.WriteLine($"if (__kv.Value is not null) __DisposeDict_{inner.Id}(__kv.Value);");
                 }
-                else if (itemModel is not null && hasBuffers.Contains(itemModel))
+                else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out _, out var colItem))
                 {
-                    b.AppendLine(structModels.Contains(itemModel)
-                        ? "        if (__kv.Value is not null) foreach (var __x in __kv.Value) __x.Dispose();"
-                        : "        if (__kv.Value is not null) foreach (var __x in __kv.Value) __x?.Dispose();");
+                    var itemModel = UnwrapNullable(coreAssembly, colItem) is INamedTypeSymbol rawItemModel ? NormalizeTupleNamedType(rawItemModel) : null;
+                    bool usesBuf = UsesPendingBuffer(coreAssembly, module, plan.ValueType, structModels, canPendingBuffer);
+                    if (usesBuf)
+                    {
+                        using (w.If("__kv.Value.HasValue"))
+                        {
+                            w.WriteLine("var __b = __kv.Value.Value;");
+                            if (itemModel is not null && hasBuffers.Contains(itemModel))
+                                w.WriteLine("var __ms = __b.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
+                            w.WriteLine("__b.Dispose();");
+                        }
+                    }
+                    else if (itemModel is not null && hasBuffers.Contains(itemModel))
+                    {
+                        w.WriteLine(structModels.Contains(itemModel)
+                            ? "if (__kv.Value is not null) foreach (var __x in __kv.Value) __x.Dispose();"
+                            : "if (__kv.Value is not null) foreach (var __x in __kv.Value) __x?.Dispose();");
+                    }
+                }
+                else
+                {
+                    var valModel = UnwrapNullable(coreAssembly, plan.ValueType) is INamedTypeSymbol rawValModel ? NormalizeTupleNamedType(rawValModel) : null;
+                    if (valModel is not null && hasBuffers.Contains(valModel))
+                    {
+                        w.WriteLine(structModels.Contains(valModel)
+                            ? "if (__kv.Value.HasValue) { var __v = __kv.Value.Value; __v.Dispose(); }"
+                            : "__kv.Value?.Dispose();");
+                    }
                 }
             }
-            else
-            {
-                var valModel = UnwrapNullable(coreAssembly, plan.ValueType) is INamedTypeSymbol rawValModel ? NormalizeTupleNamedType(rawValModel) : null;
-                if (valModel is not null && hasBuffers.Contains(valModel))
-                {
-                    if (structModels.Contains(valModel))
-                        b.AppendLine("        if (__kv.Value.HasValue) { var __v = __kv.Value.Value; __v.Dispose(); }");
-                    else
-                        b.AppendLine("        __kv.Value?.Dispose();");
-                }
-            }
-            b.AppendLine("    }");
-            b.AppendLine("}");
         }
 
         private static void EmitReadHelper(
-            StringBuilder b,
+            SourceWriter w,
             DictReadPlan plan,
             IAssemblySymbol coreAssembly,
             IModuleSymbol module,
@@ -4790,239 +4434,254 @@ public sealed partial class XmlSerializerGenerator
             string preValFalse = hasPolyRead ? ", false" : "";
             string reqCtorParam = emitReqCtor ? ", bool __respectReqCtor" : "";
             string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
-            b.Append("private static global::System.Collections.Generic.Dictionary<string, ").Append(plan.PendingValueDisplay)
-                .Append(">? __ReadDict_").Append(plan.Id)
-                .Append("(ref global::CoreXml.Internal.FastXmlReader r").Append(pctxParam).Append(", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem").Append(reqCtorParam).AppendLine(") {");
-            b.Append("    var __dict = new global::System.Collections.Generic.Dictionary<string, ").Append(plan.PendingValueDisplay).AppendLine(">();");
-            if (plan.NeedsDispose)
-                b.AppendLine("    try {");
-
             string failStmt = plan.NeedsDispose ? "goto __fail;" : "return null;";
             string nilDisallowGuard = hasPolyRead
                 ? "if (r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, false) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null))) " + failStmt
                 : "if (__disallowOpt) " + failStmt;
-            b.AppendLine("    while (true) {");
-            b.AppendLine("        if (!r.NextTag(out var __et)) {");
-            b.Append("            if (__et.Length == 0 || r.StructuralError) ").AppendLine(failStmt);
-            b.AppendLine("            return __dict;");
-            b.AppendLine("        }");
-            if (canResolveTag)
-                b.Append("        if (!r.TryResolveElementTag(__et, out var __etLocal, out var __etNs)) ").AppendLine(failStmt);
-            string etTagVar = canResolveTag ? "__etLocal" : "__et";
-            string etNsVar = canResolveTag ? "__etNs" : "r.NamespaceUri";
-            string etPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-            b.Append("        if (!").Append(TagEqualsExpr(etTagVar, "Entry", supportsUtf8Literals)).Append(etPfxGuard).Append(" || ").Append(etNsVar).Append(" != null) ").AppendLine(failStmt);
-            b.Append("        if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? __key, __disallowOpt)) ").AppendLine(failStmt);
-            b.Append("        if (__dict.ContainsKey(__key)) ").AppendLine(failStmt);
+            string nilConsumeCheck = canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ";
+            string signature = "private static global::System.Collections.Generic.Dictionary<string, " + plan.PendingValueDisplay
+                + ">? __ReadDict_" + plan.Id.ToString(CultureInfo.InvariantCulture)
+                + "(ref global::CoreXml.Internal.FastXmlReader r" + pctxParam + ", bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem" + reqCtorParam + ")";
 
-            b.Append("        if (!r.NextTag(out var __vt)) ").AppendLine(failStmt);
-            if (canResolveTag)
-                b.Append("        if (!r.TryResolveElementTag(__vt, out var __vtLocal, out var __vtNs)) ").AppendLine(failStmt);
-            string vtTagVar = canResolveTag ? "__vtLocal" : "__vt";
-            string vtNsVar = canResolveTag ? "__vtNs" : "r.NamespaceUri";
-            string vtPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-            b.Append("        if (!").Append(TagEqualsExpr(vtTagVar, "Value", supportsUtf8Literals)).Append(vtPfxGuard).Append(" || ").Append(vtNsVar).Append(" != null) ").AppendLine(failStmt);
-
-            if (plan.InnerDictPlan is { } innerDict)
+            using (w.Method(signature))
             {
-                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.AppendLine(" __dict.Add(__key, null); }");
-                b.Append("        else if (r.HasAttributes || r.StructuralError) ").AppendLine(failStmt);
-                b.Append("        else if (r.IsSelfClosing) __dict.Add(__key, new global::System.Collections.Generic.Dictionary<string, ").Append(innerDict.PendingValueDisplay).AppendLine(">());");
-                b.AppendLine("        else {");
-                b.Append("            var __iv = __ReadDict_").Append(innerDict.Id).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-                b.Append("            if (__iv is null) ").AppendLine(failStmt);
-                b.AppendLine("            __dict.Add(__key, __iv);");
-                b.AppendLine("        }");
-            }
-            else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out _, out var colItem))
-            {
-                EmitReadDictNestedCollectionValue(b, plan.ValueType, colItem, coreAssembly, module, readModels, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
-            }
-            else
-            {
-                var valUnwrapped = UnwrapNullable(coreAssembly, plan.ValueType);
-                bool valIsNullableVal = IsNullableValueType(plan.ValueType);
-                bool valCanBeNull = valIsNullableVal || plan.ValueType.IsReferenceType;
-                if (IsByteArray(valUnwrapped) || (valUnwrapped is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns, contextType)))
+                w.WriteLine($"var __dict = new global::System.Collections.Generic.Dictionary<string, {plan.PendingValueDisplay}>();");
+                if (plan.NeedsDispose)
                 {
-                    if (valCanBeNull)
+                    using (w.Try())
                     {
-                        b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                        b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                        b.Append(" __dict.Add(__key, ").Append(valIsNullableVal ? "null" : "null!").AppendLine("); }");
-                        b.AppendLine("        else {");
+                        EmitLoop();
+                        w.WriteLine($"__fail: __DisposeDict_{plan.Id}(__dict); return null;");
                     }
-                    string ind = valCanBeNull ? "            " : "        ";
-                    string? emptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, valUnwrapped, contextType);
-                    if (emptyExpr is not null)
+                    using (w.Catch())
                     {
-                        b.Append(ind).Append("if (r.HasAttributes || r.StructuralError) ").AppendLine(failStmt);
-                        b.Append(ind).Append("if (r.IsSelfClosing) __dict.Add(__key, ").Append(emptyExpr).AppendLine(");");
-                        b.Append(ind).AppendLine("else {");
-                        EmitReadScalarDictAdd(b, coreAssembly, plan.ValueType, valUnwrapped, canFastScalars, ind + "    ", failStmt);
-                        b.Append(ind).AppendLine("}");
+                        w.WriteLine($"__DisposeDict_{plan.Id}(__dict); throw;");
                     }
-                    else
-                    {
-                        b.Append(ind).Append("if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
-                        EmitReadScalarDictAdd(b, coreAssembly, plan.ValueType, valUnwrapped, canFastScalars, ind, failStmt);
-                    }
-                    if (valCanBeNull)
-                        b.AppendLine("        }");
                 }
-                else if (valUnwrapped is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && readSet.Contains(NormalizeTupleNamedType(rawNn)))
+                else
                 {
-                    var nn = NormalizeTupleNamedType(rawNn);
-                    string nnSimple = FastMethodName(nn);
-                    bool valIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
-                    bool valIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
-                    if (valIsPoly)
+                    EmitLoop();
+                }
+            }
+
+            void EmitLoop()
+            {
+                using (w.While("true"))
+                {
+                    using (w.If("!r.NextTag(out var __et)"))
                     {
-                        b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                        b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                        b.AppendLine(" __dict.Add(__key, null); }");
-                        b.AppendLine("        else {");
-                        b.Append("            var __mv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-                        b.Append("            if (__mv is null) ").AppendLine(failStmt);
-                        b.AppendLine("            __dict.Add(__key, __mv);");
-                        b.AppendLine("        }");
+                        w.WriteLine($"if (__et.Length == 0 || r.StructuralError) {failStmt}");
+                        w.WriteLine("return __dict;");
                     }
-                    else if (valIsUnion)
+                    if (canResolveTag)
+                        w.WriteLine($"if (!r.TryResolveElementTag(__et, out var __etLocal, out var __etNs)) {failStmt}");
+                    string etTagVar = canResolveTag ? "__etLocal" : "__et";
+                    string etNsVar = canResolveTag ? "__etNs" : "r.NamespaceUri";
+                    string etPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                    w.WriteLine($"if (!{TagEqualsExpr(etTagVar, "Entry", supportsUtf8Literals)}{etPfxGuard} || {etNsVar} != null) {failStmt}");
+                    w.WriteLine($"if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? __key, __disallowOpt)) {failStmt}");
+                    w.WriteLine($"if (__dict.ContainsKey(__key)) {failStmt}");
+
+                    w.WriteLine($"if (!r.NextTag(out var __vt)) {failStmt}");
+                    if (canResolveTag)
+                        w.WriteLine($"if (!r.TryResolveElementTag(__vt, out var __vtLocal, out var __vtNs)) {failStmt}");
+                    string vtTagVar = canResolveTag ? "__vtLocal" : "__vt";
+                    string vtNsVar = canResolveTag ? "__vtNs" : "r.NamespaceUri";
+                    string vtPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                    w.WriteLine($"if (!{TagEqualsExpr(vtTagVar, "Value", supportsUtf8Literals)}{vtPfxGuard} || {vtNsVar} != null) {failStmt}");
+
+                    if (plan.InnerDictPlan is { } innerDict)
                     {
-                        bool isStructVal = structModels.Contains(nn);
-                        bool valIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !valIsNullableVal;
-                        b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                        b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                        if (valIsNonNullStructUnion)
-                            b.Append(" __dict.Add(__key, new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }); }");
-                        else
-                            b.AppendLine(" __dict.Add(__key, null); }");
-                        b.AppendLine("        else {");
-                        if (isStructVal)
+                        w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __dict.Add(__key, null); }}");
+                        w.WriteLine($"else if (r.HasAttributes || r.StructuralError) {failStmt}");
+                        w.WriteLine($"else if (r.IsSelfClosing) __dict.Add(__key, new global::System.Collections.Generic.Dictionary<string, {innerDict.PendingValueDisplay}>());");
+                        using (w.Else())
                         {
-                            b.Append("            if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __mv)) ").AppendLine(failStmt);
-                            b.AppendLine("            __dict.Add(__key, __mv);");
+                            w.WriteLine($"var __iv = __ReadDict_{innerDict.Id}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                            w.WriteLine($"if (__iv is null) {failStmt}");
+                            w.WriteLine("__dict.Add(__key, __iv);");
                         }
-                        else
-                        {
-                            b.Append("            var __mv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-                            b.Append("            if (__mv is null) ").AppendLine(failStmt);
-                            b.AppendLine("            __dict.Add(__key, __mv);");
-                        }
-                        b.AppendLine("        }");
+                    }
+                    else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out _, out var colItem))
+                    {
+                        EmitReadDictNestedCollectionValue(w, plan.ValueType, colItem, coreAssembly, module, readModels, structModels, hasBuffers, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, failStmt, activePolyReadPlans, activeUnionReadPlans);
                     }
                     else
                     {
-                        bool isStructVal = structModels.Contains(nn);
-                        bool valIsNonNullStruct = nn.TypeKind == TypeKind.Struct && !valIsNullableVal;
-                        bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
-                        bool hasText = GetTextMember(coreAssembly, nn) is not null;
-                        if (valIsNonNullStruct)
+                        var valUnwrapped = UnwrapNullable(coreAssembly, plan.ValueType);
+                        bool valIsNullableVal = IsNullableValueType(plan.ValueType);
+                        bool valCanBeNull = valIsNullableVal || plan.ValueType.IsReferenceType;
+                        if (IsByteArray(valUnwrapped) || (valUnwrapped is INamedTypeSymbol ns && IsReadSupportedScalarOrEnum(coreAssembly, ns, contextType)))
                         {
-                            b.Append("        if (r.IsNilElement()) ").AppendLine(failStmt);
-                        }
-                        else
-                        {
-                            b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowGuard).Append(' ');
-                            b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                            b.AppendLine(" __dict.Add(__key, null); }");
-                        }
-                        b.AppendLine("        else {");
-                        if (hasAttrs && !hasText)
-                        {
-                            b.Append("            if (r.StructuralError) ").AppendLine(failStmt);
-                        }
-                        else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
-                        {
-                            string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failStmt + " " : "";
-                            b.Append("            if (r.HasAttributes || r.StructuralError) ").AppendLine(failStmt);
-                            if (isStructVal)
-                                b.Append("            if (r.IsSelfClosing) { ").Append(reqCheck).Append("__dict.Add(__key, default(Pending").Append(nnSimple).AppendLine(")); goto __afterVal; }");
+                            if (valCanBeNull)
+                            {
+                                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __dict.Add(__key, {(valIsNullableVal ? "null" : "null!")}); }}");
+                                using (w.Else())
+                                {
+                                    EmitScalarBody();
+                                }
+                            }
                             else
-                                b.Append("            if (r.IsSelfClosing) { ").Append(reqCheck).Append("__dict.Add(__key, new Pending").Append(nnSimple).AppendLine("()); goto __afterVal; }");
+                            {
+                                EmitScalarBody();
+                            }
+
+                            void EmitScalarBody()
+                            {
+                                string? emptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, valUnwrapped, contextType);
+                                if (emptyExpr is not null)
+                                {
+                                    w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failStmt}");
+                                    w.WriteLine($"if (r.IsSelfClosing) __dict.Add(__key, {emptyExpr});");
+                                    using (w.Else())
+                                    {
+                                        EmitReadScalarDictAdd(w, coreAssembly, plan.ValueType, valUnwrapped, canFastScalars, failStmt);
+                                    }
+                                }
+                                else
+                                {
+                                    w.WriteLine($"if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) {failStmt}");
+                                    EmitReadScalarDictAdd(w, coreAssembly, plan.ValueType, valUnwrapped, canFastScalars, failStmt);
+                                }
+                            }
                         }
-                        else
+                        else if (valUnwrapped is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && readSet.Contains(NormalizeTupleNamedType(rawNn)))
                         {
-                            b.Append("            if (").Append(hasAttrs ? "" : "r.HasAttributes || ").Append("r.IsSelfClosing || r.StructuralError) ").AppendLine(failStmt);
+                            var nn = NormalizeTupleNamedType(rawNn);
+                            string nnSimple = FastMethodName(nn);
+                            bool valIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(nn);
+                            bool valIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(nn);
+                            if (valIsPoly)
+                            {
+                                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __dict.Add(__key, null); }}");
+                                using (w.Else())
+                                {
+                                    w.WriteLine($"var __mv = ReadPoly{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
+                                    w.WriteLine($"if (__mv is null) {failStmt}");
+                                    w.WriteLine("__dict.Add(__key, __mv);");
+                                }
+                            }
+                            else if (valIsUnion)
+                            {
+                                bool isStructVal = structModels.Contains(nn);
+                                bool valIsNonNullStructUnion = nn.TypeKind == TypeKind.Struct && !valIsNullableVal;
+                                if (valIsNonNullStructUnion)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __dict.Add(__key, new Pending{nnSimple} {{ Kind = -1 }}); }}");
+                                else
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __dict.Add(__key, null); }}");
+                                using (w.Else())
+                                {
+                                    if (isStructVal)
+                                    {
+                                        w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __mv)) {failStmt}");
+                                        w.WriteLine("__dict.Add(__key, __mv);");
+                                    }
+                                    else
+                                    {
+                                        w.WriteLine($"var __mv = ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                                        w.WriteLine($"if (__mv is null) {failStmt}");
+                                        w.WriteLine("__dict.Add(__key, __mv);");
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                bool isStructVal = structModels.Contains(nn);
+                                bool valIsNonNullStruct = nn.TypeKind == TypeKind.Struct && !valIsNullableVal;
+                                bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
+                                bool hasText = GetTextMember(coreAssembly, nn) is not null;
+                                if (valIsNonNullStruct)
+                                    w.WriteLine($"if (r.IsNilElement()) {failStmt}");
+                                else
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowGuard} {nilConsumeCheck}{failStmt} __dict.Add(__key, null); }}");
+                                using (w.Else())
+                                {
+                                    if (hasAttrs && !hasText)
+                                    {
+                                        w.WriteLine($"if (r.StructuralError) {failStmt}");
+                                    }
+                                    else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
+                                    {
+                                        string reqCheck = HasRequiredCtorParameter(coreAssembly, module, nn, contextPreserveInitOnly) ? "if (__respectReqCtor) " + failStmt + " " : "";
+                                        w.WriteLine($"if (r.HasAttributes || r.StructuralError) {failStmt}");
+                                        w.WriteLine(isStructVal
+                                            ? $"if (r.IsSelfClosing) {{ {reqCheck}__dict.Add(__key, default(Pending{nnSimple})); goto __afterVal; }}"
+                                            : $"if (r.IsSelfClosing) {{ {reqCheck}__dict.Add(__key, new Pending{nnSimple}()); goto __afterVal; }}");
+                                    }
+                                    else
+                                    {
+                                        w.WriteLine($"if ({(hasAttrs ? "" : "r.HasAttributes || ")}r.IsSelfClosing || r.StructuralError) {failStmt}");
+                                    }
+                                    if (isStructVal)
+                                    {
+                                        w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out var __mv)) {failStmt}");
+                                        w.WriteLine("__dict.Add(__key, __mv);");
+                                    }
+                                    else
+                                    {
+                                        w.WriteLine($"var __mv = Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse});");
+                                        w.WriteLine($"if (__mv is null) {failStmt}");
+                                        w.WriteLine("__dict.Add(__key, __mv);");
+                                    }
+                                }
+                                if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
+                                    w.WriteLine("__afterVal:;");
+                            }
                         }
-                        if (isStructVal)
-                        {
-                            b.Append("            if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out var __mv)) ").AppendLine(failStmt);
-                            b.AppendLine("            __dict.Add(__key, __mv);");
-                        }
-                        else
-                        {
-                            b.Append("            var __mv = Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).AppendLine(");");
-                            b.Append("            if (__mv is null) ").AppendLine(failStmt);
-                            b.AppendLine("            __dict.Add(__key, __mv);");
-                        }
-                        b.AppendLine("        }");
-                        if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, nn, contextPreserveInitOnly))
-                            b.AppendLine("        __afterVal:;");
                     }
+
+                    w.WriteLine($"if (r.NextTag(out var __eEnd) || __eEnd.Length == 0 || r.StructuralError) {failStmt}");
                 }
             }
-
-            b.Append("        if (r.NextTag(out var __eEnd) || __eEnd.Length == 0 || r.StructuralError) ").AppendLine(failStmt);
-            b.AppendLine("    }");
-            if (plan.NeedsDispose)
-            {
-                b.Append("__fail: __DisposeDict_").Append(plan.Id).AppendLine("(__dict); return null;");
-                b.Append("    } catch { __DisposeDict_").Append(plan.Id).AppendLine("(__dict); throw; }");
-            }
-            b.AppendLine("}");
         }
 
         private static void EmitReadScalarDictAdd(
-            StringBuilder b,
+            SourceWriter w,
             IAssemblySymbol coreAssembly,
             ITypeSymbol valType,
             ITypeSymbol valUnwrapped,
             bool canFastScalars,
-            string indent,
             string failStmt)
         {
             if (IsByteArray(valUnwrapped))
             {
-                b.Append(indent).Append("if (!r.TryReadBase64(out var __sv)) ").AppendLine(failStmt);
-                b.Append(indent).AppendLine("__dict.Add(__key, __sv);");
+                w.WriteLine($"if (!r.TryReadBase64(out var __sv)) {failStmt}");
+                w.WriteLine("__dict.Add(__key, __sv);");
                 return;
             }
             var named = (INamedTypeSymbol)valUnwrapped;
             var cache = CoreAssemblyCache.Get(coreAssembly);
             if (named.TypeKind == TypeKind.Enum)
             {
-                b.Append(indent).AppendLine("var __txt = r.ReadText();");
-                b.Append(indent).Append("if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(named)).Append("(__txt, out var __ev)) ").AppendLine(failStmt);
-                b.Append(indent).AppendLine("__dict.Add(__key, __ev);");
+                w.WriteLine("var __txt = r.ReadText();");
+                w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(named)}(__txt, out var __ev)) {failStmt}");
+                w.WriteLine("__dict.Add(__key, __ev);");
             }
             else if (cache.IsUriType(named))
             {
-                b.Append(indent).AppendLine("var __txt = r.ReadText();");
-                b.Append(indent).Append("if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv)) ").AppendLine(failStmt);
-                b.Append(indent).AppendLine("__dict.Add(__key, __sv);");
+                w.WriteLine("var __txt = r.ReadText();");
+                w.WriteLine($"if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__txt, out var __sv)) {failStmt}");
+                w.WriteLine("__dict.Add(__key, __sv);");
             }
             else
             {
                 string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, valType) : null;
                 if (fastRead is not null)
                 {
-                    b.Append(indent).Append("if (!r.").Append(fastRead).Append("(out var __sv)) ").AppendLine(failStmt);
-                    b.Append(indent).AppendLine("__dict.Add(__key, __sv);");
+                    w.WriteLine($"if (!r.{fastRead}(out var __sv)) {failStmt}");
+                    w.WriteLine("__dict.Add(__key, __sv);");
                 }
                 else
                 {
-                    b.Append(indent).AppendLine("var __txt = r.ReadText();");
-                    b.Append(indent).Append("if (r.StructuralError) ").AppendLine(failStmt);
-                    b.Append(indent).Append("__dict.Add(__key, ").Append(EmitScalarParse(coreAssembly, valType, "__txt")).AppendLine(");");
+                    w.WriteLine("var __txt = r.ReadText();");
+                    w.WriteLine($"if (r.StructuralError) {failStmt}");
+                    w.WriteLine($"__dict.Add(__key, {EmitScalarParse(coreAssembly, valType, "__txt")});");
                 }
             }
         }
 
         private static void EmitReadDictNestedCollectionValue(
-            StringBuilder b,
+            SourceWriter w,
             ITypeSymbol colType,
             ITypeSymbol itemType,
             IAssemblySymbol coreAssembly,
@@ -5056,235 +4715,218 @@ public sealed partial class XmlSerializerGenerator
             string nilDisallowOuter = hasPolyRead
                 ? "if (r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, false) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null))) " + failStmt
                 : "if (__disallowOpt) " + failStmt;
+            string nilConsumeCheck = canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ";
 
             if (colCanBeNull)
-            {
-                b.Append("        if (r.IsNilElement()) { ").Append(nilDisallowOuter).Append(' ');
-                b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
-                b.AppendLine(" __dict.Add(__key, null); }");
-            }
+                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowOuter} {nilConsumeCheck}{failStmt} __dict.Add(__key, null); }}");
             else
+                w.WriteLine($"if (r.IsNilElement()) {failStmt}");
+            w.WriteLine($"else if (r.HasAttributes || r.StructuralError) {failStmt}");
+            w.WriteLine(isBuf
+                ? $"else if (r.IsSelfClosing) __dict.Add(__key, default(global::CoreXml.Internal.PendingBuffer<{itemDisplay}>));"
+                : $"else if (r.IsSelfClosing) __dict.Add(__key, new global::System.Collections.Generic.List<{itemDisplay}>());");
+            using (w.Else())
             {
-                b.Append("        if (r.IsNilElement()) ").AppendLine(failStmt);
-            }
-            b.Append("        else if (r.HasAttributes || r.StructuralError) ").AppendLine(failStmt);
-            if (isBuf)
-                b.Append("        else if (r.IsSelfClosing) __dict.Add(__key, default(global::CoreXml.Internal.PendingBuffer<").Append(itemDisplay).AppendLine(">));");
-            else
-                b.Append("        else if (r.IsSelfClosing) __dict.Add(__key, new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">());");
-            b.AppendLine("        else {");
-
-            var itemModel = !itemIsScalarOrEnum && itemNamed is INamedTypeSymbol rawItemM ? NormalizeTupleNamedType(rawItemM) : null;
-            bool itemHasBuf = itemModel is not null && hasBuffers.Contains(itemModel);
-            bool localNeedsDispose = isBuf || itemHasBuf;
-            if (isBuf)
-                b.Append("            global::CoreXml.Internal.PendingBuffer<").Append(itemDisplay).AppendLine("> __cbuf = default;");
-            else
-                b.Append("            var __clist = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">();");
-            if (localNeedsDispose)
-                b.AppendLine("            bool __cOk = false; try {");
-
-            string cFail = localNeedsDispose ? "break;" : failStmt;
-            string nilDisallowC = hasPolyRead
-                ? "if (r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, false) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null))) " + cFail
-                : "if (__disallowOpt) " + cFail;
-            b.AppendLine("            while (true) {");
-            b.AppendLine("                if (!r.NextTag(out var __it)) {");
-            b.Append("                    if (__it.Length == 0 || r.StructuralError) ").AppendLine(cFail);
-            if (localNeedsDispose) b.AppendLine("                    __cOk = true;");
-            b.AppendLine("                    break;");
-            b.AppendLine("                }");
-            if (canResolveTag)
-                b.Append("                if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) ").AppendLine(cFail);
-            string itTagVar = canResolveTag ? "__itLocal" : "__it";
-            string itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
-            string itPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-            b.Append("                if (!").Append(TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals)).Append(itPfxGuard).Append(" || ").Append(itNsVar).Append(" != null) ").AppendLine(cFail);
-
-            if (itemIsScalarOrEnum)
-            {
-                if (itemCanBeNull)
-                {
-                    b.Append("                if (r.IsNilElement()) { ").Append(nilDisallowC).Append(' ');
-                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(cFail);
-                    b.Append(" __clist.Add(").Append(itemIsNullableVal ? "null" : "null!").AppendLine("); continue; }");
-                }
-                string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
-                if (itemEmptyExpr is not null)
-                {
-                    b.Append("                if (r.HasAttributes || r.StructuralError) ").AppendLine(cFail);
-                    b.Append("                if (r.IsSelfClosing) { __clist.Add(").Append(itemEmptyExpr).AppendLine("); continue; }");
-                }
-                else
-                {
-                    b.Append("                if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").AppendLine(cFail);
-                }
-                if (IsByteArray(itemNamed))
-                {
-                    b.Append("                if (!r.TryReadBase64(out var __isv)) ").AppendLine(cFail);
-                    b.AppendLine("                __clist.Add(__isv);");
-                }
-                else if (itemNamed is INamedTypeSymbol n)
-                {
-                    var itemCache = CoreAssemblyCache.Get(coreAssembly);
-                    if (n.TypeKind == TypeKind.Enum)
-                    {
-                        b.AppendLine("                var __itTxt = r.ReadText();");
-                        b.Append("                if (r.StructuralError || !__TryParseEnum_").Append(FastMethodName(n)).Append("(__itTxt, out var __iev)) ").AppendLine(cFail);
-                        b.AppendLine("                __clist.Add(__iev);");
-                    }
-                    else if (itemCache.IsUriType(n))
-                    {
-                        b.AppendLine("                var __itTxt = r.ReadText();");
-                        b.Append("                if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) ").AppendLine(cFail);
-                        b.AppendLine("                __clist.Add(__isv);");
-                    }
-                    else
-                    {
-                        string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
-                        if (fastRead is not null)
-                        {
-                            b.Append("                if (!r.").Append(fastRead).Append("(out var __isv)) ").AppendLine(cFail);
-                            b.AppendLine("                __clist.Add(__isv);");
-                        }
-                        else
-                        {
-                            b.AppendLine("                var __itTxt = r.ReadText();");
-                            b.Append("                if (r.StructuralError) ").AppendLine(cFail);
-                            b.Append("                __clist.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__itTxt")).AppendLine(");");
-                        }
-                    }
-                }
-            }
-            else if (itemModel is not null)
-            {
-                string nnSimple = FastMethodName(itemModel);
-                bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
-                bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
-                if (itemIsPoly)
-                {
-                    b.Append("                if (r.IsNilElement()) { ").Append(nilDisallowC).Append(' ');
-                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(cFail);
-                    b.AppendLine(" __clist.Add(null!); continue; }");
-                    b.Append("                var __iv = ReadPoly").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-                    b.Append("                if (__iv is null) ").AppendLine(cFail);
-                    b.AppendLine("                __clist.Add(__iv);");
-                }
-                else if (itemIsUnion)
-                {
-                    bool itemIsNonNullStructUnion = itemModel.TypeKind == TypeKind.Struct && !itemIsNullableVal;
-                    bool itemIsNullableStructUnion = itemIsNullableVal && itemModel.TypeKind == TypeKind.Struct;
-                    b.Append("                if (r.IsNilElement()) { ").Append(nilDisallowC).Append(' ');
-                    b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(cFail);
-                    if (itemIsNonNullStructUnion)
-                    {
-                        if (isBuf)
-                            b.Append(" __cbuf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }; continue; }");
-                        else
-                            b.Append(" __clist.Add(new Pending").Append(nnSimple).AppendLine(" { Kind = -1 }); continue; }");
-                    }
-                    else if (itemIsNullableStructUnion)
-                    {
-                        if (isBuf)
-                            b.Append(" __cbuf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }; continue; }");
-                        else
-                            b.Append(" __clist.Add(new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }); continue; }");
-                    }
-                    else
-                    {
-                        b.AppendLine(" __clist.Add(null!); continue; }");
-                    }
-                    if (isBuf)
-                        b.Append("                if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out __cbuf.AddSlot())) ").AppendLine(cFail);
-                    else if (structModels.Contains(itemModel))
-                    {
-                        b.Append("                if (!ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", out var __iv)) ").AppendLine(cFail);
-                        b.AppendLine("                __clist.Add(__iv);");
-                    }
-                    else
-                    {
-                        b.Append("                var __iv = ReadUnion").Append(nnSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(");");
-                        b.Append("                if (__iv is null) ").AppendLine(cFail);
-                        b.AppendLine("                __clist.Add(__iv);");
-                    }
-                }
-                else
-                {
-                    bool itemIsNullableStruct = itemIsNullableVal && itemModel.TypeKind == TypeKind.Struct;
-                    bool hasAttrs = HasAttributeProperties(coreAssembly, itemModel);
-                    bool hasText = GetTextMember(coreAssembly, itemModel) is not null;
-                    if (itemIsNullableStruct)
-                    {
-                        b.Append("                if (r.IsNilElement()) { ").Append(nilDisallowC).Append(' ');
-                        b.Append(canConsumeNilBody ? "if (!r.TryConsumeNilElementBody()) " : "if (!r.IsSelfClosing || r.StructuralError) ").Append(cFail);
-                        if (isBuf)
-                            b.Append(" __cbuf.AddSlot() = new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }; continue; }");
-                        else
-                            b.Append(" __clist.Add(new Pending").Append(nnSimple).AppendLine(" { __IsNull = true }); continue; }");
-                    }
-                    if (hasAttrs && !hasText)
-                    {
-                        b.Append("                if (r.IsNilElement() || r.StructuralError) ").AppendLine(cFail);
-                    }
-                    else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, itemModel, contextPreserveInitOnly))
-                    {
-                        string reqCheck = HasRequiredCtorParameter(coreAssembly, module, itemModel, contextPreserveInitOnly) ? "if (__respectReqCtor) " + cFail + " " : "";
-                        b.Append("                if (r.HasAttributes || r.StructuralError) ").AppendLine(cFail);
-                        if (isBuf)
-                            b.Append("                if (r.IsSelfClosing) { ").Append(reqCheck).AppendLine("__cbuf.AddSlot() = default; continue; }");
-                        else if (structModels.Contains(itemModel))
-                            b.Append("                if (r.IsSelfClosing) { ").Append(reqCheck).AppendLine("__clist.Add(default); continue; }");
-                        else
-                            b.Append("                if (r.IsSelfClosing) { ").Append(reqCheck).Append("__clist.Add(new Pending").Append(nnSimple).AppendLine("()); continue; }");
-                    }
-                    else
-                    {
-                        b.Append("                if (").Append(hasAttrs ? "" : "r.HasAttributes || ").Append("r.IsSelfClosing || r.StructuralError) ").AppendLine(cFail);
-                        if (hasAttrs)
-                            b.Append("                if (r.IsNilElement() || r.StructuralError) ").AppendLine(cFail);
-                    }
-                    if (isBuf)
-                    {
-                        b.Append("                if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out __cbuf.AddSlot())) ").AppendLine(cFail);
-                    }
-                    else if (structModels.Contains(itemModel))
-                    {
-                        b.Append("                if (!Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).Append(", out var __iv)) ").AppendLine(cFail);
-                        b.AppendLine("                __clist.Add(__iv);");
-                    }
-                    else
-                    {
-                        b.Append("                var __iv = Read").Append(nnSimple).Append("(ref r").Append(pctxArg).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValFalse).AppendLine(");");
-                        b.Append("                if (__iv is null) ").AppendLine(cFail);
-                        b.AppendLine("                __clist.Add(__iv);");
-                    }
-                }
-            }
-            b.AppendLine("            }");
-            if (localNeedsDispose)
-            {
-                b.AppendLine("            } finally { if (!__cOk) {");
+                var itemModel = !itemIsScalarOrEnum && itemNamed is INamedTypeSymbol rawItemM ? NormalizeTupleNamedType(rawItemM) : null;
+                bool itemHasBuf = itemModel is not null && hasBuffers.Contains(itemModel);
+                bool localNeedsDispose = isBuf || itemHasBuf;
                 if (isBuf)
+                    w.WriteLine($"global::CoreXml.Internal.PendingBuffer<{itemDisplay}> __cbuf = default;");
+                else
+                    w.WriteLine($"var __clist = new global::System.Collections.Generic.List<{itemDisplay}>();");
+
+                string cFail = localNeedsDispose ? "break;" : failStmt;
+                string nilDisallowC = hasPolyRead
+                    ? "if (r.HasForbiddenNilDiscriminator(__pctx.UseXsiType, __pctx.CustomLocalUtf8, __pctx.CustomNs, false) || (__disallowOpt && r.HasOtherAttributes(true, false, global::System.ReadOnlySpan<byte>.Empty, null))) " + cFail
+                    : "if (__disallowOpt) " + cFail;
+
+                void EmitCollectionLoop()
                 {
-                    if (itemHasBuf)
-                        b.AppendLine("                var __ms = __cbuf.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
-                    b.AppendLine("                __cbuf.Dispose();");
+                    using (w.While("true"))
+                    {
+                        using (w.If("!r.NextTag(out var __it)"))
+                        {
+                            w.WriteLine($"if (__it.Length == 0 || r.StructuralError) {cFail}");
+                            if (localNeedsDispose) w.WriteLine("__cOk = true;");
+                            w.WriteLine("break;");
+                        }
+                        if (canResolveTag)
+                            w.WriteLine($"if (!r.TryResolveElementTag(__it, out var __itLocal, out var __itNs)) {cFail}");
+                        string itTagVar = canResolveTag ? "__itLocal" : "__it";
+                        string itNsVar = canResolveTag ? "__itNs" : "r.NamespaceUri";
+                        string itPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                        w.WriteLine($"if (!{TagEqualsExpr(itTagVar, "Item", supportsUtf8Literals)}{itPfxGuard} || {itNsVar} != null) {cFail}");
+
+                        if (itemIsScalarOrEnum)
+                        {
+                            if (itemCanBeNull)
+                                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowC} {nilConsumeCheck}{cFail} __clist.Add({(itemIsNullableVal ? "null" : "null!")}); continue; }}");
+                            string? itemEmptyExpr = TryGetEmptySelfClosingScalarExpr(coreAssembly, itemNamed, contextType);
+                            if (itemEmptyExpr is not null)
+                            {
+                                w.WriteLine($"if (r.HasAttributes || r.StructuralError) {cFail}");
+                                w.WriteLine($"if (r.IsSelfClosing) {{ __clist.Add({itemEmptyExpr}); continue; }}");
+                            }
+                            else
+                            {
+                                w.WriteLine($"if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) {cFail}");
+                            }
+                            if (IsByteArray(itemNamed))
+                            {
+                                w.WriteLine($"if (!r.TryReadBase64(out var __isv)) {cFail}");
+                                w.WriteLine("__clist.Add(__isv);");
+                            }
+                            else if (itemNamed is INamedTypeSymbol n)
+                            {
+                                var itemCache = CoreAssemblyCache.Get(coreAssembly);
+                                if (n.TypeKind == TypeKind.Enum)
+                                {
+                                    w.WriteLine("var __itTxt = r.ReadText();");
+                                    w.WriteLine($"if (r.StructuralError || !__TryParseEnum_{FastMethodName(n)}(__itTxt, out var __iev)) {cFail}");
+                                    w.WriteLine("__clist.Add(__iev);");
+                                }
+                                else if (itemCache.IsUriType(n))
+                                {
+                                    w.WriteLine("var __itTxt = r.ReadText();");
+                                    w.WriteLine($"if (r.StructuralError || !global::CoreXml.Internal.FastScalar.TryParseUri(__itTxt, out var __isv)) {cFail}");
+                                    w.WriteLine("__clist.Add(__isv);");
+                                }
+                                else
+                                {
+                                    string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+                                    if (fastRead is not null)
+                                    {
+                                        w.WriteLine($"if (!r.{fastRead}(out var __isv)) {cFail}");
+                                        w.WriteLine("__clist.Add(__isv);");
+                                    }
+                                    else
+                                    {
+                                        w.WriteLine("var __itTxt = r.ReadText();");
+                                        w.WriteLine($"if (r.StructuralError) {cFail}");
+                                        w.WriteLine($"__clist.Add({EmitScalarParse(coreAssembly, itemType, "__itTxt")});");
+                                    }
+                                }
+                            }
+                        }
+                        else if (itemModel is not null)
+                        {
+                            string nnSimple = FastMethodName(itemModel);
+                            bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
+                            bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
+                            if (itemIsPoly)
+                            {
+                                w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowC} {nilConsumeCheck}{cFail} __clist.Add(null!); continue; }}");
+                                w.WriteLine($"var __iv = ReadPoly{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
+                                w.WriteLine($"if (__iv is null) {cFail}");
+                                w.WriteLine("__clist.Add(__iv);");
+                            }
+                            else if (itemIsUnion)
+                            {
+                                bool itemIsNonNullStructUnion = itemModel.TypeKind == TypeKind.Struct && !itemIsNullableVal;
+                                bool itemIsNullableStructUnion = itemIsNullableVal && itemModel.TypeKind == TypeKind.Struct;
+                                if (itemIsNonNullStructUnion)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowC} {nilConsumeCheck}{cFail} {(isBuf ? "__cbuf.AddSlot() = " : "__clist.Add(")}new Pending{nnSimple} {{ Kind = -1 }}{(isBuf ? "" : ")")}; continue; }}");
+                                else if (itemIsNullableStructUnion)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowC} {nilConsumeCheck}{cFail} {(isBuf ? "__cbuf.AddSlot() = " : "__clist.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(isBuf ? "" : ")")}; continue; }}");
+                                else
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowC} {nilConsumeCheck}{cFail} __clist.Add(null!); continue; }}");
+                                if (isBuf)
+                                    w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out __cbuf.AddSlot())) {cFail}");
+                                else if (structModels.Contains(itemModel))
+                                {
+                                    w.WriteLine($"if (!ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, out var __iv)) {cFail}");
+                                    w.WriteLine("__clist.Add(__iv);");
+                                }
+                                else
+                                {
+                                    w.WriteLine($"var __iv = ReadUnion{nnSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg});");
+                                    w.WriteLine($"if (__iv is null) {cFail}");
+                                    w.WriteLine("__clist.Add(__iv);");
+                                }
+                            }
+                            else
+                            {
+                                bool itemIsNullableStruct = itemIsNullableVal && itemModel.TypeKind == TypeKind.Struct;
+                                bool hasAttrs = HasAttributeProperties(coreAssembly, itemModel);
+                                bool hasText = GetTextMember(coreAssembly, itemModel) is not null;
+                                if (itemIsNullableStruct)
+                                    w.WriteLine($"if (r.IsNilElement()) {{ {nilDisallowC} {nilConsumeCheck}{cFail} {(isBuf ? "__cbuf.AddSlot() = " : "__clist.Add(")}new Pending{nnSimple} {{ __IsNull = true }}{(isBuf ? "" : ")")}; continue; }}");
+                                if (hasAttrs && !hasText)
+                                {
+                                    w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {cFail}");
+                                }
+                                else if (!hasAttrs && !hasText && !HasEffectiveRequiredMember(coreAssembly, module, itemModel, contextPreserveInitOnly))
+                                {
+                                    string reqCheck = HasRequiredCtorParameter(coreAssembly, module, itemModel, contextPreserveInitOnly) ? "if (__respectReqCtor) " + cFail + " " : "";
+                                    w.WriteLine($"if (r.HasAttributes || r.StructuralError) {cFail}");
+                                    if (isBuf)
+                                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__cbuf.AddSlot() = default; continue; }}");
+                                    else if (structModels.Contains(itemModel))
+                                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__clist.Add(default); continue; }}");
+                                    else
+                                        w.WriteLine($"if (r.IsSelfClosing) {{ {reqCheck}__clist.Add(new Pending{nnSimple}()); continue; }}");
+                                }
+                                else
+                                {
+                                    w.WriteLine($"if ({(hasAttrs ? "" : "r.HasAttributes || ")}r.IsSelfClosing || r.StructuralError) {cFail}");
+                                    if (hasAttrs)
+                                        w.WriteLine($"if (r.IsNilElement() || r.StructuralError) {cFail}");
+                                }
+                                if (isBuf)
+                                {
+                                    w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out __cbuf.AddSlot())) {cFail}");
+                                }
+                                else if (structModels.Contains(itemModel))
+                                {
+                                    w.WriteLine($"if (!Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse}, out var __iv)) {cFail}");
+                                    w.WriteLine("__clist.Add(__iv);");
+                                }
+                                else
+                                {
+                                    w.WriteLine($"var __iv = Read{nnSimple}(ref r{pctxArg}, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValFalse});");
+                                    w.WriteLine($"if (__iv is null) {cFail}");
+                                    w.WriteLine("__clist.Add(__iv);");
+                                }
+                            }
+                        }
+                    }
                 }
-                else if (itemHasBuf)
+
+                if (localNeedsDispose)
                 {
-                    b.AppendLine(structModels.Contains(itemModel!)
-                        ? "                foreach (var __x in __clist) __x.Dispose();"
-                        : "                foreach (var __x in __clist) __x?.Dispose();");
+                    w.WriteLine("bool __cOk = false;");
+                    using (w.Try())
+                    {
+                        EmitCollectionLoop();
+                    }
+                    using (w.Finally())
+                    using (w.If("!__cOk"))
+                    {
+                        if (isBuf)
+                        {
+                            if (itemHasBuf)
+                                w.WriteLine("var __ms = __cbuf.MutableSpan; for (int __j = 0; __j < __ms.Length; __j++) __ms[__j].Dispose();");
+                            w.WriteLine("__cbuf.Dispose();");
+                        }
+                        else if (itemHasBuf)
+                        {
+                            w.WriteLine(structModels.Contains(itemModel!)
+                                ? "foreach (var __x in __clist) __x.Dispose();"
+                                : "foreach (var __x in __clist) __x?.Dispose();");
+                        }
+                    }
+                    w.WriteLine($"if (!__cOk) {failStmt}");
                 }
-                b.AppendLine("            } }");
-                b.Append("            if (!__cOk) ").AppendLine(failStmt);
+                else
+                {
+                    EmitCollectionLoop();
+                }
+                w.WriteLine($"__dict.Add(__key, {(isBuf ? "__cbuf" : "__clist")});");
             }
-            b.Append("            __dict.Add(__key, ").Append(isBuf ? "__cbuf" : "__clist").AppendLine(");");
-            b.AppendLine("        }");
         }
 
         private static void EmitMaterializeHelper(
-            StringBuilder b,
+            SourceWriter w,
             DictReadPlan plan,
             IAssemblySymbol coreAssembly,
             IModuleSymbol module,
@@ -5295,196 +4937,201 @@ public sealed partial class XmlSerializerGenerator
             Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
             Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null)
         {
-            b.Append(plan.NeedsInstance ? "private " : "private static ").Append(plan.TargetDisplay)
-                .Append(" __MatDict_").Append(plan.Id)
-                .Append("(global::System.Collections.Generic.Dictionary<string, ").Append(plan.PendingValueDisplay).Append("> __src")
-                .Append(plan.NeedsXml ? ", global::System.ReadOnlySpan<byte> __xml" : "")
-                .AppendLine(") {");
-            if (!plan.NeedsTransform)
+            string signature = (plan.NeedsInstance ? "private " : "private static ") + plan.TargetDisplay
+                + " __MatDict_" + plan.Id.ToString(CultureInfo.InvariantCulture)
+                + "(global::System.Collections.Generic.Dictionary<string, " + plan.PendingValueDisplay + "> __src"
+                + (plan.NeedsXml ? ", global::System.ReadOnlySpan<byte> __xml" : "") + ")";
+            using (w.Method(signature))
             {
-                b.Append("    return ").Append(FormatMaterializeDictionaryExpr("__src", plan.Kind)).AppendLine(";");
-                b.AppendLine("}");
-                return;
-            }
-            b.Append("    if (__src.Count == 0) return ").Append(FormatEmptyDictionaryExpr(plan.Kind, plan.ValueDisplay)).AppendLine(";");
-            b.Append("    var __res = new global::System.Collections.Generic.Dictionary<string, ").Append(plan.ValueDisplay).AppendLine(">(__src.Count);");
-            b.AppendLine("    foreach (var __kv in __src) {");
-            if (plan.InnerDictPlan is { } inner)
-            {
-                string xmlArg = inner.NeedsXml ? ", __xml" : "";
-                b.Append("        __res.Add(__kv.Key, __kv.Value is null ? null! : __MatDict_").Append(inner.Id).Append("(__kv.Value").Append(xmlArg).AppendLine("));");
-            }
-            else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
-            {
-                string itemDisplay = FormatTypeNoTupleNames(colItem, includeNullable: true);
-                var colItemNamed = UnwrapNullable(coreAssembly, colItem);
-                var colItemNorm = colItemNamed is INamedTypeSymbol rawCn ? NormalizeTupleNamedType(rawCn) : null;
-                bool isNestedPending = colItemNorm is not null && IsFastEligibleModelKind(coreAssembly, module, colItemNorm) && readSet.Contains(colItemNorm);
-                bool colNullableVal = IsNullableValueType(plan.ValueType);
-                if (isNestedPending)
+                if (!plan.NeedsTransform)
                 {
-                    var itemModel = colItemNorm!;
-                    bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
-                    bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
-                    string itemSimple = FastMethodName(itemModel);
-                    string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + itemSimple;
-                    string itemModelFull = ModelSymbolCache.Get(itemModel).FullyQualifiedName;
-                    bool itemIsNullableStruct = IsNullableValueType(colItem) && itemModel.TypeKind == TypeKind.Struct;
-                    string xmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
-                    bool isStructItem = structModels.Contains(itemModel);
-                    bool usesBuf = canPendingBuffer && isStructItem;
-                    if (usesBuf)
+                    w.WriteReturn(FormatMaterializeDictionaryExpr("__src", plan.Kind));
+                    return;
+                }
+                w.WriteLine($"if (__src.Count == 0) return {FormatEmptyDictionaryExpr(plan.Kind, plan.ValueDisplay)};");
+                w.WriteLine($"var __res = new global::System.Collections.Generic.Dictionary<string, {plan.ValueDisplay}>(__src.Count);");
+                using (w.ForEach("var __kv in __src"))
+                {
+                    if (plan.InnerDictPlan is { } inner)
                     {
-                        if (colKind == FastCollectionKind.ImmutableArray && !colNullableVal)
-                            b.AppendLine("        {");
+                        string xmlArg = inner.NeedsXml ? ", __xml" : "";
+                        w.WriteLine($"__res.Add(__kv.Key, __kv.Value is null ? null! : __MatDict_{inner.Id}(__kv.Value{xmlArg}));");
+                    }
+                    else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
+                    {
+                        string itemDisplay = FormatTypeNoTupleNames(colItem, includeNullable: true);
+                        var colItemNamed = UnwrapNullable(coreAssembly, colItem);
+                        var colItemNorm = colItemNamed is INamedTypeSymbol rawCn ? NormalizeTupleNamedType(rawCn) : null;
+                        bool isNestedPending = colItemNorm is not null && IsFastEligibleModelKind(coreAssembly, module, colItemNorm) && readSet.Contains(colItemNorm);
+                        bool colNullableVal = IsNullableValueType(plan.ValueType);
+                        if (isNestedPending)
+                        {
+                            var itemModel = colItemNorm!;
+                            bool itemIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(itemModel);
+                            bool itemIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(itemModel);
+                            string itemSimple = FastMethodName(itemModel);
+                            string itemMatMethod = (itemIsUnion ? "MaterializeUnion" : "Materialize") + itemSimple;
+                            string itemModelFull = ModelSymbolCache.Get(itemModel).FullyQualifiedName;
+                            bool itemIsNullableStruct = IsNullableValueType(colItem) && itemModel.TypeKind == TypeKind.Struct;
+                            string xmlArg = leafConvModels.Contains(itemModel) ? ", __xml" : "";
+                            bool isStructItem = structModels.Contains(itemModel);
+                            bool usesBuf = canPendingBuffer && isStructItem;
+                            if (usesBuf)
+                            {
+                                if (colKind == FastCollectionKind.ImmutableArray && !colNullableVal)
+                                {
+                                    using (w.Block())
+                                    {
+                                        EmitBufBody();
+                                    }
+                                }
+                                else
+                                {
+                                    w.WriteLine($"if (!__kv.Value.HasValue) __res.Add(__kv.Key, {(colNullableVal ? "null" : "null!")});");
+                                    using (w.Else())
+                                    {
+                                        EmitBufBody();
+                                    }
+                                }
+
+                                void EmitBufBody()
+                                {
+                                    w.WriteLine("var __span = __kv.Value.GetValueOrDefault().Span;");
+                                    if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+                                    {
+                                        string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                                        w.WriteLine($"if (__span.Length == 0) __res.Add(__kv.Key, {FormatEmptyCollectionExpr(colKind, itemDisplay)});");
+                                        using (w.Else())
+                                        {
+                                            w.WriteLine($"var __arr = new {itemDisplay}[__span.Length];");
+                                            if (itemIsNullableStruct)
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __span[__j]{xmlArg});");
+                                            else
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = {itemMatMethod}(in __span[__j]{xmlArg});");
+                                            w.WriteLine($"__res.Add(__kv.Key, {arrExpr});");
+                                        }
+                                    }
+                                    else
+                                    {
+                                        w.WriteLine($"var __items = new global::System.Collections.Generic.List<{itemDisplay}>(__span.Length);");
+                                        if (itemIsNullableStruct)
+                                            w.WriteLine($"for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __span[__j]{xmlArg}));");
+                                        else
+                                            w.WriteLine($"for (int __j = 0; __j < __span.Length; __j++) __items.Add({itemMatMethod}(in __span[__j]{xmlArg}));");
+                                        w.WriteLine($"__res.Add(__kv.Key, {FormatCoreMaterializeCollectionExpr("__items", colKind)});");
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                if (colKind == FastCollectionKind.ImmutableArray && !colNullableVal)
+                                {
+                                    using (w.Block())
+                                    {
+                                        w.WriteLine("var __cval = __kv.Value!;");
+                                        EmitListBody();
+                                    }
+                                }
+                                else
+                                {
+                                    w.WriteLine($"if (__kv.Value is null) __res.Add(__kv.Key, {(colNullableVal ? "null" : "null!")});");
+                                    using (w.Else())
+                                    {
+                                        w.WriteLine("var __cval = __kv.Value;");
+                                        EmitListBody();
+                                    }
+                                }
+
+                                void EmitListBody()
+                                {
+                                    if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
+                                    {
+                                        string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
+                                        w.WriteLine($"if (__cval.Count == 0) __res.Add(__kv.Key, {FormatEmptyCollectionExpr(colKind, itemDisplay)});");
+                                        using (w.Else())
+                                        {
+                                            w.WriteLine($"var __arr = new {itemDisplay}[__cval.Count];");
+                                            if (itemIsPoly)
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __cval[__j] is null ? null! : MaterializePoly{itemSimple}(__cval[__j]{xmlArg});");
+                                            else if (isStructItem && itemIsNullableStruct)
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = __cval[__j]; __arr[__j] = __it.__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __it{xmlArg}); }}");
+                                            else if (isStructItem)
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) {{ var __it = __cval[__j]; __arr[__j] = {itemMatMethod}(in __it{xmlArg}); }}");
+                                            else if (itemIsNullableStruct)
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__cval[__j] is null || __cval[__j].__IsNull) ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(__cval[__j]{xmlArg});");
+                                            else if (itemIsUnion)
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __cval[__j] is null ? null! : {itemMatMethod}(__cval[__j]{xmlArg});");
+                                            else
+                                                w.WriteLine($"for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize{itemSimple}(__cval[__j]{xmlArg});");
+                                            w.WriteLine($"__res.Add(__kv.Key, {arrExpr});");
+                                        }
+                                    }
+                                    else
+                                    {
+                                        w.WriteLine($"var __items = new global::System.Collections.Generic.List<{itemDisplay}>(__cval.Count);");
+                                        if (itemIsPoly)
+                                            w.WriteLine($"foreach (var __it in __cval) __items.Add(__it is null ? null! : MaterializePoly{itemSimple}(__it{xmlArg}));");
+                                        else if (isStructItem && itemIsNullableStruct)
+                                            w.WriteLine($"for (int __j = 0; __j < __cval.Count; __j++) {{ var __it = __cval[__j]; __items.Add(__it.__IsNull ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(in __it{xmlArg})); }}");
+                                        else if (isStructItem)
+                                            w.WriteLine($"for (int __j = 0; __j < __cval.Count; __j++) {{ var __it = __cval[__j]; __items.Add({itemMatMethod}(in __it{xmlArg})); }}");
+                                        else if (itemIsNullableStruct)
+                                            w.WriteLine($"foreach (var __it in __cval) __items.Add((__it is null || __it.__IsNull) ? ({itemModelFull}?)null : ({itemModelFull}?){itemMatMethod}(__it{xmlArg}));");
+                                        else if (itemIsUnion)
+                                            w.WriteLine($"foreach (var __it in __cval) __items.Add(__it is null ? null! : {itemMatMethod}(__it{xmlArg}));");
+                                        else
+                                            w.WriteLine($"foreach (var __it in __cval) __items.Add(Materialize{itemSimple}(__it{xmlArg}));");
+                                        w.WriteLine($"__res.Add(__kv.Key, {FormatCoreMaterializeCollectionExpr("__items", colKind)});");
+                                    }
+                                }
+                            }
+                        }
                         else
                         {
-                            b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, ").Append(colNullableVal ? "null" : "null!").AppendLine(");");
-                            b.AppendLine("        else {");
-                        }
-                        b.AppendLine("            var __span = __kv.Value.GetValueOrDefault().Span;");
-                        if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
-                        {
-                            string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
-                            b.Append("            if (__span.Length == 0) __res.Add(__kv.Key, ").Append(FormatEmptyCollectionExpr(colKind, itemDisplay)).AppendLine(");");
-                            b.AppendLine("            else {");
-                            b.Append("                var __arr = new ").Append(itemDisplay).AppendLine("[__span.Length];");
-                            if (itemIsNullableStruct)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine(");");
+                            if (colKind is FastCollectionKind.ExactList or FastCollectionKind.ListInterface)
+                                w.WriteLine("__res.Add(__kv.Key, __kv.Value!);");
+                            else if (colKind == FastCollectionKind.ImmutableArray)
+                            {
+                                w.WriteLine(colNullableVal
+                                    ? $"__res.Add(__kv.Key, __kv.Value is null ? ({plan.ValueDisplay})null : __ToImmutableArray(__kv.Value));"
+                                    : "__res.Add(__kv.Key, __ToImmutableArray(__kv.Value!));");
+                            }
                             else
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = ").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine(");");
-                            b.Append("                __res.Add(__kv.Key, ").Append(arrExpr).AppendLine(");");
-                            b.AppendLine("            }");
+                                w.WriteLine($"__res.Add(__kv.Key, __kv.Value is null ? null! : {FormatCoreMaterializeCollectionExpr("__kv.Value", colKind)});");
                         }
-                        else
-                        {
-                            b.Append("            var __items = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">(__span.Length);");
-                            if (itemIsNullableStruct)
-                                b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(__span[__j].__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine("));");
-                            else
-                                b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(").Append(itemMatMethod).Append("(in __span[__j]").Append(xmlArg).AppendLine("));");
-                            b.Append("            __res.Add(__kv.Key, ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine(");");
-                        }
-                        b.AppendLine("        }");
                     }
                     else
                     {
-                        if (colKind == FastCollectionKind.ImmutableArray && !colNullableVal)
-                            b.AppendLine("        { var __cval = __kv.Value!;");
-                        else
+                        var valModel = NormalizeTupleNamedType((INamedTypeSymbol)UnwrapNullable(coreAssembly, plan.ValueType));
+                        bool valIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(valModel);
+                        bool valIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(valModel);
+                        string valSimple = FastMethodName(valModel);
+                        string valMatMethod = (valIsUnion ? "MaterializeUnion" : "Materialize") + valSimple;
+                        string valFull = ModelSymbolCache.Get(valModel).FullyQualifiedName;
+                        string xmlArg = leafConvModels.Contains(valModel) ? ", __xml" : "";
+                        bool valIsNullableStruct = IsNullableValueType(plan.ValueType) && valModel.TypeKind == TypeKind.Struct;
+                        bool valIsNonNullStruct = valModel.TypeKind == TypeKind.Struct && !valIsNullableStruct;
+                        if (valIsPoly)
+                            w.WriteLine($"__res.Add(__kv.Key, __kv.Value is null ? null! : MaterializePoly{valSimple}(__kv.Value{xmlArg}));");
+                        else if (structModels.Contains(valModel))
                         {
-                            b.Append("        if (__kv.Value is null) __res.Add(__kv.Key, ").Append(colNullableVal ? "null" : "null!").AppendLine(");");
-                            b.AppendLine("        else { var __cval = __kv.Value;");
-                        }
-                        if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray)
-                        {
-                            string arrExpr = colKind == FastCollectionKind.ImmutableArray ? "__AsImmutableArray(__arr)" : "__arr";
-                            b.Append("            if (__cval.Count == 0) __res.Add(__kv.Key, ").Append(FormatEmptyCollectionExpr(colKind, itemDisplay)).AppendLine(");");
-                            b.AppendLine("            else {");
-                            b.Append("                var __arr = new ").Append(itemDisplay).AppendLine("[__cval.Count];");
-                            if (itemIsPoly)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __cval[__j] is null ? null! : MaterializePoly").Append(itemSimple).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
-                            else if (isStructItem && itemIsNullableStruct)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = __cval[__j]; __arr[__j] = __it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine("); }");
-                            else if (isStructItem)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) { var __it = __cval[__j]; __arr[__j] = ").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine("); }");
-                            else if (itemIsNullableStruct)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = (__cval[__j] is null || __cval[__j].__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
-                            else if (itemIsUnion)
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = __cval[__j] is null ? null! : ").Append(itemMatMethod).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
+                            if (valIsNonNullStruct)
+                                w.WriteLine($"{{ var __v = __kv.Value.GetValueOrDefault(); __res.Add(__kv.Key, {valMatMethod}(in __v{xmlArg})); }}");
+                            else if (valIsNullableStruct)
+                                w.WriteLine($"if (!__kv.Value.HasValue) __res.Add(__kv.Key, null); else {{ var __v = __kv.Value.Value; __res.Add(__kv.Key, {valMatMethod}(in __v{xmlArg})); }}");
                             else
-                                b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(itemSimple).Append("(__cval[__j]").Append(xmlArg).AppendLine(");");
-                            b.Append("                __res.Add(__kv.Key, ").Append(arrExpr).AppendLine(");");
-                            b.AppendLine("            }");
+                                w.WriteLine($"if (!__kv.Value.HasValue) __res.Add(__kv.Key, null!); else {{ var __v = __kv.Value.Value; __res.Add(__kv.Key, {valMatMethod}(in __v{xmlArg})); }}");
                         }
+                        else if (valIsNonNullStruct)
+                            w.WriteLine($"__res.Add(__kv.Key, {valMatMethod}(__kv.Value!{xmlArg}));");
+                        else if (valIsNullableStruct)
+                            w.WriteLine($"__res.Add(__kv.Key, __kv.Value is null ? ({valFull}?)null : ({valFull}?){valMatMethod}(__kv.Value{xmlArg}));");
                         else
-                        {
-                            b.Append("            var __items = new global::System.Collections.Generic.List<").Append(itemDisplay).AppendLine(">(__cval.Count);");
-                            if (itemIsPoly)
-                                b.Append("            foreach (var __it in __cval) __items.Add(__it is null ? null! : MaterializePoly").Append(itemSimple).Append("(__it").Append(xmlArg).AppendLine("));");
-                            else if (isStructItem && itemIsNullableStruct)
-                                b.Append("            for (int __j = 0; __j < __cval.Count; __j++) { var __it = __cval[__j]; __items.Add(__it.__IsNull ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine(")); }");
-                            else if (isStructItem)
-                                b.Append("            for (int __j = 0; __j < __cval.Count; __j++) { var __it = __cval[__j]; __items.Add(").Append(itemMatMethod).Append("(in __it").Append(xmlArg).AppendLine(")); }");
-                            else if (itemIsNullableStruct)
-                                b.Append("            foreach (var __it in __cval) __items.Add((__it is null || __it.__IsNull) ? (").Append(itemModelFull).Append("?)null : (").Append(itemModelFull).Append("?)").Append(itemMatMethod).Append("(__it").Append(xmlArg).AppendLine("));");
-                            else if (itemIsUnion)
-                                b.Append("            foreach (var __it in __cval) __items.Add(__it is null ? null! : ").Append(itemMatMethod).Append("(__it").Append(xmlArg).AppendLine("));");
-                            else
-                                b.Append("            foreach (var __it in __cval) __items.Add(Materialize").Append(itemSimple).Append("(__it").Append(xmlArg).AppendLine("));");
-                            b.Append("            __res.Add(__kv.Key, ").Append(FormatCoreMaterializeCollectionExpr("__items", colKind)).AppendLine(");");
-                        }
-                        b.AppendLine("        }");
+                            w.WriteLine($"__res.Add(__kv.Key, __kv.Value is null ? null! : {valMatMethod}(__kv.Value{xmlArg}));");
                     }
                 }
-                else
-                {
-                    if (colKind is FastCollectionKind.ExactList or FastCollectionKind.ListInterface)
-                        b.AppendLine("        __res.Add(__kv.Key, __kv.Value!);");
-                    else if (colKind == FastCollectionKind.ImmutableArray)
-                    {
-                        if (colNullableVal)
-                            b.Append("        __res.Add(__kv.Key, __kv.Value is null ? (").Append(plan.ValueDisplay).AppendLine(")null : __ToImmutableArray(__kv.Value));");
-                        else
-                            b.AppendLine("        __res.Add(__kv.Key, __ToImmutableArray(__kv.Value!));");
-                    }
-                    else
-                        b.Append("        __res.Add(__kv.Key, __kv.Value is null ? null! : ").Append(FormatCoreMaterializeCollectionExpr("__kv.Value", colKind)).AppendLine(");");
-                }
+                w.WriteReturn(FormatMaterializeDictionaryExpr("__res", plan.Kind));
             }
-            else
-            {
-                var valModel = NormalizeTupleNamedType((INamedTypeSymbol)UnwrapNullable(coreAssembly, plan.ValueType));
-                bool valIsPoly = activePolyReadPlans is not null && activePolyReadPlans.ContainsKey(valModel);
-                bool valIsUnion = activeUnionReadPlans is not null && activeUnionReadPlans.ContainsKey(valModel);
-                string valSimple = FastMethodName(valModel);
-                string valMatMethod = (valIsUnion ? "MaterializeUnion" : "Materialize") + valSimple;
-                string valFull = ModelSymbolCache.Get(valModel).FullyQualifiedName;
-                string xmlArg = leafConvModels.Contains(valModel) ? ", __xml" : "";
-                bool valIsNullableStruct = IsNullableValueType(plan.ValueType) && valModel.TypeKind == TypeKind.Struct;
-                bool valIsNonNullStruct = valModel.TypeKind == TypeKind.Struct && !valIsNullableStruct;
-                if (valIsPoly)
-                {
-                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? null! : MaterializePoly")
-                        .Append(valSimple).Append("(__kv.Value").Append(xmlArg).AppendLine("));");
-                }
-                else if (structModels.Contains(valModel))
-                {
-                    if (valIsNonNullStruct)
-                    {
-                        b.Append("        { var __v = __kv.Value.GetValueOrDefault(); __res.Add(__kv.Key, ").Append(valMatMethod)
-                            .Append("(in __v").Append(xmlArg).AppendLine(")); }");
-                    }
-                    else if (valIsNullableStruct)
-                    {
-                        b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, null); else { var __v = __kv.Value.Value; __res.Add(__kv.Key, ").Append(valMatMethod)
-                            .Append("(in __v").Append(xmlArg).AppendLine(")); }");
-                    }
-                    else
-                    {
-                        b.Append("        if (!__kv.Value.HasValue) __res.Add(__kv.Key, null!); else { var __v = __kv.Value.Value; __res.Add(__kv.Key, ").Append(valMatMethod)
-                            .Append("(in __v").Append(xmlArg).AppendLine(")); }");
-                    }
-                }
-                else if (valIsNonNullStruct)
-                {
-                    b.Append("        __res.Add(__kv.Key, ").Append(valMatMethod)
-                        .Append("(__kv.Value!").Append(xmlArg).AppendLine("));");
-                }
-                else if (valIsNullableStruct)
-                {
-                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? (").Append(valFull).Append("?)null : (").Append(valFull).Append("?)").Append(valMatMethod)
-                        .Append("(__kv.Value").Append(xmlArg).AppendLine("));");
-                }
-                else
-                {
-                    b.Append("        __res.Add(__kv.Key, __kv.Value is null ? null! : ").Append(valMatMethod)
-                        .Append("(__kv.Value").Append(xmlArg).AppendLine("));");
-                }
-            }
-            b.AppendLine("    }");
-            b.Append("    return ").Append(FormatMaterializeDictionaryExpr("__res", plan.Kind)).AppendLine(";");
-            b.AppendLine("}");
         }
     }
 }
