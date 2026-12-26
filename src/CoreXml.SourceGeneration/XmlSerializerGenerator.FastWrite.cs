@@ -3459,27 +3459,27 @@ public sealed partial class XmlSerializerGenerator
             if (polyAttrConflicts is { Count: > 0 })
                 EmitPolyAttrConflictCheck(w, CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), failRet);
 
-            void EmitBeginBuffer()
-            {
-                if (!emitStreamingOverloads)
-                {
-                    w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
-                    w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
-                    w.OpenBlock("try");
-                }
-            }
-
-            void EmitEndBuffer()
+            void EmitWithBuffer(Action emitBody)
             {
                 if (emitStreamingOverloads)
                 {
-                    w.WriteLine("return true;");
+                    emitBody();
+                    w.WriteReturn("true");
                 }
                 else
                 {
-                    w.WriteLine("bytes = sb.ToArray();");
-                    w.WriteLine("return true;");
-                    w.CloseBlock(" finally { sb.Dispose(); }");
+                    w.WriteLine("global::CoreXml.Internal.StackBuffer512<byte> __init = default;");
+                    w.WriteLine("var sb = new global::CoreXml.Internal.FastUtf8Buffer(__init.AsSpan());");
+                    using (w.Try())
+                    {
+                        emitBody();
+                        w.WriteLine("bytes = sb.ToArray();");
+                        w.WriteReturn("true");
+                    }
+                    using (w.Finally())
+                    {
+                        w.WriteLine("sb.Dispose();");
+                    }
                 }
             }
 
@@ -3493,9 +3493,10 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (canBeNull)
                     {
-                        EmitBeginBuffer();
-                        w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                        EmitEndBuffer();
+                        EmitWithBuffer(() =>
+                        {
+                            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+                        });
                     }
                     else
                     {
@@ -3510,7 +3511,8 @@ public sealed partial class XmlSerializerGenerator
                     if (colKind == FastCollectionKind.ImmutableArray)
                         w.WriteLine("if (__vc.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
 
-                    EmitBeginBuffer();
+                    EmitWithBuffer(() =>
+                    {
                     w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
                     w.WriteLine("int __teR = sb.Length;");
                     w.WriteLine("sb.WriteByte((byte)'>');");
@@ -3693,7 +3695,7 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine("if (Options.WriteIndented && __itemWroteR) AppendLayout(ref sb, 0);");
                     w.WriteLine($"if (sb.Length > __teR + 1) sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
                     w.WriteLine($"else {{ sb.Length = __teR; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
-                    EmitEndBuffer();
+                    });
                 }
             }
             else if (dictWritePlans.TryGet(rootType, inQNameScope: hasPolyWrite && RootUsesPolyWriteScope(coreAssembly, module, rootType, qNameScopeModels), out var rootDictPlan) && rootDictPlan is not null)
@@ -3711,29 +3713,31 @@ public sealed partial class XmlSerializerGenerator
                 }
                 using (w.If("value is null"))
                 {
-                    EmitBeginBuffer();
-                    w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                    EmitEndBuffer();
+                    EmitWithBuffer(() =>
+                    {
+                        w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+                    });
                 }
                 using (w.Else())
                 {
                     w.WriteLine($"if (value is not {rootDictPlan.ParamDisplay} __vd) {failRet}");
-                    EmitBeginBuffer();
-                    if (rootDictPlan.InQNameScope)
-                        w.WriteLine("var __qScope = new __QNameScope(Options.XmlEdition);");
-                    w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
-                    w.WriteLine("int __teR = sb.Length;");
-                    w.WriteLine("sb.WriteByte((byte)'>');");
-                    bool rootDictHasDepth = supportIndentation || rootDictPlan.HasCyclicValue;
-                    w.WriteLine($"__WriteDict_{rootDictPlan.Id}(ref sb, __vd{(rootDictHasDepth ? ", 0" : "")}, false, __ignoreNull, __ignoreDefault{(rootDictPlan.InQNameScope ? ", ref __qScope" : "")});");
-                    if (hasPolyWrite && rootDictPlan.InQNameScope)
-                        w.WriteLine($"if (__qScope.DeclinedCollision) {failRet}");
-                    if (supportIndentation)
-                        w.WriteLine($"if (sb.Length > __teR + 1) {{ if (Options.WriteIndented) AppendLayout(ref sb, 0); sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)}); }}");
-                    else
-                        w.WriteLine($"if (sb.Length > __teR + 1) sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
-                    w.WriteLine($"else {{ sb.Length = __teR; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
-                    EmitEndBuffer();
+                    EmitWithBuffer(() =>
+                    {
+                        if (rootDictPlan.InQNameScope)
+                            w.WriteLine("var __qScope = new __QNameScope(Options.XmlEdition);");
+                        w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
+                        w.WriteLine("int __teR = sb.Length;");
+                        w.WriteLine("sb.WriteByte((byte)'>');");
+                        bool rootDictHasDepth = supportIndentation || rootDictPlan.HasCyclicValue;
+                        w.WriteLine($"__WriteDict_{rootDictPlan.Id}(ref sb, __vd{(rootDictHasDepth ? ", 0" : "")}, false, __ignoreNull, __ignoreDefault{(rootDictPlan.InQNameScope ? ", ref __qScope" : "")});");
+                        if (hasPolyWrite && rootDictPlan.InQNameScope)
+                            w.WriteLine($"if (__qScope.DeclinedCollision) {failRet}");
+                        if (supportIndentation)
+                            w.WriteLine($"if (sb.Length > __teR + 1) {{ if (Options.WriteIndented) AppendLayout(ref sb, 0); sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)}); }}");
+                        else
+                            w.WriteLine($"if (sb.Length > __teR + 1) sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
+                        w.WriteLine($"else {{ sb.Length = __teR; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
+                    });
                 }
             }
             else
@@ -3745,9 +3749,10 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (canBeNull)
                     {
-                        EmitBeginBuffer();
-                        w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                        EmitEndBuffer();
+                        EmitWithBuffer(() =>
+                        {
+                            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+                        });
                     }
                     else
                     {
@@ -3766,36 +3771,37 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteLine($"var __sv = ({unwrappedFull})value;");
                     }
 
-                    EmitBeginBuffer();
-                    if (IsByteArray(unwrapped))
+                    EmitWithBuffer(() =>
                     {
-                        w.WriteLine($"if (__sv.Length > 0) {{ sb.Write({Utf8BytesExpr("<" + rootName + ">", supportsUtf8Literals)}); sb.WriteBase64((global::System.ReadOnlySpan<byte>)__sv); sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)}); }}");
-                        w.WriteLine($"else sb.Write({Utf8BytesExpr("<" + rootName + " />", supportsUtf8Literals)});");
-                    }
-                    else if (unwrapped is INamedTypeSymbol qRoot && core.IsQualifiedNameType(qRoot))
-                    {
-                        string writeMethod = core.IsXmlQualifiedNameType(qRoot) ? "WriteQualifiedNameElement" : "WriteExpandedNameElement";
-                        w.WriteLine($"sb.{writeMethod}({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)}, global::System.ReadOnlySpan<byte>.Empty, {Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)}, {Utf8BytesExpr("<" + rootName + " />", supportsUtf8Literals)}, __sv, \"\", null, Options.XmlEdition);");
-                    }
-                    else if (unwrapped is INamedTypeSymbol namedScalar)
-                    {
-                        if (IsSelfClosingEmptyScalar(coreAssembly, namedScalar, contextType))
+                        if (IsByteArray(unwrapped))
                         {
-                            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
-                            w.WriteLine("int __teR = sb.Length;");
-                            w.WriteLine("sb.WriteByte((byte)'>');");
-                            EmitWriteSelfClosingScalarBody(w, coreAssembly, namedScalar, "__sv", rootName, "__teR", supportsUtf8Literals);
+                            w.WriteLine($"if (__sv.Length > 0) {{ sb.Write({Utf8BytesExpr("<" + rootName + ">", supportsUtf8Literals)}); sb.WriteBase64((global::System.ReadOnlySpan<byte>)__sv); sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)}); }}");
+                            w.WriteLine($"else sb.Write({Utf8BytesExpr("<" + rootName + " />", supportsUtf8Literals)});");
                         }
-                        else
+                        else if (unwrapped is INamedTypeSymbol qRoot && core.IsQualifiedNameType(qRoot))
                         {
-                            w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + ">", supportsUtf8Literals)});");
-                            w.WriteIndented("");
-                            EmitWriteScalarValue(w, coreAssembly, namedScalar, "__sv", supportsUtf8Literals, isAttribute: false, contextType: contextType);
-                            w.AppendLine();
-                            w.WriteLine($"sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
+                            string writeMethod = core.IsXmlQualifiedNameType(qRoot) ? "WriteQualifiedNameElement" : "WriteExpandedNameElement";
+                            w.WriteLine($"sb.{writeMethod}({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)}, global::System.ReadOnlySpan<byte>.Empty, {Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)}, {Utf8BytesExpr("<" + rootName + " />", supportsUtf8Literals)}, __sv, \"\", null, Options.XmlEdition);");
                         }
-                    }
-                    EmitEndBuffer();
+                        else if (unwrapped is INamedTypeSymbol namedScalar)
+                        {
+                            if (IsSelfClosingEmptyScalar(coreAssembly, namedScalar, contextType))
+                            {
+                                w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
+                                w.WriteLine("int __teR = sb.Length;");
+                                w.WriteLine("sb.WriteByte((byte)'>');");
+                                EmitWriteSelfClosingScalarBody(w, coreAssembly, namedScalar, "__sv", rootName, "__teR", supportsUtf8Literals);
+                            }
+                            else
+                            {
+                                w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName + ">", supportsUtf8Literals)});");
+                                w.WriteIndented("");
+                                EmitWriteScalarValue(w, coreAssembly, namedScalar, "__sv", supportsUtf8Literals, isAttribute: false, contextType: contextType);
+                                w.AppendLine();
+                                w.WriteLine($"sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
+                            }
+                        }
+                    });
                 }
             }
         }
