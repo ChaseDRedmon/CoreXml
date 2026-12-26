@@ -53,11 +53,13 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> models,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter)
@@ -69,7 +71,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: polyPlans);
     }
 
     private static bool RootHasDictionary(
@@ -653,7 +655,8 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> flagged,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        bool skipWhenReading = false)
+        bool skipWhenReading = false,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
         bool changed = true;
@@ -663,6 +666,23 @@ public sealed partial class XmlSerializerGenerator
             foreach (var m in models)
             {
                 if (flagged.Contains(m)) continue;
+                if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
+                {
+                    bool matchedPoly = false;
+                    for (int di = 0; di < pp.DerivedEntries.Length; di++)
+                    {
+                        var dm = pp.DerivedEntries[di].DerivedType;
+                        if (modelSet.Contains(dm) && flagged.Contains(dm))
+                        {
+                            flagged.Add(m);
+                            changed = true;
+                            matchedPoly = true;
+                            break;
+                        }
+                    }
+                    if (matchedPoly) continue;
+                }
+                if (IsAbstractOrInterface(m)) continue;
                 foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (skipWhenReading && elem.IsIgnoredWhenReading) continue;
@@ -673,12 +693,16 @@ public sealed partial class XmlSerializerGenerator
                     for (int li = 0; li < leaves.Count; li++)
                     {
                         ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
-                        if (child is INamedTypeSymbol childModel && modelSet.Contains(childModel) && flagged.Contains(childModel))
+                        if (child is INamedTypeSymbol rawChildModel)
                         {
-                            flagged.Add(m);
-                            changed = true;
-                            matched = true;
-                            break;
+                            INamedTypeSymbol childModel = NormalizeTupleNamedType(rawChildModel);
+                            if (modelSet.Contains(childModel) && flagged.Contains(childModel))
+                            {
+                                flagged.Add(m);
+                                changed = true;
+                                matched = true;
+                                break;
+                            }
                         }
                     }
                     if (matched) break;
@@ -693,15 +717,17 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> models,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             if (ModelHasDirectCaseInsensitiveCollision(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 set.Add(m);
         }
-        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: polyPlans);
     }
 
     private static HashSet<INamedTypeSymbol> ComputeXmlLanguageModels(
@@ -709,11 +735,13 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> models,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var a in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (a.IsXmlLanguage)
@@ -723,7 +751,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: polyPlans);
     }
 
     private static HashSet<INamedTypeSymbol> ComputeModelsWithLeafConverters(
@@ -732,11 +760,13 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> models,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        bool skipWhenReading = false)
+        bool skipWhenReading = false,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (skipWhenReading && elem.IsIgnoredWhenReading) continue;
@@ -747,7 +777,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading);
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading, polyPlans);
     }
 
     private static HashSet<INamedTypeSymbol> ComputeModelsWithDefaultValues(
@@ -756,11 +786,13 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> models,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        bool skipWhenReading = false)
+        bool skipWhenReading = false,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var a in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (skipWhenReading && a.IsIgnoredWhenReading) continue;
@@ -773,7 +805,7 @@ public sealed partial class XmlSerializerGenerator
                 if (e.HasDefaultValue) { set.Add(m); break; }
             }
         }
-        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading);
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading, polyPlans);
     }
 
     private sealed class LeafConverterEntry
@@ -808,7 +840,7 @@ public sealed partial class XmlSerializerGenerator
             var visitedModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
             foreach (var m in models)
             {
-                if (!visitedModels.Add(m)) continue;
+                if (!visitedModels.Add(m) || IsAbstractOrInterface(m)) continue;
                 foreach (var elem in GetFastElementMembers(_coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (!elem.IsLeafConverter) continue;
@@ -870,7 +902,8 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> models,
         bool isRead,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         if (models.Count == 0)
             return models;
@@ -879,6 +912,7 @@ public sealed partial class XmlSerializerGenerator
         bool changed = false;
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (isRead ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
@@ -900,6 +934,23 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var m in allowed.ToArray())
             {
+                bool removed = false;
+                if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
+                {
+                    for (int di = 0; di < pp.DerivedEntries.Length; di++)
+                    {
+                        var dm = pp.DerivedEntries[di].DerivedType;
+                        if (initialSet.Contains(dm) && !allowed.Contains(dm))
+                        {
+                            allowed.Remove(m);
+                            changed = true;
+                            removed = true;
+                            break;
+                        }
+                    }
+                    if (removed) continue;
+                }
+                if (IsAbstractOrInterface(m)) continue;
                 foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (isRead ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
@@ -907,16 +958,19 @@ public sealed partial class XmlSerializerGenerator
                     if (e.IsLeafConverter) continue;
                     var leaves = new List<ITypeSymbol>(1);
                     CollectNestedFastLeafTypes(coreAssembly, module, e.Type, leaves);
-                    bool removed = false;
                     for (int li = 0; li < leaves.Count; li++)
                     {
                         ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
-                        if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                        if (child is INamedTypeSymbol rawNm)
                         {
-                            allowed.Remove(m);
-                            changed = true;
-                            removed = true;
-                            break;
+                            INamedTypeSymbol nm = NormalizeTupleNamedType(rawNm);
+                            if (initialSet.Contains(nm) && !allowed.Contains(nm))
+                            {
+                                allowed.Remove(m);
+                                changed = true;
+                                removed = true;
+                                break;
+                            }
                         }
                     }
                     if (removed) break;
@@ -1116,7 +1170,8 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol rootType,
         INamedTypeSymbol? contextType,
         out FastCollectionKind colKind,
-        out ITypeSymbol itemType)
+        out ITypeSymbol itemType,
+        bool contextInferClosed = false)
     {
         colKind = FastCollectionKind.None;
         itemType = null!;
@@ -1137,6 +1192,10 @@ public sealed partial class XmlSerializerGenerator
             return !itemNamed.IsGenericType;
         if (IsScalar(coreAssembly, itemNamed))
             return true;
+        if (itemNamed.TypeKind == TypeKind.Interface &&
+            !IsOpenGeneric(itemNamed) &&
+            IsPolymorphicCandidate(coreAssembly, module, itemNamed, contextInferClosed))
+            return true;
         if (itemNamed.TypeKind == TypeKind.Class &&
             itemNamed.SpecialType != SpecialType.System_Object &&
             !IsScalar(coreAssembly, itemNamed) &&
@@ -1156,7 +1215,8 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol rootType,
         INamedTypeSymbol? contextType,
         out FastDictionaryKind dictKind,
-        out ITypeSymbol valueType)
+        out ITypeSymbol valueType,
+        bool contextInferClosed = false)
     {
         dictKind = FastDictionaryKind.None;
         valueType = null!;
@@ -1164,7 +1224,7 @@ public sealed partial class XmlSerializerGenerator
             return false;
         if (!TryClassifyFastDictionary(coreAssembly, module, rootType, out dictKind, out valueType))
             return false;
-        return IsSupportedRootDictionaryValue(coreAssembly, module, valueType, contextType, depth: 0);
+        return IsSupportedRootDictionaryValue(coreAssembly, module, valueType, contextType, depth: 0, contextInferClosed);
     }
 
     private static bool IsSupportedRootDictionaryValue(
@@ -1172,7 +1232,8 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         ITypeSymbol valType,
         INamedTypeSymbol? contextType,
-        int depth)
+        int depth,
+        bool contextInferClosed = false)
     {
         if (!IsAccessibleTypeTree(valType, contextType))
             return false;
@@ -1180,9 +1241,9 @@ public sealed partial class XmlSerializerGenerator
         if (IsByteArray(valUnwrapped))
             return true;
         if (TryClassifyFastCollection(coreAssembly, module, valType, out _, out var colItem))
-            return depth < MaxNestedFastDictionaryValueDepth && IsSupportedRootDictionaryValue(coreAssembly, module, colItem, contextType, depth + 1);
+            return depth < MaxNestedFastDictionaryValueDepth && IsSupportedRootDictionaryValue(coreAssembly, module, colItem, contextType, depth + 1, contextInferClosed);
         if (TryClassifyFastDictionary(coreAssembly, module, valType, out _, out var innerVal))
-            return depth < MaxNestedFastDictionaryValueDepth && IsSupportedRootDictionaryValue(coreAssembly, module, innerVal, contextType, depth + 1);
+            return depth < MaxNestedFastDictionaryValueDepth && IsSupportedRootDictionaryValue(coreAssembly, module, innerVal, contextType, depth + 1, contextInferClosed);
         if (valUnwrapped is not INamedTypeSymbol valNamed)
             return false;
         if (FindDirectAttributeOrSubclass(coreAssembly, valNamed, ConverterAttr) is not null)
@@ -1190,6 +1251,10 @@ public sealed partial class XmlSerializerGenerator
         if (valNamed.TypeKind == TypeKind.Enum)
             return !valNamed.IsGenericType;
         if (IsScalar(coreAssembly, valNamed))
+            return true;
+        if (valNamed.TypeKind == TypeKind.Interface &&
+            !IsOpenGeneric(valNamed) &&
+            IsPolymorphicCandidate(coreAssembly, module, valNamed, contextInferClosed))
             return true;
         if (valNamed.TypeKind == TypeKind.Class &&
             valNamed.SpecialType != SpecialType.System_Object &&
@@ -1995,6 +2060,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             foreach (var p in Properties(m))
             {
                 string? kind = GetKind(coreAssembly, p);
@@ -2495,12 +2561,25 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> writeSet,
         HashSet<INamedTypeSymbol> visiting,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         if (!visiting.Add(model))
             return false;
         try
         {
+            if (polyPlans is not null && polyPlans.TryGetValue(model, out var pp))
+            {
+                for (int di = 0; di < pp.DerivedEntries.Length; di++)
+                {
+                    var dm = pp.DerivedEntries[di].DerivedType;
+                    if (writeSet.Contains(dm) &&
+                        ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, dm, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans))
+                        return true;
+                }
+            }
+            if (IsAbstractOrInterface(model))
+                return false;
             foreach (var elem in GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
                 if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
@@ -2514,10 +2593,14 @@ public sealed partial class XmlSerializerGenerator
                 for (int li = 0; li < leaves.Count; li++)
                 {
                     ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
-                    if (child is INamedTypeSymbol childModel && writeSet.Contains(childModel) &&
-                        ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, childModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                    if (child is INamedTypeSymbol rawChildModel)
                     {
-                        return true;
+                        INamedTypeSymbol childModel = NormalizeTupleNamedType(rawChildModel);
+                        if (writeSet.Contains(childModel) &&
+                            ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, childModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans))
+                        {
+                            return true;
+                        }
                     }
                 }
             }
@@ -2534,7 +2617,8 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         if (writeModels.Count == 0)
             return writeModels;
@@ -2543,8 +2627,9 @@ public sealed partial class XmlSerializerGenerator
         bool changed = false;
         foreach (var m in writeModels)
         {
+            if (IsAbstractOrInterface(m)) continue;
             if (HasQNameAttribute(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy) &&
-                ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, m, initialSet, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy))
+                ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, m, initialSet, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans))
             {
                 allowed.Remove(m);
                 changed = true;
@@ -2558,22 +2643,42 @@ public sealed partial class XmlSerializerGenerator
             changed = false;
             foreach (var m in allowed.ToArray())
             {
+                bool removed = false;
+                if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
+                {
+                    for (int di = 0; di < pp.DerivedEntries.Length; di++)
+                    {
+                        var dm = pp.DerivedEntries[di].DerivedType;
+                        if (initialSet.Contains(dm) && !allowed.Contains(dm))
+                        {
+                            allowed.Remove(m);
+                            changed = true;
+                            removed = true;
+                            break;
+                        }
+                    }
+                    if (removed) continue;
+                }
+                if (IsAbstractOrInterface(m)) continue;
                 foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
                     if (e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || e.IsLeafConverter)
                         continue;
                     var leaves = new List<ITypeSymbol>(1);
                     CollectNestedFastLeafTypes(coreAssembly, module, e.Type, leaves);
-                    bool removed = false;
                     for (int li = 0; li < leaves.Count; li++)
                     {
                         ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
-                        if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                        if (child is INamedTypeSymbol rawNm)
                         {
-                            allowed.Remove(m);
-                            changed = true;
-                            removed = true;
-                            break;
+                            INamedTypeSymbol nm = NormalizeTupleNamedType(rawNm);
+                            if (initialSet.Contains(nm) && !allowed.Contains(nm))
+                            {
+                                allowed.Remove(m);
+                                changed = true;
+                                removed = true;
+                                break;
+                            }
                         }
                     }
                     if (removed) break;
@@ -2588,7 +2693,8 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
         bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var scopeModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
@@ -2596,6 +2702,7 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (var m in writeModels)
         {
+            if (IsAbstractOrInterface(m)) continue;
             if (HasQNameAttribute(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy) ||
                 HasQNameTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
@@ -2608,7 +2715,16 @@ public sealed partial class XmlSerializerGenerator
         while (queue.Count > 0)
         {
             var cur = queue.Dequeue();
-            if (GetTextMember(coreAssembly, cur) is not null)
+            if (polyPlans is not null && polyPlans.TryGetValue(cur, out var pp))
+            {
+                for (int di = 0; di < pp.DerivedEntries.Length; di++)
+                {
+                    var dm = pp.DerivedEntries[di].DerivedType;
+                    if (writeSet.Contains(dm) && scopeModels.Add(dm))
+                        queue.Enqueue(dm);
+                }
+            }
+            if (IsAbstractOrInterface(cur) || GetTextMember(coreAssembly, cur) is not null)
                 continue;
             foreach (var e in GetFastElementMembers(coreAssembly, module, cur, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
@@ -2619,8 +2735,12 @@ public sealed partial class XmlSerializerGenerator
                 for (int li = 0; li < leaves.Count; li++)
                 {
                     ITypeSymbol child = UnwrapNullable(coreAssembly, leaves[li]);
-                    if (child is INamedTypeSymbol nm && writeSet.Contains(nm) && scopeModels.Add(nm))
-                        queue.Enqueue(nm);
+                    if (child is INamedTypeSymbol rawNm)
+                    {
+                        INamedTypeSymbol nm = NormalizeTupleNamedType(rawNm);
+                        if (writeSet.Contains(nm) && scopeModels.Add(nm))
+                            queue.Enqueue(nm);
+                    }
                 }
             }
         }
@@ -2634,11 +2754,13 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> models,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        bool skipWhenReading = false)
+        bool skipWhenReading = false,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
         {
+            if (IsAbstractOrInterface(m)) continue;
             bool direct = false;
             foreach (var a in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
             {
@@ -2667,7 +2789,7 @@ public sealed partial class XmlSerializerGenerator
             }
             if (direct) set.Add(m);
         }
-        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading);
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading, polyPlans);
     }
 
     private static bool RootUsesAnyQName(

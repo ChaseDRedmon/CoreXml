@@ -91,6 +91,10 @@ internal static partial class AotGateProgram
         RespectNullableAnnotations = true,
         ApplyDefaultValuesOnRead = true,
     });
+    private static readonly GatePolyDefaultContext s_polyXsiCtx = new(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
+    private static readonly GatePolyMetadataContext s_polyXsiMetaCtx = new(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
+    private static readonly GatePolyDefaultContext s_polyCustomCtx = new(new XmlSerializerOptions { TypeDiscriminatorAttribute = new("kind", "urn:stx:aot-poly-disc") });
+    private static readonly GatePolyMetadataContext s_polyCustomMetaCtx = new(new XmlSerializerOptions { TypeDiscriminatorAttribute = new("kind", "urn:stx:aot-poly-disc") });
     private static readonly XmlNamespaceContext s_catalogNs = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
     private static readonly XmlXPathExpression s_xpathFilterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", s_catalogNs);
     private static readonly XmlXPathExpression s_xpathSumExpr = XmlXPathExpression.Compile("sum(//d:item/@price)", s_catalogNs);
@@ -119,6 +123,7 @@ internal static partial class AotGateProgram
             await VerifyDictionariesAndModernCollectionsFastPathAsync();
             await VerifyNestedParameterizedRecordsFastPathAsync();
             await VerifyStructsAndTuplesFastPathAsync();
+            await VerifyPolymorphicFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -832,6 +837,224 @@ internal static partial class AotGateProgram
             "GateDcExplicitCtorStruct must use default(T) without calling C# 10 explicit .ctor()");
 
         Console.WriteLine("  OK zero-boxing structs, Nullable<TStruct>, KeyValuePair, ValueTuple (0..9), Tuple, and [DataContract] struct AOT fast paths");
+    }
+
+    private static async Task VerifyPolymorphicFastPathAsync()
+    {
+        var defaultCtx = GatePolyDefaultContext.Default;
+        var metaCtx = GatePolyMetadataContext.Default;
+        var xsiCtx = s_polyXsiCtx;
+        var xsiMetaCtx = s_polyXsiMetaCtx;
+        var customCtx = s_polyCustomCtx;
+        var customMetaCtx = s_polyCustomMetaCtx;
+
+        // 1. Default root-only stx:type fast path (abstract & concrete bases)
+        GatePolyShape rootShape = new GatePolyFilledCircle { Radius = 4, Fill = "teal" };
+        Require(defaultCtx.TrySerialize(typeof(GatePolyShape), rootShape, out byte[]? stxBytes) && stxBytes is not null,
+            "Polymorphic stx:type root TrySerialize declined");
+        string stxXml = Encoding.UTF8.GetString(stxBytes!);
+        Require(string.Equals(stxXml, Serializer.Serialize(rootShape, metaCtx), StringComparison.Ordinal),
+            "Polymorphic stx:type FastWrite vs Metadata mismatch");
+        Require(defaultCtx.TryDeserialize(typeof(GatePolyShape), stxBytes!, out object? stxBackObj) &&
+                stxBackObj is GatePolyFilledCircle { Radius: 4, Fill: "teal" },
+            "Polymorphic stx:type TryDeserialize mismatch");
+
+        GatePolyParcelBase concreteBase = new GatePolyParcelBase { Code = "BASE-1" };
+        Require(defaultCtx.TrySerialize(typeof(GatePolyParcelBase), concreteBase, out byte[]? baseBytes) && baseBytes is not null,
+            "Polymorphic concrete base TrySerialize declined");
+        Require(string.Equals(Encoding.UTF8.GetString(baseBytes!), Serializer.Serialize(concreteBase, metaCtx), StringComparison.Ordinal),
+            "Polymorphic concrete base FastWrite vs Metadata mismatch");
+        Require(defaultCtx.TryDeserialize(typeof(GatePolyParcelBase), baseBytes!, out object? baseBackObj) &&
+                baseBackObj is GatePolyParcelBase bBack && bBack.GetType() == typeof(GatePolyParcelBase) && string.Equals(bBack.Code, "BASE-1", StringComparison.Ordinal),
+            "Polymorphic concrete base TryDeserialize mismatch");
+
+        // 2. Full composite envelope under xsi:type & custom discriminator (nested, multi-level, collections, dicts)
+        var canvas = new GatePolyCanvas
+        {
+            Title = "AOT-1352",
+            Primary = new GatePolyFilledCircle { Radius = 7, Fill = "gold" },
+            Highlight = new GatePolyFilledCircle { Radius = 2, Fill = "navy" },
+            Items = [new GatePolyCircle { Radius = 3 }, null, new GatePolyRect { Width = 5, Height = 6 }],
+            ByKey = new Dictionary<string, GatePolyShape?>(StringComparer.Ordinal)
+            {
+                ["c"] = new GatePolyCircle { Radius = 9 },
+                ["nil"] = null,
+            },
+            Delivery = new GatePolyExpress { Code = "EXP-9", Days = 2 },
+        };
+
+        foreach ((string label, GatePolyDefaultContext ctx, GatePolyMetadataContext mCtx) in new[]
+        {
+            ("xsi", xsiCtx, xsiMetaCtx),
+            ("custom", customCtx, customMetaCtx),
+        })
+        {
+            Require(ctx.TrySerialize(typeof(GatePolyCanvas), canvas, out byte[]? utf8) && utf8 is not null,
+                $"Polymorphic {label} TrySerialize(byte[]) declined");
+            string xml = Encoding.UTF8.GetString(utf8!);
+            Require(string.Equals(xml, Serializer.Serialize(canvas, mCtx), StringComparison.Ordinal),
+                $"Polymorphic {label} FastWrite vs Metadata mismatch");
+
+            var abw = new ArrayBufferWriter<byte>(256);
+            Require(ctx.TrySerialize(typeof(GatePolyCanvas), canvas, abw) && abw.WrittenSpan.SequenceEqual(utf8!),
+                $"Polymorphic {label} IBufferWriter mismatch");
+
+            using (var ms = new MemoryStream())
+            {
+                Require(ctx.TrySerialize(typeof(GatePolyCanvas), canvas, ms) && ms.ToArray().AsSpan().SequenceEqual(utf8!),
+                    $"Polymorphic {label} Stream mismatch");
+            }
+
+            var cwBuf = new ArrayBufferWriter<byte>(256);
+            using (var cw = new GateUtf8CoreXmlWriter(cwBuf))
+            {
+                Require(ctx.TrySerialize(typeof(GatePolyCanvas), canvas, cw),
+                    $"Polymorphic {label} CoreXmlWriter declined");
+                cw.Flush();
+            }
+            GatePolyCanvas? cwBack = Serializer.Deserialize<GatePolyCanvas>(cwBuf.WrittenSpan, ctx);
+            Require(cwBack is not null, $"Polymorphic {label} CoreXmlWriter output failed to deserialize");
+            AssertGatePolyCanvasEqual(canvas, cwBack!, $"{label}-core-writer");
+
+            Require(ctx.TryDeserialize(typeof(GatePolyCanvas), utf8!, out object? fastObj) && fastObj is GatePolyCanvas,
+                $"Polymorphic {label} TryDeserialize(span) declined");
+            AssertGatePolyCanvasEqual(canvas, (GatePolyCanvas)fastObj!, $"{label}-fast-read");
+
+            using (CoreXmlReader cr = ctx.Options.CreateReader(new StringReader(xml)))
+            {
+                cr.MoveToContent();
+                Require(ctx.TryDeserialize(typeof(GatePolyCanvas), cr, out object? coreObj) && coreObj is GatePolyCanvas,
+                    $"Polymorphic {label} CoreXmlReader declined");
+                AssertGatePolyCanvasEqual(canvas, (GatePolyCanvas)coreObj!, $"{label}-core-reader");
+            }
+
+            var pipe = new Pipe();
+            Require(ctx.TrySerializeAsync(typeof(GatePolyCanvas), canvas, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+                $"Polymorphic {label} PipeWriter declined");
+            await pipeTask!;
+            await pipe.Writer.CompleteAsync();
+            GatePolyCanvas? pipeBack = await Serializer.DeserializeAsync<GatePolyCanvas>(pipe.Reader, ctx);
+            await pipe.Reader.CompleteAsync();
+            Require(pipeBack is not null, $"Polymorphic {label} async pipe returned null");
+            AssertGatePolyCanvasEqual(canvas, pipeBack!, $"{label}-pipe");
+        }
+
+        // 3. Cyclic polymorphic AST
+        GatePolyExpr ast = new GatePolyAdd
+        {
+            Left = new GatePolyLit { Value = 10 },
+            Right = new GatePolyAdd { Left = new GatePolyLit { Value = 20 }, Right = new GatePolyLit { Value = 12 } },
+        };
+        Require(xsiCtx.TrySerialize(typeof(GatePolyExpr), ast, out byte[]? astUtf8) && astUtf8 is not null,
+            "Cyclic polymorphic AST TrySerialize declined");
+        string astXml = Encoding.UTF8.GetString(astUtf8!);
+        Require(string.Equals(astXml, Serializer.Serialize(ast, xsiMetaCtx), StringComparison.Ordinal),
+            "Cyclic polymorphic AST FastWrite vs Metadata mismatch");
+        Require(xsiCtx.TryDeserialize(typeof(GatePolyExpr), astUtf8!, out object? astBackObj) &&
+                astBackObj is GatePolyAdd { Left: GatePolyLit { Value: 10 }, Right: GatePolyAdd { Left: GatePolyLit { Value: 20 }, Right: GatePolyLit { Value: 12 } } },
+            "Cyclic polymorphic AST TryDeserialize mismatch");
+
+        using (CoreXmlReader astCr = xsiCtx.Options.CreateReader(new StringReader(astXml)))
+        {
+            astCr.MoveToContent();
+            Require(xsiCtx.TryDeserialize(typeof(GatePolyExpr), astCr, out object? astCrObj) &&
+                    astCrObj is GatePolyAdd { Right: GatePolyAdd { Right: GatePolyLit { Value: 12 } } },
+                "Cyclic polymorphic AST CoreXmlReader mismatch");
+        }
+
+        var astPipe = new Pipe();
+        Require(xsiCtx.TrySerializeAsync(typeof(GatePolyExpr), ast, astPipe.Writer, CancellationToken.None, out Task? astPipeTask) && astPipeTask is not null,
+            "Cyclic polymorphic AST PipeWriter declined");
+        await astPipeTask!;
+        await astPipe.Writer.CompleteAsync();
+        GatePolyExpr? astPipeBack = await Serializer.DeserializeAsync<GatePolyExpr>(astPipe.Reader, xsiCtx);
+        await astPipe.Reader.CompleteAsync();
+        Require(astPipeBack is GatePolyAdd { Left: GatePolyLit { Value: 10 }, Right: GatePolyAdd { Right: GatePolyLit { Value: 12 } } },
+            "Cyclic polymorphic AST async pipe mismatch");
+
+        // 4. DataContract [KnownType] direct UTF-8 fast path (same-ns, cross-ns d2p1, collections, dict, cyclic, PipeWriter)
+        var dcCtx = GateDcPolyContext.Default;
+        var dcEnvelope = new GateDcPolyEnvelope
+        {
+            Primary = new GateDcPolyCrossNs { Name = "beta", Tag = "cross-ns" },
+            Items = [new GateDcPolySameNs { Name = "alpha", Count = 4 }, null, new GateDcPolyCrossNs { Name = "beta2", Tag = "x" }],
+            ByKey = new Dictionary<string, GateDcPolyBase?>(StringComparer.Ordinal)
+            {
+                ["a"] = new GateDcPolySameNs { Name = "map-a", Count = 8 },
+                ["b"] = new GateDcPolyCrossNs { Name = "map-b", Tag = "t" },
+            },
+            Tree = new GateDcPolyBranch
+            {
+                Name = "root",
+                Left = new GateDcPolySameNs { Name = "L", Count = 1 },
+                Right = new GateDcPolyCrossNs { Name = "R", Tag = "rt" },
+            },
+        };
+        Require(dcCtx.TrySerialize(typeof(GateDcPolyEnvelope), dcEnvelope, out byte[]? dcUtf8) && dcUtf8 is not null,
+            "DataContract [KnownType] TrySerialize declined");
+        string dcXml = Encoding.UTF8.GetString(dcUtf8!);
+        Require(dcXml.Contains("d2p1:GateDcPolyCrossNs", StringComparison.Ordinal),
+            "DataContract [KnownType] cross-namespace d2p1 prefix missing: " + dcXml);
+        Require(dcCtx.TryDeserialize(typeof(GateDcPolyEnvelope), dcUtf8!, out object? dcBackObj) && dcBackObj is GateDcPolyEnvelope dcBack &&
+                dcBack.Primary is GateDcPolyCrossNs { Name: "beta", Tag: "cross-ns" } &&
+                dcBack.Items is { Count: 3 } && dcBack.Items[0] is GateDcPolySameNs { Count: 4 } && dcBack.Items[1] is null &&
+                dcBack.ByKey is { Count: 2 } && dcBack.ByKey["b"] is GateDcPolyCrossNs { Tag: "t" } &&
+                dcBack.Tree is GateDcPolyBranch { Left: GateDcPolySameNs { Count: 1 }, Right: GateDcPolyCrossNs { Tag: "rt" } },
+            "DataContract [KnownType] TryDeserialize mismatch");
+
+        var dcPipe = new Pipe();
+        Require(dcCtx.TrySerializeAsync(typeof(GateDcPolyEnvelope), dcEnvelope, dcPipe.Writer, CancellationToken.None, out Task? dcPipeTask) && dcPipeTask is not null,
+            "DataContract [KnownType] PipeWriter declined");
+        await dcPipeTask!;
+        await dcPipe.Writer.CompleteAsync();
+        GateDcPolyEnvelope? dcPipeBack = await Serializer.DeserializeAsync<GateDcPolyEnvelope>(dcPipe.Reader, dcCtx);
+        await dcPipe.Reader.CompleteAsync();
+        Require(dcPipeBack is not null && dcPipeBack.Primary is GateDcPolyCrossNs { Tag: "cross-ns" } &&
+                dcPipeBack.Tree is GateDcPolyBranch { Right: GateDcPolyCrossNs { Tag: "rt" } },
+            "DataContract [KnownType] async pipe mismatch");
+
+        // Fail-closed security check under AOT: unregistered subtype & unknown i:type must throw
+        bool threwUnreg = false;
+        try { _ = Serializer.Serialize<GateDcPolyBase>(new GateDcPolyUnregistered { Name = "sneaky" }, dcCtx); }
+        catch (NotSupportedException) { threwUnreg = true; }
+        Require(threwUnreg, "DataContract [KnownType] must reject unregistered runtime subtype");
+
+        bool threwUnknown = false;
+        try { _ = Serializer.Deserialize<GateDcPolyBase>("<GateDcPolyBase xmlns=\"urn:stx:aot-dc-poly\" xmlns:i=\"http://www.w3.org/2001/XMLSchema-instance\" i:type=\"Evil\" />", dcCtx); }
+        catch (XmlProcessingException) { threwUnknown = true; }
+        Require(threwUnknown, "DataContract [KnownType] must reject unknown i:type");
+
+#if NET11_0_OR_GREATER
+        // 5. C# 15 `closed` hierarchy direct UTF-8 fast path under NativeAOT
+        var closedCtx = GateClosedDefaultContext.Default;
+        var closedMetaCtx = GateClosedMetadataContext.Default;
+        GateClosedEvent closedEv = new GateClosedStarted { Source = "aot-11", Port = 8443 };
+        Require(closedCtx.TrySerialize(typeof(GateClosedEvent), closedEv, out byte[]? closedUtf8) && closedUtf8 is not null,
+            "C# 15 closed hierarchy TrySerialize declined");
+        Require(string.Equals(Encoding.UTF8.GetString(closedUtf8!), Serializer.Serialize(closedEv, closedMetaCtx), StringComparison.Ordinal),
+            "C# 15 closed hierarchy FastWrite vs Metadata mismatch");
+        Require(closedCtx.TryDeserialize(typeof(GateClosedEvent), closedUtf8!, out object? closedBackObj) &&
+                closedBackObj is GateClosedStarted { Source: "aot-11", Port: 8443 },
+            "C# 15 closed hierarchy TryDeserialize mismatch");
+#endif
+
+        Console.WriteLine("  OK polymorphic, cyclic AST, DataContract [KnownType], and C# 15 closed hierarchy AOT fast paths");
+    }
+
+    private static void AssertGatePolyCanvasEqual(GatePolyCanvas expected, GatePolyCanvas actual, string stage)
+    {
+        Require(string.Equals(actual.Title, expected.Title, StringComparison.Ordinal) &&
+                actual.Primary is GatePolyFilledCircle { Radius: 7, Fill: "gold" } &&
+                actual.Highlight is GatePolyFilledCircle { Radius: 2, Fill: "navy" } &&
+                actual.Items is { Count: 3 } &&
+                actual.Items[0] is GatePolyCircle { Radius: 3 } &&
+                actual.Items[1] is null &&
+                actual.Items[2] is GatePolyRect { Width: 5, Height: 6 } &&
+                actual.ByKey is { Count: 2 } &&
+                actual.ByKey["c"] is GatePolyCircle { Radius: 9 } &&
+                actual.ByKey["nil"] is null &&
+                actual.Delivery is GatePolyExpress { Code: "EXP-9", Days: 2 },
+            $"{stage}: polymorphic canvas mismatch");
     }
 
     private static void AssertGateRecOrderEqual(GateRecOrder expected, GateRecOrder actual, string stage)
@@ -2841,6 +3064,150 @@ public partial class GateStructMetadataContext : XmlSerializerContext;
 [XmlSerializable(typeof(GateDcRecordStruct))]
 [XmlSerializable(typeof(GateDcExplicitCtorStruct))]
 public partial class GateDcStructContext : XmlSerializerContext;
+
+[XmlDerivedType(typeof(GatePolyCircle), "circle")]
+[XmlDerivedType(typeof(GatePolyRect), "rect")]
+public abstract class GatePolyShape;
+
+[XmlDerivedType(typeof(GatePolyFilledCircle), "filled")]
+public class GatePolyCircle : GatePolyShape
+{
+    public int Radius { get; set; }
+}
+
+public sealed class GatePolyFilledCircle : GatePolyCircle
+{
+    public string Fill { get; set; } = string.Empty;
+}
+
+public sealed class GatePolyRect : GatePolyShape
+{
+    public int Width { get; set; }
+    public int Height { get; set; }
+}
+
+[XmlDerivedType(typeof(GatePolyExpress), "express")]
+public class GatePolyParcelBase
+{
+    public string Code { get; set; } = string.Empty;
+}
+
+public sealed class GatePolyExpress : GatePolyParcelBase
+{
+    public int Days { get; set; }
+}
+
+public sealed class GatePolyCanvas
+{
+    public string Title { get; set; } = string.Empty;
+    public GatePolyShape? Primary { get; set; }
+    public GatePolyCircle? Highlight { get; set; }
+    public List<GatePolyShape?>? Items { get; set; }
+    public Dictionary<string, GatePolyShape?>? ByKey { get; set; }
+    public GatePolyParcelBase? Delivery { get; set; }
+}
+
+[XmlDerivedType(typeof(GatePolyLit), "lit")]
+[XmlDerivedType(typeof(GatePolyAdd), "add")]
+public abstract class GatePolyExpr;
+
+public sealed class GatePolyLit : GatePolyExpr
+{
+    public int Value { get; set; }
+}
+
+public sealed class GatePolyAdd : GatePolyExpr
+{
+    public GatePolyExpr? Left { get; set; }
+    public GatePolyExpr? Right { get; set; }
+}
+
+[XmlSerializable(typeof(GatePolyShape))]
+[XmlSerializable(typeof(GatePolyParcelBase))]
+[XmlSerializable(typeof(GatePolyCanvas))]
+[XmlSerializable(typeof(GatePolyExpr))]
+public partial class GatePolyDefaultContext : XmlSerializerContext;
+
+#pragma warning disable CXML2051 // Explicitly verifies Metadata-mode parity under NativeAOT for polymorphic hierarchies.
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GatePolyShape))]
+[XmlSerializable(typeof(GatePolyParcelBase))]
+[XmlSerializable(typeof(GatePolyCanvas))]
+[XmlSerializable(typeof(GatePolyExpr))]
+public partial class GatePolyMetadataContext : XmlSerializerContext;
+#pragma warning restore CXML2051
+
+[DataContract(Namespace = "urn:stx:aot-dc-poly")]
+[KnownType(typeof(GateDcPolySameNs))]
+[KnownType(typeof(GateDcPolyCrossNs))]
+[KnownType(typeof(GateDcPolyBranch))]
+public abstract class GateDcPolyBase
+{
+    [DataMember(Order = 0)] public string Name { get; set; } = string.Empty;
+}
+
+[DataContract(Namespace = "urn:stx:aot-dc-poly")]
+public sealed class GateDcPolySameNs : GateDcPolyBase
+{
+    [DataMember(Order = 1)] public int Count { get; set; }
+}
+
+[DataContract(Namespace = "urn:stx:aot-dc-poly-beta")]
+public sealed class GateDcPolyCrossNs : GateDcPolyBase
+{
+    [DataMember(Order = 1)] public string Tag { get; set; } = string.Empty;
+}
+
+[DataContract(Namespace = "urn:stx:aot-dc-poly")]
+public sealed class GateDcPolyBranch : GateDcPolyBase
+{
+    [DataMember(Order = 1)] public GateDcPolyBase? Left { get; set; }
+    [DataMember(Order = 2)] public GateDcPolyBase? Right { get; set; }
+}
+
+[DataContract(Namespace = "urn:stx:aot-dc-poly")]
+public sealed class GateDcPolyUnregistered : GateDcPolyBase;
+
+[DataContract(Namespace = "urn:stx:aot-dc-poly")]
+public sealed class GateDcPolyEnvelope
+{
+    [DataMember(Order = 0)] public GateDcPolyBase? Primary { get; set; }
+    [DataMember(Order = 1)] public List<GateDcPolyBase?>? Items { get; set; }
+    [DataMember(Order = 2)] public Dictionary<string, GateDcPolyBase?>? ByKey { get; set; }
+    [DataMember(Order = 3)] public GateDcPolyBase? Tree { get; set; }
+}
+
+[XmlSourceGenerationOptions(UseDataContractAttributes = true)]
+[XmlSerializable(typeof(GateDcPolyBase))]
+[XmlSerializable(typeof(GateDcPolyEnvelope))]
+public partial class GateDcPolyContext : XmlSerializerContext;
+
+#if NET11_0_OR_GREATER
+[XmlPolymorphic(InferClosedTypePolymorphism = true)]
+public closed class GateClosedEvent
+{
+    public string Source { get; set; } = string.Empty;
+}
+
+public sealed class GateClosedStarted : GateClosedEvent
+{
+    public int Port { get; set; }
+}
+
+public sealed class GateClosedStopped : GateClosedEvent
+{
+    public string Reason { get; set; } = string.Empty;
+}
+
+[XmlSerializable(typeof(GateClosedEvent))]
+public partial class GateClosedDefaultContext : XmlSerializerContext;
+
+#pragma warning disable CXML2051 // Explicitly verifies Metadata-mode parity under NativeAOT for C# 15 closed hierarchies.
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GateClosedEvent))]
+public partial class GateClosedMetadataContext : XmlSerializerContext;
+#pragma warning restore CXML2051
+#endif
 
 internal sealed class GateUtf8CoreXmlWriter(IBufferWriter<byte> sink) : CoreXmlWriter
 {

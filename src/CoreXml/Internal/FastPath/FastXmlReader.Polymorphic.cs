@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using CoreXml.Serialization.Metadata;
 
@@ -7,8 +8,9 @@ namespace CoreXml.Internal;
 public ref partial struct FastXmlReader
 {
     /// <summary>Returns the resolved namespace URI of the current opening tag (or <see langword="null"/> for the empty namespace).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal readonly string? CurrentElementNamespaceUri()
+    public readonly string? CurrentElementNamespaceUri()
     {
         if (!HasNamespacePrefix)
             return NamespaceUri;
@@ -61,7 +63,8 @@ public ref partial struct FastXmlReader
     }
 
     /// <summary>Returns <see langword="true"/> when the current opening tag carries an <c>xsi:type</c> attribute (matching any prefix bound to XMLSchema-instance).</summary>
-    internal readonly bool HasXsiTypeAttribute()
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool HasXsiTypeAttribute()
     {
         if (StructuralError || !HasAttributes || _activeXsiCount == 0 || _xsiPrefixMap is null)
             return false;
@@ -88,23 +91,38 @@ public ref partial struct FastXmlReader
     /// Returns <see langword="true"/> when a nil element carries any discriminator attribute forbidden by the active
     /// polymorphism configuration (configured discriminator or alternative <c>xsi:type</c> / <c>stx:type</c>).
     /// </summary>
-    internal readonly bool HasForbiddenNilDiscriminator(bool isPolymorphicRoot)
+    internal readonly bool HasForbiddenNilDiscriminator(bool isPolymorphicRoot) =>
+        HasForbiddenNilDiscriminator(
+            DiscriminatorMode == FastDiscriminatorMode.XsiType,
+            DiscriminatorMode == FastDiscriminatorMode.Custom ? DiscriminatorLocalUtf8 : default,
+            DiscriminatorMode == FastDiscriminatorMode.Custom ? DiscriminatorNamespace : null,
+            isPolymorphicRoot);
+
+    /// <summary>
+    /// Returns <see langword="true"/> when a nil element carries any discriminator attribute forbidden by the supplied
+    /// polymorphism configuration (configured discriminator or alternative <c>xsi:type</c> / <c>stx:type</c>).
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool HasForbiddenNilDiscriminator(
+        bool useXsiType,
+        ReadOnlySpan<byte> customLocalNameUtf8,
+        string? customNamespaceUri,
+        bool isPolymorphicRoot)
     {
         if (StructuralError)
             return true;
         if (!HasAttributes)
             return false;
-        FastDiscriminatorMode mode = DiscriminatorMode;
-        if (mode == FastDiscriminatorMode.None && !isPolymorphicRoot)
+        bool isCustom = !useXsiType && !customLocalNameUtf8.IsEmpty;
+        if (!useXsiType && !isCustom && !isPolymorphicRoot)
             return false;
 
         int i = _attrStart;
         var prefixLookup = _activeXsiCount > 0 ? _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>() : null;
-        bool checkXsiType = mode is FastDiscriminatorMode.XsiType or FastDiscriminatorMode.Custom;
-        bool checkStxType = (mode == FastDiscriminatorMode.None && isPolymorphicRoot) || mode == FastDiscriminatorMode.Custom;
-        bool checkCustomUnqualified = mode == FastDiscriminatorMode.Custom && string.IsNullOrEmpty(DiscriminatorNamespace);
-        bool checkCustomPrefixed = mode == FastDiscriminatorMode.Custom && !string.IsNullOrEmpty(DiscriminatorNamespace);
-        ReadOnlySpan<byte> customLocal = DiscriminatorLocalUtf8;
+        bool checkXsiType = useXsiType || isCustom;
+        bool checkStxType = (!useXsiType && !isCustom && isPolymorphicRoot) || isCustom;
+        bool checkCustomUnqualified = isCustom && string.IsNullOrEmpty(customNamespaceUri);
+        bool checkCustomPrefixed = isCustom && !string.IsNullOrEmpty(customNamespaceUri);
 
         while (i < _attrEnd)
         {
@@ -117,7 +135,7 @@ public ref partial struct FastXmlReader
             int colon = name.IndexOf((byte)':');
             if (colon < 0)
             {
-                if (checkCustomUnqualified && name.SequenceEqual(customLocal))
+                if (checkCustomUnqualified && name.SequenceEqual(customLocalNameUtf8))
                     return true;
                 continue;
             }
@@ -131,11 +149,143 @@ public ref partial struct FastXmlReader
                     TryLookupPrefix(pfx, out string? stxUri) &&
                     string.Equals(stxUri, XmlTypeInfo.DiscriminatorNamespace, StringComparison.Ordinal))
                     return true;
-                if (checkCustomPrefixed && loc.SequenceEqual(customLocal) &&
+                if (checkCustomPrefixed && loc.SequenceEqual(customLocalNameUtf8) &&
                     TryLookupPrefix(pfx, out string? customUri) &&
-                    string.Equals(customUri, DiscriminatorNamespace, StringComparison.Ordinal))
+                    string.Equals(customUri, customNamespaceUri, StringComparison.Ordinal))
                     return true;
             }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when the current opening tag carries any non-namespace attribute other than
+    /// the allowed <c>xsi:nil</c>, <c>xsi:type</c>, or custom/default discriminator attribute.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool HasOtherAttributes(
+        bool allowXsiNil,
+        bool allowXsiType,
+        ReadOnlySpan<byte> allowedCustomLocalUtf8,
+        string? allowedCustomNamespaceUri)
+    {
+        if (StructuralError)
+            return true;
+        if (!HasAttributes)
+            return false;
+
+        int i = _attrStart;
+        var prefixLookup = _activeXsiCount > 0 ? _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>() : null;
+        bool allowCustomUnqualified = !allowedCustomLocalUtf8.IsEmpty && string.IsNullOrEmpty(allowedCustomNamespaceUri);
+        bool allowCustomPrefixed = !allowedCustomLocalUtf8.IsEmpty && !string.IsNullOrEmpty(allowedCustomNamespaceUri);
+
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) return true;
+            if (Utf8XmlLexical.IsNamespaceDeclarationName(name))
+                continue;
+
+            int colon = name.IndexOf((byte)':');
+            if (colon < 0)
+            {
+                if (allowCustomUnqualified && name.SequenceEqual(allowedCustomLocalUtf8))
+                    continue;
+                return true;
+            }
+            if (colon > 0)
+            {
+                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
+                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                if ((allowXsiNil || allowXsiType) && prefixLookup is { } lookup && IsXsiPrefix(lookup, pfx))
+                {
+                    if (allowXsiNil && loc.SequenceEqual("nil"u8))
+                        continue;
+                    if (allowXsiType && loc.SequenceEqual("type"u8))
+                        continue;
+                }
+                if (allowCustomPrefixed && loc.SequenceEqual(allowedCustomLocalUtf8) &&
+                    TryLookupPrefix(pfx, out string? customUri) &&
+                    string.Equals(customUri, allowedCustomNamespaceUri, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when the current opening tag carries any non-namespace attribute not matched
+    /// by <paramref name="allowedUnqualifiedNames"/>, optional <c>xml:lang</c>, or the consumed polymorphic discriminator.
+    /// </summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool HasUnmappedAttributes(
+        ReadOnlySpan<string> allowedUnqualifiedNames,
+        bool ignoreCase,
+        bool allowXmlLang,
+        bool allowXsiType,
+        ReadOnlySpan<byte> allowedCustomLocalUtf8,
+        string? allowedCustomNamespaceUri)
+    {
+        if (StructuralError)
+            return true;
+        if (!HasAttributes)
+            return false;
+
+        int i = _attrStart;
+        var prefixLookup = _activeXsiCount > 0 ? _xsiPrefixMap?.GetAlternateLookup<ReadOnlySpan<char>>() : null;
+        bool allowCustomUnqualified = !allowedCustomLocalUtf8.IsEmpty && string.IsNullOrEmpty(allowedCustomNamespaceUri);
+        bool allowCustomPrefixed = !allowedCustomLocalUtf8.IsEmpty && !string.IsNullOrEmpty(allowedCustomNamespaceUri);
+
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0) return true;
+            if (Utf8XmlLexical.IsNamespaceDeclarationName(name))
+                continue;
+
+            int colon = name.IndexOf((byte)':');
+            if (colon < 0)
+            {
+                if (allowCustomUnqualified && name.SequenceEqual(allowedCustomLocalUtf8))
+                    continue;
+                bool matched = false;
+                for (int a = 0; a < allowedUnqualifiedNames.Length; a++)
+                {
+                    if (ignoreCase ? IsNameIgnoreCase(name, allowedUnqualifiedNames[a]) : IsName(name, allowedUnqualifiedNames[a]))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+                if (matched)
+                    continue;
+                return true;
+            }
+            if (colon > 0)
+            {
+                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
+                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                if (allowXmlLang && pfx.SequenceEqual("xml"u8) && loc.SequenceEqual("lang"u8))
+                    continue;
+                if (allowXsiType && prefixLookup is { } lookup && loc.SequenceEqual("type"u8) && IsXsiPrefix(lookup, pfx))
+                    continue;
+                if (allowCustomPrefixed && loc.SequenceEqual(allowedCustomLocalUtf8) &&
+                    TryLookupPrefix(pfx, out string? customUri) &&
+                    string.Equals(customUri, allowedCustomNamespaceUri, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+            }
+            return true;
         }
         return false;
     }
@@ -146,7 +296,8 @@ public ref partial struct FastXmlReader
     /// active namespace table before <c>PopNamespace()</c>, and sets <see cref="StructuralError"/> on malformed,
     /// duplicate, or undeclared-prefix values.
     /// </summary>
-    internal bool TryReadXsiTypeDiscriminator(out bool found, out string? localName, out string? namespaceUri)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadXsiTypeDiscriminator(out bool found, out string? localName, out string? namespaceUri)
     {
         found = false;
         localName = null;
@@ -237,13 +388,15 @@ public ref partial struct FastXmlReader
     /// <paramref name="rejectAlternativeDiscriminators"/> is <see langword="true"/>, and enforces Fourth Edition NCName
     /// tokens (case-sensitive ordinal).
     /// </summary>
-    internal bool TryReadCustomDiscriminator(
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadCustomDiscriminator(
         ReadOnlySpan<byte> localNameUtf8,
         string namespaceUri,
         bool rejectAlternativeDiscriminators,
         out bool found,
         out string? token)
     {
+        ArgumentNullException.ThrowIfNull(namespaceUri);
         found = false;
         token = null;
         if (StructuralError)

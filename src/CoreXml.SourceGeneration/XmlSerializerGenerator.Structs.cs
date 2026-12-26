@@ -364,7 +364,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static bool IsFastEligibleModelKind(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model) =>
-        model.TypeKind == TypeKind.Class || IsSupportedStructModel(coreAssembly, module, model);
+        model.TypeKind is TypeKind.Class or TypeKind.Interface || IsSupportedStructModel(coreAssembly, module, model);
 
     private static bool HasNonReadOnlyStructGetter(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
