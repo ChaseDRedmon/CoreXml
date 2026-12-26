@@ -4,7 +4,9 @@ using System.Text;
 using CoreXml.CoreWCF;
 using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -25,15 +27,9 @@ public sealed class Med3WcfSecurityHardeningTests
         using X509Certificate2 ephemeral = req.CreateSelfSigned(FixedNow.AddDays(-1), FixedNow.AddDays(30));
         return X509CertificateLoader.LoadPkcs12(ephemeral.Export(X509ContentType.Pfx), password: null);
     }
-
-    // -----------------------------------------------------------------------
-    // Issue #1304: SwA decrypted MIME headers must use strict UTF-8 decoding
-    // -----------------------------------------------------------------------
-
-    [Theory]
-    [InlineData("invalid-value")]
-    [InlineData("invalid-name")]
-    [InlineData("whitespace-name")]
+    [TestCase("invalid-value")]
+    [TestCase("invalid-name")]
+    [TestCase("whitespace-name")]
     public async Task Issue1304_SwaComplete_DecryptedMimeHeaders_InvalidUtf8OrEmptyName_FailsClosed(string mode)
     {
         using X509Certificate2 senderCert = CreateSelfSignedCert("med3-swa-sender.invalid");
@@ -84,7 +80,7 @@ public sealed class Med3WcfSecurityHardeningTests
 
         string contentType = $"multipart/related; type=\"application/soap+xml\"; start=\"<root@example.invalid>\"; boundary=\"{boundary}\"";
 
-        XmlSecurityException ex = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(
                 multipart,
                 contentType,
@@ -96,10 +92,10 @@ public sealed class Med3WcfSecurityHardeningTests
                     TimeProvider = clock,
                 }));
 
-        Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, ex.FailureKind);
-        Assert.Equal("CXML_SEC_DECRYPTION_FAILED", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
+        ex.FailureCode.ShouldBe("CXML_SEC_DECRYPTION_FAILED");
         if (!string.Equals(mode, "whitespace-name", StringComparison.Ordinal))
-            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
     }
 
     private static void WriteMultipartPart(Stream dest, string boundary, string cid, string contentType, ReadOnlySpan<byte> body)
@@ -109,57 +105,36 @@ public sealed class Med3WcfSecurityHardeningTests
         dest.Write(body);
         dest.Write("\r\n"u8);
     }
-
-    // -----------------------------------------------------------------------
-    // Issue #1312: WS-Trust duplicate singleton rejection (RST & RSTR/RSTRC)
-    // -----------------------------------------------------------------------
-
-    [Theory]
-    [InlineData(
-        "<wst:TokenType>urn:a</wst:TokenType><wst:TokenType>urn:b</wst:TokenType>",
-        "CXML_WST_DUPLICATE_TOKEN_TYPE")]
-    [InlineData(
-        "<wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType>",
-        "CXML_WST_DUPLICATE_REQUEST_TYPE")]
-    [InlineData(
-        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo><wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",
-        "CXML_WST_DUPLICATE_APPLIES_TO")]
-    [InlineData(
-        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address></wsa:EndpointReference><wsa:EndpointReference><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",
-        "CXML_WST_DUPLICATE_APPLIES_TO")]
-    [InlineData(
-        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",
-        "CXML_WST_DUPLICATE_EPR_ADDRESS")]
-    [InlineData(
-        "<wst:KeyType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Bearer</wst:KeyType><wst:KeyType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/PublicKey</wst:KeyType>",
-        "CXML_WST_DUPLICATE_KEY_TYPE")]
-    [InlineData(
-        "<wst:KeySize>256</wst:KeySize><wst:KeySize>512</wst:KeySize>",
-        "CXML_WST_DUPLICATE_KEY_SIZE")]
-    [InlineData(
-        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created></wst:Lifetime><wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:05:00Z</wsu:Created></wst:Lifetime>",
-        "CXML_WST_DUPLICATE_LIFETIME")]
-    [InlineData(
-        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created><wsu:Created>2026-05-01T12:01:00Z</wsu:Created></wst:Lifetime>",
-        "CXML_WST_DUPLICATE_LIFETIME_CREATED")]
-    [InlineData(
-        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Expires>2026-05-01T13:00:00Z</wsu:Expires><wsu:Expires>2026-05-01T14:00:00Z</wsu:Expires></wst:Lifetime>",
-        "CXML_WST_DUPLICATE_LIFETIME_EXPIRES")]
-    [InlineData(
-        "<wst:Entropy><wst:BinarySecret>AAAA</wst:BinarySecret></wst:Entropy><wst:Entropy><wst:BinarySecret>BBBB</wst:BinarySecret></wst:Entropy>",
-        "CXML_WST_DUPLICATE_ENTROPY")]
-    [InlineData(
-        "<wst:Entropy><wst:BinarySecret>AAAA</wst:BinarySecret><wst:BinarySecret>BBBB</wst:BinarySecret></wst:Entropy>",
-        "CXML_WST_DUPLICATE_BINARY_SECRET")]
-    [InlineData(
-        "<wst14:ActAs xmlns:wst14=\"http://docs.oasis-open.org/ws-sx/ws-trust/200802\"><tok1/></wst14:ActAs><wst14:ActAs xmlns:wst14=\"http://docs.oasis-open.org/ws-sx/ws-trust/200802\"><tok2/></wst14:ActAs>",
-        "CXML_WST_DUPLICATE_ACT_AS")]
-    [InlineData(
-        "<wst14:ActAs xmlns:wst14=\"http://docs.oasis-open.org/ws-sx/ws-trust/200802\"><tok1/><tok2/></wst14:ActAs>",
-        "CXML_WST_DUPLICATE_ACT_AS")]
-    [InlineData(
-        "<wst:UseKey><k1/><k2/></wst:UseKey>",
-        "CXML_WST_DUPLICATE_USE_KEY")]
+    [TestCase(
+        "<wst:TokenType>urn:a</wst:TokenType><wst:TokenType>urn:b</wst:TokenType>",        "CXML_WST_DUPLICATE_TOKEN_TYPE")]
+    [TestCase(
+        "<wst:RequestType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Issue</wst:RequestType>",        "CXML_WST_DUPLICATE_REQUEST_TYPE")]
+    [TestCase(
+        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo><wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",        "CXML_WST_DUPLICATE_APPLIES_TO")]
+    [TestCase(
+        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address></wsa:EndpointReference><wsa:EndpointReference><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",        "CXML_WST_DUPLICATE_APPLIES_TO")]
+    [TestCase(
+        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",        "CXML_WST_DUPLICATE_EPR_ADDRESS")]
+    [TestCase(
+        "<wst:KeyType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/Bearer</wst:KeyType><wst:KeyType>http://docs.oasis-open.org/ws-sx/ws-trust/200512/PublicKey</wst:KeyType>",        "CXML_WST_DUPLICATE_KEY_TYPE")]
+    [TestCase(
+        "<wst:KeySize>256</wst:KeySize><wst:KeySize>512</wst:KeySize>",        "CXML_WST_DUPLICATE_KEY_SIZE")]
+    [TestCase(
+        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created></wst:Lifetime><wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:05:00Z</wsu:Created></wst:Lifetime>",        "CXML_WST_DUPLICATE_LIFETIME")]
+    [TestCase(
+        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created><wsu:Created>2026-05-01T12:01:00Z</wsu:Created></wst:Lifetime>",        "CXML_WST_DUPLICATE_LIFETIME_CREATED")]
+    [TestCase(
+        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Expires>2026-05-01T13:00:00Z</wsu:Expires><wsu:Expires>2026-05-01T14:00:00Z</wsu:Expires></wst:Lifetime>",        "CXML_WST_DUPLICATE_LIFETIME_EXPIRES")]
+    [TestCase(
+        "<wst:Entropy><wst:BinarySecret>AAAA</wst:BinarySecret></wst:Entropy><wst:Entropy><wst:BinarySecret>BBBB</wst:BinarySecret></wst:Entropy>",        "CXML_WST_DUPLICATE_ENTROPY")]
+    [TestCase(
+        "<wst:Entropy><wst:BinarySecret>AAAA</wst:BinarySecret><wst:BinarySecret>BBBB</wst:BinarySecret></wst:Entropy>",        "CXML_WST_DUPLICATE_BINARY_SECRET")]
+    [TestCase(
+        "<wst14:ActAs xmlns:wst14=\"http://docs.oasis-open.org/ws-sx/ws-trust/200802\"><tok1/></wst14:ActAs><wst14:ActAs xmlns:wst14=\"http://docs.oasis-open.org/ws-sx/ws-trust/200802\"><tok2/></wst14:ActAs>",        "CXML_WST_DUPLICATE_ACT_AS")]
+    [TestCase(
+        "<wst14:ActAs xmlns:wst14=\"http://docs.oasis-open.org/ws-sx/ws-trust/200802\"><tok1/><tok2/></wst14:ActAs>",        "CXML_WST_DUPLICATE_ACT_AS")]
+    [TestCase(
+        "<wst:UseKey><k1/><k2/></wst:UseKey>",        "CXML_WST_DUPLICATE_USE_KEY")]
     public void Issue1312_WsTrust_DeserializeRst_RejectsDuplicateSingletons(string duplicateFragment, string expectedCode)
     {
         string xml = $"""
@@ -169,13 +144,13 @@ public sealed class Med3WcfSecurityHardeningTests
             </wst:RequestSecurityToken>
             """;
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             WsTrustSerializer.DeserializeRst(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, ex.FailureKind);
-        Assert.Equal(expectedCode, ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
+        ex.FailureCode.ShouldBe(expectedCode);
     }
 
-    [Fact]
+    [Test]
     public void Issue1312_WsTrust_DeserializeRst_PreservesMultiOccurrenceClaims()
     {
         const string xml = """
@@ -192,56 +167,40 @@ public sealed class Med3WcfSecurityHardeningTests
             """;
 
         WsTrustRequestSecurityToken rst = WsTrustSerializer.DeserializeRst(Encoding.UTF8.GetBytes(xml));
-        Assert.Equal(3, rst.Claims.Count);
-        Assert.Equal("urn:claim:1", rst.Claims[0].Uri);
-        Assert.Equal("urn:claim:2", rst.Claims[1].Uri);
-        Assert.True(rst.Claims[1].IsOptional);
-        Assert.Equal("urn:claim:3", rst.Claims[2].Uri);
+        rst.Claims.Count.ShouldBe(3);
+        rst.Claims[0].Uri.ShouldBe("urn:claim:1");
+        rst.Claims[1].Uri.ShouldBe("urn:claim:2");
+        rst.Claims[1].IsOptional.ShouldBeTrue();
+        rst.Claims[2].Uri.ShouldBe("urn:claim:3");
     }
-
-    [Theory]
-    [InlineData(
-        "<wst:TokenType>urn:a</wst:TokenType><wst:TokenType>urn:b</wst:TokenType>",
-        "CXML_WST_DUPLICATE_TOKEN_TYPE")]
-    [InlineData(
-        "<wst:KeyType>urn:k1</wst:KeyType><wst:KeyType>urn:k2</wst:KeyType>",
-        "CXML_WST_DUPLICATE_KEY_TYPE")]
-    [InlineData(
-        "<wst:KeySize>256</wst:KeySize><wst:KeySize>512</wst:KeySize>",
-        "CXML_WST_DUPLICATE_KEY_SIZE")]
-    [InlineData(
-        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created></wst:Lifetime><wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Expires>2026-05-01T13:00:00Z</wsu:Expires></wst:Lifetime>",
-        "CXML_WST_DUPLICATE_LIFETIME")]
-    [InlineData(
-        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created><wsu:Created>2026-05-01T12:01:00Z</wsu:Created></wst:Lifetime>",
-        "CXML_WST_DUPLICATE_LIFETIME_CREATED")]
-    [InlineData(
-        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Expires>2026-05-01T13:00:00Z</wsu:Expires><wsu:Expires>2026-05-01T14:00:00Z</wsu:Expires></wst:Lifetime>",
-        "CXML_WST_DUPLICATE_LIFETIME_EXPIRES")]
-    [InlineData(
-        "<wst:RequestedSecurityToken/><wst:RequestedSecurityToken><tok/></wst:RequestedSecurityToken>",
-        "CXML_WST_MULTIPLE_TOKENS")]
-    [InlineData(
-        "<wst:RequestedAttachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-1</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedAttachedReference><wst:RequestedAttachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-2</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedAttachedReference>",
-        "CXML_WST_DUPLICATE_ATTACHED_REFERENCE")]
-    [InlineData(
-        "<wst:RequestedUnattachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-1</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedUnattachedReference><wst:RequestedUnattachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-2</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedUnattachedReference>",
-        "CXML_WST_DUPLICATE_UNATTACHED_REFERENCE")]
-    [InlineData(
-        "<wst:RequestedAttachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-1</wsse:KeyIdentifier><wsse:KeyIdentifier>id-2</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedAttachedReference>",
-        "CXML_WST_DUPLICATE_TOKEN_REFERENCE")]
-    [InlineData(
-        "<wst:RequestedProofToken><wst:BinarySecret>AAAA</wst:BinarySecret></wst:RequestedProofToken><wst:RequestedProofToken><wst:BinarySecret>BBBB</wst:BinarySecret></wst:RequestedProofToken>",
-        "CXML_WST_DUPLICATE_PROOF_TOKEN")]
-    [InlineData(
-        "<wst:RequestedProofToken><wst:BinarySecret>AAAA</wst:BinarySecret><wst:BinarySecret>BBBB</wst:BinarySecret></wst:RequestedProofToken>",
-        "CXML_WST_DUPLICATE_BINARY_SECRET")]
-    [InlineData(
-        "<wst:Entropy><wst:BinarySecret>AAAA</wst:BinarySecret></wst:Entropy><wst:Entropy><wst:BinarySecret>BBBB</wst:BinarySecret></wst:Entropy>",
-        "CXML_WST_DUPLICATE_ENTROPY")]
-    [InlineData(
-        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",
-        "CXML_WST_DUPLICATE_EPR_ADDRESS")]
+    [TestCase(
+        "<wst:TokenType>urn:a</wst:TokenType><wst:TokenType>urn:b</wst:TokenType>",        "CXML_WST_DUPLICATE_TOKEN_TYPE")]
+    [TestCase(
+        "<wst:KeyType>urn:k1</wst:KeyType><wst:KeyType>urn:k2</wst:KeyType>",        "CXML_WST_DUPLICATE_KEY_TYPE")]
+    [TestCase(
+        "<wst:KeySize>256</wst:KeySize><wst:KeySize>512</wst:KeySize>",        "CXML_WST_DUPLICATE_KEY_SIZE")]
+    [TestCase(
+        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created></wst:Lifetime><wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Expires>2026-05-01T13:00:00Z</wsu:Expires></wst:Lifetime>",        "CXML_WST_DUPLICATE_LIFETIME")]
+    [TestCase(
+        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Created>2026-05-01T12:00:00Z</wsu:Created><wsu:Created>2026-05-01T12:01:00Z</wsu:Created></wst:Lifetime>",        "CXML_WST_DUPLICATE_LIFETIME_CREATED")]
+    [TestCase(
+        "<wst:Lifetime xmlns:wsu=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd\"><wsu:Expires>2026-05-01T13:00:00Z</wsu:Expires><wsu:Expires>2026-05-01T14:00:00Z</wsu:Expires></wst:Lifetime>",        "CXML_WST_DUPLICATE_LIFETIME_EXPIRES")]
+    [TestCase(
+        "<wst:RequestedSecurityToken/><wst:RequestedSecurityToken><tok/></wst:RequestedSecurityToken>",        "CXML_WST_MULTIPLE_TOKENS")]
+    [TestCase(
+        "<wst:RequestedAttachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-1</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedAttachedReference><wst:RequestedAttachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-2</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedAttachedReference>",        "CXML_WST_DUPLICATE_ATTACHED_REFERENCE")]
+    [TestCase(
+        "<wst:RequestedUnattachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-1</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedUnattachedReference><wst:RequestedUnattachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-2</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedUnattachedReference>",        "CXML_WST_DUPLICATE_UNATTACHED_REFERENCE")]
+    [TestCase(
+        "<wst:RequestedAttachedReference><wsse:SecurityTokenReference xmlns:wsse=\"http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd\"><wsse:KeyIdentifier>id-1</wsse:KeyIdentifier><wsse:KeyIdentifier>id-2</wsse:KeyIdentifier></wsse:SecurityTokenReference></wst:RequestedAttachedReference>",        "CXML_WST_DUPLICATE_TOKEN_REFERENCE")]
+    [TestCase(
+        "<wst:RequestedProofToken><wst:BinarySecret>AAAA</wst:BinarySecret></wst:RequestedProofToken><wst:RequestedProofToken><wst:BinarySecret>BBBB</wst:BinarySecret></wst:RequestedProofToken>",        "CXML_WST_DUPLICATE_PROOF_TOKEN")]
+    [TestCase(
+        "<wst:RequestedProofToken><wst:BinarySecret>AAAA</wst:BinarySecret><wst:BinarySecret>BBBB</wst:BinarySecret></wst:RequestedProofToken>",        "CXML_WST_DUPLICATE_BINARY_SECRET")]
+    [TestCase(
+        "<wst:Entropy><wst:BinarySecret>AAAA</wst:BinarySecret></wst:Entropy><wst:Entropy><wst:BinarySecret>BBBB</wst:BinarySecret></wst:Entropy>",        "CXML_WST_DUPLICATE_ENTROPY")]
+    [TestCase(
+        "<wsp:AppliesTo xmlns:wsp=\"http://schemas.xmlsoap.org/ws/2004/09/policy\" xmlns:wsa=\"http://www.w3.org/2005/08/addressing\"><wsa:EndpointReference><wsa:Address>https://rp1.example.invalid</wsa:Address><wsa:Address>https://rp2.example.invalid</wsa:Address></wsa:EndpointReference></wsp:AppliesTo>",        "CXML_WST_DUPLICATE_EPR_ADDRESS")]
     public void Issue1312_WsTrust_DeserializeRstr_RejectsDuplicateSingletons(string duplicateFragment, string expectedCode)
     {
         string xml = $"""
@@ -250,13 +209,13 @@ public sealed class Med3WcfSecurityHardeningTests
             </wst:RequestSecurityTokenResponse>
             """;
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             WsTrustSerializer.DeserializeRstr(Encoding.UTF8.GetBytes(xml)));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, ex.FailureKind);
-        Assert.Equal(expectedCode, ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
+        ex.FailureCode.ShouldBe(expectedCode);
     }
 
-    [Fact]
+    [Test]
     public void Issue1312_WsTrust_RstrCollection_AllowsSeparateSingletonsPerResponse()
     {
         var collection = new WsTrustRequestSecurityTokenResponseCollection();
@@ -283,8 +242,8 @@ public sealed class Med3WcfSecurityHardeningTests
 
         byte[] bytes = WsTrustSerializer.SerializeRstrCollection(collection);
         WsTrustRequestSecurityTokenResponseCollection parsed = WsTrustSerializer.DeserializeRstrCollection(bytes);
-        Assert.Equal(2, parsed.Responses.Count);
-        Assert.Equal("id-1", parsed.Responses[0].RequestedAttachedReferenceId);
-        Assert.Equal("id-2", parsed.Responses[1].RequestedAttachedReferenceId);
+        parsed.Responses.Count.ShouldBe(2);
+        parsed.Responses[0].RequestedAttachedReferenceId.ShouldBe("id-1");
+        parsed.Responses[1].RequestedAttachedReferenceId.ShouldBe("id-2");
     }
 }

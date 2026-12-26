@@ -1,11 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <IsTestProject>true</IsTestProject>
-    <IsPackable>false</IsPackable>
     <RootNamespace>CoreXml.Integration.Tests</RootNamespace>
     <AssemblyName>CoreXml.Integration.Tests</AssemblyName>
   </PropertyGroup>
+  <Import Project="../NUnitMtp.props" />
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../benchmarks/CoreXml.IntegrationBenchmarks/DirectorySearchWire.cs" Link="Benchmarks/DirectorySearchWire.cs" />
@@ -19,13 +18,9 @@
     <ProjectReference Include="../../src/CoreXml.RelaxNg/CoreXml.RelaxNg.csproj" />
     <ProjectReference Include="../../benchmarks/CoreXml.Healthcare.Contracts/CoreXml.Healthcare.Contracts.csproj" />
     <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Fixtures/Atna/dicom-ps315-a51.rnc" LogicalName="Atna.dicom-ps315-a51.rnc" />
-  </ItemGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" />
-    <PackageReference Include="xunit" />
-    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
   </ItemGroup>
 </Project>

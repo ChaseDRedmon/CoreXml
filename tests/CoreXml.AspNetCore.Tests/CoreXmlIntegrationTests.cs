@@ -14,7 +14,8 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.AspNetCore.Tests;
 
@@ -62,7 +63,7 @@ public class SystemTextXmlIntegrationTests : IDisposable
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Input_ScalarBinding_StringsEcho()
     {
         var client = _server.CreateClient();
@@ -71,10 +72,10 @@ public class SystemTextXmlIntegrationTests : IDisposable
         response.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Equal("got:hello", body);
+        body.ShouldBe("got:hello");
     }
 
-    [Fact]
+    [Test]
     public async Task Input_IntBinding_StringsEcho()
     {
         var client = _server.CreateClient();
@@ -83,10 +84,10 @@ public class SystemTextXmlIntegrationTests : IDisposable
         response.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Equal("got:7", body);
+        body.ShouldBe("got:7");
     }
 
-    [Fact]
+    [Test]
     public async Task Input_ScalarBinding_Utf16Transcoding_AllowSynchronousIOFalse()
     {
         var client = _server.CreateClient();
@@ -95,10 +96,10 @@ public class SystemTextXmlIntegrationTests : IDisposable
         response.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Equal("got:hello-utf16", body);
+        body.ShouldBe("got:hello-utf16");
     }
 
-    [Fact]
+    [Test]
     public async Task Output_ObjectToXml_Utf8_AllowSynchronousIOFalse()
     {
         var client = _server.CreateClient();
@@ -107,13 +108,13 @@ public class SystemTextXmlIntegrationTests : IDisposable
         response.EnsureSuccessStatusCode();
 
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
-        Assert.Contains("hello", body);
-        Assert.Contains("true", body);
-        Assert.Contains("42", body);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
+        body.ShouldContain("hello",Case.Sensitive);
+        body.ShouldContain("true",Case.Sensitive);
+        body.ShouldContain("42",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Output_ObjectToXml_Utf16Transcoding_AllowSynchronousIOFalse()
     {
         var client = _server.CreateClient();
@@ -124,27 +125,27 @@ public class SystemTextXmlIntegrationTests : IDisposable
         var response = await client.SendAsync(request);
         response.EnsureSuccessStatusCode();
 
-        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("utf-16", response.Content.Headers.ContentType?.CharSet);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
+        (response.Content.Headers.ContentType?.CharSet).ShouldBe("utf-16");
 
         var bytes = await response.Content.ReadAsByteArrayAsync();
         var body = Encoding.Unicode.GetString(bytes);
-        Assert.Contains("hello", body);
-        Assert.Contains("true", body);
-        Assert.Contains("42", body);
+        body.ShouldContain("hello",Case.Sensitive);
+        body.ShouldContain("true",Case.Sensitive);
+        body.ShouldContain("42",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task UnsupportedMediaType_IsRejected()
     {
         var client = _server.CreateClient();
         var content = new StringContent("raw", Encoding.UTF8, "application/octet-stream");
         var response = await client.PostAsync("test/echo", content);
 
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
     }
 
-    [Fact]
+    [Test]
     public async Task Input_ComplexObjectModel_RoundTripsThroughPipeReader()
     {
         var client = _server.CreateClient();
@@ -154,24 +155,24 @@ public class SystemTextXmlIntegrationTests : IDisposable
 
         var response = await client.SendAsync(request);
         response.EnsureSuccessStatusCode();
-        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
         var xml = await response.Content.ReadAsStringAsync();
-        Assert.Contains("<Name>hello</Name>", xml);
-        Assert.Contains("<Enabled>true</Enabled>", xml);
-        Assert.Contains("<Count>9</Count>", xml);
+        xml.ShouldContain("<Name>hello</Name>",Case.Sensitive);
+        xml.ShouldContain("<Enabled>true</Enabled>",Case.Sensitive);
+        xml.ShouldContain("<Count>9</Count>",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task UnsupportedInputModelType_AbstractModel_IsDeclinedByCanReadType()
     {
         var client = _server.CreateClient();
         var content = new StringContent("<AbstractModel><Name>hello</Name></AbstractModel>", Encoding.UTF8, "application/xml");
         var response = await client.PostAsync("test/echo-abstract", content);
 
-        Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
     }
 
-    [Fact]
+    [Test]
     public async Task Output_NestedObjectModel_SerializesAsXmlThroughPipeWriter()
     {
         var client = _server.CreateClient();
@@ -181,13 +182,13 @@ public class SystemTextXmlIntegrationTests : IDisposable
         var response = await client.SendAsync(request);
 
         response.EnsureSuccessStatusCode();
-        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
         var xml = await response.Content.ReadAsStringAsync();
-        Assert.Contains("<Child>", xml);
-        Assert.Contains("<Name>nested</Name>", xml);
+        xml.ShouldContain("<Child>",Case.Sensitive);
+        xml.ShouldContain("<Name>nested</Name>",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Kestrel_AllowSynchronousIOFalse_MultiMegabyteStreaming_RoundTripsThroughPipes()
     {
         var builder = WebApplication.CreateBuilder();
@@ -209,7 +210,7 @@ public class SystemTextXmlIntegrationTests : IDisposable
             .Select(i => new EchoModel { Name = $"item-{i:D6}-payload-data", Enabled = (i & 1) == 0, Count = i })
             .ToList();
         byte[] requestBytes = XmlSerializer.SerializeToUtf8Bytes(items);
-        Assert.True(requestBytes.Length > 1024 * 1024, $"Expected >1 MiB payload, got {requestBytes.Length}");
+        (requestBytes.Length > 1024 * 1024).ShouldBeTrue($"Expected >1 MiB payload, got {requestBytes.Length}");
 
         using var req = new HttpRequestMessage(HttpMethod.Post, "test/echo-list");
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
@@ -218,30 +219,30 @@ public class SystemTextXmlIntegrationTests : IDisposable
 
         using var resp = await client.SendAsync(req);
         resp.EnsureSuccessStatusCode();
-        Assert.Equal("application/xml", resp.Content.Headers.ContentType?.MediaType);
+        (resp.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
         byte[] responseBytes = await resp.Content.ReadAsByteArrayAsync();
         var echoed = XmlSerializer.Deserialize<System.Collections.Generic.List<EchoModel>>(responseBytes);
-        Assert.NotNull(echoed);
-        Assert.Equal(items.Count, echoed.Count);
-        Assert.Equal(items[0].Name, echoed[0].Name);
-        Assert.Equal(items[^1].Count, echoed[^1].Count);
+        echoed.ShouldNotBeNull();
+        echoed.Count.ShouldBe(items.Count);
+        echoed[0].Name.ShouldBe(items[0].Name);
+        echoed[^1].Count.ShouldBe(items[^1].Count);
     }
 
-    [Fact]
+    [Test]
     public async Task MalformedXml_ReturnsBadRequest_WithoutLeakingInternalDetails()
     {
         var client = _server.CreateClient();
         var content = new StringContent("<String>hello", Encoding.UTF8, "application/xml");
         var response = await client.PostAsync("test/echo", content);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("XmlProcessingException", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("StackTrace", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("CoreXml.Internal", body, StringComparison.OrdinalIgnoreCase);
+        body.ShouldNotContain("XmlProcessingException",Case.Insensitive);
+        body.ShouldNotContain("StackTrace",Case.Insensitive);
+        body.ShouldNotContain("CoreXml.Internal",Case.Insensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Kestrel_AllowSynchronousIOFalse_Utf8AndUtf16RoundTrip()
     {
         var builder = WebApplication.CreateBuilder();
@@ -262,12 +263,12 @@ public class SystemTextXmlIntegrationTests : IDisposable
         // UTF-8 input
         var utf8Resp = await client.PostAsync("test/echo", new StringContent("<String>kestrel-utf8</String>", Encoding.UTF8, "application/xml"));
         utf8Resp.EnsureSuccessStatusCode();
-        Assert.Equal("got:kestrel-utf8", await utf8Resp.Content.ReadAsStringAsync());
+        (await utf8Resp.Content.ReadAsStringAsync()).ShouldBe("got:kestrel-utf8");
 
         // UTF-16 input (Encoding.CreateTranscodingStream)
         var utf16Resp = await client.PostAsync("test/echo", new StringContent("<String>kestrel-utf16</String>", Encoding.Unicode, "application/xml"));
         utf16Resp.EnsureSuccessStatusCode();
-        Assert.Equal("got:kestrel-utf16", await utf16Resp.Content.ReadAsStringAsync());
+        (await utf16Resp.Content.ReadAsStringAsync()).ShouldBe("got:kestrel-utf16");
 
         // UTF-16 output (Encoding.CreateTranscodingStream)
         using var outReq = new HttpRequestMessage(HttpMethod.Get, "test/out");
@@ -275,13 +276,13 @@ public class SystemTextXmlIntegrationTests : IDisposable
         outReq.Headers.AcceptCharset.Add(new StringWithQualityHeaderValue("utf-16"));
         var outResp = await client.SendAsync(outReq);
         outResp.EnsureSuccessStatusCode();
-        Assert.Equal("utf-16", outResp.Content.Headers.ContentType?.CharSet);
+        (outResp.Content.Headers.ContentType?.CharSet).ShouldBe("utf-16");
         var outXml = Encoding.Unicode.GetString(await outResp.Content.ReadAsByteArrayAsync());
-        Assert.Contains("hello", outXml);
-        Assert.Contains("42", outXml);
+        outXml.ShouldContain("hello",Case.Sensitive);
+        outXml.ShouldContain("42",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task ContextConfiguredFormatters_ServeRegisteredAndDeclineUnregistered()
     {
         #pragma warning disable ASPDEPR004, ASPDEPR008
@@ -306,15 +307,15 @@ public class SystemTextXmlIntegrationTests : IDisposable
         var okResp = await client.SendAsync(okReq);
         okResp.EnsureSuccessStatusCode();
         var okXml = await okResp.Content.ReadAsStringAsync();
-        Assert.Contains("gen-title", okXml);
+        okXml.ShouldContain("gen-title",Case.Sensitive);
 
         using var rejectedReq = new HttpRequestMessage(HttpMethod.Get, "test/out");
         rejectedReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
         var rejectedResp = await client.SendAsync(rejectedReq);
-        Assert.Equal(HttpStatusCode.NotAcceptable, rejectedResp.StatusCode);
+        rejectedResp.StatusCode.ShouldBe(HttpStatusCode.NotAcceptable);
     }
 
-    [Fact]
+    [Test]
     public async Task MalformedXml_WithAcceptApplicationXml_ReturnsBadRequestNotInternalServerError()
     {
         var client = _server.CreateClient();
@@ -324,13 +325,13 @@ public class SystemTextXmlIntegrationTests : IDisposable
 
         var response = await client.SendAsync(request);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.DoesNotContain("XmlProcessingException", body, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("NotSupportedException", body, StringComparison.OrdinalIgnoreCase);
+        body.ShouldNotContain("XmlProcessingException",Case.Insensitive);
+        body.ShouldNotContain("NotSupportedException",Case.Insensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Kestrel_AllowSynchronousIOFalse_LargeUtf16Payload_RoundTrips()
     {
         var builder = WebApplication.CreateBuilder();
@@ -353,7 +354,7 @@ public class SystemTextXmlIntegrationTests : IDisposable
         string large = new('x', 16_384);
         var inResp = await client.PostAsync("test/echo", new StringContent($"<String>{large}</String>", Encoding.Unicode, "application/xml"));
         inResp.EnsureSuccessStatusCode();
-        Assert.Equal($"got:{large}", await inResp.Content.ReadAsStringAsync());
+        (await inResp.Content.ReadAsStringAsync()).ShouldBe($"got:{large}");
 
         using var outReq = new HttpRequestMessage(HttpMethod.Get, "test/out-generated");
         outReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
@@ -361,7 +362,7 @@ public class SystemTextXmlIntegrationTests : IDisposable
         var outResp = await client.SendAsync(outReq);
         outResp.EnsureSuccessStatusCode();
         var outXml = Encoding.Unicode.GetString(await outResp.Content.ReadAsByteArrayAsync());
-        Assert.Contains("gen-title", outXml);
+        outXml.ShouldContain("gen-title",Case.Sensitive);
     }
 }
 

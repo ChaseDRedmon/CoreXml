@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.Http;
 using CoreXml.CodeFixes.Http;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Http;
 
@@ -9,7 +9,7 @@ public sealed class HttpXmlAnalyzerTests
 {
     private static readonly MetadataReference[] s_httpRefs = [AnalyzerTestHarness.HttpXmlReference];
 
-    [Fact]
+    [Test]
     public async Task STX4001_PostAsyncStringContent_RewritesToPostAsXmlAsync()
     {
         const string source = """
@@ -56,7 +56,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4002_ReadAsStringThenDeserialize_RewritesToReadFromXmlAsync()
     {
         const string source = """
@@ -102,7 +102,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4003_GetFromXmlAsyncListEnumeratedInForEach_SuggestsAsyncEnumerable()
     {
         const string source = """
@@ -132,7 +132,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4004_XmlContentCreate_SwapsMediaTypeAndContextParameterOrder()
     {
         const string source = """
@@ -193,7 +193,7 @@ public sealed class HttpXmlAnalyzerTests
             globalOptions: new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["build_property.PublishAot"] = "true" });
     }
 
-    [Fact]
+    [Test]
     public async Task STX4005_UnregisteredHttpType_AddsXmlSerializableAttribute()
     {
         const string source = """
@@ -252,7 +252,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4006_UndisposedHttpResponseMessage_AddsUsingDeclaration()
     {
         const string source = """
@@ -296,7 +296,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4007_MissingCancellationTokenForwarding_AppendsCancellationToken()
     {
         const string source = """
@@ -340,7 +340,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4008_ManualHttpBclXmlDeserialize_RewritesToReadFromXmlAsync()
     {
         const string source = """
@@ -384,7 +384,7 @@ public sealed class HttpXmlAnalyzerTests
             additionalReferences: s_httpRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX4004_NullOptionsWithCancellationToken_And_STX4007_StaticLambda_AreCompileSafe()
     {
         const string source = """

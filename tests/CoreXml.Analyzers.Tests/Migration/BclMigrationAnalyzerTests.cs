@@ -5,13 +5,15 @@ using CoreXml.CodeFixes.Migration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
 using Microsoft.CodeAnalysis.CodeFixes;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Analyzers.Tests.Migration;
 
 public sealed class BclMigrationAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task STX3001_InlineSerialize_RewritesToStaticStxSerialize()
     {
         const string source = """
@@ -50,7 +52,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3001_InlineSerializeObjectValue_UsesNonGenericOverload()
     {
         const string source = """
@@ -89,7 +91,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3001_InlineDeserialize_RewritesToStaticStxDeserialize()
     {
         const string source = """
@@ -128,7 +130,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3001_StandaloneWithoutSystemTextXml_ReportsDiagnosticOnly()
     {
         const string source = """
@@ -152,7 +154,7 @@ public sealed class BclMigrationAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3002_LegacyAttributes_ReportsAndFixesWhenStxReferenced()
     {
         const string source = """
@@ -186,7 +188,7 @@ public sealed class BclMigrationAnalyzerTests
             ]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3002_SkipsTypesAlreadySerializedByStx_AndCoreWcfXmlSerializerFormatDtos()
     {
         const string source = """
@@ -230,7 +232,7 @@ public sealed class BclMigrationAnalyzerTests
             []);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3002_StandaloneWithoutSystemTextXml_ReportsDiagnosticAndOffersNoCodeFix()
     {
         const string source = """
@@ -244,8 +246,8 @@ public sealed class BclMigrationAnalyzerTests
             source,
             includeSystemTextXml: false);
 
-        Diagnostic diag = Assert.Single(diags);
-        Assert.Equal("CXML3002", diag.Id);
+        Diagnostic diag = diags.ShouldHaveSingleItem();
+        diag.Id.ShouldBe("CXML3002");
 
         using var workspace = new AdhocWorkspace();
         var projectId = ProjectId.CreateNewId();
@@ -261,10 +263,10 @@ public sealed class BclMigrationAnalyzerTests
         var actions = new List<CodeAction>();
         var provider = new CoreAttributeNamespaceCodeFixProvider();
         await provider.RegisterCodeFixesAsync(new CodeFixContext(doc, diag, (a, _) => actions.Add(a), CancellationToken.None));
-        Assert.Empty(actions);
+        actions.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task STX3003_XmlAttributeOverrides_ReportsMigrationDiagnostic()
     {
         const string source = """
@@ -281,7 +283,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3003", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3004_DataContractSerializerInlineWriteAndRead_FixesToDataContractResolver()
     {
         const string source = """
@@ -322,7 +324,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3004", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3004_DataContractSerializerInlineRead_FixesToDeserialize()
     {
         const string source = """
@@ -363,7 +365,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3004", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3005_IXmlSerializableImplementation_ReportsGuidance()
     {
         const string source = """
@@ -384,7 +386,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3005", Severity: DiagnosticSeverity.Info, MessageContains: "CustomPayload")]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3006_XmlSerializerNamespaces_RewritesWhenSafeVarLocal()
     {
         const string source = """
@@ -419,7 +421,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3006", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3006_XmlSerializerNamespacesPassedToBclMethod_ReportsWithoutUnsafeFix()
     {
         const string source = """
@@ -438,12 +440,12 @@ public sealed class BclMigrationAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclSerializationMigrationAnalyzer>(source);
-        Diagnostic diag = Assert.Single(diags);
-        Assert.Equal("CXML3006", diag.Id);
-        Assert.False(diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty));
+        Diagnostic diag = diags.ShouldHaveSingleItem();
+        diag.Id.ShouldBe("CXML3006");
+        diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task STX3010_XElementParse_RewritesWhenSafeVarLocal_AndStripsNamedArg()
     {
         const string source = """
@@ -478,7 +480,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3010", Severity: DiagnosticSeverity.Info, MessageContains: "XmlElementNode.Parse")]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3010_XDocumentParseAndXNamespaceGet_RewriteCleanly()
     {
         const string source = """
@@ -523,7 +525,7 @@ public sealed class BclMigrationAnalyzerTests
             equivalenceKey: "MigrateXmlLinq");
     }
 
-    [Fact]
+    [Test]
     public async Task STX3010_UnsafeLinqUsages_ReportWithoutUnsafeFix()
     {
         const string source = """
@@ -558,15 +560,15 @@ public sealed class BclMigrationAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclDomAndReaderMigrationAnalyzer>(source);
-        Assert.Equal(6, diags.Length);
-        Assert.All(diags, static d =>
+        diags.Length.ShouldBe(6);
+        diags.ShouldAllMatch(static d =>
         {
-            Assert.Equal("CXML3010", d.Id);
-            Assert.False(d.Properties.ContainsKey(BclDomAndReaderMigrationAnalyzer.ReplacementTargetProperty));
+            d.Id.ShouldBe("CXML3010");
+            d.Properties.ContainsKey(BclDomAndReaderMigrationAnalyzer.ReplacementTargetProperty).ShouldBeFalse();
         });
     }
 
-    [Fact]
+    [Test]
     public async Task STX3001_NullableArgAndValueTypeDeserialize_UsesSafeNonGenericOverloads()
     {
         const string source = """
@@ -632,7 +634,7 @@ public sealed class BclMigrationAnalyzerTests
             [new ExpectedDiagnostic("CXML3001", Severity: DiagnosticSeverity.Info)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX3001_InvalidGenericTypeOf_ReportsWithoutUnsafeFix()
     {
         const string source = """
@@ -650,12 +652,12 @@ public sealed class BclMigrationAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclSerializationMigrationAnalyzer>(source);
-        Diagnostic diag = Assert.Single(diags);
-        Assert.Equal("CXML3001", diag.Id);
-        Assert.False(diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty));
+        Diagnostic diag = diags.ShouldHaveSingleItem();
+        diag.Id.ShouldBe("CXML3001");
+        diag.Properties.ContainsKey(BclSerializationMigrationAnalyzer.FixKindProperty).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task STX3002_IncompatibleTargetOrFormAttribute_SkipsUnsafeCodeFix()
     {
         const string source = """
@@ -685,8 +687,8 @@ public sealed class BclMigrationAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<BclSerializationMigrationAnalyzer>(source);
-        Assert.Equal(6, diags.Length);
-        Assert.All(diags, static d => Assert.Equal("CXML3002", d.Id));
+        diags.Length.ShouldBe(6);
+        diags.ShouldAllMatch(static d => d.Id.ShouldBe("CXML3002"));
 
         using var workspace = new AdhocWorkspace();
         var projectId = ProjectId.CreateNewId();
@@ -704,11 +706,11 @@ public sealed class BclMigrationAnalyzerTests
         {
             var actions = new List<CodeAction>();
             await provider.RegisterCodeFixesAsync(new CodeFixContext(doc, diag, (a, _) => actions.Add(a), CancellationToken.None));
-            Assert.Empty(actions);
+            actions.ShouldBeEmpty();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task STX3011_To_STX3014_DomReaderWriterAndSgen_ReportInBothStxAndStandaloneModes()
     {
         const string source = """

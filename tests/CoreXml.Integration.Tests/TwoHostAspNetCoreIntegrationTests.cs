@@ -10,8 +10,9 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Integration.Tests;
 
@@ -22,11 +23,10 @@ namespace CoreXml.Integration.Tests;
 /// </summary>
 public sealed class TwoHostAspNetCoreIntegrationTests
 {
-    [Theory]
-    [InlineData(false, false, 5)]     // Gateway: Reflection -> Backend: Reflection (small)
-    [InlineData(true, true, 5)]       // Gateway: Source-Gen -> Backend: Source-Gen (small)
-    [InlineData(true, false, 150)]    // Gateway: Source-Gen -> Backend: Reflection (mixed mode, medium)
-    [InlineData(false, true, 7500)]   // Gateway: Reflection -> Backend: Source-Gen (>1 MiB streaming PipeReader/PipeWriter)
+    [TestCase(false,false,5)]     // Gateway: Reflection -> Backend: Reflection (small)
+    [TestCase(true,true,5)]       // Gateway: Source-Gen -> Backend: Source-Gen (small)
+    [TestCase(true,false,150)]    // Gateway: Source-Gen -> Backend: Reflection (mixed mode, medium)
+    [TestCase(false,true,7500)]   // Gateway: Reflection -> Backend: Source-Gen (>1 MiB streaming PipeReader/PipeWriter)
     public async Task Two_aspnetcore_apps_pipe_xml_back_and_forth_over_real_kestrel_http(
         bool gatewaySourceGen, bool backendSourceGen, int lineCount)
     {
@@ -48,8 +48,8 @@ public sealed class TwoHostAspNetCoreIntegrationTests
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
 
         using HttpResponseMessage response = await client.SendAsync(request);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe("application/xml");
 
         byte[] responseBytes = await response.Content.ReadAsByteArrayAsync();
         InvoiceDocument? roundTripped = Serializer.Deserialize<InvoiceDocument>(responseBytes.AsSpan());
@@ -65,7 +65,7 @@ public sealed class TwoHostAspNetCoreIntegrationTests
         IntegrationFixtures.AssertInvoiceEqual(expected, roundTripped);
 
         // Also verify re-serializing the final DTO produces the exact XML bytes returned by Gateway App A
-        Assert.Equal(Encoding.UTF8.GetString(responseBytes), Serializer.Serialize(expected));
+        Serializer.Serialize(expected).ShouldBe(Encoding.UTF8.GetString(responseBytes));
     }
 
     private static async Task<WebApplication> StartBackendAppAsync(bool useSourceGen)

@@ -17,8 +17,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -118,12 +119,12 @@ public sealed class AtnaLoopbackArrReceiver
         while (_frames.TryDequeue(out byte[]? raw))
         {
             var seq = new ReadOnlySequence<byte>(raw);
-            Assert.True(AtnaSyslogFraming.TryReadOctetCountedFrame(ref seq, out AtnaParsedSyslogFrame frame));
-            Assert.True(seq.IsEmpty);
-            Assert.True(frame.HasUtf8Bom);
-            Assert.Equal(AtnaNamespaces.Rfc5424MsgId, frame.MsgId);
+            AtnaSyslogFraming.TryReadOctetCountedFrame(ref seq, out AtnaParsedSyslogFrame frame).ShouldBeTrue();
+            seq.IsEmpty.ShouldBeTrue();
+            frame.HasUtf8Bom.ShouldBeTrue();
+            frame.MsgId.ShouldBe(AtnaNamespaces.Rfc5424MsgId);
             AtnaAuditMessage? msg = StxSerializer.Deserialize<AtnaAuditMessage>(frame.XmlPayload.Span, AtnaXmlContext.Default);
-            Assert.NotNull(msg);
+            msg.ShouldNotBeNull();
             decoded.Add(msg!);
         }
         return decoded;
@@ -164,7 +165,7 @@ public sealed class AtnaCoreWcfAuditTests
 {
     private static readonly string FixtureDir = LocateXuaFixtureDirectory();
 
-    [Fact]
+    [Test]
     public async Task CoreWcf_Soap12_ITI55_38_39_80_and_Xua_failures_emit_framed_ATNA_records()
     {
         using X509Certificate2 trustedCert = X509Certificate2.CreateFromPem(
@@ -205,42 +206,40 @@ public sealed class AtnaCoreWcfAuditTests
         string iti55Body = StxSerializer.Serialize(TefcaSyntheticFixtures.CreateIti55Request(), TefcaXmlContext.Default);
         using (HttpResponseMessage ok = await SendSoap12Async(client, endpoint, TefcaNamespaces.Iti55Action, BuildEnvelope(endpoint, TefcaNamespaces.Iti55Action, iti55Body, intactAssertion)))
         {
-            Assert.True(ok.StatusCode == HttpStatusCode.OK, $"{ok.StatusCode}: {await ok.Content.ReadAsStringAsync()}");
+            (ok.StatusCode == HttpStatusCode.OK).ShouldBeTrue($"{ok.StatusCode}: {await ok.Content.ReadAsStringAsync()}");
         }
 
         // Replay of the exact same intact assertion -> rejected + DCM 110113 alert
         using (HttpResponseMessage replay = await SendSoap12Async(client, endpoint, TefcaNamespaces.Iti55Action, BuildEnvelope(endpoint, TefcaNamespaces.Iti55Action, iti55Body, intactAssertion)))
         {
-            Assert.NotEqual(HttpStatusCode.OK, replay.StatusCode);
+            replay.StatusCode.ShouldNotBe(HttpStatusCode.OK);
         }
 
         foreach (string badCase in new[] { "changed", "untrusted", "expired" })
         {
             string badAssertion = File.ReadAllText(Path.Combine(FixtureDir, badCase + ".xml"), new UTF8Encoding(false, true));
             using HttpResponseMessage bad = await SendSoap12Async(client, endpoint, TefcaNamespaces.Iti55Action, BuildEnvelope(endpoint, TefcaNamespaces.Iti55Action, iti55Body, badAssertion));
-            Assert.NotEqual(HttpStatusCode.OK, bad.StatusCode);
+            bad.StatusCode.ShouldNotBe(HttpStatusCode.OK);
         }
 
         List<AtnaAuditMessage> securedEvents = arr.DrainDecoded();
-        Assert.Equal(5, securedEvents.Count);
-        Assert.Equal(AtnaCodes.EventQuery, securedEvents[0].EventIdentification.EventId.CsdCode);
-        Assert.Equal(AtnaCodes.Iti55, securedEvents[0].EventIdentification.EventTypeCodes![0].CsdCode);
-        Assert.Equal(AtnaCodes.OutcomeSuccess, securedEvents[0].EventIdentification.EventOutcomeIndicator);
-        Assert.Equal("Zoë & 李", securedEvents[0].ActiveParticipants[2].UserName);
-        Assert.Equal("urn:oid:2.25.6659001", securedEvents[0].ActiveParticipants[2].AlternativeUserId);
-        Assert.Equal("46255001", securedEvents[0].ActiveParticipants[2].RoleIdCodes![0].CsdCode);
-        Assert.Equal(
-            "urn:oid:2.25.6659002",
-            securedEvents[0].ParticipantObjectIdentifications![1].ParticipantObjectDetails![0].DecodeUtf8());
+        securedEvents.Count.ShouldBe(5);
+        securedEvents[0].EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventQuery);
+        securedEvents[0].EventIdentification.EventTypeCodes![0].CsdCode.ShouldBe(AtnaCodes.Iti55);
+        securedEvents[0].EventIdentification.EventOutcomeIndicator.ShouldBe(AtnaCodes.OutcomeSuccess);
+        securedEvents[0].ActiveParticipants[2].UserName.ShouldBe("Zoë & 李");
+        securedEvents[0].ActiveParticipants[2].AlternativeUserId.ShouldBe("urn:oid:2.25.6659001");
+        securedEvents[0].ActiveParticipants[2].RoleIdCodes![0].CsdCode.ShouldBe("46255001");
+        securedEvents[0].ParticipantObjectIdentifications![1].ParticipantObjectDetails![0].DecodeUtf8().ShouldBe(            "urn:oid:2.25.6659002");
 
         for (int i = 1; i < securedEvents.Count; i++)
         {
-            Assert.Equal(AtnaCodes.EventSecurityAlert, securedEvents[i].EventIdentification.EventId.CsdCode);
-            Assert.NotEqual(AtnaCodes.OutcomeSuccess, securedEvents[i].EventIdentification.EventOutcomeIndicator, StringComparer.Ordinal);
+            securedEvents[i].EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventSecurityAlert);
+            Assert.That(securedEvents[i].EventIdentification.EventOutcomeIndicator, Is.Not.EqualTo(AtnaCodes.OutcomeSuccess));
             string serialized = StxSerializer.Serialize(securedEvents[i], AtnaXmlContext.Default);
-            Assert.DoesNotContain("saml2:Assertion", serialized, StringComparison.Ordinal);
-            Assert.DoesNotContain("SignatureValue", serialized, StringComparison.Ordinal);
-            Assert.DoesNotContain("synthetic-47", serialized, StringComparison.Ordinal);
+            serialized.ShouldNotContain("saml2:Assertion",Case.Sensitive);
+            serialized.ShouldNotContain("SignatureValue",Case.Sensitive);
+            serialized.ShouldNotContain("synthetic-47",Case.Sensitive);
         }
 
         // 2. Plain SOAP 1.2 host verifying ITI-38, ITI-39, ITI-80 emission and RFC 5424/6587 framing
@@ -253,21 +252,19 @@ public sealed class AtnaCoreWcfAuditTests
         string iti80Body = StxSerializer.Serialize(TefcaSyntheticFixtures.CreateBenchmarkIti80Request(payloadSizeBytes: 2048), TefcaXmlContext.Default);
 
         using (HttpResponseMessage r38 = await SendSoap12Async(client, plainEndpoint, TefcaNamespaces.Iti38Action, BuildEnvelope(plainEndpoint, TefcaNamespaces.Iti38Action, iti38Body, null)))
-            Assert.Equal(HttpStatusCode.OK, r38.StatusCode);
+            r38.StatusCode.ShouldBe(HttpStatusCode.OK);
         using (HttpResponseMessage r39 = await SendSoap12Async(client, plainEndpoint, TefcaNamespaces.Iti39Action, BuildEnvelope(plainEndpoint, TefcaNamespaces.Iti39Action, iti39Body, null)))
-            Assert.Equal(HttpStatusCode.OK, r39.StatusCode);
+            r39.StatusCode.ShouldBe(HttpStatusCode.OK);
         using (HttpResponseMessage r80 = await SendSoap12Async(client, plainEndpoint, TefcaNamespaces.Iti80Action, BuildEnvelope(plainEndpoint, TefcaNamespaces.Iti80Action, iti80Body, null)))
-            Assert.Equal(HttpStatusCode.OK, r80.StatusCode);
+            r80.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         List<AtnaAuditMessage> txEvents = plainArr.DrainDecoded();
-        Assert.Equal(3, txEvents.Count);
-        Assert.Equal([AtnaCodes.Iti38, AtnaCodes.Iti39, AtnaCodes.Iti80],
-            txEvents.Select(static e => e.EventIdentification.EventTypeCodes![0].CsdCode),
-            StringComparer.Ordinal);
-        Assert.Equal(AtnaCodes.EventQuery, txEvents[0].EventIdentification.EventId.CsdCode);
-        Assert.Equal(AtnaCodes.EventExport, txEvents[1].EventIdentification.EventId.CsdCode);
-        Assert.Equal(AtnaCodes.EventImport, txEvents[2].EventIdentification.EventId.CsdCode);
-        Assert.NotNull(txEvents[0].ParticipantObjectIdentifications![1].ParticipantObjectQuery);
+        txEvents.Count.ShouldBe(3);
+        NUnit.Framework.Assert.That(txEvents.Select(static e => e.EventIdentification.EventTypeCodes![0].CsdCode), Is.EqualTo([AtnaCodes.Iti38, AtnaCodes.Iti39, AtnaCodes.Iti80]).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        txEvents[0].EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventQuery);
+        txEvents[1].EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventExport);
+        txEvents[2].EventIdentification.EventId.CsdCode.ShouldBe(AtnaCodes.EventImport);
+        txEvents[0].ParticipantObjectIdentifications![1].ParticipantObjectQuery.ShouldNotBeNull();
     }
 
     private static async Task<WebApplication> StartGatewayHostAsync(XuaSamlValidationOptions? xuaOptions, AtnaLoopbackArrReceiver arr)

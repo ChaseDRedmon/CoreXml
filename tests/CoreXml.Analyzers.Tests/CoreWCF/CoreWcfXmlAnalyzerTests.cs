@@ -1,7 +1,7 @@
 using CoreXml.Analyzers.CoreWCF;
 using CoreXml.CodeFixes.CoreWCF;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.CoreWCF;
 
@@ -85,7 +85,7 @@ public sealed class CoreWcfXmlAnalyzerTests
         }
         """;
 
-    [Fact]
+    [Test]
     public async Task STX5001_STX5002_STX5003_ContractValidation_ReportsWarnings()
     {
         string source = """
@@ -125,7 +125,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             ]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5004_PreserveObjectReferencesWithXmlSerializerFormat_RemovesProperty()
     {
         string source = """
@@ -160,7 +160,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             [new ExpectedDiagnostic("CXML5004", Severity: DiagnosticSeverity.Warning)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5005_STX5006_STX5007_WsdlDriftContextAndMtomMigration_ReportAndFix()
     {
         string source = """
@@ -205,7 +205,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             ]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5010_SecurityMiddlewareAfterUseServiceModel_ReordersBeforeUseServiceModel()
     {
         string source = """
@@ -244,7 +244,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             [new ExpectedDiagnostic("CXML5010", Severity: DiagnosticSeverity.Warning)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5011_STX5012_STX5013_STX5016_SecurityDiagnosticsAndWsTrust14Fix()
     {
         string source = """
@@ -279,7 +279,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             ]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5010_FluentChainedUseSystemTextXmlWsSecurityAfterUseServiceModel_Reports()
     {
         string source = """
@@ -301,7 +301,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             [new ExpectedDiagnostic("CXML5010", Severity: DiagnosticSeverity.Warning)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5012_STX5014_SenderVouchesAndSignThenEncrypt_DetectViaOperationSymbols()
     {
         const string source = """
@@ -351,7 +351,7 @@ public sealed class CoreWcfXmlAnalyzerTests
             ]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX5013_STX5014_ExplicitNullAndWeakenedBoolOptions_ReportWarnings()
     {
         const string source = """

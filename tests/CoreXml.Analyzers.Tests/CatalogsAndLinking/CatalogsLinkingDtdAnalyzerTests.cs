@@ -2,7 +2,9 @@ using System.Collections.Immutable;
 using CoreXml.Analyzers.CatalogsAndLinking;
 using CoreXml.CodeFixes.CatalogsAndLinking;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Analyzers.Tests.CatalogsAndLinking;
 
@@ -177,7 +179,7 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
         }
         """;
 
-    [Fact]
+    [Test]
     public async Task Gating_NoDiagnosticsWhenPackagesNotReferenced()
     {
         const string Source = """
@@ -197,7 +199,7 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8030_AllowlistedLinkResolverPolicy_FlagsUnsafeFlagsSchemeAndHosts()
     {
         string source = """
@@ -229,15 +231,15 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             """ + "\n" + Stubs;
 
         ImmutableArray<Diagnostic> diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CatalogsLinkingDtdAnalyzer>(source);
-        Assert.Equal(9, diagnostics.Length);
-        Assert.All(diagnostics, static d =>
+        diagnostics.Length.ShouldBe(9);
+        diagnostics.ShouldAllMatch(static d =>
         {
-            Assert.Equal("CXML8030", d.Id);
-            Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
+            d.Id.ShouldBe("CXML8030");
+            d.Severity.ShouldBe(DiagnosticSeverity.Warning);
         });
     }
 
-    [Fact]
+    [Test]
     public async Task STX8030_XmlLinkOptions_DtdInfosetOptions_AndCatalogPathDisclosure()
     {
         string source = """
@@ -307,11 +309,11 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             """ + "\n" + Stubs;
 
         ImmutableArray<Diagnostic> diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CatalogsLinkingDtdAnalyzer>(source);
-        Assert.Equal(11, diagnostics.Length);
-        Assert.All(diagnostics, static d => Assert.Equal("CXML8030", d.Id));
+        diagnostics.Length.ShouldBe(11);
+        diagnostics.ShouldAllMatch(static d => d.Id.ShouldBe("CXML8030"));
     }
 
-    [Fact]
+    [Test]
     public async Task STX8031_FlagsMappedNotFoundFallbackAndUnjailedExternalCatalogLoader()
     {
         string source = """
@@ -409,11 +411,11 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             """ + "\n" + Stubs;
 
         ImmutableArray<Diagnostic> diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CatalogsLinkingDtdAnalyzer>(source);
-        Assert.Equal(5, diagnostics.Length);
-        Assert.All(diagnostics, static d => Assert.Equal("CXML8031", d.Id));
+        diagnostics.Length.ShouldBe(5);
+        diagnostics.ShouldAllMatch(static d => d.Id.ShouldBe("CXML8031"));
     }
 
-    [Fact]
+    [Test]
     public async Task STX8032_DetectsLoopRequestHandlerXLinkDomAndUtf8Decode()
     {
         string source = """
@@ -470,15 +472,15 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             """ + "\n" + Stubs;
 
         ImmutableArray<Diagnostic> diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CatalogsLinkingDtdAnalyzer>(source);
-        Assert.Equal(8, diagnostics.Length);
-        Assert.All(diagnostics, static d =>
+        diagnostics.Length.ShouldBe(8);
+        diagnostics.ShouldAllMatch(static d =>
         {
-            Assert.Equal("CXML8032", d.Id);
-            Assert.Equal(DiagnosticSeverity.Warning, d.Severity);
+            d.Id.ShouldBe("CXML8032");
+            d.Severity.ShouldBe(DiagnosticSeverity.Warning);
         });
     }
 
-    [Fact]
+    [Test]
     public async Task STX8032_CodeFix_HoistsConstantCatalogLoad()
     {
         string source = """
@@ -523,7 +525,7 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             equivalenceKey: "HoistXmlCatalog");
     }
 
-    [Fact]
+    [Test]
     public async Task STX8032_CodeFix_UnwrapsXLinkXmlDocumentParse_AndFixAllUtf8Bytes()
     {
         string source = """
@@ -649,7 +651,7 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             equivalenceKey: "UnwrapXLinkXmlDocumentParse");
     }
 
-    [Fact]
+    [Test]
     public async Task STX8031_SwitchBreak_WhenGuard_UnrelatedSubject_AndElseIfChain()
     {
         string source = """
@@ -720,7 +722,7 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             ]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8032_HoistFix_SuppressedForLoadFromDirectory_StaticCtorField_AndStackalloc()
     {
         string source = """
@@ -751,11 +753,11 @@ public sealed class CatalogsLinkingDtdAnalyzerTests
             """ + "\n" + Stubs;
 
         System.Collections.Immutable.ImmutableArray<Diagnostic> diags = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CatalogsLinkingDtdAnalyzer>(source);
-        Assert.Equal(4, diags.Length);
-        Assert.All(diags, static d =>
+        diags.Length.ShouldBe(4);
+        diags.ShouldAllMatch(static d =>
         {
-            Assert.Equal("CXML8032", d.Id);
-            Assert.False(d.Properties.ContainsKey(CatalogsLinkingDtdAnalyzer.FixKindProperty));
+            d.Id.ShouldBe("CXML8032");
+            d.Properties.ContainsKey(CatalogsLinkingDtdAnalyzer.FixKindProperty).ShouldBeFalse();
         });
     }
 }

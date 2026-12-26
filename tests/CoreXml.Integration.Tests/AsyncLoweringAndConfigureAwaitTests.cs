@@ -1,25 +1,26 @@
 using CoreXml.Http;
 using CoreXml.AspNetCore;
 using CoreXml.TestSupport;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Integration.Tests;
 
 public sealed partial class AsyncLoweringAndConfigureAwaitTests
 {
-    [Fact]
+    [Test]
     public void Http_and_AspNetCore_assemblies_use_ConfigureAwaitOptions_and_preserve_async_lowering()
     {
         var http = AsyncMetadataInspector.InspectFile(typeof(XmlContent).Assembly.Location);
-        Assert.True(http.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.Http.");
-        Assert.Equal(0, http.BoolTaskConfigureAwaitCount);
-        Assert.Empty(http.BoolTaskConfigureAwaitEntries);
+        (http.OptionsTaskConfigureAwaitCount > 0).ShouldBeTrue("Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.Http.");
+        http.BoolTaskConfigureAwaitCount.ShouldBe(0);
+        http.BoolTaskConfigureAwaitEntries.ShouldBeEmpty();
         AssertAdapterAsyncLowering("CoreXml.Http", http);
 
         var aspNetCore = AsyncMetadataInspector.InspectFile(typeof(CoreXmlOutputFormatter).Assembly.Location);
-        Assert.True(aspNetCore.OptionsTaskConfigureAwaitCount > 0, "Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.AspNetCore.");
-        Assert.Equal(0, aspNetCore.BoolTaskConfigureAwaitCount);
-        Assert.Empty(aspNetCore.BoolTaskConfigureAwaitEntries);
+        (aspNetCore.OptionsTaskConfigureAwaitCount > 0).ShouldBeTrue("Expected Task.ConfigureAwait(ConfigureAwaitOptions) references in CoreXml.AspNetCore.");
+        aspNetCore.BoolTaskConfigureAwaitCount.ShouldBe(0);
+        aspNetCore.BoolTaskConfigureAwaitEntries.ShouldBeEmpty();
         AssertAdapterAsyncLowering("CoreXml.AspNetCore", aspNetCore);
     }
 

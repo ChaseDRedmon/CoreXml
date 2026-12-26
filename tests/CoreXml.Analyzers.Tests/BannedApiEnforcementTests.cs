@@ -6,21 +6,22 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests;
 
 public sealed class BannedApiEnforcementTests
 {
-    [Fact]
+    [Test]
     public async Task BannedSymbols_emits_RS0030_for_all_banned_categories_including_aliases_and_allows_safe_equivalents()
     {
         string repoRoot = FindRepoRoot();
         string bannedSymbolsPath = Path.Combine(repoRoot, "src", "BannedSymbols.txt");
-        Assert.True(File.Exists(bannedSymbolsPath), $"Expected '{bannedSymbolsPath}' to exist.");
+        File.Exists(bannedSymbolsPath).ShouldBeTrue($"Expected '{bannedSymbolsPath}' to exist.");
 
         ImmutableArray<DiagnosticAnalyzer> analyzers = LoadBannedApiAnalyzers();
-        Assert.NotEmpty(analyzers);
+        analyzers.ShouldNotBeEmpty();
 
         var additionalTexts = ImmutableArray.Create<AdditionalText>(
             new FileAdditionalText(bannedSymbolsPath));
@@ -62,25 +63,25 @@ public sealed class BannedApiEnforcementTests
             """;
 
         ImmutableArray<Diagnostic> violatingDiags = await AnalyzeAsync(violatingSource, analyzers, additionalTexts, allowUnsafe: false);
-        Assert.DoesNotContain(violatingDiags, static d => string.Equals(d.Id, "RS0031", StringComparison.Ordinal));
+        violatingDiags.Any(static d => string.Equals(d.Id, "RS0031", StringComparison.Ordinal)).ShouldBeFalse();
 
         Diagnostic[] rs0030 = violatingDiags.Where(static d => string.Equals(d.Id, "RS0030", StringComparison.Ordinal)).ToArray();
-        Assert.True(rs0030.Length >= 16, $"Expected at least 16 RS0030 diagnostics, got {rs0030.Length}:{Environment.NewLine}{string.Join(Environment.NewLine, rs0030)}");
+        (rs0030.Length >= 16).ShouldBeTrue($"Expected at least 16 RS0030 diagnostics, got {rs0030.Length}:{Environment.NewLine}{string.Join(Environment.NewLine, rs0030)}");
 
         string joinedMessages = string.Join("\n", rs0030.Select(static d => d.GetMessage(CultureInfo.InvariantCulture)));
-        Assert.Contains("Unsafe", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("AllocateUninitializedArray", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("SetCount", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("GetValueRefOrNullRef", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("GetReference", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("GetArrayDataReference", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("CreateSpan", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("Marshal", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("GCHandle", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("LoadUnsafe", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("StoreUnsafe", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("CreateScalarUnsafe", joinedMessages, StringComparison.Ordinal);
-        Assert.Contains("ToVector512Unsafe", joinedMessages, StringComparison.Ordinal);
+        joinedMessages.ShouldContain("Unsafe",Case.Sensitive);
+        joinedMessages.ShouldContain("AllocateUninitializedArray",Case.Sensitive);
+        joinedMessages.ShouldContain("SetCount",Case.Sensitive);
+        joinedMessages.ShouldContain("GetValueRefOrNullRef",Case.Sensitive);
+        joinedMessages.ShouldContain("GetReference",Case.Sensitive);
+        joinedMessages.ShouldContain("GetArrayDataReference",Case.Sensitive);
+        joinedMessages.ShouldContain("CreateSpan",Case.Sensitive);
+        joinedMessages.ShouldContain("Marshal",Case.Sensitive);
+        joinedMessages.ShouldContain("GCHandle",Case.Sensitive);
+        joinedMessages.ShouldContain("LoadUnsafe",Case.Sensitive);
+        joinedMessages.ShouldContain("StoreUnsafe",Case.Sensitive);
+        joinedMessages.ShouldContain("CreateScalarUnsafe",Case.Sensitive);
+        joinedMessages.ShouldContain("ToVector512Unsafe",Case.Sensitive);
 
         const string unsafeConstructsSource = """
             using System.Runtime.CompilerServices;
@@ -100,14 +101,14 @@ public sealed class BannedApiEnforcementTests
         // 1) With allowUnsafe: false (default across src/), CS0227 blocks unsafe/SkipLocalsInit at the compiler level.
         SyntaxTree unsafeTree = CSharpSyntaxTree.ParseText(unsafeConstructsSource, new CSharpParseOptions(LanguageVersion.Preview));
         var disallowUnsafeComp = CreateCompilation(unsafeTree, allowUnsafe: false);
-        Assert.Contains(disallowUnsafeComp.GetDiagnostics(), static d => string.Equals(d.Id, "CS0227", StringComparison.Ordinal));
+        disallowUnsafeComp.GetDiagnostics().Any(static d => string.Equals(d.Id, "CS0227", StringComparison.Ordinal)).ShouldBeTrue();
 
         // 2) Even if allowUnsafe were true, BannedSymbols.txt independently emits RS0030 for SkipLocalsInitAttribute and NativeMemory.
         ImmutableArray<Diagnostic> unsafeBannedDiags = await AnalyzeAsync(unsafeConstructsSource, analyzers, additionalTexts, allowUnsafe: true);
         string unsafeMessages = string.Join("\n", unsafeBannedDiags.Where(static d => string.Equals(d.Id, "RS0030", StringComparison.Ordinal))
             .Select(static d => d.GetMessage(CultureInfo.InvariantCulture)));
-        Assert.Contains("SkipLocalsInitAttribute", unsafeMessages, StringComparison.Ordinal);
-        Assert.Contains("NativeMemory", unsafeMessages, StringComparison.Ordinal);
+        unsafeMessages.ShouldContain("SkipLocalsInitAttribute",Case.Sensitive);
+        unsafeMessages.ShouldContain("NativeMemory",Case.Sensitive);
 
         const string safeSource = """
             using System;
@@ -147,24 +148,15 @@ public sealed class BannedApiEnforcementTests
             """;
 
         ImmutableArray<Diagnostic> safeDiags = await AnalyzeAsync(safeSource, analyzers, additionalTexts, allowUnsafe: false);
-        Assert.Empty(safeDiags.Where(static d => d.Id is "RS0030" or "RS0031"));
+        safeDiags.Where(static d => d.Id is "RS0030" or "RS0031").ShouldBeEmpty();
     }
 
-    private static CSharpCompilation CreateCompilation(SyntaxTree tree, bool allowUnsafe)
-    {
-        string[] trustedPaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        PortableExecutableReference[] references = trustedPaths
-            .Distinct(StringComparer.Ordinal)
-            .Select(static p => MetadataReference.CreateFromFile(p))
-            .ToArray();
-
-        return CSharpCompilation.Create(
+    private static CSharpCompilation CreateCompilation(SyntaxTree tree, bool allowUnsafe) =>
+        CSharpCompilation.Create(
             "BannedApiTestAssembly",
             [tree],
-            references,
+            CoreXml.TestSupport.RoslynTestReferences.Full,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: allowUnsafe));
-    }
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(
         string source,
@@ -178,7 +170,7 @@ public sealed class BannedApiEnforcementTests
         Diagnostic[] compilerErrors = compilation.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error)
             .ToArray();
-        Assert.Empty(compilerErrors);
+        compilerErrors.ShouldBeEmpty();
 
         CompilationWithAnalyzers withAnalyzers = compilation.WithAnalyzers(
             analyzers,
@@ -191,8 +183,8 @@ public sealed class BannedApiEnforcementTests
         string dir = Path.Combine(AppContext.BaseDirectory, "BannedApiAnalyzers");
         string baseDll = Path.Combine(dir, "Microsoft.CodeAnalysis.BannedApiAnalyzers.dll");
         string csharpDll = Path.Combine(dir, "Microsoft.CodeAnalysis.CSharp.BannedApiAnalyzers.dll");
-        Assert.True(File.Exists(baseDll), $"Missing analyzer binary '{baseDll}'.");
-        Assert.True(File.Exists(csharpDll), $"Missing analyzer binary '{csharpDll}'.");
+        File.Exists(baseDll).ShouldBeTrue($"Missing analyzer binary '{baseDll}'.");
+        File.Exists(csharpDll).ShouldBeTrue($"Missing analyzer binary '{csharpDll}'.");
 
         _ = AssemblyLoadContext.Default.LoadFromAssemblyPath(baseDll);
         Assembly csharpAsm = AssemblyLoadContext.Default.LoadFromAssemblyPath(csharpDll);

@@ -14,9 +14,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Integration.Tests;
 
@@ -46,43 +47,39 @@ public sealed partial class FhirDirectoryHealthcareTests
         DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull,
     };
 
-    [Fact]
+    [Test]
     public async Task Single_FhirOrganization_and_FhirEndpoint_round_trip_and_match_native_BCL()
     {
         var org = FhirDirectoryFixtures.CreateOrganization(0);
         await VerifyFullParityAsync(org, (expected, actual) =>
         {
-            Assert.Equal(expected.Id!.Value, actual.Id!.Value);
-            Assert.Equal(expected.Name!.Value, actual.Name!.Value);
-            Assert.True(actual.Active!.Value);
-            Assert.Equal(expected.Contained![0].Location!.Position!.Latitude!.Value,
-                actual.Contained![0].Location!.Position!.Latitude!.Value);
-            Assert.Equal(expected.Extensions![0].ValueCoding!.Code!.Value,
-                actual.Extensions![0].ValueCoding!.Code!.Value);
-            Assert.Equal(3, actual.Identifiers!.Count);
-            Assert.Equal("1234567893", actual.Identifiers.Single(x => x.System?.Value is FhirNamespaces.UsNpi).Value!.Value);
+            actual.Id!.Value.ShouldBe(expected.Id!.Value);
+            actual.Name!.Value.ShouldBe(expected.Name!.Value);
+            actual.Active!.Value.ShouldBe(true);
+            actual.Contained![0].Location!.Position!.Latitude!.Value.ShouldBe(expected.Contained![0].Location!.Position!.Latitude!.Value);
+            actual.Extensions![0].ValueCoding!.Code!.Value.ShouldBe(expected.Extensions![0].ValueCoding!.Code!.Value);
+            actual.Identifiers!.Count.ShouldBe(3);
+            actual.Identifiers.Single(x => x.System?.Value is FhirNamespaces.UsNpi).Value!.Value.ShouldBe("1234567893");
         });
 
         var ep = FhirDirectoryFixtures.CreateEndpoint(0);
         await VerifyFullParityAsync(ep, (expected, actual) =>
         {
-            Assert.Equal(expected.Id!.Value, actual.Id!.Value);
-            Assert.Equal(expected.Status!.Value, actual.Status!.Value);
-            Assert.Equal(expected.ConnectionType!.Code!.Value, actual.ConnectionType!.Code!.Value);
-            Assert.Equal(expected.Address!.Value, actual.Address!.Value);
-            Assert.Equal(2, actual.PayloadMimeTypes!.Count);
+            actual.Id!.Value.ShouldBe(expected.Id!.Value);
+            actual.Status!.Value.ShouldBe(expected.Status!.Value);
+            actual.ConnectionType!.Code!.Value.ShouldBe(expected.ConnectionType!.Code!.Value);
+            actual.Address!.Value.ShouldBe(expected.Address!.Value);
+            actual.PayloadMimeTypes!.Count.ShouldBe(2);
         });
     }
-
-    [Theory]
-    [InlineData(50, 75_000)]       // paged search Bundle
-    [InlineData(500, 750_000)]     // large search Bundle
-    [InlineData(5_000, 7_500_000)] // full directory snapshot Bundle
+    [TestCase(50,75_000)]       // paged search Bundle
+    [TestCase(500,750_000)]     // large search Bundle
+    [TestCase(5_000,7_500_000)] // full directory snapshot Bundle
     public async Task FhirBundle_directory_tiers_round_trip_and_match_native_BCL(int entryCount, int minExpectedBytes)
     {
         var bundle = FhirDirectoryFixtures.CreateDirectoryBundle(entryCount);
         byte[] bytes = StxSerializer.SerializeToUtf8Bytes(bundle, FhirDirectoryXmlContext.Default);
-        Assert.True(bytes.Length >= minExpectedBytes, $"Expected >= {minExpectedBytes:N0} B FHIR Bundle, got {bytes.Length:N0} B.");
+        (bytes.Length >= minExpectedBytes).ShouldBeTrue($"Expected >= {minExpectedBytes:N0} B FHIR Bundle, got {bytes.Length:N0} B.");
 
         // For 50 and 500 entries, verify full XNode.DeepEquals against native BCL + PipeReader/PipeWriter + SourceGen fast path.
         // For the 5,000-entry snapshot, verify full STX Reflection, SourceGen fast-path, PipeWriter/PipeReader, and BCL deserialize parity
@@ -94,11 +91,11 @@ public sealed partial class FhirDirectoryHealthcareTests
         }
 
         byte[] reflBytes = StxSerializer.SerializeToUtf8Bytes(bundle, s_stxOptions);
-        Assert.Equal(reflBytes, bytes);
-        Assert.True(FhirDirectoryXmlContext.Default.TrySerialize(typeof(FhirBundle), bundle, out byte[]? fastBytes));
-        Assert.Equal(bytes, fastBytes);
-        Assert.True(FhirDirectoryXmlContext.Default.TryDeserialize(typeof(FhirBundle), bytes, out object? fastObj));
-        AssertBundleEqual(bundle, Assert.IsType<FhirBundle>(fastObj));
+        bytes.ShouldBe(reflBytes);
+        FhirDirectoryXmlContext.Default.TrySerialize(typeof(FhirBundle), bundle, out byte[]? fastBytes).ShouldBeTrue();
+        fastBytes.ShouldBe(bytes);
+        FhirDirectoryXmlContext.Default.TryDeserialize(typeof(FhirBundle), bytes, out object? fastObj).ShouldBeTrue();
+        AssertBundleEqual(bundle, fastObj.ShouldBeOfType<FhirBundle>());
 
         // PipeWriter + chunked PipeReader on FHIR snapshot
         var writePipe = new Pipe();
@@ -113,7 +110,7 @@ public sealed partial class FhirDirectoryHealthcareTests
         await writePipe.Reader.CopyToAsync(pipeOut);
         await writePipe.Reader.CompleteAsync();
         await writeTask;
-        Assert.Equal(bytes, pipeOut.ToArray());
+        pipeOut.ToArray().ShouldBe(bytes);
 
         // Chunked PipeReader on FHIR snapshot
         var readPipe = new Pipe();
@@ -142,11 +139,9 @@ public sealed partial class FhirDirectoryHealthcareTests
         using var bclMs = new MemoryStream(bytes, writable: false);
         AssertBundleEqual(bundle, (FhirBundle)bcl.Deserialize(bclMs)!);
     }
-
-    [Theory]
-    [InlineData("native")]
-    [InlineData("stx-reflection")]
-    [InlineData("stx-sourcegen")]
+    [TestCase("native")]
+    [TestCase("stx-reflection")]
+    [TestCase("stx-sourcegen")]
     public async Task AspNetCore_and_HttpClient_negotiate_application_fhir_xml_across_all_modes(string mode)
     {
         var builder = WebApplication.CreateBuilder();
@@ -189,28 +184,28 @@ public sealed partial class FhirDirectoryHealthcareTests
 
         // 1. GET /fhir/Organization?_include=Organization:endpoint&_count=50 via ReadFromXmlAsync
         using HttpResponseMessage getResp = await client.GetAsync("fhir/Organization?_include=Organization:endpoint&_count=50");
-        Assert.Equal(HttpStatusCode.OK, getResp.StatusCode);
-        Assert.Equal(FhirNamespaces.FhirXmlMediaType, getResp.Content.Headers.ContentType?.MediaType);
+        getResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (getResp.Content.Headers.ContentType?.MediaType).ShouldBe(FhirNamespaces.FhirXmlMediaType);
         if (CaptureDirectory is not null) Capture(mode, "get", await getResp.Content.ReadAsByteArrayAsync());
         var fetched = await getResp.Content.ReadFromXmlAsync<FhirBundle>(FhirDirectoryXmlContext.Default);
-        Assert.NotNull(fetched);
-        Assert.Equal(50, fetched.Entries!.Count);
-        Assert.Equal(25, fetched.Total!.Value);
-        Assert.Equal("include", fetched.Entries[1].Search!.Mode!.Value);
-        Assert.Equal("searchset", fetched.Type!.Value);
+        fetched.ShouldNotBeNull();
+        fetched.Entries!.Count.ShouldBe(50);
+        fetched.Total!.Value.ShouldBe(25);
+        fetched.Entries[1].Search!.Mode!.Value.ShouldBe("include");
+        fetched.Type!.Value.ShouldBe("searchset");
 
         // 2. GetFromXmlAsync<FhirBundle> convenience extension on 500-entry directory bundle
         FhirBundle? fetched500 = await client.GetFromXmlAsync<FhirBundle>("fhir/Organization?_include=Organization:endpoint&_count=500", FhirDirectoryXmlContext.Default);
-        Assert.NotNull(fetched500);
-        Assert.Equal(500, fetched500.Entries!.Count);
-        Assert.Equal(250, fetched500.Total!.Value);
+        fetched500.ShouldNotBeNull();
+        fetched500.Entries!.Count.ShouldBe(500);
+        fetched500.Total!.Value.ShouldBe(250);
 
         // 3. POST /fhir/Bundle with Content-Type: application/fhir+xml; charset=utf-8 via XmlContent
         var fhirMediaType = new MediaTypeHeaderValue(FhirNamespaces.FhirXmlMediaType) { CharSet = "utf-8" };
         using XmlContent content = XmlContent.Create(fetched, FhirDirectoryXmlContext.Default, fhirMediaType);
         using HttpResponseMessage postResp = await client.PostAsync("fhir/Bundle", content);
-        Assert.Equal(HttpStatusCode.OK, postResp.StatusCode);
-        Assert.Equal(FhirNamespaces.FhirXmlMediaType, postResp.Content.Headers.ContentType?.MediaType);
+        postResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (postResp.Content.Headers.ContentType?.MediaType).ShouldBe(FhirNamespaces.FhirXmlMediaType);
         if (CaptureDirectory is not null) Capture(mode, "post", await postResp.Content.ReadAsByteArrayAsync());
         var echoed = await postResp.Content.ReadFromXmlAsync<FhirBundle>(FhirDirectoryXmlContext.Default);
         AssertBundleEqual(fetched, echoed!);
@@ -218,16 +213,16 @@ public sealed partial class FhirDirectoryHealthcareTests
 
     private static void AssertBundleEqual(FhirBundle expected, FhirBundle actual)
     {
-        Assert.Equal(expected.Id!.Value, actual.Id!.Value);
-        Assert.Equal(expected.Total!.Value, actual.Total!.Value);
-        Assert.Equal(actual.Entries!.Count / 2, actual.Total.Value);
-        Assert.Equal("match", actual.Entries[0].Search!.Mode!.Value);
-        Assert.Equal("include", actual.Entries[1].Search!.Mode!.Value);
-        Assert.Equal(expected.Timestamp!.Value, actual.Timestamp!.Value);
-        Assert.Equal(expected.Entries!.Count, actual.Entries!.Count);
-        Assert.Equal(expected.Entries[0].Resource!.Organization!.Name!.Value, actual.Entries[0].Resource!.Organization!.Name!.Value);
-        Assert.Equal(expected.Entries[1].Resource!.Endpoint!.Address!.Value, actual.Entries[1].Resource!.Endpoint!.Address!.Value);
-        Assert.Equal(expected.Entries[^1].FullUrl!.Value, actual.Entries[^1].FullUrl!.Value);
+        actual.Id!.Value.ShouldBe(expected.Id!.Value);
+        actual.Total!.Value.ShouldBe(expected.Total!.Value);
+        actual.Total.Value.ShouldBe(actual.Entries!.Count / 2);
+        actual.Entries[0].Search!.Mode!.Value.ShouldBe("match");
+        actual.Entries[1].Search!.Mode!.Value.ShouldBe("include");
+        actual.Timestamp!.Value.ShouldBe(expected.Timestamp!.Value);
+        actual.Entries!.Count.ShouldBe(expected.Entries!.Count);
+        actual.Entries[0].Resource!.Organization!.Name!.Value.ShouldBe(expected.Entries[0].Resource!.Organization!.Name!.Value);
+        actual.Entries[1].Resource!.Endpoint!.Address!.Value.ShouldBe(expected.Entries[1].Resource!.Endpoint!.Address!.Value);
+        actual.Entries[^1].FullUrl!.Value.ShouldBe(expected.Entries[^1].FullUrl!.Value);
     }
 
     private static async Task VerifyFullParityAsync<T>(T sample, Action<T, T> assertEqual) where T : class
@@ -243,20 +238,18 @@ public sealed partial class FhirDirectoryHealthcareTests
 
         string reflXml = StxSerializer.Serialize(sample, s_stxOptions);
         byte[] reflBytes = StxSerializer.SerializeToUtf8Bytes(sample, s_stxOptions);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(reflBytes));
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root), $"Reflection XML mismatch for {typeof(T).Name}");
+        Encoding.UTF8.GetString(reflBytes).ShouldBe(reflXml);
+        XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root).ShouldBeTrue($"Reflection XML mismatch for {typeof(T).Name}");
 
         string sgXml = StxSerializer.Serialize(sample, FhirDirectoryXmlContext.Default);
         byte[] sgBytes = StxSerializer.SerializeToUtf8Bytes(sample, FhirDirectoryXmlContext.Default);
-        Assert.Equal(reflXml, sgXml);
-        Assert.Equal(reflBytes, sgBytes);
+        sgXml.ShouldBe(reflXml);
+        sgBytes.ShouldBe(reflBytes);
 
-        Assert.True(FhirDirectoryXmlContext.Default.TrySerialize(typeof(T), sample, out byte[]? fastBytes),
-            $"Expected {typeof(T).Name} to hit SourceGen fast write.");
-        Assert.Equal(sgBytes, fastBytes);
-        Assert.True(FhirDirectoryXmlContext.Default.TryDeserialize(typeof(T), sgBytes, out object? fastObj),
-            $"Expected {typeof(T).Name} to hit SourceGen fast read.");
-        assertEqual(sample, Assert.IsType<T>(fastObj));
+        FhirDirectoryXmlContext.Default.TrySerialize(typeof(T), sample, out byte[]? fastBytes).ShouldBeTrue(            $"Expected {typeof(T).Name} to hit SourceGen fast write.");
+        fastBytes.ShouldBe(sgBytes);
+        FhirDirectoryXmlContext.Default.TryDeserialize(typeof(T), sgBytes, out object? fastObj).ShouldBeTrue(            $"Expected {typeof(T).Name} to hit SourceGen fast read.");
+        assertEqual(sample, fastObj.ShouldBeOfType<T>());
 
         // PipeWriter + chunked PipeReader streaming
         var writePipe = new Pipe();
@@ -271,7 +264,7 @@ public sealed partial class FhirDirectoryHealthcareTests
         await writePipe.Reader.CopyToAsync(pipeOut);
         await writePipe.Reader.CompleteAsync();
         await writeTask;
-        Assert.Equal(reflBytes, pipeOut.ToArray());
+        pipeOut.ToArray().ShouldBe(reflBytes);
 
         var readPipe = new Pipe();
         Task feedTask = Task.Run(async () =>

@@ -6,21 +6,21 @@ using System.Text;
 using CoreXml;
 using CoreXml.Compression;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Compression.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class DirectoryTests
 {
     private static readonly Lazy<ZstdXmlDictionary> s_trained = new(Train);
     private static readonly ZstdXmlDictionary s_raw = ZstdXmlDictionary.ForHttp(
         Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("<Entry>directory synthetic organization</Entry>", 1000))));
-
-    [Theory]
-    [InlineData("zstd")]
-    [InlineData("trained")]
-    [InlineData("dcz")]
+    [TestCase("zstd")]
+    [TestCase("trained")]
+    [TestCase("dcz")]
     public async Task Full_filtered_and_empty_responses_are_independent_decodable_documents(string profile)
     {
         ZstdXmlDictionary? dictionary = profile switch
@@ -35,10 +35,10 @@ public sealed class DirectoryTests
         for (int i = 0; i < entries.Length; i++)
             builder.Add(i, new Entry { Value = entries[i] }, EntryContext.Default);
         using var store = builder.Build(7);
-        Assert.Equal(7, store.Version);
-        Assert.Equal(3, store.Count);
-        Assert.True(store.SlabBytes >= store.CompressedBytes - 40);
-        Assert.Throws<ObjectDisposedException>(() => builder.Add(3, "<Entry/>"u8));
+        store.Version.ShouldBe(7);
+        store.Count.ShouldBe(3);
+        (store.SlabBytes >= store.CompressedBytes - 40).ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => builder.Add(3, "<Entry/>"u8));
 
         foreach (int[]? selection in new int[]?[] { null, [2, 1], [0, 2, 0], [] })
         {
@@ -48,50 +48,50 @@ public sealed class DirectoryTests
             byte[] fallback = await Capture(store, selection, decompress: true);
             if (selection is null)
             {
-                Assert.Equal(store.CompressedBytes, compressed.Length);
-                Assert.Equal(store.XmlBytes, expected.Length);
+                ((long)compressed.Length).ShouldBe(store.CompressedBytes);
+                ((long)expected.Length).ShouldBe(store.XmlBytes);
             }
 
             if (string.Equals(profile, "dcz", StringComparison.Ordinal))
             {
-                Assert.Equal(new byte[] { 0x5e, 0x2a, 0x4d, 0x18, 0x20, 0, 0, 0 }, compressed[..8]);
-                Assert.Equal(SHA256.HashData(s_raw.Export()), compressed[8..40]);
-                Assert.Equal(":" + Convert.ToBase64String(compressed[8..40]) + ":", dictionary!.AvailableDictionary);
+                compressed[..8].ShouldBe(new byte[] { 0x5e, 0x2a, 0x4d, 0x18, 0x20, 0, 0, 0 });
+                compressed[8..40].ShouldBe(SHA256.HashData(s_raw.Export()));
+                dictionary!.AvailableDictionary.ShouldBe(":" + Convert.ToBase64String(compressed[8..40]) + ":");
             }
-            Assert.Equal(expected, fallback);
+            fallback.ShouldBe(expected);
             using ZstandardDictionary? native = dictionary is null ? null : ZstandardDictionary.Create(dictionary.Export());
             var options = new ZstandardDecompressionOptions { MaxWindowLog2 = 23 };
             if (native is not null) options.Dictionary = native;
-            Assert.Equal(expected, Decode(compressed, options));
+            Decode(compressed, options).ShouldBe(expected);
 
             using var reader = new ZstandardPipeReader(PipeReader.Create(new ReadOnlySequence<byte>(compressed)),
                 options, leaveOpen: false, maxDecompressedBytes: expected.Length);
             DirectoryDocument? model = await XmlSerializer.DeserializeAsync<DirectoryDocument>(reader, DirectoryContext.Default);
-            Assert.NotNull(model);
-            Assert.Equal(chosen, model.Entries, StringComparer.Ordinal);
+            model.ShouldNotBeNull();
+            NUnit.Framework.Assert.That(model.Entries, Is.EqualTo(chosen).Using((IEqualityComparer<string>)StringComparer.Ordinal));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Empty_store_reports_exact_lengths_and_preserves_the_direct_representation()
     {
         byte[] empty = XmlSerializer.SerializeToUtf8Bytes(new DirectoryDocument(), DirectoryContext.Default);
         using var builder = Builder(s_raw);
         builder.SetEmptyDocument(empty);
-        Assert.Throws<InvalidOperationException>(() => builder.SetEmptyDocument(empty));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => builder.SetEmptyDocument(empty));
         using var store = builder.Build(4);
         using var dictionary = ZstandardDictionary.Create(s_raw.Export());
         byte[] compressed = await Capture(store, null, false);
-        Assert.Equal(store.CompressedBytes, compressed.Length);
-        Assert.Equal(store.XmlBytes, empty.Length);
-        Assert.Equal(empty, Decode(compressed, new ZstandardDecompressionOptions { Dictionary = dictionary }));
-        Assert.Equal(empty, await Capture(store, null, true));
+        ((long)compressed.Length).ShouldBe(store.CompressedBytes);
+        ((long)empty.Length).ShouldBe(store.XmlBytes);
+        Decode(compressed, new ZstandardDecompressionOptions { Dictionary = dictionary }).ShouldBe(empty);
+        (await Capture(store, null, true)).ShouldBe(empty);
         using var simple = Builder();
         using var fallback = simple.Build(5);
-        Assert.Equal("<Directory></Directory>"u8.ToArray(), await Capture(fallback, null, true));
+        (await Capture(fallback, null, true)).ShouldBe("<Directory></Directory>"u8.ToArray());
     }
 
-    [Fact]
+    [Test]
     public async Task Pages_and_fragments_are_owned_and_selection_is_atomic()
     {
         byte[] first = "<Entry>a</Entry>"u8.ToArray();
@@ -99,32 +99,30 @@ public sealed class DirectoryTests
         using var builder = Builder();
         builder.AddPage(1, [first, second]);
         builder.Add(2, second);
-        Assert.Throws<ArgumentException>(() => builder.Add(2, first));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.Add(3, []));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => builder.Add(2, first));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.Add(3, []));
         builder.Add(3, first);
         Array.Clear(first);
         Array.Clear(second);
         using var store = builder.Build(1);
-        Assert.Equal("<Directory><Entry>b</Entry><Entry>a</Entry><Entry>b</Entry></Directory>",
-            Encoding.UTF8.GetString(await Capture(store, [2, 1], true)));
-        Assert.Equal("<Directory><Entry>a</Entry></Directory>",
-            Encoding.UTF8.GetString(Decode(await Capture(store, [3], false), new())));
+        Encoding.UTF8.GetString(await Capture(store, [2, 1], true)).ShouldBe("<Directory><Entry>b</Entry><Entry>a</Entry><Entry>b</Entry></Directory>");
+        Encoding.UTF8.GetString(Decode(await Capture(store, [3], false), new())).ShouldBe("<Directory><Entry>a</Entry></Directory>");
         var sink = new Counter();
-        await Assert.ThrowsAsync<KeyNotFoundException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<KeyNotFoundException>(async () =>
             await store.WriteConcatenatedFramesAsync(sink, new int[] { 1, 7 }));
-        Assert.Equal(0, sink.Total);
+        sink.Total.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public async Task Builder_single_lookup_rolls_back_on_invalid_input_and_filtered_store_write_is_low_alloc()
     {
         using var builder = Builder();
         builder.Add(1, new Entry { Value = "alpha" }, EntryContext.Default);
         Assert.Throws<ArgumentException>(() => builder.Add(1, new Entry { Value = "dup" }, EntryContext.Default));
-        Assert.Throws<ArgumentException>(() => builder.AddPage(2, []));
-        Assert.Throws<ArgumentOutOfRangeException>(() => builder.AddPage(2, [ReadOnlyMemory<byte>.Empty]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => builder.AddPage(2, []));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.AddPage(2, [ReadOnlyMemory<byte>.Empty]));
         builder.AddPage(2, ["<Entry>beta</Entry>"u8.ToArray()]);
-        Assert.Throws<ArgumentException>(() => builder.AddPage(2, ["<Entry>dup</Entry>"u8.ToArray()]));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => builder.AddPage(2, ["<Entry>dup</Entry>"u8.ToArray()]));
 
         using var store = builder.Build(2);
         var sink = new Counter();
@@ -136,12 +134,10 @@ public sealed class DirectoryTests
         await store.WriteConcatenatedFramesAsync(sink, selection, CancellationToken.None);
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
-        Assert.True(allocated < 512, $"Expected warm filtered write allocation < 512 B, got {allocated} B.");
+        (allocated < 512).ShouldBeTrue($"Expected warm filtered write allocation < 512 B, got {allocated} B.");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Small_entries_do_not_reserve_a_full_flush_batch(bool dictionary)
     {
         byte[] sample = "<Entry>an individual item</Entry>"u8.ToArray();
@@ -152,20 +148,20 @@ public sealed class DirectoryTests
 
         var decoded = new Counter();
         await store.WriteDecompressedAsync(decoded);
-        Assert.Equal(store.XmlBytes, decoded.Total);
-        Assert.InRange(decoded.MaxHint, 1, sample.Length);
+        decoded.Total.ShouldBe(store.XmlBytes);
+        decoded.MaxHint.ShouldBeInRange(1,sample.Length);
 
         var compressed = new Counter();
         await store.WriteConcatenatedFramesAsync(compressed);
-        Assert.Equal(store.CompressedBytes, compressed.Total);
-        Assert.InRange(compressed.MaxHint, 0, 1024);
+        compressed.Total.ShouldBe(store.CompressedBytes);
+        compressed.MaxHint.ShouldBeInRange(0,1024);
 
         var filtered = new Counter();
         await store.WriteDecompressedAsync(filtered, new int[] { 1, 2 });
-        Assert.InRange(filtered.MaxHint, 1, sample.Length);
+        filtered.MaxHint.ShouldBeInRange(1,sample.Length);
     }
 
-    [Fact]
+    [Test]
     public async Task Large_frames_flush_in_bounded_chunks_and_decode_exactly()
     {
         using var builder = Builder();
@@ -175,18 +171,18 @@ public sealed class DirectoryTests
         builder.Add(1, entry);
         using var store = builder.Build(1);
         byte[] expected = [.. "<Directory>"u8, .. entry, .. "</Directory>"u8];
-        Assert.Equal(expected, await Capture(store, null, true));
-        Assert.Equal(expected, Decode(await Capture(store, null, false), new()));
+        (await Capture(store, null, true)).ShouldBe(expected);
+        Decode(await Capture(store, null, false), new()).ShouldBe(expected);
         var sink = new Counter();
         await store.WriteConcatenatedFramesAsync(sink);
-        Assert.InRange(sink.MaxBatch, 1, 64 * 1024);
-        Assert.Equal(store.CompressedBytes, sink.Total);
+        sink.MaxBatch.ShouldBeInRange(1,64 * 1024);
+        sink.Total.ShouldBe(store.CompressedBytes);
         await store.WriteDecompressedAsync(sink);
-        Assert.InRange(sink.MaxBatch, 1, 64 * 1024);
-        Assert.Equal(store.CompressedBytes + store.XmlBytes, sink.Total);
+        sink.MaxBatch.ShouldBeInRange(1,64 * 1024);
+        sink.Total.ShouldBe(store.CompressedBytes + store.XmlBytes);
     }
 
-    [Fact]
+    [Test]
     public async Task Cancellation_and_early_completion_release_the_decoder()
     {
         using var builder = Builder(s_raw);
@@ -195,20 +191,18 @@ public sealed class DirectoryTests
         using var canceled = new CancellationTokenSource();
         canceled.Cancel();
         var sink = new Counter();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        await Should.ThrowAsync<OperationCanceledException>(async () =>
             await store.WriteConcatenatedFramesAsync(sink, canceled.Token));
-        Assert.Equal(0, sink.Total);
+        sink.Total.ShouldBe(0);
 
         sink.Result = new FlushResult(isCanceled: true, isCompleted: false);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await store.WriteDecompressedAsync(sink));
+        await Should.ThrowAsync<OperationCanceledException>(async () => await store.WriteDecompressedAsync(sink));
         sink.Result = new FlushResult(isCanceled: false, isCompleted: true);
-        await Assert.ThrowsAsync<IOException>(async () => await store.WriteDecompressedAsync(sink));
-        Assert.Equal("<Directory><Entry>one</Entry></Directory>", Encoding.UTF8.GetString(await Capture(store, null, true)));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(async () => await store.WriteDecompressedAsync(sink));
+        Encoding.UTF8.GetString(await Capture(store, null, true)).ShouldBe("<Directory><Entry>one</Entry></Directory>");
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Incomplete_flush_must_be_awaited_and_checked(bool decode)
     {
         using var builder = Builder(s_raw);
@@ -217,13 +211,13 @@ public sealed class DirectoryTests
         var gate = new TaskCompletionSource<FlushResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sink = new Counter { Gate = gate };
         ValueTask writing = decode ? store.WriteDecompressedAsync(sink) : store.WriteConcatenatedFramesAsync(sink);
-        Assert.False(writing.IsCompleted);
+        writing.IsCompleted.ShouldBeFalse();
         gate.SetResult(new FlushResult(isCanceled: false, isCompleted: true));
-        await Assert.ThrowsAsync<IOException>(async () => await writing.AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
-        Assert.Equal("<Directory><Entry>one</Entry></Directory>", Encoding.UTF8.GetString(await Capture(store, null, true)));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(async () => await writing.AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+        Encoding.UTF8.GetString(await Capture(store, null, true)).ShouldBe("<Directory><Entry>one</Entry></Directory>");
     }
 
-    [Fact]
+    [Test]
     public async Task Swapping_snapshots_during_reads_never_mixes_versions()
     {
         using var first = Versioned(1);
@@ -240,7 +234,7 @@ public sealed class DirectoryTests
                 byte[] bytes = await Capture(chosen, [0, 2], decode);
                 if (!decode) bytes = Decode(bytes, new());
                 long v = chosen.Version;
-                Assert.Equal($"<D v='{v}'><E>{v}</E><E>{v}</E><v>{v}</v></D>", Encoding.UTF8.GetString(bytes));
+                Encoding.UTF8.GetString(bytes).ShouldBe($"<D v='{v}'><E>{v}</E><E>{v}</E><v>{v}</v></D>");
                 await Task.Yield();
             }
         }).ToArray();
@@ -264,7 +258,7 @@ public sealed class DirectoryTests
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Disposing_a_retired_version_does_not_abort_an_in_flight_decode()
     {
         using var builder = Builder(s_raw);
@@ -273,41 +267,39 @@ public sealed class DirectoryTests
         var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1, resumeWriterThreshold: 1));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         ValueTask decode = store.WriteDecompressedAsync(pipe.Writer, timeout.Token);
-        Assert.False(decode.IsCompleted);
+        decode.IsCompleted.ShouldBeFalse();
         store.Dispose();
         ReadResult read = await pipe.Reader.ReadAsync(timeout.Token);
-        Assert.Equal("<Directory><Entry>value</Entry></Directory>", Encoding.UTF8.GetString(read.Buffer.ToArray()));
+        Encoding.UTF8.GetString(read.Buffer.ToArray()).ShouldBe("<Directory><Entry>value</Entry></Directory>");
         pipe.Reader.AdvanceTo(read.Buffer.End);
         await decode;
-        await Assert.ThrowsAsync<ObjectDisposedException>(async () => await store.WriteDecompressedAsync(pipe.Writer));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ObjectDisposedException>(async () => await store.WriteDecompressedAsync(pipe.Writer));
         await pipe.Reader.CompleteAsync();
         await pipe.Writer.CompleteAsync();
     }
-
-    [Theory]
-    [InlineData(null, true, null)]
-    [InlineData("", true, null)]
-    [InlineData("gzip, ZSTD", true, "zstd")]
-    [InlineData("*", true, "zstd")]
-    [InlineData("*;q=0", false, null)]
-    [InlineData("zstd;q=0, *;q=1", true, null)]
-    [InlineData("gzip, identity;q=0", false, null)]
-    [InlineData("identity; q=0.4, zstd; q=0.501", true, "zstd")]
-    [InlineData("identity; q=0.4, zstd; q=0.3", true, null)]
-    [InlineData("identity, *;q=0", true, null)]
-    [InlineData("zstd;q=1, zstd;q=0", true, null)]
-    [InlineData("zstd; q=1.001", false, null)]
-    [InlineData("zstd; q=0.0001", false, null)]
+    [TestCase(null,true,null)]
+    [TestCase("",true,null)]
+    [TestCase("gzip, ZSTD",true,"zstd")]
+    [TestCase("*",true,"zstd")]
+    [TestCase("*;q=0",false,null)]
+    [TestCase("zstd;q=0, *;q=1",true,null)]
+    [TestCase("gzip, identity;q=0",false,null)]
+    [TestCase("identity; q=0.4, zstd; q=0.501",true,"zstd")]
+    [TestCase("identity; q=0.4, zstd; q=0.3",true,null)]
+    [TestCase("identity, *;q=0",true,null)]
+    [TestCase("zstd;q=1, zstd;q=0",true,null)]
+    [TestCase("zstd; q=1.001",false,null)]
+    [TestCase("zstd; q=0.0001",false,null)]
     public void Accept_encoding_respects_weights_wildcards_and_exclusions(string? accept, bool ok, string? expected)
     {
         using var builder = Builder();
         using var store = builder.Build(1);
-        Assert.Equal(ok, store.TrySelectHttpEncoding(accept, null, false, out string? coding));
-        Assert.Equal(expected, coding);
-        Assert.Equal("Accept-Encoding", store.Vary);
+        store.TrySelectHttpEncoding(accept, null, false, out string? coding).ShouldBe(ok);
+        coding.ShouldBe(expected);
+        store.Vary.ShouldBe("Accept-Encoding");
     }
 
-    [Fact]
+    [Test]
     public async Task Only_an_authorized_raw_dictionary_with_the_exact_hash_can_negotiate_dcz()
     {
         using var builder = Builder(s_raw);
@@ -315,34 +307,32 @@ public sealed class DirectoryTests
         var sink = new Counter();
         string? encoding = null;
         string? vary = null;
-        Assert.True(await store.TryWriteHttpAsync(sink, "zstd,dcz", s_raw.AvailableDictionary, true,
+        (await store.TryWriteHttpAsync(sink, "zstd,dcz", s_raw.AvailableDictionary, true,
             (coding, fields) =>
             {
-                Assert.Equal(0, sink.Total);
+                sink.Total.ShouldBe(0);
                 encoding = coding;
                 vary = fields;
-            }));
-        Assert.Equal("dcz", encoding);
-        Assert.Equal("Accept-Encoding, Available-Dictionary", vary);
-        Assert.Equal(store.CompressedBytes, sink.Total);
-        Assert.False(store.TrySelectHttpEncoding("dcz, identity;q=0", ":wrong:", true, out _));
-        Assert.True(store.TrySelectHttpEncoding("dcz", s_raw.AvailableDictionary, false, out string? denied));
-        Assert.Null(denied);
-        Assert.True(store.TrySelectHttpEncoding("*", s_raw.AvailableDictionary, true, out string? wildcard));
-        Assert.Null(wildcard);
-        Assert.False(await store.TryWriteHttpAsync(sink, "zstd, identity;q=0", s_raw.AvailableDictionary,
-            true, (_, _) => throw new InvalidOperationException()));
-        Assert.Equal(store.CompressedBytes, sink.Total);
+            })).ShouldBeTrue();
+        encoding.ShouldBe("dcz");
+        vary.ShouldBe("Accept-Encoding, Available-Dictionary");
+        sink.Total.ShouldBe(store.CompressedBytes);
+        store.TrySelectHttpEncoding("dcz, identity;q=0", ":wrong:", true, out _).ShouldBeFalse();
+        store.TrySelectHttpEncoding("dcz", s_raw.AvailableDictionary, false, out string? denied).ShouldBeTrue();
+        denied.ShouldBeNull();
+        store.TrySelectHttpEncoding("*", s_raw.AvailableDictionary, true, out string? wildcard).ShouldBeTrue();
+        wildcard.ShouldBeNull();
+        (await store.TryWriteHttpAsync(sink, "zstd, identity;q=0", s_raw.AvailableDictionary,
+            true, (_, _) => throw new InvalidOperationException())).ShouldBeFalse();
+        sink.Total.ShouldBe(store.CompressedBytes);
         using var service = Builder(s_trained.Value);
         using var local = service.Build(2);
-        Assert.False(local.TrySelectHttpEncoding("zstd,dcz,identity;q=0", s_raw.AvailableDictionary, true, out _));
-        Assert.Equal("private-v1", s_trained.Value.Id);
-        Assert.Throws<ArgumentException>(() => ZstdXmlDictionary.ForHttp(s_trained.Value.Export()));
+        local.TrySelectHttpEncoding("zstd,dcz,identity;q=0", s_raw.AvailableDictionary, true, out _).ShouldBeFalse();
+        s_trained.Value.Id.ShouldBe("private-v1");
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => ZstdXmlDictionary.ForHttp(s_trained.Value.Export()));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Filtered_frame_copy_has_no_per_entry_allocation_on_a_synchronous_sink(bool dictionary)
     {
         using var builder = Builder(dictionary ? s_trained.Value : null);
@@ -361,31 +351,31 @@ public sealed class DirectoryTests
         before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 64; i++) await store.WriteConcatenatedFramesAsync(sink, keys);
         long many = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.True(many <= single, $"64 requests allocated {single} bytes with one key and {many} with 1,024 keys.");
+        (many <= single).ShouldBeTrue($"64 requests allocated {single} bytes with one key and {many} with 1,024 keys.");
     }
 
-    [Fact]
+    [Test]
     public void Directory_builder_reports_accurate_parameter_names_and_validates_keys_upfront()
     {
-        var headerEx = Assert.Throws<ArgumentOutOfRangeException>(() =>
+        var headerEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             new ZstdXmlDirectoryBuilder<string>(ReadOnlySpan<byte>.Empty, "</Directory>"u8));
-        Assert.Equal("header", headerEx.ParamName);
+        headerEx.ParamName.ShouldBe("header");
 
-        var footerEx = Assert.Throws<ArgumentOutOfRangeException>(() =>
+        var footerEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             new ZstdXmlDirectoryBuilder<string>("<Directory>"u8, ReadOnlySpan<byte>.Empty));
-        Assert.Equal("footer", footerEx.ParamName);
+        footerEx.ParamName.ShouldBe("footer");
 
         using var builder = new ZstdXmlDirectoryBuilder<string>("<D>"u8, "</D>"u8);
-        var entryEx = Assert.Throws<ArgumentOutOfRangeException>(() => builder.Add("k1", ReadOnlySpan<byte>.Empty));
-        Assert.Equal("utf8Xml", entryEx.ParamName);
+        var entryEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => builder.Add("k1", ReadOnlySpan<byte>.Empty));
+        entryEx.ParamName.ShouldBe("utf8Xml");
 
         ReadOnlyMemory<byte>[] pageEntries = ["<E/>"u8.ToArray()];
         Assert.Throws<ArgumentNullException>(() => builder.Add<Entry>(null!, new Entry { Value = "x" }, EntryContext.Default));
-        Assert.Throws<ArgumentNullException>(() => builder.AddPage(null!, pageEntries));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => builder.AddPage(null!, pageEntries));
 
         builder.Add("dup", "<E/>"u8);
         Assert.Throws<ArgumentException>(() => builder.Add("dup", new Entry { Value = "x" }, EntryContext.Default));
-        Assert.Throws<ArgumentException>(() => builder.AddPage("dup", pageEntries));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => builder.AddPage("dup", pageEntries));
     }
 
     private static ZstdXmlDirectoryBuilder<int> Builder(ZstdXmlDictionary? dictionary = null) =>

@@ -13,7 +13,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.AspNetCore.Tests;
 
@@ -23,7 +25,7 @@ namespace CoreXml.AspNetCore.Tests;
 /// </summary>
 public class SystemTextXmlFormatterTests
 {
-    [Fact]
+    [Test]
     public async Task OutputFormatter_SerializesFlatScalarObject_Utf8()
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -37,12 +39,12 @@ public class SystemTextXmlFormatterTests
 
         responseBody.Position = 0;
         var body = await new StreamReader(responseBody, Encoding.UTF8).ReadToEndAsync();
-        Assert.Contains("hello", body);
-        Assert.Contains("true", body);
-        Assert.Contains("42", body);
+        body.ShouldContain("hello",Case.Sensitive);
+        body.ShouldContain("true",Case.Sensitive);
+        body.ShouldContain("42",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_SerializesFlatScalarObject_Utf16()
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -56,12 +58,12 @@ public class SystemTextXmlFormatterTests
 
         responseBody.Position = 0;
         var body = await new StreamReader(responseBody, Encoding.Unicode).ReadToEndAsync();
-        Assert.Contains("hello", body);
-        Assert.Contains("true", body);
-        Assert.Contains("42", body);
+        body.ShouldContain("hello",Case.Sensitive);
+        body.ShouldContain("true",Case.Sensitive);
+        body.ShouldContain("42",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_BindsScalar_Utf8()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -70,12 +72,12 @@ public class SystemTextXmlFormatterTests
 
         var result = await formatter.ReadRequestBodyAsync(context, Encoding.UTF8);
 
-        Assert.False(result.HasError);
-        Assert.True(result.IsModelSet);
-        Assert.Equal("hello", result.Model);
+        result.HasError.ShouldBeFalse();
+        result.IsModelSet.ShouldBeTrue();
+        result.Model.ShouldBe("hello");
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_BindsScalar_Utf16()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -84,12 +86,12 @@ public class SystemTextXmlFormatterTests
 
         var result = await formatter.ReadRequestBodyAsync(context, Encoding.Unicode);
 
-        Assert.False(result.HasError);
-        Assert.True(result.IsModelSet);
-        Assert.Equal("hello", result.Model);
+        result.HasError.ShouldBeFalse();
+        result.IsModelSet.ShouldBeTrue();
+        result.Model.ShouldBe("hello");
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_BindsNilScalar_ReturnsSuccessNull()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -98,12 +100,12 @@ public class SystemTextXmlFormatterTests
 
         var result = await formatter.ReadRequestBodyAsync(context, Encoding.UTF8);
 
-        Assert.False(result.HasError);
-        Assert.True(result.IsModelSet);
-        Assert.Null(result.Model);
+        result.HasError.ShouldBeFalse();
+        result.IsModelSet.ShouldBeTrue();
+        result.Model.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_MapsUnsupportedTypeToError()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -112,11 +114,11 @@ public class SystemTextXmlFormatterTests
 
         var result = await formatter.ReadRequestBodyAsync(context, Encoding.UTF8);
 
-        Assert.True(result.HasError);
-        Assert.False(result.IsModelSet);
+        result.HasError.ShouldBeTrue();
+        result.IsModelSet.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_MapsMalformedXmlToError()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -125,12 +127,12 @@ public class SystemTextXmlFormatterTests
 
         var result = await formatter.ReadRequestBodyAsync(context, Encoding.UTF8);
 
-        Assert.True(result.HasError);
-        Assert.False(result.IsModelSet);
-        Assert.True(context.ModelState.ErrorCount > 0);
+        result.HasError.ShouldBeTrue();
+        result.IsModelSet.ShouldBeFalse();
+        (context.ModelState.ErrorCount > 0).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task InputFormatter_MapsInvalidScalarValueToError()
     {
         var formatter = new CoreXmlInputFormatter();
@@ -139,117 +141,113 @@ public class SystemTextXmlFormatterTests
 
         var result = await formatter.ReadRequestBodyAsync(context, Encoding.UTF8);
 
-        Assert.True(result.HasError);
-        Assert.False(result.IsModelSet);
-        Assert.True(context.ModelState.ErrorCount > 0);
+        result.HasError.ShouldBeTrue();
+        result.IsModelSet.ShouldBeFalse();
+        (context.ModelState.ErrorCount > 0).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void InputFormatter_SupportsXmlMediaTypes()
     {
         var formatter = new CoreXmlInputFormatter();
-        Assert.Contains("application/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
-        Assert.Contains("text/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
-        Assert.Contains("application/*+xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
-        Assert.DoesNotContain("application/json", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        formatter.SupportedMediaTypes.Contains("application/xml", StringComparer.Ordinal).ShouldBeTrue();
+        formatter.SupportedMediaTypes.Contains("text/xml", StringComparer.Ordinal).ShouldBeTrue();
+        formatter.SupportedMediaTypes.Contains("application/*+xml", StringComparer.Ordinal).ShouldBeTrue();
+        formatter.SupportedMediaTypes.Contains("application/json", StringComparer.Ordinal).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void OutputFormatter_SupportsXmlMediaTypes()
     {
         var formatter = new CoreXmlOutputFormatter();
-        Assert.Contains("application/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
-        Assert.Contains("text/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
-        Assert.Contains("application/*+xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
-        Assert.DoesNotContain("application/json", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        formatter.SupportedMediaTypes.Contains("application/xml", StringComparer.Ordinal).ShouldBeTrue();
+        formatter.SupportedMediaTypes.Contains("text/xml", StringComparer.Ordinal).ShouldBeTrue();
+        formatter.SupportedMediaTypes.Contains("application/*+xml", StringComparer.Ordinal).ShouldBeTrue();
+        formatter.SupportedMediaTypes.Contains("application/json", StringComparer.Ordinal).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(typeof(string), true)]
-    [InlineData(typeof(int), true)]
-    [InlineData(typeof(int?), true)]
-    [InlineData(typeof(bool), true)]
-    [InlineData(typeof(bool?), true)]
-    [InlineData(typeof(decimal), true)]
-    [InlineData(typeof(DateTime), true)]
-    [InlineData(typeof(Guid), true)]
-    [InlineData(typeof(byte[]), true)]
-    [InlineData(typeof(Uri), true)]
-    [InlineData(typeof(SampleKind), true)]
-    [InlineData(typeof(DateOnly), true)]
-    [InlineData(typeof(TimeOnly), true)]
-    [InlineData(typeof(ReadOnlyMemory<byte>), true)]
-    [InlineData(typeof(EchoModel), true)]
-    [InlineData(typeof(NestedModel), true)]
-    [InlineData(typeof(List<int>), true)]
-    [InlineData(typeof(int[]), true)]
-    [InlineData(typeof(Dictionary<string, int>), true)]
-    [InlineData(typeof(object), false)]
-    [InlineData(typeof(void), false)]
-    [InlineData(typeof(Span<byte>), false)]
-    [InlineData(typeof(AbstractModel), false)]
-    [InlineData(typeof(ITestContract), false)]
-    [InlineData(typeof(InternalFlatModel), false)]
+    [TestCase(typeof(string),true)]
+    [TestCase(typeof(int),true)]
+    [TestCase(typeof(int?),true)]
+    [TestCase(typeof(bool),true)]
+    [TestCase(typeof(bool?),true)]
+    [TestCase(typeof(decimal),true)]
+    [TestCase(typeof(DateTime),true)]
+    [TestCase(typeof(Guid),true)]
+    [TestCase(typeof(byte[]),true)]
+    [TestCase(typeof(Uri),true)]
+    [TestCase(typeof(SampleKind),true)]
+    [TestCase(typeof(DateOnly),true)]
+    [TestCase(typeof(TimeOnly),true)]
+    [TestCase(typeof(ReadOnlyMemory<byte>),true)]
+    [TestCase(typeof(EchoModel),true)]
+    [TestCase(typeof(NestedModel),true)]
+    [TestCase(typeof(List<int>),true)]
+    [TestCase(typeof(int[]),true)]
+    [TestCase(typeof(Dictionary<string, int>),true)]
+    [TestCase(typeof(object),false)]
+    [TestCase(typeof(void),false)]
+    [TestCase(typeof(Span<byte>),false)]
+    [TestCase(typeof(AbstractModel),false)]
+    [TestCase(typeof(ITestContract),false)]
+    [TestCase(typeof(InternalFlatModel),false)]
     public void InputFormatter_CanRead_MatchesDeserializeAsyncContract(Type modelType, bool expected)
     {
         var formatter = new CoreXmlInputFormatter();
         var context = CreateInputContext(modelType, Stream.Null, "application/xml");
 
-        Assert.Equal(expected, formatter.CanRead(context));
+        formatter.CanRead(context).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void InputFormatter_CanRead_DeclinesTypesWithConverterOrAllowDtd()
     {
         var converterOptions = new XmlSerializerOptions();
         converterOptions.Converters.Add(new SampleStringConverter());
         var converterFormatter = new CoreXmlInputFormatter(new CoreXmlOptions(converterOptions));
 
-        Assert.False(converterFormatter.CanRead(CreateInputContext(typeof(string), Stream.Null, "application/xml")));
-        Assert.True(converterFormatter.CanRead(CreateInputContext(typeof(int), Stream.Null, "application/xml")));
+        converterFormatter.CanRead(CreateInputContext(typeof(string), Stream.Null, "application/xml")).ShouldBeFalse();
+        converterFormatter.CanRead(CreateInputContext(typeof(int), Stream.Null, "application/xml")).ShouldBeTrue();
 
         var dtdOptions = new XmlSerializerOptions { AllowDtd = true };
         var dtdFormatter = new CoreXmlInputFormatter(new CoreXmlOptions(dtdOptions));
 
-        Assert.False(dtdFormatter.CanRead(CreateInputContext(typeof(string), Stream.Null, "application/xml")));
+        dtdFormatter.CanRead(CreateInputContext(typeof(string), Stream.Null, "application/xml")).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(typeof(EchoModel), true)]
-    [InlineData(typeof(NullableFlatModel), true)]
-    [InlineData(typeof(string), true)]
-    [InlineData(typeof(int), true)]
-    [InlineData(typeof(List<int>), true)]
-    [InlineData(typeof(EchoModel[]), true)]
-    [InlineData(typeof(NestedModel), true)]
-    [InlineData(typeof(DecimalModel), true)]
-    [InlineData(typeof(Dictionary<string, int>), true)]
-    [InlineData(typeof(object), false)]
-    [InlineData(typeof(ProblemDetails), false)]
-    [InlineData(typeof(ValidationProblemDetails), false)]
-    [InlineData(typeof(AbstractModel), false)]
-    [InlineData(typeof(ITestContract), false)]
-    [InlineData(typeof(InternalFlatModel), false)]
+    [TestCase(typeof(EchoModel),true)]
+    [TestCase(typeof(NullableFlatModel),true)]
+    [TestCase(typeof(string),true)]
+    [TestCase(typeof(int),true)]
+    [TestCase(typeof(List<int>),true)]
+    [TestCase(typeof(EchoModel[]),true)]
+    [TestCase(typeof(NestedModel),true)]
+    [TestCase(typeof(DecimalModel),true)]
+    [TestCase(typeof(Dictionary<string, int>),true)]
+    [TestCase(typeof(object),false)]
+    [TestCase(typeof(ProblemDetails),false)]
+    [TestCase(typeof(ValidationProblemDetails),false)]
+    [TestCase(typeof(AbstractModel),false)]
+    [TestCase(typeof(ITestContract),false)]
+    [TestCase(typeof(InternalFlatModel),false)]
     public void OutputFormatter_CanWriteResult_MatchesStreamingSerializeAsyncContract(Type objectType, bool expected)
     {
         var formatter = new CoreXmlOutputFormatter();
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), objectType, null);
         context.ContentType = "application/xml";
 
-        Assert.Equal(expected, formatter.CanWriteResult(context));
+        formatter.CanWriteResult(context).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void OutputFormatter_CanWriteResult_DeclinesNullObjectType()
     {
         var formatter = new CoreXmlOutputFormatter();
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), null, null);
         context.ContentType = "application/xml";
 
-        Assert.False(formatter.CanWriteResult(context));
+        formatter.CanWriteResult(context).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_CanWriteResult_AcceptsConverterRegisteredRootAndMember()
     {
         var rootConverterOptions = new XmlSerializerOptions();
@@ -260,10 +258,10 @@ public class SystemTextXmlFormatterTests
         rootHttp.Response.Body = rootBody;
         var rootContext = new OutputFormatterWriteContext(rootHttp, (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel { Name = "conv" });
         rootContext.ContentType = "application/xml";
-        Assert.True(rootFormatter.CanWriteResult(rootContext));
+        rootFormatter.CanWriteResult(rootContext).ShouldBeTrue();
         await rootFormatter.WriteResponseBodyAsync(rootContext, Encoding.UTF8);
         rootBody.Position = 0;
-        Assert.Equal("<EchoModel>conv</EchoModel>", await new StreamReader(rootBody, Encoding.UTF8).ReadToEndAsync());
+        (await new StreamReader(rootBody, Encoding.UTF8).ReadToEndAsync()).ShouldBe("<EchoModel>conv</EchoModel>");
 
         var memberConverterOptions = new XmlSerializerOptions();
         memberConverterOptions.Converters.Add(new SampleStringConverter());
@@ -273,13 +271,13 @@ public class SystemTextXmlFormatterTests
         memberHttp.Response.Body = memberBody;
         var memberContext = new OutputFormatterWriteContext(memberHttp, (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel { Name = "mconv", Enabled = true, Count = 3 });
         memberContext.ContentType = "application/xml";
-        Assert.True(memberFormatter.CanWriteResult(memberContext));
+        memberFormatter.CanWriteResult(memberContext).ShouldBeTrue();
         await memberFormatter.WriteResponseBodyAsync(memberContext, Encoding.UTF8);
         memberBody.Position = 0;
-        Assert.Contains("mconv", await new StreamReader(memberBody, Encoding.UTF8).ReadToEndAsync());
+        (await new StreamReader(memberBody, Encoding.UTF8).ReadToEndAsync()).ShouldContain("mconv",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task InputAndOutputFormatters_RoundTripComplexGraphsCollectionsAndContext()
     {
         var inputFormatter = new CoreXmlInputFormatter();
@@ -296,14 +294,14 @@ public class SystemTextXmlFormatterTests
         buffer.Position = 0;
         var inCtx = CreateInputContext(typeof(NestedModel), buffer, "application/xml");
         var inRes = await inputFormatter.ReadRequestBodyAsync(inCtx, Encoding.UTF8);
-        Assert.False(inRes.HasError);
-        var roundNested = Assert.IsType<NestedModel>(inRes.Model);
-        Assert.NotNull(roundNested.Child);
-        Assert.Equal(("inner", true, 7), (roundNested.Child.Name, roundNested.Child.Enabled, roundNested.Child.Count));
+        inRes.HasError.ShouldBeFalse();
+        var roundNested = inRes.Model.ShouldBeOfType<NestedModel>();
+        roundNested.Child.ShouldNotBeNull();
+        ((roundNested.Child.Name, roundNested.Child.Enabled, roundNested.Child.Count)).ShouldBe(("inner", true, 7));
 
         // Source-generated XmlSerializerContext round-trip (PipeWriter -> PipeReader)
         var ctxOptions = new CoreXmlOptions(TestAspNetCoreXmlContext.Default);
-        Assert.Same(TestAspNetCoreXmlContext.Default, ctxOptions.SerializerContext);
+        ctxOptions.SerializerContext.ShouldBeSameAs(TestAspNetCoreXmlContext.Default);
         var ctxIn = new CoreXmlInputFormatter(ctxOptions);
         var ctxOut = new CoreXmlOutputFormatter(ctxOptions);
         var genModel = new GeneratedFlatModel { Title = "pipe-gen", Flag = true, Code = 42 };
@@ -314,9 +312,9 @@ public class SystemTextXmlFormatterTests
 
         genBuffer.Position = 0;
         var genRes = await ctxIn.ReadRequestBodyAsync(CreateInputContext(typeof(GeneratedFlatModel), genBuffer, "application/xml"), Encoding.UTF8);
-        Assert.False(genRes.HasError);
-        var roundGen = Assert.IsType<GeneratedFlatModel>(genRes.Model);
-        Assert.Equal(("pipe-gen", true, 42), (roundGen.Title, roundGen.Flag, roundGen.Code));
+        genRes.HasError.ShouldBeFalse();
+        var roundGen = genRes.Model.ShouldBeOfType<GeneratedFlatModel>();
+        ((roundGen.Title, roundGen.Flag, roundGen.Code)).ShouldBe(("pipe-gen", true, 42));
 
         // Non-null Nullable<T> scalar (ObjectType = typeof(int?), Object.GetType() = typeof(int))
         var nullableBuf = new MemoryStream();
@@ -324,13 +322,13 @@ public class SystemTextXmlFormatterTests
         nullableHttp.Response.Body = nullableBuf;
         var nullableCtx = new OutputFormatterWriteContext(nullableHttp, (_, _) => new StringWriter(), typeof(int?), (int?)99);
         nullableCtx.ContentType = "application/xml";
-        Assert.True(outputFormatter.CanWriteResult(nullableCtx));
+        outputFormatter.CanWriteResult(nullableCtx).ShouldBeTrue();
         await outputFormatter.WriteResponseBodyAsync(nullableCtx, Encoding.UTF8);
         nullableBuf.Position = 0;
-        Assert.Equal("<Int32>99</Int32>", await new StreamReader(nullableBuf, Encoding.UTF8).ReadToEndAsync());
+        (await new StreamReader(nullableBuf, Encoding.UTF8).ReadToEndAsync()).ShouldBe("<Int32>99</Int32>");
     }
 
-    [Fact]
+    [Test]
     public void OutputFormatter_CanWriteResult_DeclinesFifthEditionOnlyNamesInFourthEdition()
     {
         var resolver = new SingleTypeResolver(new XmlTypeInfo<EchoModel>(
@@ -348,11 +346,11 @@ public class SystemTextXmlFormatterTests
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel());
         context.ContentType = "application/xml";
 
-        Assert.False(fourthFormatter.CanWriteResult(context));
-        Assert.True(fifthFormatter.CanWriteResult(context));
+        fourthFormatter.CanWriteResult(context).ShouldBeFalse();
+        fifthFormatter.CanWriteResult(context).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_FlatXmlTextSourceGen_MatchesBytes_AndCancelsOnRequestAborted()
     {
         var formatter = new CoreXmlOutputFormatter(new CoreXmlOptions(TestAspNetCoreXmlContext.Default));
@@ -368,7 +366,7 @@ public class SystemTextXmlFormatterTests
         };
 
         await formatter.WriteResponseBodyAsync(writeContext, Encoding.UTF8);
-        Assert.Equal(expected, responseBody.ToArray());
+        responseBody.ToArray().ShouldBe(expected);
 
         using var cts = new CancellationTokenSource();
         cts.Cancel();
@@ -380,11 +378,11 @@ public class SystemTextXmlFormatterTests
             ContentType = "application/xml"
         };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => formatter.WriteResponseBodyAsync(abortedContext, Encoding.UTF8));
-        Assert.Empty(abortedBody.ToArray());
+        await Should.ThrowAsync<OperationCanceledException>(() => formatter.WriteResponseBodyAsync(abortedContext, Encoding.UTF8));
+        abortedBody.ToArray().ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_UsesXmlSerializerContext_AndDeclinesUnregisteredTypes()
     {
         var formatter = new CoreXmlOutputFormatter(new CoreXmlOptions(TestAspNetCoreXmlContext.Default));
@@ -398,8 +396,8 @@ public class SystemTextXmlFormatterTests
             new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel());
         invalidContext.ContentType = "application/xml";
 
-        Assert.True(formatter.CanWriteResult(validContext));
-        Assert.False(formatter.CanWriteResult(invalidContext));
+        formatter.CanWriteResult(validContext).ShouldBeTrue();
+        formatter.CanWriteResult(invalidContext).ShouldBeFalse();
 
         var responseBody = new MemoryStream();
         validContext.HttpContext.Response.Body = responseBody;
@@ -407,12 +405,12 @@ public class SystemTextXmlFormatterTests
 
         responseBody.Position = 0;
         var xml = await new StreamReader(responseBody, Encoding.UTF8).ReadToEndAsync();
-        Assert.Contains("from-context", xml);
-        Assert.Contains("true", xml);
-        Assert.Contains("99", xml);
+        xml.ShouldContain("from-context",Case.Sensitive);
+        xml.ShouldContain("true",Case.Sensitive);
+        xml.ShouldContain("99",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task InputAndOutputFormatters_SupportApplicationFhirXmlMediaType()
     {
         var inputFormatter = new CoreXmlInputFormatter();
@@ -425,15 +423,15 @@ public class SystemTextXmlFormatterTests
 
         var sample = new EchoModel { Name = "SyntheticClinic", Enabled = true, Count = 42 };
         IReadOnlyList<string>? supported = outputFormatter.GetSupportedContentTypes("application/fhir+xml", typeof(EchoModel));
-        Assert.NotNull(supported);
-        Assert.Contains("application/fhir+xml", supported, StringComparer.Ordinal);
+        supported.ShouldNotBeNull();
+        supported.Contains("application/fhir+xml", StringComparer.Ordinal).ShouldBeTrue();
 
         var writeContext = new OutputFormatterWriteContext(writeHttp, (_, _) => new StringWriter(), typeof(EchoModel), sample)
         {
             ContentType = "application/fhir+xml",
             ContentTypeIsServerDefined = true,
         };
-        Assert.True(outputFormatter.CanWriteResult(writeContext));
+        outputFormatter.CanWriteResult(writeContext).ShouldBeTrue();
         await outputFormatter.WriteResponseBodyAsync(writeContext, Encoding.UTF8);
 
         responseBody.Position = 0;
@@ -449,16 +447,16 @@ public class SystemTextXmlFormatterTests
             metadata: provider.GetMetadataForType(typeof(EchoModel)),
             readerFactory: (s, e) => new StreamReader(s, e),
             treatEmptyInputAsDefaultValue: false);
-        Assert.True(inputFormatter.CanRead(readContext));
+        inputFormatter.CanRead(readContext).ShouldBeTrue();
         InputFormatterResult result = await inputFormatter.ReadRequestBodyAsync(readContext, Encoding.UTF8);
-        Assert.False(result.HasError);
-        var roundTripped = Assert.IsType<EchoModel>(result.Model);
-        Assert.Equal("SyntheticClinic", roundTripped.Name);
-        Assert.True(roundTripped.Enabled);
-        Assert.Equal(42, roundTripped.Count);
+        result.HasError.ShouldBeFalse();
+        var roundTripped = result.Model.ShouldBeOfType<EchoModel>();
+        roundTripped.Name.ShouldBe("SyntheticClinic");
+        roundTripped.Enabled.ShouldBeTrue();
+        roundTripped.Count.ShouldBe(42);
     }
 
-    [Fact]
+    [Test]
     public async Task OutputFormatter_UsesCustomNonGenericXmlTypeInfoResolver()
     {
         var info = new XmlTypeInfo(
@@ -483,12 +481,10 @@ public class SystemTextXmlFormatterTests
 
         responseBody.Position = 0;
         var xml = await new StreamReader(responseBody, Encoding.UTF8).ReadToEndAsync();
-        Assert.Equal("<custom-root><label>abc</label><active>false</active><num>12</num></custom-root>", xml);
+        xml.ShouldBe("<custom-root><label>abc</label><active>false</active><num>12</num></custom-root>");
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task OutputFormatter_WriteResponseBodyAsync_PropagatesOperationCanceledException(bool useUtf16)
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -501,13 +497,10 @@ public class SystemTextXmlFormatterTests
         var context = new OutputFormatterWriteContext(httpContext, (_, _) => new StringWriter(), typeof(EchoModel), model);
         var encoding = useUtf16 ? Encoding.Unicode : Encoding.UTF8;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => formatter.WriteResponseBodyAsync(context, encoding));
+        await Should.ThrowAsync<OperationCanceledException>(            () => formatter.WriteResponseBodyAsync(context, encoding));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task InputFormatter_ReadRequestBodyAsync_PropagatesOperationCanceledException(bool useUtf16)
     {
         var formatter = new CoreXmlInputFormatter();
@@ -519,13 +512,10 @@ public class SystemTextXmlFormatterTests
         var context = CreateInputContext(typeof(string), body, "application/xml");
         context.HttpContext.RequestAborted = cts.Token;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => formatter.ReadRequestBodyAsync(context, encoding));
+        await Should.ThrowAsync<OperationCanceledException>(            () => formatter.ReadRequestBodyAsync(context, encoding));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Formatters_NeverUseSynchronousIO_WithAsyncOnlyStreams(bool useUtf16)
     {
         var encoding = useUtf16 ? Encoding.Unicode : Encoding.UTF8;
@@ -535,8 +525,8 @@ public class SystemTextXmlFormatterTests
         var inputContext = CreateInputContext(typeof(int), inputStream, "application/xml");
 
         var readResult = await inputFormatter.ReadRequestBodyAsync(inputContext, encoding);
-        Assert.False(readResult.HasError);
-        Assert.Equal(123, readResult.Model);
+        readResult.HasError.ShouldBeFalse();
+        readResult.Model.ShouldBe(123);
 
         var outputFormatter = new CoreXmlOutputFormatter();
         var backing = new MemoryStream();
@@ -551,12 +541,12 @@ public class SystemTextXmlFormatterTests
 
         backing.Position = 0;
         var xml = await new StreamReader(backing, encoding).ReadToEndAsync();
-        Assert.Contains("async-only", xml);
-        Assert.Contains("true", xml);
-        Assert.Contains("7", xml);
+        xml.ShouldContain("async-only",Case.Sensitive);
+        xml.ShouldContain("true",Case.Sensitive);
+        xml.ShouldContain("7",Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public async Task Formatters_CachedDelegates_WorkConcurrentlyAcrossRepeatedCalls()
     {
         var inputFormatter = new CoreXmlInputFormatter();
@@ -571,8 +561,8 @@ public class SystemTextXmlFormatterTests
                 var inputBody = new MemoryStream(Encoding.UTF8.GetBytes($"<Int32>{index}</Int32>"));
                 var inputContext = CreateInputContext(typeof(int), inputBody, "application/xml");
                 var inputResult = await inputFormatter.ReadRequestBodyAsync(inputContext, Encoding.UTF8);
-                Assert.False(inputResult.HasError);
-                Assert.Equal(index, inputResult.Model);
+                inputResult.HasError.ShouldBeFalse();
+                inputResult.Model.ShouldBe(index);
 
                 var outputBody = new MemoryStream();
                 var httpContext = new DefaultHttpContext();
@@ -583,7 +573,7 @@ public class SystemTextXmlFormatterTests
                 await outputFormatter.WriteResponseBodyAsync(outputContext, Encoding.UTF8);
                 outputBody.Position = 0;
                 var xml = await new StreamReader(outputBody, Encoding.UTF8).ReadToEndAsync();
-                Assert.Contains($"item-{index}", xml);
+                xml.ShouldContain($"item-{index}",Case.Sensitive);
             }));
         }
 
@@ -591,13 +581,13 @@ public class SystemTextXmlFormatterTests
     }
 
 
-    [Fact]
+    [Test]
     public void Options_And_BuilderExtensions_ValidateNullArguments()
     {
-        Assert.Throws<ArgumentNullException>(() => new CoreXmlOptions((Serialization.XmlSerializerContext)null!));
-        Assert.Throws<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcBuilder)null!).AddCoreXmlFormatters());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new CoreXmlOptions((Serialization.XmlSerializerContext)null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcBuilder)null!).AddCoreXmlFormatters());
         Assert.Throws<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcBuilder)null!).AddCoreXmlFormatters(TestAspNetCoreXmlContext.Default));
-        Assert.Throws<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder)null!).AddCoreXmlFormatters());
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder)null!).AddCoreXmlFormatters());
         Assert.Throws<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder)null!).AddCoreXmlFormatters(TestAspNetCoreXmlContext.Default));
     }
 
@@ -613,12 +603,10 @@ public class SystemTextXmlFormatterTests
         public override XmlConverter? CreateConverter(Type typeToConvert, XmlSerializerOptions options) =>
             throw new InvalidOperationException();
     }
-
-    [Theory]
-    [InlineData(typeof(Dictionary<string, int>), true)]
-    [InlineData(typeof(Dictionary<int, string>), false)]
-    [InlineData(typeof(IReadOnlyDictionary<string, int>), true)]
-    [InlineData(typeof(EchoModel), true)]
+    [TestCase(typeof(Dictionary<string, int>),true)]
+    [TestCase(typeof(Dictionary<int, string>),false)]
+    [TestCase(typeof(IReadOnlyDictionary<string, int>),true)]
+    [TestCase(typeof(EchoModel),true)]
     public void RepeatedNegotiationChecksConvertersAndPreservesDictionaryPriority(Type type, bool accepted)
     {
         var factory = new ProbeFactory();
@@ -634,11 +622,11 @@ public class SystemTextXmlFormatterTests
         for (int i = 0; i < 3; i++)
         {
             int before = factory.Calls;
-            Assert.Equal(accepted, input.CanRead(read));
-            Assert.True(factory.Calls > before);
+            input.CanRead(read).ShouldBe(accepted);
+            (factory.Calls > before).ShouldBeTrue();
             before = factory.Calls;
-            Assert.Equal(accepted, output.CanWriteResult(write));
-            Assert.True(factory.Calls > before);
+            output.CanWriteResult(write).ShouldBe(accepted);
+            (factory.Calls > before).ShouldBeTrue();
         }
     }
 

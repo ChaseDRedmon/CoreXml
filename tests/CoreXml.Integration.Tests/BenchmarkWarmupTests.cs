@@ -1,16 +1,17 @@
 using System.Diagnostics;
 using CoreXml.IntegrationBenchmarks;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Integration.Tests;
 
 public sealed class BenchmarkWarmupTests
 {
-    [Theory]
-    [InlineData(1, 0)]
-    [InlineData(1, 13)]
-    [InlineData(4, 2)]
-    [InlineData(4, 37)]
+    [TestCase(1,0)]
+    [TestCase(1,13)]
+    [TestCase(4,2)]
+    [TestCase(4,37)]
     public async Task DefaultRunsExactlyTheFixtureCount(int concurrency, int minimum)
     {
         int completed = 0;
@@ -21,14 +22,12 @@ public sealed class BenchmarkWarmupTests
             return (42, 0);
         });
 
-        Assert.Equal(minimum, completed);
-        Assert.Equal(minimum, warmup.Requests);
-        Assert.True(warmup.ElapsedMilliseconds >= 0);
+        completed.ShouldBe(minimum);
+        warmup.Requests.ShouldBe(minimum);
+        (warmup.ElapsedMilliseconds >= 0).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(4)]
+    [TestCase(1)]
+    [TestCase(4)]
     public async Task BothMinimumsApplyAndCompletedRequestsAreReported(int concurrency)
     {
         const int minimumMilliseconds = 5;
@@ -41,13 +40,13 @@ public sealed class BenchmarkWarmupTests
             return (1, 0);
         });
 
-        Assert.True(Stopwatch.GetElapsedTime(start).TotalMilliseconds >= minimumMilliseconds);
-        Assert.True(warmup.ElapsedMilliseconds >= minimumMilliseconds);
-        Assert.True(completed >= 13);
-        Assert.Equal(completed, warmup.Requests);
+        (Stopwatch.GetElapsedTime(start).TotalMilliseconds >= minimumMilliseconds).ShouldBeTrue();
+        (warmup.ElapsedMilliseconds >= minimumMilliseconds).ShouldBeTrue();
+        (completed >= 13).ShouldBeTrue();
+        warmup.Requests.ShouldBe(completed);
     }
 
-    [Fact]
+    [Test]
     public async Task ConcurrentWarmupWaitsForEveryOutstandingRequest()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -64,25 +63,23 @@ public sealed class BenchmarkWarmupTests
         try
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
-            Assert.False(pending.IsCompleted);
+            pending.IsCompleted.ShouldBeFalse();
         }
         finally
         {
             release.TrySetResult();
         }
 
-        Assert.Equal(4, (await pending).Requests);
-        Assert.Equal(4, started);
+        (await pending).Requests.ShouldBe(4);
+        started.ShouldBe(4);
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(4)]
+    [TestCase(1)]
+    [TestCase(4)]
     public async Task WarmupFailureIsNotReportedAsSuccess(int concurrency)
     {
         var error = new IOException("request failed");
-        IOException actual = await Assert.ThrowsAsync<IOException>(() =>
+        IOException actual = await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() =>
             BenchmarkWarmup.RunAsync(1, 0, concurrency, () => throw error));
-        Assert.Same(error, actual);
+        actual.ShouldBeSameAs(error);
     }
 }

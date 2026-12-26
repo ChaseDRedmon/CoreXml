@@ -3,13 +3,15 @@ using CoreXml.InternalAnalyzers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Analyzers.Tests;
 
 public sealed class MemorySafetyAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task CXMS001_flags_omitted_and_constant_false_ArrayPool_returns_including_subclasses_and_aliases()
     {
         const string source = """
@@ -75,15 +77,15 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzeAsync(source);
-        Assert.Equal(14, diags.Length);
-        Assert.All(diags, static d =>
+        diags.Length.ShouldBe(14);
+        diags.ShouldAllMatch(static d =>
         {
-            Assert.Equal(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId, d.Id);
-            Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+            d.Id.ShouldBe(MemorySafetyAnalyzer.ArrayPoolReturnMustClearId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
     }
 
-    [Fact]
+    [Test]
     public async Task CXMS001_allows_clearArray_true_configurable_flags_user_defined_bool_operators_and_unrelated_Return_methods()
     {
         const string source = """
@@ -142,10 +144,10 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzeAsync(source);
-        Assert.Empty(diags);
+        diags.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task CXMS002_flags_explicit_implicit_and_nested_stackalloc_and_allows_inline_array_buffers()
     {
         const string badSource = """
@@ -169,11 +171,11 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> badDiags = await AnalyzeAsync(badSource);
-        Assert.Equal(4, badDiags.Length);
-        Assert.All(badDiags, static d =>
+        badDiags.Length.ShouldBe(4);
+        badDiags.ShouldAllMatch(static d =>
         {
-            Assert.Equal(MemorySafetyAnalyzer.ForbiddenStackAllocId, d.Id);
-            Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+            d.Id.ShouldBe(MemorySafetyAnalyzer.ForbiddenStackAllocId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
 
         const string safeSource = """
@@ -195,10 +197,10 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> safeDiags = await AnalyzeAsync(safeSource);
-        Assert.Empty(safeDiags);
+        safeDiags.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task CXMS003_flags_constant_false_zeroBuffersOnDispose_and_allows_default_true_or_variable()
     {
         const string source = """
@@ -232,15 +234,15 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzeAsync(source);
-        Assert.Equal(5, diags.Length);
-        Assert.All(diags, static d =>
+        diags.Length.ShouldBe(5);
+        diags.ShouldAllMatch(static d =>
         {
-            Assert.Equal(MemorySafetyAnalyzer.ZeroBuffersOnDisposeMustNotBeFalseId, d.Id);
-            Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+            d.Id.ShouldBe(MemorySafetyAnalyzer.ZeroBuffersOnDisposeMustNotBeFalseId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
     }
 
-    [Fact]
+    [Test]
     public async Task CXMS004_flags_Regex_constructors_and_static_methods_without_TimeSpan_timeout()
     {
         const string source = """
@@ -272,34 +274,27 @@ public sealed class MemorySafetyAnalyzerTests
             """;
 
         ImmutableArray<Diagnostic> diags = await AnalyzeAsync(source);
-        Assert.Equal(7, diags.Length);
-        Assert.All(diags, static d =>
+        diags.Length.ShouldBe(7);
+        diags.ShouldAllMatch(static d =>
         {
-            Assert.Equal(MemorySafetyAnalyzer.RegexMustSpecifyTimeoutId, d.Id);
-            Assert.Equal(DiagnosticSeverity.Error, d.Severity);
+            d.Id.ShouldBe(MemorySafetyAnalyzer.RegexMustSpecifyTimeoutId);
+            d.Severity.ShouldBe(DiagnosticSeverity.Error);
         });
     }
 
     private static async Task<ImmutableArray<Diagnostic>> AnalyzeAsync(string source)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));
-        string[] trustedPaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        PortableExecutableReference[] references = trustedPaths
-            .Distinct(StringComparer.Ordinal)
-            .Select(static p => MetadataReference.CreateFromFile(p))
-            .ToArray();
-
         var compilation = CSharpCompilation.Create(
             "InternalMemorySafetyAnalyzerTests",
             [tree],
-            references,
+            CoreXml.TestSupport.RoslynTestReferences.Full,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         Diagnostic[] compilerErrors = compilation.GetDiagnostics()
             .Where(static d => d.Severity == DiagnosticSeverity.Error)
             .ToArray();
-        Assert.Empty(compilerErrors);
+        compilerErrors.ShouldBeEmpty();
 
         CompilationWithAnalyzers withAnalyzers = compilation.WithAnalyzers(
             ImmutableArray.Create<DiagnosticAnalyzer>(new MemorySafetyAnalyzer()));

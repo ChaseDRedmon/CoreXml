@@ -1,13 +1,13 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.CodeFixes.Core;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Core;
 
 public sealed class CorePerformanceAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task STX2001_DetectsAndHoistsPerCallXmlSerializerOptions()
     {
         const string Source = """
@@ -47,7 +47,7 @@ public sealed class CorePerformanceAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CorePerformanceAnalyzer, CorePerformanceCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2002_And_STX2003_SuggestAndRewriteToContextOverload()
     {
         const string Source = """
@@ -96,7 +96,7 @@ public sealed class CorePerformanceAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CorePerformanceAnalyzer, CorePerformanceCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2003_DetectsAndFixesTypeInfoResolverWrapper()
     {
         const string Source = """
@@ -143,7 +143,7 @@ public sealed class CorePerformanceAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CorePerformanceAnalyzer, CorePerformanceCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2004_And_STX2005_RewriteUtf8StringRoundTrips()
     {
         const string SourceSerialize = """
@@ -197,7 +197,7 @@ public sealed class CorePerformanceAnalyzerTests
             [new(DiagnosticIds.AvoidUtf8StringDecodeBeforeParse, Line: 6, Column: 49)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2006_RewritesElementViewAndReaderStringEqualsToUtf8Helpers()
     {
         const string Source = """
@@ -224,7 +224,7 @@ public sealed class CorePerformanceAnalyzerTests
             [new(DiagnosticIds.UseAllocationFreeUtf8Equals, Line: 5, Column: 54, MessageContains: "LocalNameEquals")]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2007_And_STX2008_DetectLoopTagAndWriterAllocation()
     {
         const string Source = """
@@ -307,7 +307,7 @@ public sealed class CorePerformanceAnalyzerTests
             [new(DiagnosticIds.AvoidUtf16TagInWriterLoop, Line: 11, Column: 13)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2009_DetectsReadOnlyMutableNodeTree_AndAllowsMutatedTree()
     {
         const string Source = """
@@ -338,7 +338,7 @@ public sealed class CorePerformanceAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CorePerformanceAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2010_RewritesHttpBodyStreamToPipe()
     {
         const string Source = """
@@ -403,7 +403,7 @@ public sealed class CorePerformanceAnalyzerTests
             [new(DiagnosticIds.PreferHttpPipesOverBodyStreams, Line: 24, Column: 48, MessageContains: "BodyReader")]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2002_STX2003_STX2005_STX2006_EdgeCasesPreserveValidCSharp()
     {
         // 1. CXML2002 must not overwrite a null value argument with the context
@@ -511,7 +511,7 @@ public sealed class CorePerformanceAnalyzerTests
             NamedXmlSrc, NamedXmlFixed, [new(DiagnosticIds.AvoidUtf8StringDecodeBeforeParse, Line: 6, Column: 49)]);
     }
 
-    [Fact]
+    [Test]
     public async Task STX2007_DetectsXmlZipXmlPartWriterTagsAndUncachedXmlScalarElementInLoop()
     {
         const string Source = """

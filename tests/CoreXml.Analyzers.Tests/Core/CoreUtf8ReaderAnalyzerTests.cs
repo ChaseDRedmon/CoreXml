@@ -1,13 +1,15 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.CodeFixes.Core;
 using Microsoft.CodeAnalysis;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Analyzers.Tests.Core;
 
 public sealed class CoreUtf8ReaderAnalyzerTests
 {
-    [Fact]
+    [Test]
     public async Task STX1010_DetectsAndFixesValueSpanSequenceEqual()
     {
         const string Source = """
@@ -46,7 +48,7 @@ public sealed class CoreUtf8ReaderAnalyzerTests
         await AnalyzerTestHarness.VerifyCodeFixAsync<CoreUtf8ReaderAnalyzer, CoreUtf8ReaderCodeFixProvider>(Source, Fixed, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1010_DetectsUnguardedSequenceSpanAccess_AndAllowsGuardedAccess()
     {
         const string Source = """
@@ -79,7 +81,7 @@ public sealed class CoreUtf8ReaderAnalyzerTests
         await AnalyzerTestHarness.VerifyAnalyzerAsync<CoreUtf8ReaderAnalyzer>(Source, expected);
     }
 
-    [Fact]
+    [Test]
     public async Task STX1010_DetectsXmlZipXmlPartReaderValueSpanWithoutEscapeCheck_AndSkipsGuardedOrUnrelated()
     {
         const string Source = """
@@ -139,6 +141,6 @@ public sealed class CoreUtf8ReaderAnalyzerTests
 
         // Verify no ValueTextEquals code fix property is emitted for XmlZipXmlPartReader (it lacks ValueTextEquals).
         var diagnostics = await AnalyzerTestHarness.GetAnalyzerDiagnosticsAsync<CoreUtf8ReaderAnalyzer>(Source);
-        Assert.All(diagnostics, d => Assert.False(d.Properties.ContainsKey(CoreUtf8ReaderAnalyzer.PatternKindProperty)));
+        diagnostics.ShouldAllMatch(d => d.Properties.ContainsKey(CoreUtf8ReaderAnalyzer.PatternKindProperty).ShouldBeFalse());
     }
 }

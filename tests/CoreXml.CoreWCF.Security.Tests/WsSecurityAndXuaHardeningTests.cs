@@ -16,7 +16,9 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -139,7 +141,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
     // 1. WS-Security 1.1.1 Timestamp / Skew / Protocol Hardening
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task WsSecurityTimestamp_ClockSkewBoundaries_AcceptsWithinSkewAndRejectsOutside()
     {
         TimeSpan skew = TimeSpan.FromMinutes(2);
@@ -150,16 +152,16 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(2))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(7))}</wsu:Expires>");
         using (ValidatedSoapEnvelope ok1 = await WsSecuritySoapProtector.ValidateAsync(createdAtPlusSkew, MakeWsSecValidationOptions(FixedNow, skew)))
         {
-            Assert.Equal(FixedNow.AddMinutes(2), ok1.Context.TimestampCreatedUtc);
+            ok1.Context.TimestampCreatedUtc.ShouldBe(FixedNow.AddMinutes(2));
         }
 
         // 2. Created at +(skew + 1s) -> REJECTED (CXML_WSSEC_TIMESTAMP_FUTURE)
         byte[] createdPastPlusSkew = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(2).AddSeconds(1))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(7))}</wsu:Expires>");
-        XmlSecurityException futureEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException futureEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(createdPastPlusSkew, MakeWsSecValidationOptions(FixedNow, skew)));
-        Assert.Equal("CXML_WSSEC_TIMESTAMP_FUTURE", futureEx.FailureCode);
+        futureEx.FailureCode.ShouldBe("CXML_WSSEC_TIMESTAMP_FUTURE");
 
         // 3. Expires at -(skew - 1s) (now - 1m59s) -> ACCEPTED (now < expires + 2m)
         byte[] expiresWithinMinusSkew = await SignCustomTimestampSoap12Async(
@@ -167,27 +169,27 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-5))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(-2).AddSeconds(1))}</wsu:Expires>");
         using (ValidatedSoapEnvelope ok2 = await WsSecuritySoapProtector.ValidateAsync(expiresWithinMinusSkew, MakeWsSecValidationOptions(FixedNow, skew)))
         {
-            Assert.Equal(FixedNow.AddMinutes(-2).AddSeconds(1), ok2.Context.TimestampExpiresUtc);
+            ok2.Context.TimestampExpiresUtc.ShouldBe(FixedNow.AddMinutes(-2).AddSeconds(1));
         }
 
         // 4. Expires at -(skew + 1s) (now - 2m01s) -> REJECTED (CXML_WSSEC_TIMESTAMP_EXPIRED)
         byte[] expiresPastMinusSkew = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-5))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(-2).AddSeconds(-1))}</wsu:Expires>");
-        XmlSecurityException expiredEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException expiredEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(expiresPastMinusSkew, MakeWsSecValidationOptions(FixedNow, skew)));
-        Assert.Equal("CXML_WSSEC_TIMESTAMP_EXPIRED", expiredEx.FailureCode);
+        expiredEx.FailureCode.ShouldBe("CXML_WSSEC_TIMESTAMP_EXPIRED");
 
         // 5. Exact boundary nowUtc == Expires with ClockSkew = Zero -> REJECTED (CXML_WSSEC_TIMESTAMP_EXPIRED)
         byte[] exactExpiry = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-5))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow)}</wsu:Expires>");
-        XmlSecurityException exactEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException exactEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(exactExpiry, MakeWsSecValidationOptions(FixedNow, TimeSpan.Zero)));
-        Assert.Equal("CXML_WSSEC_TIMESTAMP_EXPIRED", exactEx.FailureCode);
+        exactEx.FailureCode.ShouldBe("CXML_WSSEC_TIMESTAMP_EXPIRED");
     }
 
-    [Fact]
+    [Test]
     public async Task WsSecurityTimestamp_LifetimeOrderCardinalityAndTimezoneViolations_AllFailClosed()
     {
         WsSecuritySoapValidationOptions opts = MakeWsSecValidationOptions(FixedNow, TimeSpan.Zero);
@@ -196,45 +198,41 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         byte[] overLifetime = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-1))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(10))}</wsu:Expires>");
-        XmlSecurityException lifeEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException lifeEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(overLifetime, opts));
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP_WINDOW", lifeEx.FailureCode);
+        lifeEx.FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP_WINDOW");
 
         // 2. Expires < Created
         byte[] inverted = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow)}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddSeconds(-30))}</wsu:Expires>");
-        XmlSecurityException invEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException invEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(inverted, opts));
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP_WINDOW", invEx.FailureCode);
+        invEx.FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP_WINDOW");
 
         // 3. Missing <wsu:Created>
         byte[] missingCreated = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Expires>{IsoUtc(FixedNow.AddMinutes(5))}</wsu:Expires>");
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP",
-            (await Assert.ThrowsAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(missingCreated, opts))).FailureCode);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(missingCreated, opts))).FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP");
 
         // 4. Missing <wsu:Expires>
         byte[] missingExpires = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-1))}</wsu:Created>");
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP",
-            (await Assert.ThrowsAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(missingExpires, opts))).FailureCode);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(missingExpires, opts))).FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP");
 
         // 5. Duplicate <wsu:Created>
         byte[] dupCreated = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-1))}</wsu:Created><wsu:Created>{IsoUtc(FixedNow.AddMinutes(-2))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(5))}</wsu:Expires>");
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP",
-            (await Assert.ThrowsAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(dupCreated, opts))).FailureCode);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(dupCreated, opts))).FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP");
 
         // 6. Duplicate <wsu:Expires>
         byte[] dupExpires = await SignCustomTimestampSoap12Async(
             _clientCertA,
             $"<wsu:Created>{IsoUtc(FixedNow.AddMinutes(-1))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(5))}</wsu:Expires><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(4))}</wsu:Expires>");
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP",
-            (await Assert.ThrowsAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(dupExpires, opts))).FailureCode);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(dupExpires, opts))).FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP");
 
         // 7. Duplicate <wsu:Timestamp> inside <wsse:Security>
         byte[] validSingleTs = await SignCustomTimestampSoap12Async(
@@ -244,27 +242,26 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             "</wsse:Security>",
             $"<wsu:Timestamp wsu:Id=\"_ts_dup\"><wsu:Created>{IsoUtc(FixedNow.AddMinutes(-1))}</wsu:Created><wsu:Expires>{IsoUtc(FixedNow.AddMinutes(5))}</wsu:Expires></wsu:Timestamp></wsse:Security>",
             StringComparison.Ordinal);
-        XmlSecurityException dupTsEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException dupTsEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(Encoding.UTF8.GetBytes(dupTsXml), opts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, dupTsEx.FailureKind);
+        dupTsEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 8. Zoneless timestamp (missing 'Z' or +/-HH:MM) -> REJECTED
         byte[] zoneless = await SignCustomTimestampSoap12Async(
             _clientCertA,
             "<wsu:Created>2026-04-15T11:59:00</wsu:Created><wsu:Expires>2026-04-15T12:05:00</wsu:Expires>");
-        Assert.Equal("CXML_WSSEC_INVALID_TIMESTAMP",
-            (await Assert.ThrowsAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(zoneless, opts))).FailureCode);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await WsSecuritySoapProtector.ValidateAsync(zoneless, opts))).FailureCode.ShouldBe("CXML_WSSEC_INVALID_TIMESTAMP");
 
         // 9. Explicit non-Z UTC offset (+02:00) normalizes to UTC properly
         byte[] explicitOffset = await SignCustomTimestampSoap12Async(
             _clientCertA,
             "<wsu:Created>2026-04-15T13:59:00+02:00</wsu:Created><wsu:Expires>2026-04-15T14:05:00+02:00</wsu:Expires>");
         using ValidatedSoapEnvelope offsetOk = await WsSecuritySoapProtector.ValidateAsync(explicitOffset, opts);
-        Assert.Equal(new DateTimeOffset(2026, 4, 15, 11, 59, 0, TimeSpan.Zero), offsetOk.Context.TimestampCreatedUtc);
-        Assert.Equal(new DateTimeOffset(2026, 4, 15, 12, 5, 0, TimeSpan.Zero), offsetOk.Context.TimestampExpiresUtc);
+        offsetOk.Context.TimestampCreatedUtc.ShouldBe(new DateTimeOffset(2026, 4, 15, 11, 59, 0, TimeSpan.Zero));
+        offsetOk.Context.TimestampExpiresUtc.ShouldBe(new DateTimeOffset(2026, 4, 15, 12, 5, 0, TimeSpan.Zero));
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11Envelope_RejectedFailClosed_ByWsSecurityProtector_AttachmentProcessor_AndMiddleware()
     {
         byte[] soap11Bytes = Encoding.UTF8.GetBytes(
@@ -273,22 +270,22 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             "<s:Body><Ping xmlns=\"urn:example:ping\">hi</Ping></s:Body></s:Envelope>");
 
         // 1. WsSecuritySoapProtector.ProtectAsync rejects SOAP 1.1
-        XmlSecurityException protectEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException protectEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ProtectAsync(soap11Bytes, new WsSecuritySoapProtectionOptions
             {
                 Profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1,
                 SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
                 TimeProvider = new FixedTimeProvider(FixedNow),
             }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, protectEx.FailureKind);
+        protectEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 2. WsSecuritySoapProtector.ValidateAsync rejects SOAP 1.1
-        XmlSecurityException validateEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException validateEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(soap11Bytes, MakeWsSecValidationOptions(FixedNow)));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, validateEx.FailureKind);
+        validateEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 3. SoapAttachmentProcessor.WriteProtectedMultipartAsync rejects SOAP 1.1
-        XmlSecurityException attWriteEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException attWriteEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.WriteProtectedMultipartAsync(
                 soap11Bytes,
                 [new SoapAttachmentInput { ContentId = "att1@invalid", PayloadBytes = "abc"u8.ToArray() }],
@@ -299,7 +296,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                     SigningCredentials = XmlSigningCredentials.FromCertificate(_clientCertA),
                     TimeProvider = new FixedTimeProvider(FixedNow),
                 }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, attWriteEx.FailureKind);
+        attWriteEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 4. SoapAttachmentProcessor.ValidateMultipartAsync rejects multipart carrying SOAP 1.1 root part
         const string bnd = "soap11-bnd";
@@ -309,7 +306,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"\r\n--{bnd}\r\nContent-ID: <att1@invalid>\r\nContent-Type: application/octet-stream\r\n\r\nabc\r\n--{bnd}--\r\n";
         string multipartCt = $"multipart/related; type=\"application/soap+xml\"; start=\"<root@invalid>\"; boundary=\"{bnd}\"";
 
-        XmlSecurityException attValEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException attValEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new MemoryStream(Encoding.UTF8.GetBytes(multipartSoap11)),
                 multipartCt,
@@ -320,7 +317,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                     ReplayCache = new AlwaysAcceptReplayCache(),
                     TimeProvider = new FixedTimeProvider(FixedNow),
                 }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, attValEx.FailureKind);
+        attValEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 5. WsSecuritySoapMiddleware & SoapAttachmentMiddleware reject SOAP 1.1 over live HTTP with 0 downstream invocations
         int downstreamCalls = 0;
@@ -359,17 +356,17 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         {
             req1.Content.Headers.ContentType = new MediaTypeHeaderValue("text/xml");
             using HttpResponseMessage resp1 = await http.SendAsync(req1);
-            Assert.Equal(HttpStatusCode.BadRequest, resp1.StatusCode);
+            resp1.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         }
 
         using (var req2 = new HttpRequestMessage(HttpMethod.Post, "/att") { Content = new StringContent(multipartSoap11, Encoding.UTF8) })
         {
             req2.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(multipartCt);
             using HttpResponseMessage resp2 = await http.SendAsync(req2);
-            Assert.Equal(HttpStatusCode.BadRequest, resp2.StatusCode);
+            resp2.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         }
 
-        Assert.Equal(0, Volatile.Read(ref downstreamCalls));
+        Volatile.Read(ref downstreamCalls).ShouldBe(0);
     }
 
     // =========================================================================
@@ -434,7 +431,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             "</saml:Assertion>";
     }
 
-    [Fact]
+    [Test]
     public void XuaSamlConditions_MissingInvertedSkewBoundariesAndAudienceRestrictions_EnforcedStrictly()
     {
         XuaSamlAssertionValidator zeroSkewValidator = CreateXuaValidator(TimeSpan.Zero);
@@ -442,45 +439,45 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         // 1. Missing Conditions -> rejected
         byte[] noCond = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_none", conditionsXml: null))));
-        Assert.Throws<XmlSecurityException>(() => zeroSkewValidator.Validate(noCond));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => zeroSkewValidator.Validate(noCond));
 
         // 2. Missing NotBefore -> rejected
         string noNbCond = $"<saml:Conditions NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         byte[] noNb = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_nonb", noNbCond))));
-        Assert.Throws<XmlSecurityException>(() => zeroSkewValidator.Validate(noNb));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => zeroSkewValidator.Validate(noNb));
 
         // 3. Missing NotOnOrAfter -> rejected
         string noNoaCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         byte[] noNoa = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_nonoa", noNoaCond))));
-        Assert.Throws<XmlSecurityException>(() => zeroSkewValidator.Validate(noNoa));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => zeroSkewValidator.Validate(noNoa));
 
         // 4. NotBefore > NotOnOrAfter -> rejected
         string invertedCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(1))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         byte[] inverted = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_inv", invertedCond))));
-        Assert.Throws<XmlSecurityException>(() => twoMinSkewValidator.Validate(inverted));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => twoMinSkewValidator.Validate(inverted));
 
         // 5. ClockSkew acceptance & boundary rejection
         //    5a. NotBefore = now + 2m (within 2m skew) -> ACCEPTED
         string nbAtSkew = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(2))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         AuthenticatedXuaContext skewOk1 = twoMinSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_skew1", nbAtSkew)))));
-        Assert.Equal("_c_skew1", skewOk1.AssertionId);
+        skewOk1.AssertionId.ShouldBe("_c_skew1");
 
         //    5b. NotBefore = now + 2m + 1s -> REJECTED
         string nbPastSkew = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(2).AddSeconds(1))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
-        Assert.Throws<XmlSecurityException>(() => twoMinSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_skew2", nbPastSkew))))));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => twoMinSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_skew2", nbPastSkew))))));
 
         //    5c. NotOnOrAfter = now - 2m + 1s (within 2m skew) -> ACCEPTED
         string noaWithinSkew = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-10))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(-2).AddSeconds(1))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         AuthenticatedXuaContext skewOk2 = twoMinSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_skew3", noaWithinSkew)))));
-        Assert.Equal("_c_skew3", skewOk2.AssertionId);
+        skewOk2.AssertionId.ShouldBe("_c_skew3");
 
         //    5d. NotOnOrAfter = now - 2m (exact boundary: now < exp + skew is false) -> REJECTED
         string noaAtBoundary = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-10))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(-2))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
-        Assert.Throws<XmlSecurityException>(() => twoMinSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_skew4", noaAtBoundary))))));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => twoMinSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_skew4", noaAtBoundary))))));
 
         // 6. AudienceRestrictions count 0 -> REJECTED
         string zeroAudRestr = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-1))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\"/>";
-        Assert.Throws<XmlSecurityException>(() => zeroSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_aud0", zeroAudRestr))))));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => zeroSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_aud0", zeroAudRestr))))));
 
         // 7. AudienceRestrictions count 2 -> REJECTED (CXML_XUA_INVALID_CONDITIONS)
         string twoAudRestr =
@@ -488,9 +485,9 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"<saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction>" +
             $"<saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction>" +
             "</saml:Conditions>";
-        XmlSecurityException twoAudEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException twoAudEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             zeroSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_aud2", twoAudRestr))))));
-        Assert.Equal("CXML_XUA_INVALID_CONDITIONS", twoAudEx.FailureCode);
+        twoAudEx.FailureCode.ShouldBe("CXML_XUA_INVALID_CONDITIONS");
 
         // 8. Multiple <Audience> entries inside single <AudienceRestriction>: one matching -> ACCEPTED; none matching -> REJECTED
         string multiAudMatch =
@@ -498,17 +495,16 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"<saml:AudienceRestriction><saml:Audience>https://other.invalid/svc</saml:Audience><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction>" +
             "</saml:Conditions>";
         AuthenticatedXuaContext multiAudOk = zeroSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_maud_ok", multiAudMatch)))));
-        Assert.Equal("_c_maud_ok", multiAudOk.AssertionId);
+        multiAudOk.AssertionId.ShouldBe("_c_maud_ok");
 
         string multiAudMiss =
             $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-1))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\">" +
             "<saml:AudienceRestriction><saml:Audience>https://other1.invalid/svc</saml:Audience><saml:Audience>https://other2.invalid/svc</saml:Audience></saml:AudienceRestriction>" +
             "</saml:Conditions>";
-        Assert.Equal("CXML_XUA_INVALID_AUDIENCE",
-            Assert.Throws<XmlSecurityException>(() => zeroSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_maud_no", multiAudMiss)))))).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => zeroSkewValidator.Validate(WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_c_maud_no", multiAudMiss)))))).FailureCode.ShouldBe("CXML_XUA_INVALID_AUDIENCE");
     }
 
-    [Fact]
+    [Test]
     public void XuaSubjectConfirmation_CardinalityWindowMethod_HokModesSources_AndSenderVouchesTrustPolicy()
     {
         string validCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
@@ -517,7 +513,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         // 1. Missing SubjectConfirmation -> CXML_XUA_INVALID_SUBJECT_CONFIRMATION
         byte[] noSc = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(
             BuildAssertionXml("_sc_0", validCond, "<saml:Subject><saml:NameID>u1</saml:NameID></saml:Subject>"))));
-        Assert.Equal("CXML_XUA_INVALID_SUBJECT_CONFIRMATION", Assert.Throws<XmlSecurityException>(() => bearerValidator.Validate(noSc)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => bearerValidator.Validate(noSc)).FailureCode.ShouldBe("CXML_XUA_INVALID_SUBJECT_CONFIRMATION");
 
         // 2. Multiple SubjectConfirmations -> CXML_XUA_INVALID_SUBJECT_CONFIRMATION
         byte[] twoSc = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(
@@ -526,31 +522,30 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                 "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"/>" +
                 "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"/>" +
                 "</saml:Subject>"))));
-        Assert.Equal("CXML_XUA_INVALID_SUBJECT_CONFIRMATION", Assert.Throws<XmlSecurityException>(() => bearerValidator.Validate(twoSc)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => bearerValidator.Validate(twoSc)).FailureCode.ShouldBe("CXML_XUA_INVALID_SUBJECT_CONFIRMATION");
 
         // 3. Expired SubjectConfirmationData/@NotOnOrAfter -> CXML_XUA_CONFIRMATION_EXPIRED
         byte[] expiredSc = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(
             BuildAssertionXml("_sc_exp", validCond,
                 $"<saml:Subject><saml:NameID>u1</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData NotOnOrAfter=\"{IsoUtc(FixedNow)}\"/></saml:SubjectConfirmation></saml:Subject>"))));
-        Assert.Equal("CXML_XUA_CONFIRMATION_EXPIRED", Assert.Throws<XmlSecurityException>(() => bearerValidator.Validate(expiredSc)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => bearerValidator.Validate(expiredSc)).FailureCode.ShouldBe("CXML_XUA_CONFIRMATION_EXPIRED");
 
         // 4. Future SubjectConfirmationData/@NotBefore -> CXML_XUA_CONFIRMATION_NOT_YET_VALID
         byte[] futureSc = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(
             BuildAssertionXml("_sc_fut", validCond,
                 $"<saml:Subject><saml:NameID>u1</saml:NameID><saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:bearer\"><saml:SubjectConfirmationData NotBefore=\"{IsoUtc(FixedNow.AddSeconds(10))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(5))}\"/></saml:SubjectConfirmation></saml:Subject>"))));
-        Assert.Equal("CXML_XUA_CONFIRMATION_NOT_YET_VALID", Assert.Throws<XmlSecurityException>(() => bearerValidator.Validate(futureSc)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => bearerValidator.Validate(futureSc)).FailureCode.ShouldBe("CXML_XUA_CONFIRMATION_NOT_YET_VALID");
 
         // 5. Wrong confirmation Method URI -> rejected
         byte[] wrongMethod = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(
             BuildAssertionXml("_sc_badm", validCond,
                 "<saml:Subject><saml:NameID>u1</saml:NameID><saml:SubjectConfirmation Method=\"urn:example:unknown-method\"/></saml:Subject>"))));
-        Assert.Equal("CXML_XUA_NON_BEARER_CONFIRMATION", Assert.Throws<XmlSecurityException>(() => bearerValidator.Validate(wrongMethod)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => bearerValidator.Validate(wrongMethod)).FailureCode.ShouldBe("CXML_XUA_NON_BEARER_CONFIRMATION");
 
         // 6. HolderOfKeyMatchMode: PublicKey vs CertificateThumbprint using two distinct certs with the SAME RSA public key!
-        Assert.NotEqual(
-            _clientCertA.GetCertHashString(HashAlgorithmName.SHA256),
+        Assert.That(
             _clientCertBSameKey.GetCertHashString(HashAlgorithmName.SHA256),
-            StringComparer.Ordinal);
+            Is.Not.EqualTo(_clientCertA.GetCertHashString(HashAlgorithmName.SHA256)));
         string hokSubject =
             "<saml:Subject><saml:NameID>hok-user</saml:NameID>" +
             "<saml:SubjectConfirmation Method=\"urn:oasis:names:tc:SAML:2.0:cm:holder-of-key\">" +
@@ -569,29 +564,26 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         // Same-key rotated cert (_clientCertBSameKey): PublicKey accepts, CertificateThumbprint rejects!
         AuthenticatedXuaContext pubOk = hokPubKeyVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertBSameKey });
-        Assert.Equal(Saml2SubjectConfirmationMethods.HolderOfKey, pubOk.ConfirmationMethod);
+        pubOk.ConfirmationMethod.ShouldBe(Saml2SubjectConfirmationMethods.HolderOfKey);
 
-        Assert.Equal("CXML_XUA_HOK_PROOF_MISMATCH",
-            Assert.Throws<XmlSecurityException>(() => hokThumbVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertBSameKey })).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => hokThumbVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertBSameKey })).FailureCode.ShouldBe("CXML_XUA_HOK_PROOF_MISMATCH");
 
         // Exact cert (_clientCertA): CertificateThumbprint accepts!
         AuthenticatedXuaContext thumbOk = hokThumbVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertA });
-        Assert.Equal("_sc_hok", thumbOk.AssertionId);
+        thumbOk.AssertionId.ShouldBe("_sc_hok");
 
         // 7. AllowedHolderOfKeyProofSources filtering
         XuaSamlAssertionValidator tlsOnlyVal = CreateXuaValidator(
             methods: Saml2SubjectConfirmationMethods.HolderOfKey,
             proofSources: HolderOfKeyProofSources.TlsClientCertificate);
-        Assert.Equal("CXML_XUA_HOK_MISSING_PROOF",
-            Assert.Throws<XmlSecurityException>(() => tlsOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { SoapMessageSignerCertificate = _clientCertA })).FailureCode);
-        Assert.Equal("_sc_hok", tlsOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertA }).AssertionId);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => tlsOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { SoapMessageSignerCertificate = _clientCertA })).FailureCode.ShouldBe("CXML_XUA_HOK_MISSING_PROOF");
+        tlsOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertA }).AssertionId.ShouldBe("_sc_hok");
 
         XuaSamlAssertionValidator soapSigOnlyVal = CreateXuaValidator(
             methods: Saml2SubjectConfirmationMethods.HolderOfKey,
             proofSources: HolderOfKeyProofSources.SoapMessageSignature);
-        Assert.Equal("CXML_XUA_HOK_MISSING_PROOF",
-            Assert.Throws<XmlSecurityException>(() => soapSigOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertA })).FailureCode);
-        Assert.Equal("_sc_hok", soapSigOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { SoapMessageSignerCertificate = _clientCertA }).AssertionId);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => soapSigOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { TlsClientCertificate = _clientCertA })).FailureCode.ShouldBe("CXML_XUA_HOK_MISSING_PROOF");
+        soapSigOnlyVal.Validate(hokEnvelope, new XuaProofOfPossession { SoapMessageSignerCertificate = _clientCertA }).AssertionId.ShouldBe("_sc_hok");
 
         // 8. SenderVouchesAttestingEntityTrustPolicy
         string svAssertion = BuildAssertionXml(
@@ -610,15 +602,14 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             SoapMessageSignerCertificate = _clientCertA,
             SignedAssertionIds = ["_sc_sv1"],
         });
-        Assert.Equal(Saml2SubjectConfirmationMethods.SenderVouches, svOk.ConfirmationMethod);
+        svOk.ConfirmationMethod.ShouldBe(Saml2SubjectConfirmationMethods.SenderVouches);
 
         // Untrusted attesting entity -> REJECTED (CXML_XUA_SV_UNTRUSTED_ATTESTING_ENTITY)
-        Assert.Equal("CXML_XUA_SV_UNTRUSTED_ATTESTING_ENTITY",
-            Assert.Throws<XmlSecurityException>(() => svTrustValidator.Validate(svEnvelope, new XuaProofOfPossession
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => svTrustValidator.Validate(svEnvelope, new XuaProofOfPossession
             {
                 SoapMessageSignerCertificate = _otherCert,
                 SignedAssertionIds = ["_sc_sv1"],
-            })).FailureCode);
+            })).FailureCode.ShouldBe("CXML_XUA_SV_UNTRUSTED_ATTESTING_ENTITY");
 
         // Missing SoapMessageSignerCertificate when attesting trust policy is configured -> REJECTED (CXML_XUA_SV_ATTESTING_CERT_REQUIRED)
         var signerOnlySummary = new XmlVerifiedSigner(
@@ -626,15 +617,14 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             _clientCertA.GetCertHashString(HashAlgorithmName.SHA256),
             FixedNow.AddDays(-1),
             FixedNow.AddDays(10));
-        Assert.Equal("CXML_XUA_SV_ATTESTING_CERT_REQUIRED",
-            Assert.Throws<XmlSecurityException>(() => svTrustValidator.Validate(svEnvelope, new XuaProofOfPossession
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => svTrustValidator.Validate(svEnvelope, new XuaProofOfPossession
             {
                 SoapMessageSigner = signerOnlySummary,
                 SignedAssertionIds = ["_sc_sv1"],
-            })).FailureCode);
+            })).FailureCode.ShouldBe("CXML_XUA_SV_ATTESTING_CERT_REQUIRED");
     }
 
-    [Fact]
+    [Test]
     public void XuaSamlXswAttacks_ExtensionsAdviceDsObjectWrapperAndDuplicateAssertion_AllFailClosed()
     {
         string validCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
@@ -648,18 +638,18 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         // 1. Clone-and-wrap signed assertion inside <Extensions> inside <wsse:Security> + evil assertion directly in <wsse:Security>
         byte[] wrapExtensions = WrapInSoap12Security($"<Extensions xmlns=\"urn:example:ext\">{signedAssertion}</Extensions>{evilUnsignedAssertion}");
-        Assert.Throws<XmlSecurityException>(() => validator.Validate(wrapExtensions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(wrapExtensions));
 
         // 2. Clone-and-wrap signed assertion inside <Wrapper> inside <wsse:Security> (alone, no direct assertion)
         byte[] wrapOnly = WrapInSoap12Security($"<Wrapper xmlns=\"urn:example:w\">{signedAssertion}</Wrapper>");
-        Assert.Throws<XmlSecurityException>(() => validator.Validate(wrapOnly));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(wrapOnly));
 
         // 3. Clone-and-wrap signed assertion inside <saml:Advice> of an outer unsigned evil assertion!
         string evilWithAdvice = evilUnsignedAssertion.Replace(
             "</saml:Assertion>",
             $"<saml:Advice>{signedAssertion}</saml:Advice></saml:Assertion>",
             StringComparison.Ordinal);
-        Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapInSoap12Security(evilWithAdvice)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapInSoap12Security(evilWithAdvice)));
 
         // 4. Clone-and-wrap signed assertion inside <ds:Object> inside a forged outer signature
         var doc = new XmlDocument { PreserveWhitespace = true, XmlResolver = null };
@@ -671,19 +661,19 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         XmlElement dsObj = doc.CreateElement("Object", "http://www.w3.org/2000/09/xmldsig#");
         dsObj.AppendChild(clonedWithoutSig);
         sigElem.AppendChild(dsObj);
-        Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapInSoap12Security(doc.OuterXml)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapInSoap12Security(doc.OuterXml)));
 
         // 5. Duplicate <saml:Assertion> inside <wsse:Security>
         string secondSigned = Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_xsw_second", validCond)));
-        Assert.Throws<XmlSecurityException>(() => validator.Validate(WrapInSoap12Security(signedAssertion + secondSigned)));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(WrapInSoap12Security(signedAssertion + secondSigned)));
 
         // 6. Duplicate ID attribute elsewhere in envelope
         byte[] dupIdBody = WrapInSoap12Security(signedAssertion, "<Decoy xmlns=\"urn:example:p\" ID=\"_xsw_orig\"/>");
-        XmlSecurityException dupIdEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(dupIdBody));
-        Assert.Equal(XmlSecurityFailureKind.AmbiguousTarget, dupIdEx.FailureKind);
+        XmlSecurityException dupIdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(dupIdBody));
+        dupIdEx.FailureKind.ShouldBe(XmlSecurityFailureKind.AmbiguousTarget);
     }
 
-    [Fact]
+    [Test]
     public void XuaAttributesProjectionAndAuthnStatement_ProjectedAccuratelyIntoClaimsPrincipal()
     {
         string validCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
@@ -704,21 +694,21 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         AuthenticatedXuaContext ctx = CreateXuaValidator().Validate(WrapInSoap12Security(Encoding.UTF8.GetString(signed)));
 
         ClaimsPrincipal principal = ctx.Principal;
-        Assert.True(principal.Identity?.IsAuthenticated);
-        Assert.Equal("dr.jane@hospital.invalid", principal.FindFirstValue(ClaimTypes.NameIdentifier));
-        Assert.Equal("Dr. Ada Lovelace", principal.FindFirstValue("urn:oasis:names:tc:xspa:1.0:subject:subject-id"));
-        Assert.Contains("TREATMENT", principal.FindFirstValue("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse") ?? string.Empty, StringComparison.Ordinal);
-        Assert.Contains("112247003", principal.FindFirstValue("urn:oasis:names:tc:xacml:2.0:role") ?? string.Empty, StringComparison.Ordinal);
-        Assert.Equal("urn:oid:2.16.840.1.113883.3.72.5.9.1", principal.FindFirstValue("urn:ihe:iti:xca:2010:homeCommunityId"));
-        Assert.Equal("urn:oasis:names:tc:SAML:2.0:ac:classes:TLSClient", principal.FindFirstValue(ClaimTypes.AuthenticationMethod));
-        Assert.False(string.IsNullOrEmpty(principal.FindFirstValue(ClaimTypes.AuthenticationInstant)));
+        (principal.Identity?.IsAuthenticated).ShouldBe(true);
+        principal.FindFirstValue(ClaimTypes.NameIdentifier).ShouldBe("dr.jane@hospital.invalid");
+        principal.FindFirstValue("urn:oasis:names:tc:xspa:1.0:subject:subject-id").ShouldBe("Dr. Ada Lovelace");
+        (principal.FindFirstValue("urn:oasis:names:tc:xspa:1.0:subject:purposeofuse") ?? string.Empty).ShouldContain("TREATMENT",Case.Sensitive);
+        (principal.FindFirstValue("urn:oasis:names:tc:xacml:2.0:role") ?? string.Empty).ShouldContain("112247003",Case.Sensitive);
+        principal.FindFirstValue("urn:ihe:iti:xca:2010:homeCommunityId").ShouldBe("urn:oid:2.16.840.1.113883.3.72.5.9.1");
+        principal.FindFirstValue(ClaimTypes.AuthenticationMethod).ShouldBe("urn:oasis:names:tc:SAML:2.0:ac:classes:TLSClient");
+        string.IsNullOrEmpty(principal.FindFirstValue(ClaimTypes.AuthenticationInstant)).ShouldBeFalse();
     }
 
     // =========================================================================
     // 3. SwA / MTOM Malformed Transfer Encodings
     // =========================================================================
 
-    [Fact]
+    [Test]
     public async Task SwaAndMtom_MalformedBase64AndUnsupportedTransferEncodings_FailClosed()
     {
         byte[] soap12 = Encoding.UTF8.GetBytes(
@@ -741,7 +731,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         string validWire = Encoding.UTF8.GetString(validMs.ToArray());
         string b64Payload = Convert.ToBase64String("hello-attachment"u8.ToArray());
-        Assert.Contains(b64Payload, validWire, StringComparison.Ordinal);
+        validWire.ShouldContain(b64Payload,Case.Sensitive);
 
         SoapAttachmentValidationOptions valOpts = new()
         {
@@ -755,23 +745,23 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         foreach (string badB64 in new[] { "ABC=", "=====", "aGVsbG8!@#$", "A" })
         {
             string corrupted = validWire.Replace(b64Payload, badB64, StringComparison.Ordinal);
-            XmlSecurityException ex = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await SoapAttachmentProcessor.ValidateMultipartAsync(
                     new MemoryStream(Encoding.UTF8.GetBytes(corrupted)),
                     ct,
                     valOpts));
-            Assert.Equal("CXML_ATT_INVALID_BASE64", ex.FailureCode);
+            ex.FailureCode.ShouldBe("CXML_ATT_INVALID_BASE64");
         }
 
         // 2. Unsupported Content-Transfer-Encoding (quoted-printable) -> CXML_ATT_UNSUPPORTED_TRANSFER_ENCODING
         string qpWire = validWire.Replace("Content-Transfer-Encoding: base64", "Content-Transfer-Encoding: quoted-printable", StringComparison.OrdinalIgnoreCase);
-        Assert.NotEqual(validWire, qpWire, StringComparer.Ordinal);
-        XmlSecurityException qpEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        Assert.That(qpWire, Is.Not.EqualTo(validWire));
+        XmlSecurityException qpEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await SoapAttachmentProcessor.ValidateMultipartAsync(
                 new MemoryStream(Encoding.UTF8.GetBytes(qpWire)),
                 ct,
                 valOpts));
-        Assert.Equal("CXML_ATT_UNSUPPORTED_TRANSFER_ENCODING", qpEx.FailureCode);
+        qpEx.FailureCode.ShouldBe("CXML_ATT_UNSUPPORTED_TRANSFER_ENCODING");
     }
 
     // =========================================================================
@@ -814,10 +804,8 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             "</ds:X509Data></ds:KeyInfo></saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>";
         return Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml(id, validCond, subjectXml)));
     }
-
-    [Theory]
-    [InlineData(Saml2SubjectConfirmationMethods.Bearer)]
-    [InlineData(Saml2SubjectConfirmationMethods.HolderOfKey)]
+    [TestCase(Saml2SubjectConfirmationMethods.Bearer)]
+    [TestCase(Saml2SubjectConfirmationMethods.HolderOfKey)]
     public async Task CombinedWsSecurityAndXua_SignSamlAssertionWhenPresent_RoundTripsAndSeparatesSoapVsIdpSigners(
         Saml2SubjectConfirmationMethods confirmationMethod)
     {
@@ -854,22 +842,20 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             });
 
         // Verify UntrustedSignerHint and SOAP signer identity came from the SOAP signature (_clientCertA), NOT the preceding IdP assertion signature (_idpCert).
-        Assert.NotEmpty(recordingSoapPolicy.Hints);
-        Assert.True(CryptographicOperations.FixedTimeEquals(recordingSoapPolicy.Hints[0].RawCertificateDer.Span, _clientCertA.RawData));
-        Assert.All(recordingSoapPolicy.Hints, hint =>
-            Assert.False(CryptographicOperations.FixedTimeEquals(hint.RawCertificateDer.Span, _idpCert.RawData)));
+        recordingSoapPolicy.Hints.ShouldNotBeEmpty();
+        CryptographicOperations.FixedTimeEquals(recordingSoapPolicy.Hints[0].RawCertificateDer.Span, _clientCertA.RawData).ShouldBeTrue();
+        recordingSoapPolicy.Hints.ShouldAllMatch(hint =>
+            CryptographicOperations.FixedTimeEquals(hint.RawCertificateDer.Span, _idpCert.RawData).ShouldBeFalse());
 
-        Assert.Equal(_clientCertA.GetCertHashString(HashAlgorithmName.SHA256), validated.Context.Signer.ThumbprintSha256);
-        Assert.NotNull(validated.Context.XuaContext);
-        Assert.Equal(assertionId, validated.Context.XuaContext!.AssertionId);
-        Assert.Equal(confirmationMethod, validated.Context.XuaContext.ConfirmationMethod);
-        Assert.Equal(_idpCert.GetCertHashString(HashAlgorithmName.SHA256), validated.Context.XuaContext.Signer.ThumbprintSha256);
-        Assert.Equal("dr.alice@hospital.invalid", validated.Context.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
+        validated.Context.Signer.ThumbprintSha256.ShouldBe(_clientCertA.GetCertHashString(HashAlgorithmName.SHA256));
+        validated.Context.XuaContext.ShouldNotBeNull();
+        validated.Context.XuaContext!.AssertionId.ShouldBe(assertionId);
+        validated.Context.XuaContext.ConfirmationMethod.ShouldBe(confirmationMethod);
+        validated.Context.XuaContext.Signer.ThumbprintSha256.ShouldBe(_idpCert.GetCertHashString(HashAlgorithmName.SHA256));
+        validated.Context.Principal.FindFirstValue(ClaimTypes.NameIdentifier).ShouldBe("dr.alice@hospital.invalid");
     }
-
-    [Theory]
-    [InlineData(Saml2SubjectConfirmationMethods.Bearer)]
-    [InlineData(Saml2SubjectConfirmationMethods.HolderOfKey)]
+    [TestCase(Saml2SubjectConfirmationMethods.Bearer)]
+    [TestCase(Saml2SubjectConfirmationMethods.HolderOfKey)]
     public async Task CombinedWsSecurityAndXua_PrincipalSwapAttack_RejectedFailClosed(
         Saml2SubjectConfirmationMethods confirmationMethod)
     {
@@ -900,7 +886,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             });
 
         string signedAXml = Encoding.UTF8.GetString(signedA);
-        Assert.Contains(assertionA, signedAXml, StringComparison.Ordinal);
+        signedAXml.ShouldContain(assertionA,Case.Sensitive);
 
         WsSecuritySoapValidationOptions MakeValidationOptions() => new()
         {
@@ -914,18 +900,18 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         // 1. Different-ID swap -> rejected with CXML_SEC_UNEXPECTED_REFERENCE_URI
         byte[] swappedDiffId = Encoding.UTF8.GetBytes(signedAXml.Replace(assertionA, assertionB, StringComparison.Ordinal));
-        XmlSecurityException diffIdEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException diffIdEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(swappedDiffId, MakeValidationOptions()));
-        Assert.Equal("CXML_SEC_UNEXPECTED_REFERENCE_URI", diffIdEx.FailureCode);
+        diffIdEx.FailureCode.ShouldBe("CXML_SEC_UNEXPECTED_REFERENCE_URI");
 
         // 2. Same-ID swap -> rejected with CXML_SEC_REFERENCE_DIGEST_MISMATCH
         byte[] swappedSameId = Encoding.UTF8.GetBytes(signedAXml.Replace(assertionA, assertionBSameId, StringComparison.Ordinal));
-        XmlSecurityException sameIdEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException sameIdEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(swappedSameId, MakeValidationOptions()));
-        Assert.Equal("CXML_SEC_REFERENCE_DIGEST_MISMATCH", sameIdEx.FailureCode);
+        sameIdEx.FailureCode.ShouldBe("CXML_SEC_REFERENCE_DIGEST_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task CombinedWsSecurityAndXua_OptionalAssertionWithSignSamlAssertionWhenPresent_RejectsStrippingAndInjection()
     {
         WsSecuritySoapProfile profile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
@@ -955,9 +941,9 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         string withAssertionXml = Encoding.UTF8.GetString(signedWithAssertion);
         byte[] strippedEnvelope = Encoding.UTF8.GetBytes(withAssertionXml.Replace(bearerAssertion, string.Empty, StringComparison.Ordinal));
 
-        XmlSecurityException stripEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException stripEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(strippedEnvelope, MakeOptions()));
-        Assert.Equal("CXML_SEC_REFERENCE_COUNT_MISMATCH", stripEx.FailureCode);
+        stripEx.FailureCode.ShouldBe("CXML_SEC_REFERENCE_COUNT_MISMATCH");
 
         // 2. Inject stolen Bearer assertion into an assertionless signed request -> rejected (CXML_SEC_REFERENCE_COUNT_MISMATCH)
         byte[] signedWithoutAssertion = await WsSecuritySoapProtector.ProtectAsync(
@@ -971,12 +957,12 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         string withoutAssertionXml = Encoding.UTF8.GetString(signedWithoutAssertion);
         byte[] injectedEnvelope = Encoding.UTF8.GetBytes(withoutAssertionXml.Replace("</wsse:Security>", bearerAssertion + "</wsse:Security>", StringComparison.Ordinal));
 
-        XmlSecurityException injectEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException injectEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(injectedEnvelope, MakeOptions()));
-        Assert.Equal("CXML_SEC_REFERENCE_COUNT_MISMATCH", injectEx.FailureCode);
+        injectEx.FailureCode.ShouldBe("CXML_SEC_REFERENCE_COUNT_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task CombinedWsSecurityAndXua_PreEmptiveAssertionBurnAttack_FailsWsSecReplayBeforeTouchingXuaReplayCache()
     {
         var soapReplayCache = new BoundedMemoryReplayCache();
@@ -1021,19 +1007,19 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         using (ValidatedSoapEnvelope initialOk = await WsSecuritySoapProtector.ValidateAsync(replayedEnvelope, MakeValidationOptions()))
         {
-            Assert.Equal("_burn_initial", initialOk.Context.XuaContext!.AssertionId);
+            initialOk.Context.XuaContext!.AssertionId.ShouldBe("_burn_initial");
         }
-        Assert.Equal(1, xuaReplayCache.Count);
+        xuaReplayCache.Count.ShouldBe(1);
 
         // Step 2: Attacker splices victim's fresh assertion into the already-replayed SOAP envelope.
         // Must fail at Stage 5 (CXML_WSSEC_REPLAY_DETECTED) and MUST NOT record "_burn_victim_fresh" in xuaReplayCache!
         byte[] splicedReplay = Encoding.UTF8.GetBytes(
             Encoding.UTF8.GetString(replayedEnvelope).Replace(attackerAssertion, victimFreshAssertion, StringComparison.Ordinal));
 
-        XmlSecurityException replayEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException replayEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(splicedReplay, MakeValidationOptions()));
-        Assert.Equal("CXML_WSSEC_REPLAY_DETECTED", replayEx.FailureCode);
-        Assert.Equal(1, xuaReplayCache.Count);
+        replayEx.FailureCode.ShouldBe("CXML_WSSEC_REPLAY_DETECTED");
+        xuaReplayCache.Count.ShouldBe(1);
 
         // Step 3: Victim sends their fresh assertion in a legitimate non-replayed WS-Security envelope -> MUST SUCCEED!
         byte[] victimLegitEnvelope = await WsSecuritySoapProtector.ProtectAsync(
@@ -1047,10 +1033,10 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
 
         using (ValidatedSoapEnvelope victimOk = await WsSecuritySoapProtector.ValidateAsync(victimLegitEnvelope, MakeValidationOptions()))
         {
-            Assert.Equal("_burn_victim_fresh", victimOk.Context.XuaContext!.AssertionId);
-            Assert.Equal("dr.victim@hospital.invalid", victimOk.Context.Principal.FindFirstValue(ClaimTypes.NameIdentifier));
+            victimOk.Context.XuaContext!.AssertionId.ShouldBe("_burn_victim_fresh");
+            victimOk.Context.Principal.FindFirstValue(ClaimTypes.NameIdentifier).ShouldBe("dr.victim@hospital.invalid");
         }
-        Assert.Equal(2, xuaReplayCache.Count);
+        xuaReplayCache.Count.ShouldBe(2);
 
         // Step 4: Reusing victim's assertion in a third distinct SOAP envelope now fails with XUA replay detection.
         byte[] victimReplayEnvelope = await WsSecuritySoapProtector.ProtectAsync(
@@ -1062,16 +1048,16 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                 TimeProvider = new FixedTimeProvider(FixedNow),
             });
 
-        XmlSecurityException xuaReplayEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException xuaReplayEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(victimReplayEnvelope, MakeValidationOptions()));
-        Assert.Equal("CXML_XUA_REPLAY_DETECTED", xuaReplayEx.FailureCode);
+        xuaReplayEx.FailureCode.ShouldBe("CXML_XUA_REPLAY_DETECTED");
     }
 
-    [Fact]
+    [Test]
     public void P30_M07_MaxAssertionLifetime_ExpiredTlsCertHoK_AndMinHeapReplayCache()
     {
         // 1. Constructor bounds on MaxAssertionLifetime
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
             SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
             ValidIssuers = [Issuer],
@@ -1079,7 +1065,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             TimeProvider = new FixedTimeProvider(FixedNow),
             MaxAssertionLifetime = TimeSpan.Zero,
         }));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new XuaSamlAssertionValidator(new XuaSamlValidationOptions
         {
             SignerTrustPolicy = new PinnedCertificateTrustPolicy([_clientCertA], enforceValidityWindow: true, timeProvider: new FixedTimeProvider(FixedNow)),
             ValidIssuers = [Issuer],
@@ -1092,7 +1078,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         XuaSamlAssertionValidator defaultValidator = CreateXuaValidator();
         string twoHourCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddHours(2))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         byte[] twoHourSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_2h", twoHourCond))));
-        Assert.Equal("CXML_XUA_INVALID_LIFETIME", Assert.Throws<XmlSecurityException>(() => defaultValidator.Validate(twoHourSoap)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => defaultValidator.Validate(twoHourSoap)).FailureCode.ShouldBe("CXML_XUA_INVALID_LIFETIME");
 
         XuaSamlAssertionValidator tenMinValidator = new(new XuaSamlValidationOptions
         {
@@ -1105,7 +1091,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         });
         string fifteenMinCond = $"<saml:Conditions NotBefore=\"{IsoUtc(FixedNow.AddMinutes(-5))}\" NotOnOrAfter=\"{IsoUtc(FixedNow.AddMinutes(10))}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>";
         byte[] fifteenMinSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_15m", fifteenMinCond))));
-        Assert.Equal("CXML_XUA_INVALID_LIFETIME", Assert.Throws<XmlSecurityException>(() => tenMinValidator.Validate(fifteenMinSoap)).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => tenMinValidator.Validate(fifteenMinSoap)).FailureCode.ShouldBe("CXML_XUA_INVALID_LIFETIME");
 
         // 3. Expired and not-yet-valid TLS client certificates rejected in HoK
         using var expiredRsa = RSA.Create(2048);
@@ -1130,8 +1116,8 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>{Convert.ToBase64String(expiredTlsCert.RawData)}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>" +
             "</saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>";
         byte[] expiredHokSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_exp_tls", validCond, expiredSubj))));
-        Assert.Equal("CXML_XUA_HOK_PROOF_MISMATCH", Assert.Throws<XmlSecurityException>(() =>
-            hokTlsValidator.Validate(expiredHokSoap, new XuaProofOfPossession { TlsClientCertificate = expiredTlsCert })).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            hokTlsValidator.Validate(expiredHokSoap, new XuaProofOfPossession { TlsClientCertificate = expiredTlsCert })).FailureCode.ShouldBe("CXML_XUA_HOK_PROOF_MISMATCH");
 
         string futureSubj =
             "<saml:Subject><saml:NameID>tls-user</saml:NameID>" +
@@ -1140,30 +1126,30 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             $"<ds:KeyInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\"><ds:X509Data><ds:X509Certificate>{Convert.ToBase64String(futureTlsCert.RawData)}</ds:X509Certificate></ds:X509Data></ds:KeyInfo>" +
             "</saml:SubjectConfirmationData></saml:SubjectConfirmation></saml:Subject>";
         byte[] futureHokSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(BuildAssertionXml("_m07_fut_tls", validCond, futureSubj))));
-        Assert.Equal("CXML_XUA_HOK_PROOF_MISMATCH", Assert.Throws<XmlSecurityException>(() =>
-            hokTlsValidator.Validate(futureHokSoap, new XuaProofOfPossession { TlsClientCertificate = futureTlsCert })).FailureCode);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
+            hokTlsValidator.Validate(futureHokSoap, new XuaProofOfPossession { TlsClientCertificate = futureTlsCert })).FailureCode.ShouldBe("CXML_XUA_HOK_PROOF_MISMATCH");
 
         // 4. BoundedMemoryReplayCache min-heap: fast O(1) rejection when full, selective eviction on expiry, safe re-insertion.
         var cache = new BoundedMemoryReplayCache(maxEntries: 4);
-        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k1", FixedNow.AddSeconds(10), FixedNow));
-        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k2", FixedNow.AddSeconds(30), FixedNow));
-        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k3", FixedNow.AddSeconds(60), FixedNow));
-        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k4", FixedNow.AddSeconds(90), FixedNow));
-        Assert.Equal(XmlReplayCheckResult.Unavailable, cache.CheckAndRecord("k5", FixedNow.AddSeconds(120), FixedNow));
-        Assert.Equal(XmlReplayCheckResult.Replayed, cache.CheckAndRecord("k1", FixedNow.AddSeconds(120), FixedNow));
+        cache.CheckAndRecord("k1", FixedNow.AddSeconds(10), FixedNow).ShouldBe(XmlReplayCheckResult.Accepted);
+        cache.CheckAndRecord("k2", FixedNow.AddSeconds(30), FixedNow).ShouldBe(XmlReplayCheckResult.Accepted);
+        cache.CheckAndRecord("k3", FixedNow.AddSeconds(60), FixedNow).ShouldBe(XmlReplayCheckResult.Accepted);
+        cache.CheckAndRecord("k4", FixedNow.AddSeconds(90), FixedNow).ShouldBe(XmlReplayCheckResult.Accepted);
+        cache.CheckAndRecord("k5", FixedNow.AddSeconds(120), FixedNow).ShouldBe(XmlReplayCheckResult.Unavailable);
+        cache.CheckAndRecord("k1", FixedNow.AddSeconds(120), FixedNow).ShouldBe(XmlReplayCheckResult.Replayed);
 
         // Re-insert k1 after it expires, verify stale heap entry for k1's old expiry does not evict new k1!
         DateTimeOffset t15 = FixedNow.AddSeconds(15);
-        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k1", FixedNow.AddSeconds(120), t15));
+        cache.CheckAndRecord("k1", FixedNow.AddSeconds(120), t15).ShouldBe(XmlReplayCheckResult.Accepted);
         // Now advance past k2 (30s): k2 evicts, k1 (120s) stays live!
         DateTimeOffset t35 = FixedNow.AddSeconds(35);
-        Assert.Equal(XmlReplayCheckResult.Accepted, cache.CheckAndRecord("k5", FixedNow.AddSeconds(120), t35));
-        Assert.Equal(XmlReplayCheckResult.Replayed, cache.CheckAndRecord("k1", FixedNow.AddSeconds(180), t35));
+        cache.CheckAndRecord("k5", FixedNow.AddSeconds(120), t35).ShouldBe(XmlReplayCheckResult.Accepted);
+        cache.CheckAndRecord("k1", FixedNow.AddSeconds(180), t35).ShouldBe(XmlReplayCheckResult.Replayed);
         // k1, k3, k4, k5 remain live so cache is full again (4/4).
-        Assert.Equal(XmlReplayCheckResult.Unavailable, cache.CheckAndRecord("k2", FixedNow.AddSeconds(180), t35));
+        cache.CheckAndRecord("k2", FixedNow.AddSeconds(180), t35).ShouldBe(XmlReplayCheckResult.Unavailable);
     }
 
-    [Fact]
+    [Test]
     public async Task L01_WsSecuritySignThenEncrypt_AllowsSignatureKeyInfoSecurityTokenReference()
     {
         byte[] plainSoap12 = Encoding.UTF8.GetBytes(
@@ -1198,7 +1184,7 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
         }
         int kiIdx = sigIdx >= 0 ? xml.IndexOf(kiOpen, sigIdx, StringComparison.Ordinal) : -1;
         int kiClose = kiIdx >= 0 ? xml.IndexOf(kiCloseTag, kiIdx, StringComparison.Ordinal) : -1;
-        Assert.True(sigIdx >= 0 && kiIdx > sigIdx && kiClose > kiIdx);
+        (sigIdx >= 0 && kiIdx > sigIdx && kiClose > kiIdx).ShouldBeTrue();
         string mutated = xml[..kiClose] + "<wsse:SecurityTokenReference/>" + xml[kiClose..];
 
         using ValidatedSoapEnvelope validated = await WsSecuritySoapProtector.ValidateAsync(
@@ -1213,14 +1199,12 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
             },
             httpContentTypeAction: EchoAction);
 
-        Assert.True(validated.Context.SoapBodyIsProtected);
-        Assert.True(validated.Context.WasEncrypted);
-        Assert.Contains("hello-ste", Encoding.UTF8.GetString(validated.VerifiedBodyUtf8.Span), StringComparison.Ordinal);
+        validated.Context.SoapBodyIsProtected.ShouldBeTrue();
+        validated.Context.WasEncrypted.ShouldBeTrue();
+        Encoding.UTF8.GetString(validated.VerifiedBodyUtf8.Span).ShouldContain("hello-ste",Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(XuaVerificationMode.SingleVerify)]
-    [InlineData(XuaVerificationMode.DualVerify)]
+    [TestCase(XuaVerificationMode.SingleVerify)]
+    [TestCase(XuaVerificationMode.DualVerify)]
     public void Issue1260_XuaCommentOrProcessingInstructionInsideNameIdIssuerOrAudience_RejectedFailClosed(
         XuaVerificationMode verificationMode)
     {
@@ -1249,9 +1233,9 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                 $"<saml:Conditions NotBefore=\"{nb}\" NotOnOrAfter=\"{noa}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
                 "</saml:Assertion>";
             byte[] signedNameIdSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(nameIdAssertion)));
-            XmlSecurityException nidEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedNameIdSoap));
-            Assert.Equal(XmlSecurityFailureKind.InvalidInput, nidEx.FailureKind);
-            Assert.Equal("CXML_XUA_COMMENT_INJECTION", nidEx.FailureCode);
+            XmlSecurityException nidEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(signedNameIdSoap));
+            nidEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+            nidEx.FailureCode.ShouldBe("CXML_XUA_COMMENT_INJECTION");
 
             // 2. Inside <saml:Issuer>
             string injectedIssuer = Issuer.Insert(12, injection);
@@ -1263,9 +1247,9 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                 $"<saml:Conditions NotBefore=\"{nb}\" NotOnOrAfter=\"{noa}\"><saml:AudienceRestriction><saml:Audience>{Audience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
                 "</saml:Assertion>";
             byte[] signedIssuerSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(issuerAssertion)));
-            XmlSecurityException issEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedIssuerSoap));
-            Assert.Equal(XmlSecurityFailureKind.InvalidInput, issEx.FailureKind);
-            Assert.Equal("CXML_XUA_COMMENT_INJECTION", issEx.FailureCode);
+            XmlSecurityException issEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(signedIssuerSoap));
+            issEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+            issEx.FailureCode.ShouldBe("CXML_XUA_COMMENT_INJECTION");
 
             // 3. Inside <saml:Audience>
             string injectedAudience = Audience.Insert(11, injection);
@@ -1277,9 +1261,9 @@ public sealed class WsSecurityAndXuaHardeningTests : IDisposable
                 $"<saml:Conditions NotBefore=\"{nb}\" NotOnOrAfter=\"{noa}\"><saml:AudienceRestriction><saml:Audience>{injectedAudience}</saml:Audience></saml:AudienceRestriction></saml:Conditions>" +
                 "</saml:Assertion>";
             byte[] signedAudienceSoap = WrapInSoap12Security(Encoding.UTF8.GetString(SignSamlAssertion(audienceAssertion)));
-            XmlSecurityException audEx = Assert.Throws<XmlSecurityException>(() => validator.Validate(signedAudienceSoap));
-            Assert.Equal(XmlSecurityFailureKind.InvalidInput, audEx.FailureKind);
-            Assert.Equal("CXML_XUA_COMMENT_INJECTION", audEx.FailureCode);
+            XmlSecurityException audEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => validator.Validate(signedAudienceSoap));
+            audEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+            audEx.FailureCode.ShouldBe("CXML_XUA_COMMENT_INJECTION");
         }
     }
 

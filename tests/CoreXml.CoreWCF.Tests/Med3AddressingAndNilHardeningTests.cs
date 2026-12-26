@@ -6,7 +6,9 @@ using System.Text;
 using System.Xml;
 using global::CoreWCF;
 using global::CoreWCF.Channels;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Tests
 {
@@ -16,26 +18,20 @@ namespace CoreXml.CoreWCF.Tests
         {
             public string? Name { get; set; }
         }
-
-        // -------------------------------------------------------------------
-        // Issue #1312: WS-Addressing 1.0 duplicate singleton rejection
-        // -------------------------------------------------------------------
-
-        [Theory]
-        [InlineData("""
+        [TestCase("""
             <wsa:EndpointReference xmlns:wsa="http://www.w3.org/2005/08/addressing">
               <wsa:Address>https://a.example.invalid</wsa:Address>
               <wsa:Address>https://b.example.invalid</wsa:Address>
             </wsa:EndpointReference>
             """)]
-        [InlineData("""
+        [TestCase("""
             <wsa:EndpointReference xmlns:wsa="http://www.w3.org/2005/08/addressing">
               <wsa:Address>https://a.example.invalid</wsa:Address>
               <wsa:ReferenceParameters><p1 xmlns="urn:p">1</p1></wsa:ReferenceParameters>
               <wsa:ReferenceParameters><p2 xmlns="urn:p">2</p2></wsa:ReferenceParameters>
             </wsa:EndpointReference>
             """)]
-        [InlineData("""
+        [TestCase("""
             <wsa:EndpointReference xmlns:wsa="http://www.w3.org/2005/08/addressing">
               <wsa:Address>https://a.example.invalid</wsa:Address>
               <wsa:Metadata><m1 xmlns="urn:m">1</m1></wsa:Metadata>
@@ -46,10 +42,10 @@ namespace CoreXml.CoreWCF.Tests
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
             using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(utf8, XmlDictionaryReaderQuotas.Max);
-            Assert.Throws<FormatException>(() => WsAddressingEndpointReference.ReadFrom(reader));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => WsAddressingEndpointReference.ReadFrom(reader));
         }
 
-        [Fact]
+        [Test]
         public void Issue1312_WsAddressingEndpointReference_AllowsSingleContainersWithMultipleChildren()
         {
             const string xml = """
@@ -68,18 +64,16 @@ namespace CoreXml.CoreWCF.Tests
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
             using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(utf8, XmlDictionaryReaderQuotas.Max);
             WsAddressingEndpointReference epr = WsAddressingEndpointReference.ReadFrom(reader);
-            Assert.Equal("https://a.example.invalid", epr.Address);
-            Assert.Equal(2, epr.ReferenceParameters.Count);
-            Assert.Equal(2, epr.Metadata.Count);
+            epr.Address.ShouldBe("https://a.example.invalid");
+            epr.ReferenceParameters.Count.ShouldBe(2);
+            epr.Metadata.Count.ShouldBe(2);
         }
-
-        [Theory]
-        [InlineData(WsAddressing10.ToElementName)]
-        [InlineData(WsAddressing10.ActionElementName)]
-        [InlineData(WsAddressing10.MessageIdElementName)]
-        [InlineData(WsAddressing10.ReplyToElementName)]
-        [InlineData(WsAddressing10.FaultToElementName)]
-        [InlineData(WsAddressing10.FromElementName)]
+        [TestCase(WsAddressing10.ToElementName)]
+        [TestCase(WsAddressing10.ActionElementName)]
+        [TestCase(WsAddressing10.MessageIdElementName)]
+        [TestCase(WsAddressing10.ReplyToElementName)]
+        [TestCase(WsAddressing10.FaultToElementName)]
+        [TestCase(WsAddressing10.FromElementName)]
         public void Issue1312_ReadWsAddressingHeaders_RejectsDuplicateSingletonHeaders(string headerLocalName)
         {
             var headers = new MessageHeaders(MessageVersion.Soap12WSAddressing10);
@@ -94,13 +88,13 @@ namespace CoreXml.CoreWCF.Tests
                 headers.Add(MessageHeader.CreateHeader(headerLocalName, WsAddressing10.Namespace, "urn:example:two"));
             }
 
-            MessageHeaderException ex = Assert.Throws<MessageHeaderException>(() => headers.ReadWsAddressingHeaders());
-            Assert.True(ex.IsDuplicate);
-            Assert.Equal(headerLocalName, ex.HeaderName);
-            Assert.Equal(WsAddressing10.Namespace, ex.HeaderNamespace);
+            MessageHeaderException ex = ShouldlyTestExtensions.ShouldThrowExact<MessageHeaderException>(() => headers.ReadWsAddressingHeaders());
+            ex.IsDuplicate.ShouldBeTrue();
+            ex.HeaderName.ShouldBe(headerLocalName);
+            ex.HeaderNamespace.ShouldBe(WsAddressing10.Namespace);
         }
 
-        [Fact]
+        [Test]
         public void Issue1312_ReadWsAddressingHeaders_AllowsMultipleRelatesToHeaders()
         {
             var headers = new MessageHeaders(MessageVersion.Soap12WSAddressing10);
@@ -109,8 +103,8 @@ namespace CoreXml.CoreWCF.Tests
             headers.Add(MessageHeader.CreateHeader(WsAddressing10.RelatesToElementName, WsAddressing10.Namespace, "urn:uuid:22222222-2222-2222-2222-222222222222"));
 
             WsAddressingHeaders parsed = headers.ReadWsAddressingHeaders();
-            Assert.Equal("urn:example:act", parsed.Action);
-            Assert.Equal(2, parsed.RelatesTo.Count);
+            parsed.Action.ShouldBe("urn:example:act");
+            parsed.RelatesTo.Count.ShouldBe(2);
         }
 
         private sealed class RawEprHeader(string localName, string address) : MessageHeader
@@ -123,19 +117,13 @@ namespace CoreXml.CoreWCF.Tests
                 writer.WriteElementString("wsa", WsAddressing10.AddressElementName, WsAddressing10.Namespace, address);
             }
         }
-
-        // -------------------------------------------------------------------
-        // Issue #1313: Non-empty xsi:nil="true" rejection in CoreXml.CoreWCF
-        // -------------------------------------------------------------------
-
-        [Theory]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><child/></part>""")]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">  <child/></part>""")]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">unexpected text</part>""")]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><![CDATA[data]]></part>""")]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><![CDATA[   ]]></part>""")]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><![CDATA[]]></part>""")]
-        [InlineData("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="1"><Name>smuggled</Name></part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><child/></part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">  <child/></part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true">unexpected text</part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><![CDATA[data]]></part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><![CDATA[   ]]></part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"><![CDATA[]]></part>""")]
+        [TestCase("""<part xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="1"><Name>smuggled</Name></part>""")]
         public void Issue1313_DeserializePart_RejectsNonEmptyNilElement(string partXml)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(partXml);
@@ -146,7 +134,7 @@ namespace CoreXml.CoreWCF.Tests
                 CoreXmlWcfSerializer.DeserializePart(reader, typeof(SamplePartDto), "part", "urn:t", isRequest: true));
         }
 
-        [Fact]
+        [Test]
         public void Issue1313_DeserializePart_AcceptsEmptyAndWhitespaceCommentPiOnlyNilElements_AndAdvancesReader()
         {
             const string textReaderXml = """
@@ -165,18 +153,18 @@ namespace CoreXml.CoreWCF.Tests
                 reader.ReadStartElement("op", "urn:t");
                 reader.MoveToContent();
 
-                Assert.Null(CoreXmlWcfSerializer.DeserializePart(reader, typeof(string), "p1", "urn:t", isRequest: true));
+                CoreXmlWcfSerializer.DeserializePart(reader, typeof(string), "p1", "urn:t", isRequest: true).ShouldBeNull();
                 reader.MoveToContent();
 
-                Assert.Null(CoreXmlWcfSerializer.DeserializePart(reader, typeof(int?), "p2", "urn:t", isRequest: true));
+                CoreXmlWcfSerializer.DeserializePart(reader, typeof(int?), "p2", "urn:t", isRequest: true).ShouldBeNull();
                 reader.MoveToContent();
 
-                Assert.Null(CoreXmlWcfSerializer.DeserializePart(reader, typeof(SamplePartDto), "p3", "urn:t", isRequest: true));
+                CoreXmlWcfSerializer.DeserializePart(reader, typeof(SamplePartDto), "p3", "urn:t", isRequest: true).ShouldBeNull();
                 reader.MoveToContent();
 
                 object? p4 = CoreXmlWcfSerializer.DeserializePart(reader, typeof(SamplePartDto), "p4", "urn:t", isRequest: true);
-                SamplePartDto dto = Assert.IsType<SamplePartDto>(p4);
-                Assert.Equal("after-nil", dto.Name);
+                SamplePartDto dto = p4.ShouldBeOfType<SamplePartDto>();
+                dto.Name.ShouldBe("after-nil");
             }
 
             // Also verify ProcessingInstruction inside xsi:nil="true" when wrapped over an XmlReader that allows PIs.
@@ -192,14 +180,14 @@ namespace CoreXml.CoreWCF.Tests
             dictReader.ReadStartElement("op", "urn:t");
             dictReader.MoveToContent();
 
-            Assert.Null(CoreXmlWcfSerializer.DeserializePart(dictReader, typeof(SamplePartDto), "p1", "urn:t", isRequest: true));
+            CoreXmlWcfSerializer.DeserializePart(dictReader, typeof(SamplePartDto), "p1", "urn:t", isRequest: true).ShouldBeNull();
             dictReader.MoveToContent();
 
             object? p2 = CoreXmlWcfSerializer.DeserializePart(dictReader, typeof(SamplePartDto), "p2", "urn:t", isRequest: true);
-            Assert.Equal("after-pi", Assert.IsType<SamplePartDto>(p2).Name);
+            p2.ShouldBeOfType<SamplePartDto>().Name.ShouldBe("after-pi");
         }
 
-        [Fact]
+        [Test]
         public void Issue1313_DeserializePart_EmptyNilIntoNonNullableValueType_PreservesSemantics()
         {
             byte[] utf8 = Encoding.UTF8.GetBytes("""<n xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="true"/>""");

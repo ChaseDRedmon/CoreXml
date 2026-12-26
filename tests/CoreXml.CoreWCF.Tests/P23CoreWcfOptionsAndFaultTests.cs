@@ -8,7 +8,8 @@ using System.Text;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.CoreWCF.Tests;
 
@@ -98,7 +99,7 @@ public sealed class P23CoreWcfOptionsAndFaultTests
         public XmlExternalResource Resolve(XmlExternalResourceRequest request) => null;
     }
 
-    [Fact]
+    [Test]
     public void GetContextPartOptions_And_WithReferenceHandler_PreserveAllSourceOptionsAndEnforceSoapInvariants()
     {
         var xopResolver = new XmlInMemoryXopResolver();
@@ -133,64 +134,64 @@ public sealed class P23CoreWcfOptionsAndFaultTests
 
         void AssertPreserved(XmlSerializerOptions opts, XmlReferenceHandler expectedRefHandler, bool expectedIgnoreCycles)
         {
-            Assert.True(opts.IsReadOnly);
-            Assert.Same(context, opts.TypeInfoResolver);
-            Assert.True(opts.UseXsiTypeDiscriminator);
-            Assert.Null(opts.TypeDiscriminatorAttribute);
-            Assert.False(opts.WriteIndented);
-            Assert.False(opts.AllowDtd);
-            Assert.Null(opts.ExternalDtdResolver);
-            Assert.Equal(XmlVersion.Xml11, opts.XmlVersion);
-            Assert.Same(xopResolver, opts.XopResolver);
-            Assert.Equal(2048, opts.MtomThresholdBytes);
-            Assert.Equal(32768, opts.DefaultBufferSize);
-            Assert.Same(CodePagesEncodingProvider.Instance, opts.EncodingProvider);
-            Assert.True(opts.AllowLatin1AndWindows1252);
-            Assert.True(opts.AllowAdditionalEncodings);
-            Assert.Equal(baseUri, opts.BaseUri);
-            Assert.Equal(19, opts.MaxDepth);
-            Assert.Equal(4096, opts.MaxCharactersInDocument);
-            Assert.Equal(expectedIgnoreCycles, opts.IgnoreReferenceCycles);
-            Assert.Same(expectedRefHandler, opts.ReferenceHandler);
+            opts.IsReadOnly.ShouldBeTrue();
+            opts.TypeInfoResolver.ShouldBeSameAs(context);
+            opts.UseXsiTypeDiscriminator.ShouldBeTrue();
+            opts.TypeDiscriminatorAttribute.ShouldBeNull();
+            opts.WriteIndented.ShouldBeFalse();
+            opts.AllowDtd.ShouldBeFalse();
+            opts.ExternalDtdResolver.ShouldBeNull();
+            opts.XmlVersion.ShouldBe(XmlVersion.Xml11);
+            opts.XopResolver.ShouldBeSameAs(xopResolver);
+            opts.MtomThresholdBytes.ShouldBe(2048);
+            opts.DefaultBufferSize.ShouldBe(32768);
+            opts.EncodingProvider.ShouldBeSameAs(CodePagesEncodingProvider.Instance);
+            opts.AllowLatin1AndWindows1252.ShouldBeTrue();
+            opts.AllowAdditionalEncodings.ShouldBeTrue();
+            opts.BaseUri.ShouldBe(baseUri);
+            opts.MaxDepth.ShouldBe(19);
+            opts.MaxCharactersInDocument.ShouldBe(4096);
+            opts.IgnoreReferenceCycles.ShouldBe(expectedIgnoreCycles);
+            opts.ReferenceHandler.ShouldBeSameAs(expectedRefHandler);
         }
     }
 
-    [Fact]
+    [Test]
     public void StxXmlObjectSerializer_ResolvesRootNamesViaXmlTypeInfoAndStreamsWriteObjectContent()
     {
         var dcSerializer = new CoreXmlObjectSerializer(typeof(P23DataContractFaultDetail), useDataContract: true);
-        Assert.Equal("CustomDcFault", dcSerializer.RootName);
-        Assert.Equal("urn:test:dc-fault", dcSerializer.RootNamespace);
+        dcSerializer.RootName.ShouldBe("CustomDcFault");
+        dcSerializer.RootNamespace.ShouldBe("urn:test:dc-fault");
 
         var bclSerializer = new CoreXmlObjectSerializer(typeof(P23BclXmlFaultDetail));
-        Assert.Equal("BclXmlFault", bclSerializer.RootName);
-        Assert.Equal("urn:test:bcl-fault", bclSerializer.RootNamespace);
+        bclSerializer.RootName.ShouldBe("BclXmlFault");
+        bclSerializer.RootNamespace.ShouldBe("urn:test:bcl-fault");
 
         var ctxSerializer = new CoreXmlObjectSerializer(
             typeof(P23StxXmlFaultDetail),
             serializerContext: P23CoreWcfTestContext.Default);
-        Assert.Equal("StxXmlFault", ctxSerializer.RootName);
-        Assert.Equal("urn:test:stx-fault", ctxSerializer.RootNamespace);
+        ctxSerializer.RootName.ShouldBe("StxXmlFault");
+        ctxSerializer.RootNamespace.ShouldBe("urn:test:stx-fault");
 
         var scalarSerializer = new CoreXmlObjectSerializer(typeof(string));
-        Assert.Equal("String", scalarSerializer.RootName);
-        Assert.Equal(string.Empty, scalarSerializer.RootNamespace);
+        scalarSerializer.RootName.ShouldBe("String");
+        scalarSerializer.RootNamespace.ShouldBe(string.Empty);
 
         // Verify WriteStartObject + WriteObjectContent + WriteEndObject round-trips attributes and child elements.
         var dcInput = new P23DataContractFaultDetail { Code = "ERR-42", Severity = 3 };
         var dcRoundTrip = RoundTripContent(dcSerializer, dcInput);
-        Assert.Equal("ERR-42", dcRoundTrip.Code);
-        Assert.Equal(3, dcRoundTrip.Severity);
+        dcRoundTrip.Code.ShouldBe("ERR-42");
+        dcRoundTrip.Severity.ShouldBe(3);
 
         var bclInput = new P23BclXmlFaultDetail { Id = "F-9", Detail = "Validation failed" };
         var bclRoundTrip = RoundTripContent(bclSerializer, bclInput);
-        Assert.Equal("F-9", bclRoundTrip.Id);
-        Assert.Equal("Validation failed", bclRoundTrip.Detail);
+        bclRoundTrip.Id.ShouldBe("F-9");
+        bclRoundTrip.Detail.ShouldBe("Validation failed");
 
         var stxInput = new P23StxXmlFaultDetail { Category = "Clinical", Reason = "Missing patient id" };
         var stxRoundTrip = RoundTripContent(ctxSerializer, stxInput);
-        Assert.Equal("Clinical", stxRoundTrip.Category);
-        Assert.Equal("Missing patient id", stxRoundTrip.Reason);
+        stxRoundTrip.Category.ShouldBe("Clinical");
+        stxRoundTrip.Reason.ShouldBe("Missing patient id");
 
         // Verify null graph writes xsi:nil="true" inside the caller's open element.
         using var nilStream = new MemoryStream();
@@ -203,7 +204,7 @@ public sealed class P23CoreWcfOptionsAndFaultTests
         }
         nilStream.Position = 0;
         using XmlDictionaryReader nilReader = XmlDictionaryReader.CreateTextReader(nilStream, XmlDictionaryReaderQuotas.Max);
-        Assert.Null(bclSerializer.ReadObject(nilReader, verifyObjectName: true));
+        bclSerializer.ReadObject(nilReader, verifyObjectName: true).ShouldBeNull();
 
         static T RoundTripContent<T>(CoreXmlObjectSerializer serializer, T value)
         {
@@ -218,12 +219,12 @@ public sealed class P23CoreWcfOptionsAndFaultTests
 
             ms.Position = 0;
             using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
-            Assert.True(serializer.IsStartObject(reader));
+            serializer.IsStartObject(reader).ShouldBeTrue();
             return (T)serializer.ReadObject(reader, verifyObjectName: true);
         }
     }
 
-    [Fact]
+    [Test]
     public void StxXmlSerializer_PartWriteAndRead_DispatchesViaUpstreamXmlRootOverrideFastPath()
     {
         const string contractNs = "http://tempuri.org/orders";
@@ -238,8 +239,8 @@ public sealed class P23CoreWcfOptionsAndFaultTests
             writer.Flush();
         }
 
-        Assert.Equal(1, context.TrySerializeWithOverrideCalls);
-        Assert.Equal(1, context.TrySerializeCoreCalls);
+        context.TrySerializeWithOverrideCalls.ShouldBe(1);
+        context.TrySerializeCoreCalls.ShouldBe(1);
 
         ms.Position = 0;
         using XmlDictionaryReader reader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
@@ -247,11 +248,11 @@ public sealed class P23CoreWcfOptionsAndFaultTests
         var parsed = (P23TrackedOrder)CoreXmlWcfSerializer.DeserializePart(
             reader, typeof(P23TrackedOrder), "orderPayload", contractNs, context);
 
-        Assert.Equal(1, context.TryDeserializeWithOverrideCalls);
-        Assert.Equal(1, context.TryDeserializeCoreCalls);
-        Assert.NotNull(parsed);
-        Assert.Equal("A-100", parsed.Id);
-        Assert.Equal("Widget", parsed.Name);
-        Assert.Equal(12, parsed.Count);
+        context.TryDeserializeWithOverrideCalls.ShouldBe(1);
+        context.TryDeserializeCoreCalls.ShouldBe(1);
+        parsed.ShouldNotBeNull();
+        parsed.Id.ShouldBe("A-100");
+        parsed.Name.ShouldBe("Widget");
+        parsed.Count.ShouldBe(12);
     }
 }

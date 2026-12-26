@@ -5,8 +5,10 @@ using System.Text;
 using CoreXml.Dom;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Integration.Tests;
 
@@ -118,7 +120,7 @@ public sealed class TemporalPipelineIntegrationTests
         ],
     };
 
-    [Fact]
+    [Test]
     public async Task Temporal_envelope_round_trips_across_all_tiers_including_call1_and_call2_reflection_sourcegen_pipe_and_nodes()
     {
         TemporalEnvelope original = CreateSampleEnvelope();
@@ -130,19 +132,19 @@ public sealed class TemporalPipelineIntegrationTests
         string reflXml2 = Serializer.Serialize(original, reflOptions);
         string genXml = Serializer.Serialize(original, TemporalIntegrationContext.Default);
 
-        Assert.Equal(reflXml1, reflXml2);
-        Assert.Equal(reflXml1, genXml);
+        reflXml2.ShouldBe(reflXml1);
+        genXml.ShouldBe(reflXml1);
 
         byte[] utf8 = Serializer.SerializeToUtf8Bytes(original, reflOptions);
-        Assert.Equal(Encoding.UTF8.GetBytes(reflXml1), utf8);
-        Assert.Equal(utf8, Serializer.SerializeToUtf8Bytes(original, TemporalIntegrationContext.Default));
+        utf8.ShouldBe(Encoding.UTF8.GetBytes(reflXml1));
+        Serializer.SerializeToUtf8Bytes(original, TemporalIntegrationContext.Default).ShouldBe(utf8);
 
         byte[] syncStreamBytes = SerializeToSyncStream(original, reflOptions);
         byte[] asyncStreamBytes = await SerializeToStreamAsync(original, reflOptions);
         byte[] pipeBytes = await SerializeToPipeAsync(original, reflOptions);
-        Assert.Equal(utf8, syncStreamBytes);
-        Assert.Equal(utf8, asyncStreamBytes);
-        Assert.Equal(utf8, pipeBytes);
+        syncStreamBytes.ShouldBe(utf8);
+        asyncStreamBytes.ShouldBe(utf8);
+        pipeBytes.ShouldBe(utf8);
 
         // Call #1 interpreted + Call #2+ compiled reflection reads across span, chunked 1-byte sequence, sync/async stream, pipe, nodes, and DOM
         TemporalEnvelope? reflSpan1 = Serializer.Deserialize<TemporalEnvelope>(utf8.AsSpan(), reflOptions);
@@ -178,7 +180,7 @@ public sealed class TemporalPipelineIntegrationTests
             AssertEnvelopeEqual(original, candidate);
     }
 
-    [Fact]
+    [Test]
     public async Task Arbitrary_fraction_TimeOnly_and_invalid_temporal_inputs_behave_consistently_across_tiers()
     {
         var reflOptions = new XmlSerializerOptions();
@@ -214,31 +216,31 @@ public sealed class TemporalPipelineIntegrationTests
         TimeOnly expectedEven = new TimeOnly(12, 34, 56).Add(TimeSpan.FromTicks(1234566));
         foreach (TemporalEnvelope? env in valid)
         {
-            Assert.NotNull(env);
-            Assert.Equal(TimeOnly.MinValue, env.TimeAttr);
-            Assert.Equal(expectedRounded, env.Time);
-            Assert.Equal(TimeOnly.MinValue, env.TextTime.Value);
-            Assert.Equal(expectedEven, env.Times[0]);
-            Assert.Equal(expectedRounded, env.Times[1]);
-            Assert.Equal(TimeSpan.MinValue, env.Spans[0]);
+            env.ShouldNotBeNull();
+            env.TimeAttr.ShouldBe(TimeOnly.MinValue);
+            env.Time.ShouldBe(expectedRounded);
+            env.TextTime.Value.ShouldBe(TimeOnly.MinValue);
+            env.Times[0].ShouldBe(expectedEven);
+            env.Times[1].ShouldBe(expectedRounded);
+            env.Spans[0].ShouldBe(TimeSpan.MinValue);
         }
 
         string[] invalidTimeOnly = ["24:01:00", "24:00:00.00000001", "12:34:56.", "12:34:60", "25:00:00"];
         foreach (string bad in invalidTimeOnly)
         {
             byte[] badUtf8 = Encoding.UTF8.GetBytes($"<TimeOnly>{bad}</TimeOnly>");
-            FormatException exSpan = Assert.Throws<FormatException>(() => Serializer.Deserialize<TimeOnly>(badUtf8.AsSpan()));
-            Assert.Equal("The XML value is not a valid TimeOnly.", exSpan.Message);
-            FormatException exSeq = Assert.Throws<FormatException>(() => Serializer.Deserialize<TimeOnly>(CreateChunkedSequence(badUtf8, 1)));
-            Assert.Equal("The XML value is not a valid TimeOnly.", exSeq.Message);
-            FormatException exAsync = await Assert.ThrowsAsync<FormatException>(() => DeserializeFromStreamAsync<TimeOnly>(badUtf8, reflOptions));
-            Assert.Equal("The XML value is not a valid TimeOnly.", exAsync.Message);
-            FormatException exPipe = await Assert.ThrowsAsync<FormatException>(() => DeserializeFromChunkedPipeAsync<TimeOnly>(badUtf8, 1, reflOptions));
-            Assert.Equal("The XML value is not a valid TimeOnly.", exPipe.Message);
+            FormatException exSpan = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<TimeOnly>(badUtf8.AsSpan()));
+            exSpan.Message.ShouldBe("The XML value is not a valid TimeOnly.");
+            FormatException exSeq = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<TimeOnly>(CreateChunkedSequence(badUtf8, 1)));
+            exSeq.Message.ShouldBe("The XML value is not a valid TimeOnly.");
+            FormatException exAsync = await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => DeserializeFromStreamAsync<TimeOnly>(badUtf8, reflOptions));
+            exAsync.Message.ShouldBe("The XML value is not a valid TimeOnly.");
+            FormatException exPipe = await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => DeserializeFromChunkedPipeAsync<TimeOnly>(badUtf8, 1, reflOptions));
+            exPipe.Message.ShouldBe("The XML value is not a valid TimeOnly.");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task DataContract_temporal_round_trips_and_rejects_overflows_across_span_sequence_and_stream()
     {
         XmlSerializerOptions dcOptions = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -261,12 +263,12 @@ public sealed class TemporalPipelineIntegrationTests
 
         foreach (DataContractTemporalDto? copy in copies)
         {
-            Assert.NotNull(copy);
-            Assert.Equal(original.BoundaryMinNear, copy.BoundaryMinNear);
-            Assert.Equal(TimeSpan.Zero, copy.BoundaryMinNear.Offset);
-            Assert.Equal(original.BoundaryMaxNear, copy.BoundaryMaxNear);
-            Assert.Equal(TimeSpan.Zero, copy.BoundaryMaxNear.Offset);
-            Assert.Equal(original.NegativeSubSecond, copy.NegativeSubSecond);
+            copy.ShouldNotBeNull();
+            copy.BoundaryMinNear.ShouldBe(original.BoundaryMinNear);
+            copy.BoundaryMinNear.Offset.ShouldBe(TimeSpan.Zero);
+            copy.BoundaryMaxNear.ShouldBe(original.BoundaryMaxNear);
+            copy.BoundaryMaxNear.Offset.ShouldBe(TimeSpan.Zero);
+            copy.NegativeSubSecond.ShouldBe(original.NegativeSubSecond);
         }
 
         string overflowXml =
@@ -276,11 +278,11 @@ public sealed class TemporalPipelineIntegrationTests
             $"<NegativeSubSecond>PT0S</NegativeSubSecond>" +
             $"</DcTemporal>";
         byte[] overflowUtf8 = Encoding.UTF8.GetBytes(overflowXml);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<DataContractTemporalDto>(overflowUtf8.AsSpan(), dcOptions));
-        await Assert.ThrowsAsync<XmlProcessingException>(() => DeserializeFromStreamAsync<DataContractTemporalDto>(overflowUtf8, dcOptions));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<DataContractTemporalDto>(overflowUtf8.AsSpan(), dcOptions));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => DeserializeFromStreamAsync<DataContractTemporalDto>(overflowUtf8, dcOptions));
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_and_Utf8XmlReader_round_trip_temporal_elements_including_oversized_escaped_values()
     {
         var dtElem = new XmlScalarElement("dt");
@@ -299,11 +301,11 @@ public sealed class TemporalPipelineIntegrationTests
         }
 
         var reader = new Utf8XmlReader(buffer.WrittenSpan);
-        Assert.True(reader.Read()); // <r>
-        Assert.True(reader.TryReadDateTimeElement(dtElem, out DateTime actualDt));
-        Assert.True(reader.TryReadDateTimeOffsetElement(dtoElem, out DateTimeOffset actualDto));
-        Assert.Equal(expectedDt, actualDt);
-        Assert.Equal(expectedDto, actualDto);
+        reader.Read().ShouldBeTrue(); // <r>
+        reader.TryReadDateTimeElement(dtElem, out DateTime actualDt).ShouldBeTrue();
+        reader.TryReadDateTimeOffsetElement(dtoElem, out DateTimeOffset actualDto).ShouldBeTrue();
+        actualDt.ShouldBe(expectedDt);
+        actualDto.ShouldBe(expectedDto);
 
         string padding = new('0', 140);
         byte[] escaped = Encoding.UTF8.GetBytes(
@@ -311,36 +313,36 @@ public sealed class TemporalPipelineIntegrationTests
             $"<dto>2026-12-25T12:34:56.{padding}&#x30;+02:00</dto>" +
             $"<d>PT{padding}&#x31;.5S</d></r>");
         var escReader = new Utf8XmlReader(escaped);
-        Assert.True(escReader.Read()); // <r>
-        Assert.True(escReader.TryReadDateTimeElement(dtElem, out DateTime escDt));
-        Assert.True(escReader.TryReadDateTimeOffsetElement(dtoElem, out DateTimeOffset escDto));
-        Assert.True(escReader.Read()); // <d>
-        Assert.True(escReader.Read()); // text
-        Assert.True(escReader.TryGetTimeSpan(out TimeSpan escTs));
-        Assert.Equal(new DateTime(2026, 12, 25, 12, 34, 56, DateTimeKind.Utc), escDt);
-        Assert.Equal(new DateTimeOffset(2026, 12, 25, 12, 34, 56, TimeSpan.FromHours(2)), escDto);
-        Assert.Equal(TimeSpan.FromSeconds(1.5), escTs);
+        escReader.Read().ShouldBeTrue(); // <r>
+        escReader.TryReadDateTimeElement(dtElem, out DateTime escDt).ShouldBeTrue();
+        escReader.TryReadDateTimeOffsetElement(dtoElem, out DateTimeOffset escDto).ShouldBeTrue();
+        escReader.Read().ShouldBeTrue(); // <d>
+        escReader.Read().ShouldBeTrue(); // text
+        escReader.TryGetTimeSpan(out TimeSpan escTs).ShouldBeTrue();
+        escDt.ShouldBe(new DateTime(2026, 12, 25, 12, 34, 56, DateTimeKind.Utc));
+        escDto.ShouldBe(new DateTimeOffset(2026, 12, 25, 12, 34, 56, TimeSpan.FromHours(2)));
+        escTs.ShouldBe(TimeSpan.FromSeconds(1.5));
     }
 
     private static void AssertEnvelopeEqual(TemporalEnvelope expected, TemporalEnvelope? actual)
     {
-        Assert.NotNull(actual);
-        Assert.Equal(expected.AtAttr, actual.AtAttr);
-        Assert.Equal(expected.AtAttr.Offset, actual.AtAttr.Offset);
-        Assert.Equal(expected.DateAttr, actual.DateAttr);
-        Assert.Equal(expected.TimeAttr, actual.TimeAttr);
-        Assert.Equal(expected.SpanAttr, actual.SpanAttr);
-        Assert.Equal(expected.UtcTime, actual.UtcTime);
-        Assert.Equal(expected.UtcTime.Kind, actual.UtcTime.Kind);
-        Assert.Equal(expected.OffsetTime, actual.OffsetTime);
-        Assert.Equal(expected.OffsetTime.Offset, actual.OffsetTime.Offset);
-        Assert.Equal(expected.Date, actual.Date);
-        Assert.Equal(expected.Time, actual.Time);
-        Assert.Equal(expected.Duration, actual.Duration);
-        Assert.Equal(expected.TextTime.Value, actual.TextTime.Value);
-        Assert.Equal(expected.TextSpan.Value, actual.TextSpan.Value);
-        Assert.Equal(expected.Times, actual.Times);
-        Assert.Equal(expected.Spans, actual.Spans);
+        actual.ShouldNotBeNull();
+        actual.AtAttr.ShouldBe(expected.AtAttr);
+        actual.AtAttr.Offset.ShouldBe(expected.AtAttr.Offset);
+        actual.DateAttr.ShouldBe(expected.DateAttr);
+        actual.TimeAttr.ShouldBe(expected.TimeAttr);
+        actual.SpanAttr.ShouldBe(expected.SpanAttr);
+        actual.UtcTime.ShouldBe(expected.UtcTime);
+        actual.UtcTime.Kind.ShouldBe(expected.UtcTime.Kind);
+        actual.OffsetTime.ShouldBe(expected.OffsetTime);
+        actual.OffsetTime.Offset.ShouldBe(expected.OffsetTime.Offset);
+        actual.Date.ShouldBe(expected.Date);
+        actual.Time.ShouldBe(expected.Time);
+        actual.Duration.ShouldBe(expected.Duration);
+        actual.TextTime.Value.ShouldBe(expected.TextTime.Value);
+        actual.TextSpan.Value.ShouldBe(expected.TextSpan.Value);
+        actual.Times.ShouldBe(expected.Times);
+        actual.Spans.ShouldBe(expected.Spans);
     }
 
     private static byte[] SerializeToSyncStream<T>(T value, XmlSerializerOptions options)

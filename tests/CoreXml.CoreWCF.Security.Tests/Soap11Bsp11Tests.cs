@@ -18,7 +18,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
@@ -73,47 +75,47 @@ public sealed class Soap11Bsp11Tests : IDisposable
         _serverKey.Dispose();
     }
 
-    [Fact]
+    [Test]
     public void ProfileDefaultsAndBuilders_PreserveSoap12DefaultsAndValidateFlags()
     {
-        Assert.Equal(SoapEnvelopeVersions.Soap12, WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.AllowedSoapVersions);
-        Assert.Equal(Bsp11ComplianceChecks.None, WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.Bsp11Checks);
-        Assert.Equal(SoapEnvelopeVersions.Soap12, WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1.AllowedSoapVersions);
-        Assert.Equal(Bsp11ComplianceChecks.None, WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1.Bsp11Checks);
+        WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap12);
+        WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.Bsp11Checks.ShouldBe(Bsp11ComplianceChecks.None);
+        WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap12);
+        WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1.Bsp11Checks.ShouldBe(Bsp11ComplianceChecks.None);
 
         var customCtor = new WsSecuritySoapProfile("custom/v1", WsSecurityProtectionMode.SignedOnly);
-        Assert.Equal(SoapEnvelopeVersions.Soap12, customCtor.AllowedSoapVersions);
-        Assert.Equal(Bsp11ComplianceChecks.None, customCtor.Bsp11Checks);
+        customCtor.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap12);
+        customCtor.Bsp11Checks.ShouldBe(Bsp11ComplianceChecks.None);
 
-        Assert.Equal(SoapEnvelopeVersions.Soap11, WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1.AllowedSoapVersions);
-        Assert.Equal(Bsp11ComplianceChecks.All, WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1.Bsp11Checks);
-        Assert.Equal(SoapEnvelopeVersions.Soap11, WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1.AllowedSoapVersions);
-        Assert.Equal(Bsp11ComplianceChecks.All, WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1.Bsp11Checks);
+        WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap11);
+        WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1.Bsp11Checks.ShouldBe(Bsp11ComplianceChecks.All);
+        WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap11);
+        WsSecuritySoapProfile.Soap11ReplySignedBodyAndTimestampV1.Bsp11Checks.ShouldBe(Bsp11ComplianceChecks.All);
 
         const Bsp11ComplianceChecks expectedEncChecks =
             Bsp11ComplianceChecks.TimestampSingleAndUtc |
             Bsp11ComplianceChecks.MustUnderstandNumeric |
             Bsp11ComplianceChecks.TransformAndC14nAllowlist;
-        Assert.Equal(SoapEnvelopeVersions.Soap11, WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.AllowedSoapVersions);
-        Assert.Equal(expectedEncChecks, WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.Bsp11Checks);
-        Assert.Equal(SoapEnvelopeVersions.Soap11, WsSecuritySoapProfile.Soap11ReplySignedAndEncryptedBodyV1.AllowedSoapVersions);
-        Assert.Equal(expectedEncChecks, WsSecuritySoapProfile.Soap11ReplySignedAndEncryptedBodyV1.Bsp11Checks);
+        WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap11);
+        WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.Bsp11Checks.ShouldBe(expectedEncChecks);
+        WsSecuritySoapProfile.Soap11ReplySignedAndEncryptedBodyV1.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap11);
+        WsSecuritySoapProfile.Soap11ReplySignedAndEncryptedBodyV1.Bsp11Checks.ShouldBe(expectedEncChecks);
 
         WsSecuritySoapProfile extended = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1
             .WithExtendedHeaderProtection(signReplyToWhenPresent: true);
-        Assert.Equal(SoapEnvelopeVersions.Soap11, extended.AllowedSoapVersions);
-        Assert.Equal(Bsp11ComplianceChecks.All, extended.Bsp11Checks);
-        Assert.True(extended.SignReplyToWhenPresent);
+        extended.AllowedSoapVersions.ShouldBe(SoapEnvelopeVersions.Soap11);
+        extended.Bsp11Checks.ShouldBe(Bsp11ComplianceChecks.All);
+        extended.SignReplyToWhenPresent.ShouldBeTrue();
 
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.WithAllowedSoapVersions(default));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.WithAllowedSoapVersions((SoapEnvelopeVersions)99));
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() =>
             WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1.WithBsp11Compliance((Bsp11ComplianceChecks)0x100));
     }
 
-    [Fact]
+    [Test]
     public async Task DefaultSoap12Profiles_StillRejectSoap11WithExactCode()
     {
         byte[] soap11 = BuildSoap11RequestEnvelope(messageId: "urn:uuid:11111111-1111-1111-1111-000000000001");
@@ -124,7 +126,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
             WsSecuritySoapProfile.Soap12SignedAndEncryptedBodyV1,
         })
         {
-            XmlSecurityException protectEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException protectEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await WsSecuritySoapProtector.ProtectAsync(soap11, new WsSecuritySoapProtectionOptions
                 {
                     Profile = profile,
@@ -132,9 +134,9 @@ public sealed class Soap11Bsp11Tests : IDisposable
                     EncryptionRecipient = _serverRecipient,
                     TimeProvider = _clock,
                 }));
-            Assert.Equal("CXML_WSSEC_SOAP11_UNSUPPORTED", protectEx.FailureCode);
+            protectEx.FailureCode.ShouldBe("CXML_WSSEC_SOAP11_UNSUPPORTED");
 
-            XmlSecurityException validateEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+            XmlSecurityException validateEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
                 await WsSecuritySoapProtector.ValidateAsync(soap11, new WsSecuritySoapValidationOptions
                 {
                     Profile = profile,
@@ -142,11 +144,11 @@ public sealed class Soap11Bsp11Tests : IDisposable
                     DecryptionKeyResolver = _serverDecryptor,
                     TimeProvider = _clock,
                 }));
-            Assert.Equal("CXML_WSSEC_SOAP11_UNSUPPORTED", validateEx.FailureCode);
+            validateEx.FailureCode.ShouldBe("CXML_WSSEC_SOAP11_UNSUPPORTED");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11_SignedOnly_And_SignThenEncrypt_RoundTripSuccessfully()
     {
         byte[] plainRequest = BuildSoap11RequestEnvelope("urn:uuid:11111111-1111-1111-1111-000000000010");
@@ -160,10 +162,10 @@ public sealed class Soap11Bsp11Tests : IDisposable
         });
 
         XDocument signedDoc = XDocument.Parse(Encoding.UTF8.GetString(signed));
-        Assert.Equal(Soap11Ns, signedDoc.Root!.Name.NamespaceName);
+        signedDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
         XElement secElem = signedDoc.Descendants(XName.Get("Security", WsseNs)).Single();
-        Assert.Equal("1", secElem.Attribute(XName.Get("mustUnderstand", Soap11Ns))?.Value);
-        Assert.Null(secElem.Attribute(XName.Get("mustUnderstand", Soap12Ns)));
+        (secElem.Attribute(XName.Get("mustUnderstand", Soap11Ns))?.Value).ShouldBe("1");
+        secElem.Attribute(XName.Get("mustUnderstand", Soap12Ns)).ShouldBeNull();
 
         using (ValidatedSoapEnvelope validated = await WsSecuritySoapProtector.ValidateAsync(signed, new WsSecuritySoapValidationOptions
         {
@@ -172,12 +174,12 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }, httpContentTypeAction: DefaultAction))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap11, validated.Context.DetectedSoapVersion);
-            Assert.True(validated.Context.SoapBodyIsProtected);
-            Assert.False(validated.Context.WasEncrypted);
-            Assert.Equal(DefaultAction, validated.Context.VerifiedAction);
-            Assert.Equal(DefaultEndpoint, validated.Context.VerifiedTo);
-            Assert.Equal("urn:uuid:11111111-1111-1111-1111-000000000010", validated.Context.VerifiedMessageId);
+            validated.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
+            validated.Context.SoapBodyIsProtected.ShouldBeTrue();
+            validated.Context.WasEncrypted.ShouldBeFalse();
+            validated.Context.VerifiedAction.ShouldBe(DefaultAction);
+            validated.Context.VerifiedTo.ShouldBe(DefaultEndpoint);
+            validated.Context.VerifiedMessageId.ShouldBe("urn:uuid:11111111-1111-1111-1111-000000000010");
         }
 
         // SignThenEncrypt
@@ -189,7 +191,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         });
 
-        Assert.DoesNotContain("PingPayload", Encoding.UTF8.GetString(encrypted), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(encrypted).ShouldNotContain("PingPayload",Case.Sensitive);
 
         using (ValidatedSoapEnvelope validatedEnc = await WsSecuritySoapProtector.ValidateAsync(encrypted, new WsSecuritySoapValidationOptions
         {
@@ -199,14 +201,14 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }, httpContentTypeAction: DefaultAction))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap11, validatedEnc.Context.DetectedSoapVersion);
-            Assert.True(validatedEnc.Context.SoapBodyIsProtected);
-            Assert.True(validatedEnc.Context.WasEncrypted);
-            Assert.Contains("PingPayload", Encoding.UTF8.GetString(validatedEnc.VerifiedBodyUtf8.Span), StringComparison.Ordinal);
+            validatedEnc.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
+            validatedEnc.Context.SoapBodyIsProtected.ShouldBeTrue();
+            validatedEnc.Context.WasEncrypted.ShouldBeTrue();
+            Encoding.UTF8.GetString(validatedEnc.VerifiedBodyUtf8.Span).ShouldContain("PingPayload",Case.Sensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11_ReplyPresets_RoundTripSuccessfully()
     {
         byte[] plainReply = BuildSoap11ReplyEnvelope("urn:uuid:11111111-1111-1111-1111-000000000020");
@@ -225,10 +227,10 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap11, validated.Context.DetectedSoapVersion);
-            Assert.Equal(DefaultReplyAction, validated.Context.VerifiedAction);
-            Assert.Equal("urn:uuid:11111111-1111-1111-1111-000000000020", validated.Context.VerifiedRelatesTo);
-            Assert.False(validated.Context.WasEncrypted);
+            validated.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
+            validated.Context.VerifiedAction.ShouldBe(DefaultReplyAction);
+            validated.Context.VerifiedRelatesTo.ShouldBe("urn:uuid:11111111-1111-1111-1111-000000000020");
+            validated.Context.WasEncrypted.ShouldBeFalse();
         }
 
         byte[] encryptedReply = await WsSecuritySoapProtector.ProtectAsync(plainReply, new WsSecuritySoapProtectionOptions
@@ -247,12 +249,12 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap11, validatedEnc.Context.DetectedSoapVersion);
-            Assert.True(validatedEnc.Context.WasEncrypted);
+            validatedEnc.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
+            validatedEnc.Context.WasEncrypted.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public async Task DualMode_AcceptsSoap11AndSoap12_AndSoap11OnlyRejectsSoap12WithVersionMismatch()
     {
         WsSecuritySoapProfile dualProfile = WsSecuritySoapProfile.Soap12SignedBodyAndTimestampV1
@@ -274,7 +276,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap11, v11.Context.DetectedSoapVersion);
+            v11.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
         }
 
         using (ValidatedSoapEnvelope v12 = await WsSecuritySoapProtector.ValidateAsync(soap12Protected, new WsSecuritySoapValidationOptions
@@ -285,21 +287,21 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap12, v12.Context.DetectedSoapVersion);
+            v12.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap12);
         }
 
         // Soap11-only rejects SOAP 1.2 with CXML_WSSEC_SOAP_VERSION_MISMATCH
-        XmlSecurityException mismatchEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException mismatchEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(soap12Protected, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
                 SignerTrustPolicy = _senderTrust,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_SOAP_VERSION_MISMATCH", mismatchEx.FailureCode);
+        mismatchEx.FailureCode.ShouldBe("CXML_WSSEC_SOAP_VERSION_MISMATCH");
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11_ActorAndMustUnderstandRules_EnforcedStrictly()
     {
         const string actor = "http://schemas.xmlsoap.org/soap/actor/next";
@@ -316,8 +318,8 @@ public sealed class Soap11Bsp11Tests : IDisposable
 
         XDocument doc = XDocument.Parse(Encoding.UTF8.GetString(protectedWithActor));
         XElement sec = doc.Descendants(XName.Get("Security", WsseNs)).Single();
-        Assert.Equal(actor, sec.Attribute(XName.Get("actor", Soap11Ns))?.Value);
-        Assert.Null(sec.Attribute(XName.Get("role", Soap12Ns)));
+        (sec.Attribute(XName.Get("actor", Soap11Ns))?.Value).ShouldBe(actor);
+        sec.Attribute(XName.Get("role", Soap12Ns)).ShouldBeNull();
 
         using (ValidatedSoapEnvelope ok = await WsSecuritySoapProtector.ValidateAsync(protectedWithActor, new WsSecuritySoapValidationOptions
         {
@@ -326,40 +328,40 @@ public sealed class Soap11Bsp11Tests : IDisposable
             TimeProvider = _clock,
         }))
         {
-            Assert.Equal(SoapEnvelopeVersions.Soap11, ok.Context.DetectedSoapVersion);
+            ok.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
         }
 
         // Wrong actor rejected
-        XmlSecurityException wrongActor = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException wrongActor = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(protectedWithActor, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
                 SignerTrustPolicy = _senderTrust,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_UNEXPECTED_SECURITY_ROLE", wrongActor.FailureCode);
+        wrongActor.FailureCode.ShouldBe("CXML_WSSEC_UNEXPECTED_SECURITY_ROLE");
 
         // mustUnderstand="true" rejected by BSP 1.1 MustUnderstandNumeric (R3209)
         byte[] muTrue = ReplaceAttributeValue(protectedWithActor, "Security", WsseNs, "mustUnderstand", Soap11Ns, "true");
-        XmlSecurityException muTrueEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException muTrueEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(muTrue, new WsSecuritySoapValidationOptions
             {
                 Profile = actorProfile,
                 SignerTrustPolicy = _senderTrust,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_BSP11_MUST_UNDERSTAND_NOT_NUMERIC", muTrueEx.FailureCode);
+        muTrueEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_MUST_UNDERSTAND_NOT_NUMERIC");
 
         // mustUnderstand="0" rejected by RequireMustUnderstand
         byte[] muZero = ReplaceAttributeValue(protectedWithActor, "Security", WsseNs, "mustUnderstand", Soap11Ns, "0");
-        XmlSecurityException muZeroEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException muZeroEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(muZero, new WsSecuritySoapValidationOptions
             {
                 Profile = actorProfile,
                 SignerTrustPolicy = _senderTrust,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_MUST_UNDERSTAND_REQUIRED", muZeroEx.FailureCode);
+        muZeroEx.FailureCode.ShouldBe("CXML_WSSEC_MUST_UNDERSTAND_REQUIRED");
 
         // mustUnderstand="false" on sibling header rejected by BSP 1.1 R3209
         byte[] hdrMuFalse = Encoding.UTF8.GetBytes(
@@ -367,17 +369,17 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 "<a:Action ",
                 "<a:Action s:mustUnderstand=\"false\" ",
                 StringComparison.Ordinal));
-        XmlSecurityException hdrMuEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException hdrMuEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(hdrMuFalse, new WsSecuritySoapValidationOptions
             {
                 Profile = actorProfile,
                 SignerTrustPolicy = _senderTrust,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_BSP11_MUST_UNDERSTAND_NOT_NUMERIC", hdrMuEx.FailureCode);
+        hdrMuEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_MUST_UNDERSTAND_NOT_NUMERIC");
     }
 
-    [Fact]
+    [Test]
     public async Task Bsp11_ComplianceChecks_RejectViolations()
     {
         byte[] validSigned = await WsSecuritySoapProtector.ProtectAsync(
@@ -393,45 +395,45 @@ public sealed class Soap11Bsp11Tests : IDisposable
         string validXml = Encoding.UTF8.GetString(validSigned);
         int tsEnd = validXml.IndexOf("</wsu:Timestamp>", StringComparison.Ordinal) + "</wsu:Timestamp>".Length;
         byte[] dupTs = Encoding.UTF8.GetBytes(validXml.Insert(tsEnd, "<wsu:Timestamp wsu:Id=\"_dup_ts\"><wsu:Created>2026-06-15T12:00:00Z</wsu:Created><wsu:Expires>2026-06-15T12:05:00Z</wsu:Expires></wsu:Timestamp>"));
-        XmlSecurityException dupTsEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException dupTsEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(dupTs));
-        Assert.Equal("CXML_WSSEC_DUPLICATE_TIMESTAMP", dupTsEx.FailureCode);
+        dupTsEx.FailureCode.ShouldBe("CXML_WSSEC_DUPLICATE_TIMESTAMP");
 
         // R3203: non-Z timezone offset (+00:00) on signed Timestamp
         byte[] offsetTsEnvelope = await SignCustomTimestampSoap11Async("2026-06-15T12:00:00.000+00:00", "2026-06-15T12:05:00.000Z");
-        XmlSecurityException offsetEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException offsetEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(offsetTsEnvelope));
-        Assert.Equal("CXML_WSSEC_BSP11_TIMESTAMP_NOT_UTC", offsetEx.FailureCode);
+        offsetEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_TIMESTAMP_NOT_UTC");
 
         // R3220: sub-millisecond fractional precision (>3 digits)
         byte[] subMsEnvelope = await SignCustomTimestampSoap11Async("2026-06-15T12:00:00.1234Z", "2026-06-15T12:05:00.000Z");
-        XmlSecurityException subMsEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException subMsEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(subMsEnvelope));
-        Assert.Equal("CXML_WSSEC_BSP11_TIMESTAMP_NOT_UTC", subMsEx.FailureCode);
+        subMsEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_TIMESTAMP_NOT_UTC");
 
         // Lowercase 'z' rejected under strict BSP 1.1 UTC
         byte[] lowerZEnvelope = await SignCustomTimestampSoap11Async("2026-06-15T12:00:00z", "2026-06-15T12:05:00Z");
-        XmlSecurityException lowerZEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException lowerZEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(lowerZEnvelope));
-        Assert.Equal("CXML_WSSEC_BSP11_TIMESTAMP_NOT_UTC", lowerZEx.FailureCode);
+        lowerZEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_TIMESTAMP_NOT_UTC");
 
         // R5423: non-Exc-C14N CanonicalizationMethod
         byte[] badC14n = Encoding.UTF8.GetBytes(validXml.Replace(
             "CanonicalizationMethod Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"",
             "CanonicalizationMethod Algorithm=\"http://www.w3.org/TR/2001/REC-xml-c14n-20010315\"",
             StringComparison.Ordinal));
-        XmlSecurityException badC14nEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException badC14nEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(badC14n));
-        Assert.Equal("CXML_WSSEC_BSP11_C14N_NOT_ALLOWED", badC14nEx.FailureCode);
+        badC14nEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_C14N_NOT_ALLOWED");
 
         // R5411: disallowed Transform (XSLT)
         byte[] badTransform = Encoding.UTF8.GetBytes(validXml.Replace(
             "Transform Algorithm=\"http://www.w3.org/2001/10/xml-exc-c14n#\"",
             "Transform Algorithm=\"http://www.w3.org/TR/1999/REC-xslt-19991116\"",
             StringComparison.Ordinal));
-        XmlSecurityException badTransformEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException badTransformEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(badTransform));
-        Assert.Equal("CXML_WSSEC_BSP11_TRANSFORM_NOT_ALLOWED", badTransformEx.FailureCode);
+        badTransformEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_TRANSFORM_NOT_ALLOWED");
 
         // R3063: SecurityTokenReference/Reference missing ValueType
         XDocument strDoc = XDocument.Parse(validXml, LoadOptions.PreserveWhitespace);
@@ -440,9 +442,9 @@ public sealed class Soap11Bsp11Tests : IDisposable
             new XElement(XName.Get("SecurityTokenReference", WsseNs),
                 new XElement(XName.Get("Reference", WsseNs), new XAttribute("URI", "#tok1"))));
         byte[] badStrBytes = Encoding.UTF8.GetBytes(strDoc.ToString(SaveOptions.DisableFormatting));
-        XmlSecurityException badStrEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException badStrEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await ValidateSoap11Async(badStrBytes));
-        Assert.Equal("CXML_WSSEC_BSP11_STR_VALUE_TYPE_REQUIRED", badStrEx.FailureCode);
+        badStrEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_STR_VALUE_TYPE_REQUIRED");
 
         // R5426: EncryptedKey/ds:KeyInfo without wsse:SecurityTokenReference rejected when flag is enabled
         byte[] encrypted = await WsSecuritySoapProtector.ProtectAsync(
@@ -454,7 +456,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 EncryptionRecipient = _serverRecipient,
                 TimeProvider = _clock,
             });
-        XmlSecurityException r5426Ex = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException r5426Ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(encrypted, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.WithBsp11Compliance(Bsp11ComplianceChecks.All),
@@ -462,14 +464,14 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 DecryptionKeyResolver = _serverDecryptor,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED", r5426Ex.FailureCode);
+        r5426Ex.FailureCode.ShouldBe("CXML_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED");
 
         // R5426: EncryptedKey omitting <ds:KeyInfo> completely also rejected when flag is enabled
         XDocument noKeyInfoDoc = XDocument.Parse(Encoding.UTF8.GetString(encrypted), LoadOptions.PreserveWhitespace);
         XElement encKeyElem = noKeyInfoDoc.Descendants(XName.Get("EncryptedKey", XmlEncNs)).Single();
         encKeyElem.Elements(XName.Get("KeyInfo", XmlDsigNs)).Remove();
         byte[] noKeyInfoEnc = Encoding.UTF8.GetBytes(noKeyInfoDoc.ToString(SaveOptions.DisableFormatting));
-        XmlSecurityException r5426MissingKeyInfoEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException r5426MissingKeyInfoEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(noKeyInfoEnc, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1.WithBsp11Compliance(Bsp11ComplianceChecks.SecurityTokenReferenceValueType),
@@ -477,10 +479,10 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 DecryptionKeyResolver = _serverDecryptor,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED", r5426MissingKeyInfoEx.FailureCode);
+        r5426MissingKeyInfoEx.FailureCode.ShouldBe("CXML_WSSEC_BSP11_ENCRYPTED_KEY_STR_REQUIRED");
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11_SecurityInvariants_RejectReplayXswAndWeakAlgorithms()
     {
         byte[] valid = await WsSecuritySoapProtector.ProtectAsync(
@@ -504,7 +506,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
         }
 
         // Replay rejected
-        XmlSecurityException replayEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        XmlSecurityException replayEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(valid, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1,
@@ -512,18 +514,18 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 ReplayCache = replayCache,
                 TimeProvider = _clock,
             }));
-        Assert.Equal("CXML_WSSEC_REPLAY_DETECTED", replayEx.FailureCode);
+        replayEx.FailureCode.ShouldBe("CXML_WSSEC_REPLAY_DETECTED");
 
         // XSW / body tampering rejected
         byte[] tampered = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(valid).Replace("PingPayload", "EvilPayload", StringComparison.Ordinal));
-        await Assert.ThrowsAsync<XmlSecurityException>(async () => await ValidateSoap11Async(tampered));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await ValidateSoap11Async(tampered));
 
         // Weak SHA-1 SignatureMethod rejected
         byte[] sha1 = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(valid).Replace(
             "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256",
             "http://www.w3.org/2000/09/xmldsig#rsa-sha1",
             StringComparison.Ordinal));
-        await Assert.ThrowsAsync<XmlSecurityException>(async () => await ValidateSoap11Async(sha1));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () => await ValidateSoap11Async(sha1));
 
         // Weak AES-CBC & RSA-PKCS1-v1.5 rejected
         byte[] encrypted = await WsSecuritySoapProtector.ProtectAsync(
@@ -540,7 +542,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
             "http://www.w3.org/2009/xmlenc11#aes256-gcm",
             "http://www.w3.org/2001/04/xmlenc#aes256-cbc",
             StringComparison.Ordinal));
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(aesCbc, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1,
@@ -553,7 +555,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
             "http://www.w3.org/2009/xmlenc11#rsa-oaep",
             "http://www.w3.org/2001/04/xmlenc#rsa-1_5",
             StringComparison.Ordinal));
-        await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await WsSecuritySoapProtector.ValidateAsync(pkcs1, new WsSecuritySoapValidationOptions
             {
                 Profile = WsSecuritySoapProfile.Soap11SignedAndEncryptedBodyV1,
@@ -563,7 +565,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
             }));
     }
 
-    [Fact]
+    [Test]
     public async Task CoreWcfMiddleware_Soap11_EndToEnd_SoapAction_Faults_And_ResponseProtection()
     {
         var recorder = new WsSecRecorder();
@@ -658,8 +660,8 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 new WsSecuritySoapProtectionOptions { Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1, SigningCredentials = _senderCreds, TimeProvider = _clock });
             using (HttpResponseMessage resp1 = await PostSoap11Async(http, baseUrl + "/soap11-signed", req1, $"\"{DefaultAction}\""))
             {
-                Assert.Equal(HttpStatusCode.OK, resp1.StatusCode);
-                Assert.Equal("text/xml", resp1.Content.Headers.ContentType?.MediaType);
+                resp1.StatusCode.ShouldBe(HttpStatusCode.OK);
+                (resp1.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 byte[] respBytes = await resp1.Content.ReadAsByteArrayAsync();
                 using ValidatedSoapEnvelope verifiedResp = await WsSecuritySoapProtector.ValidateAsync(respBytes, new WsSecuritySoapValidationOptions
                 {
@@ -667,9 +669,9 @@ public sealed class Soap11Bsp11Tests : IDisposable
                     SignerTrustPolicy = _serverTrust,
                     TimeProvider = _clock,
                 });
-                Assert.Equal(SoapEnvelopeVersions.Soap11, verifiedResp.Context.DetectedSoapVersion);
-                Assert.Equal(1, recorder.Calls);
-                Assert.True(recorder.LastBodyWasProtected);
+                verifiedResp.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
+                recorder.Calls.ShouldBe(1);
+                recorder.LastBodyWasProtected.ShouldBe(true);
             }
 
             // 2. Unquoted SOAPAction accepted
@@ -679,8 +681,8 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 new WsSecuritySoapProtectionOptions { Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1, SigningCredentials = _senderCreds, TimeProvider = _clock });
             using (HttpResponseMessage resp2 = await PostSoap11Async(http, baseUrl + "/soap11-signed", req2, DefaultAction))
             {
-                Assert.Equal(HttpStatusCode.OK, resp2.StatusCode);
-                Assert.Equal(1, recorder.Calls);
+                resp2.StatusCode.ShouldBe(HttpStatusCode.OK);
+                recorder.Calls.ShouldBe(1);
             }
 
             // 3. Mismatched SOAPAction rejected with SOAP 1.1 fault (text/xml, faultcode wsse:FailedAuthentication)
@@ -690,14 +692,14 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 new WsSecuritySoapProtectionOptions { Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1, SigningCredentials = _senderCreds, TimeProvider = _clock });
             using (HttpResponseMessage resp3 = await PostSoap11Async(http, baseUrl + "/soap11-signed", req3, "\"urn:wrong:action\""))
             {
-                Assert.Equal(HttpStatusCode.Unauthorized, resp3.StatusCode);
-                Assert.Equal("text/xml", resp3.Content.Headers.ContentType?.MediaType);
+                resp3.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                (resp3.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 XDocument faultDoc = XDocument.Parse(await resp3.Content.ReadAsStringAsync());
-                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
-                Assert.Equal("wsse:FailedAuthentication", faultDoc.Descendants("faultcode").Single().Value);
-                Assert.NotNull(faultDoc.Descendants("faultstring").SingleOrDefault());
-                Assert.NotNull(faultDoc.Descendants("detail").SingleOrDefault());
-                Assert.Equal(0, recorder.Calls);
+                faultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+                faultDoc.Descendants("faultcode").Single().Value.ShouldBe("wsse:FailedAuthentication");
+                faultDoc.Descendants("faultstring").SingleOrDefault().ShouldNotBeNull();
+                faultDoc.Descendants("detail").SingleOrDefault().ShouldNotBeNull();
+                recorder.Calls.ShouldBe(0);
             }
 
             // 4. SignThenEncrypt SOAP 1.1 end-to-end with encrypted response
@@ -713,7 +715,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 });
             using (HttpResponseMessage resp4 = await PostSoap11Async(http, baseUrl + "/soap11-enc", req4, $"\"{DefaultAction}\""))
             {
-                Assert.Equal(HttpStatusCode.OK, resp4.StatusCode);
+                resp4.StatusCode.ShouldBe(HttpStatusCode.OK);
                 byte[] respBytes = await resp4.Content.ReadAsByteArrayAsync();
                 using ValidatedSoapEnvelope verifiedResp = await WsSecuritySoapProtector.ValidateAsync(respBytes, new WsSecuritySoapValidationOptions
                 {
@@ -722,10 +724,10 @@ public sealed class Soap11Bsp11Tests : IDisposable
                     DecryptionKeyResolver = _senderDecryptor,
                     TimeProvider = _clock,
                 });
-                Assert.True(verifiedResp.Context.WasEncrypted);
-                Assert.Equal(SoapEnvelopeVersions.Soap11, verifiedResp.Context.DetectedSoapVersion);
-                Assert.Equal(1, recorder.Calls);
-                Assert.True(recorder.LastWasEncrypted);
+                verifiedResp.Context.WasEncrypted.ShouldBeTrue();
+                verifiedResp.Context.DetectedSoapVersion.ShouldBe(SoapEnvelopeVersions.Soap11);
+                recorder.Calls.ShouldBe(1);
+                recorder.LastWasEncrypted.ShouldBe(true);
             }
 
             // 5. SOAP 1.2 request arriving at SOAP 1.1-only endpoint returns soap:VersionMismatch Fault
@@ -737,12 +739,12 @@ public sealed class Soap11Bsp11Tests : IDisposable
             {
                 content.Headers.ContentType = new MediaTypeHeaderValue("application/soap+xml") { CharSet = "utf-8" };
                 using HttpResponseMessage resp5 = await http.PostAsync(baseUrl + "/soap11-signed", content);
-                Assert.Equal(HttpStatusCode.BadRequest, resp5.StatusCode);
-                Assert.Equal("text/xml", resp5.Content.Headers.ContentType?.MediaType);
+                resp5.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+                (resp5.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 XDocument faultDoc = XDocument.Parse(await resp5.Content.ReadAsStringAsync());
-                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
-                Assert.Equal("soap:VersionMismatch", faultDoc.Descendants("faultcode").Single().Value);
-                Assert.Equal(0, recorder.Calls);
+                faultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+                faultDoc.Descendants("faultcode").Single().Value.ShouldBe("soap:VersionMismatch");
+                recorder.Calls.ShouldBe(0);
             }
 
             // 6. SOAP 1.1 request arriving at default SOAP 1.2 endpoint still rejected with CXML_WSSEC_SOAP11_UNSUPPORTED
@@ -753,10 +755,10 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 new WsSecuritySoapProtectionOptions { Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1, SigningCredentials = _senderCreds, TimeProvider = _clock });
             using (HttpResponseMessage resp6 = await PostSoap11Async(http, baseUrl + "/soap12-default", soap11AtDefault, $"\"{DefaultAction}\""))
             {
-                Assert.Equal(HttpStatusCode.BadRequest, resp6.StatusCode);
-                Assert.Equal("application/soap+xml", resp6.Content.Headers.ContentType?.MediaType);
-                Assert.Equal(0, recorder.Calls);
-                Assert.Contains(auditEvents, e => string.Equals(e.FailureCode, "CXML_WSSEC_SOAP11_UNSUPPORTED", StringComparison.Ordinal));
+                resp6.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+                (resp6.Content.Headers.ContentType?.MediaType).ShouldBe("application/soap+xml");
+                recorder.Calls.ShouldBe(0);
+                auditEvents.Any(e => string.Equals(e.FailureCode, "CXML_WSSEC_SOAP11_UNSUPPORTED", StringComparison.Ordinal)).ShouldBeTrue();
             }
 
             // 7. SOAP 1.1-only with non-text/xml Content-Type still enforces SOAPAction and emits SOAP 1.1 fault
@@ -766,23 +768,23 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 new WsSecuritySoapProtectionOptions { Profile = WsSecuritySoapProfile.Soap11SignedBodyAndTimestampV1, SigningCredentials = _senderCreds, TimeProvider = _clock });
             using (HttpResponseMessage resp7 = await PostWithMediaTypeAsync(http, baseUrl + "/soap11-signed", req7, "application/soap+xml", ["\"urn:wrong:action\""]))
             {
-                Assert.Equal(HttpStatusCode.Unauthorized, resp7.StatusCode);
-                Assert.Equal("text/xml", resp7.Content.Headers.ContentType?.MediaType);
+                resp7.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                (resp7.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 XDocument faultDoc = XDocument.Parse(await resp7.Content.ReadAsStringAsync());
-                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
-                Assert.Equal("wsse:FailedAuthentication", faultDoc.Descendants("faultcode").Single().Value);
-                Assert.Equal(0, recorder.Calls);
+                faultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+                faultDoc.Descendants("faultcode").Single().Value.ShouldBe("wsse:FailedAuthentication");
+                recorder.Calls.ShouldBe(0);
             }
 
             // 8. SOAP 1.1-only with application/xml Content-Type rejects duplicate SOAPAction with SOAP 1.1 fault
             recorder.Reset();
             using (HttpResponseMessage resp8 = await PostWithMediaTypeAsync(http, baseUrl + "/soap11-signed", req7, "application/xml", [$"\"{DefaultAction}\"", $"\"{DefaultAction}\""]))
             {
-                Assert.Equal(HttpStatusCode.Unauthorized, resp8.StatusCode);
-                Assert.Equal("text/xml", resp8.Content.Headers.ContentType?.MediaType);
+                resp8.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                (resp8.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 XDocument faultDoc = XDocument.Parse(await resp8.Content.ReadAsStringAsync());
-                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
-                Assert.Equal(0, recorder.Calls);
+                faultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+                recorder.Calls.ShouldBe(0);
             }
         }
         finally
@@ -791,7 +793,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
         }
     }
 
-    [Fact]
+    [Test]
     public async Task CoreWcfMiddleware_DualMode_EnforcesSoapActionAndFaultVersionRegardlessOfContentType()
     {
         var recorder = new WsSecRecorder();
@@ -842,22 +844,22 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 new WsSecuritySoapProtectionOptions { Profile = dualProfile, SigningCredentials = _senderCreds, TimeProvider = _clock });
             using (HttpResponseMessage r1 = await PostWithMediaTypeAsync(http, baseUrl + "/dual-11", s11, "application/soap+xml", ["\"urn:wrong:action\""]))
             {
-                Assert.Equal(HttpStatusCode.Unauthorized, r1.StatusCode);
-                Assert.Equal("text/xml", r1.Content.Headers.ContentType?.MediaType);
+                r1.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                (r1.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 XDocument faultDoc = XDocument.Parse(await r1.Content.ReadAsStringAsync());
-                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
-                Assert.Equal("wsse:FailedAuthentication", faultDoc.Descendants("faultcode").Single().Value);
-                Assert.Equal(0, recorder.Calls);
+                faultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+                faultDoc.Descendants("faultcode").Single().Value.ShouldBe("wsse:FailedAuthentication");
+                recorder.Calls.ShouldBe(0);
             }
 
             // SOAP 1.1 envelope disguised with application/xml + duplicate SOAPAction -> SOAP 1.1 fault
             using (HttpResponseMessage r2 = await PostWithMediaTypeAsync(http, baseUrl + "/dual-11", s11, "application/xml", [$"\"{DefaultAction}\"", $"\"{DefaultAction}\""]))
             {
-                Assert.Equal(HttpStatusCode.Unauthorized, r2.StatusCode);
-                Assert.Equal("text/xml", r2.Content.Headers.ContentType?.MediaType);
+                r2.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                (r2.Content.Headers.ContentType?.MediaType).ShouldBe("text/xml");
                 XDocument faultDoc = XDocument.Parse(await r2.Content.ReadAsStringAsync());
-                Assert.Equal(Soap11Ns, faultDoc.Root!.Name.NamespaceName);
-                Assert.Equal(0, recorder.Calls);
+                faultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+                recorder.Calls.ShouldBe(0);
             }
 
             // SOAP 1.2 envelope with mismatched Content-Type action -> SOAP 1.2 fault
@@ -870,16 +872,16 @@ public sealed class Soap11Bsp11Tests : IDisposable
                 ct.Parameters.Add(new NameValueHeaderValue("action", "\"urn:wrong:action\""));
                 req.Content.Headers.ContentType = ct;
                 using HttpResponseMessage r3 = await http.SendAsync(req);
-                Assert.Equal(HttpStatusCode.Unauthorized, r3.StatusCode);
-                Assert.Equal("application/soap+xml", r3.Content.Headers.ContentType?.MediaType);
-                Assert.Equal(0, recorder.Calls);
+                r3.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+                (r3.Content.Headers.ContentType?.MediaType).ShouldBe("application/soap+xml");
+                recorder.Calls.ShouldBe(0);
             }
 
             // Legitimate SOAP 1.1 envelope succeeds
             using (HttpResponseMessage r4 = await PostSoap11Async(http, baseUrl + "/dual-11", s11, $"\"{DefaultAction}\""))
             {
-                Assert.Equal(HttpStatusCode.OK, r4.StatusCode);
-                Assert.Equal(1, recorder.Calls);
+                r4.StatusCode.ShouldBe(HttpStatusCode.OK);
+                recorder.Calls.ShouldBe(1);
             }
         }
         finally
@@ -888,7 +890,7 @@ public sealed class Soap11Bsp11Tests : IDisposable
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11_CreateDispatchEnvelope_PreservesSoap11Namespace_StripsUntrustedXmlnsAndComments_AndCanonicalizesSecurityHeader()
     {
         byte[] plainRequest = Encoding.UTF8.GetBytes(
@@ -919,29 +921,29 @@ public sealed class Soap11Bsp11Tests : IDisposable
 
         string stripped = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: true));
         XDocument strippedDoc = XDocument.Parse(stripped);
-        Assert.Equal(Soap11Ns, strippedDoc.Root!.Name.NamespaceName);
-        Assert.DoesNotContain(Soap12Ns, stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("urn:attacker-hijack", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("xmlns:ext", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-body", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-hdr", stripped, StringComparison.Ordinal);
-        Assert.DoesNotContain("<!--", stripped, StringComparison.Ordinal);
-        Assert.Null(strippedDoc.Descendants(XName.Get("Security", WsseNs)).FirstOrDefault());
-        Assert.Contains("hello", stripped, StringComparison.Ordinal);
+        strippedDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+        stripped.ShouldNotContain(Soap12Ns,Case.Sensitive);
+        stripped.ShouldNotContain("urn:attacker-hijack",Case.Sensitive);
+        stripped.ShouldNotContain("xmlns:ext",Case.Sensitive);
+        stripped.ShouldNotContain("smuggled-body",Case.Sensitive);
+        stripped.ShouldNotContain("smuggled-hdr",Case.Sensitive);
+        stripped.ShouldNotContain("<!--",Case.Sensitive);
+        strippedDoc.Descendants(XName.Get("Security", WsseNs)).FirstOrDefault().ShouldBeNull();
+        stripped.ShouldContain("hello",Case.Sensitive);
 
         string withSec = Encoding.UTF8.GetString(validated.CreateDispatchEnvelopeUtf8(stripVerifiedSecurityHeader: false));
         XDocument withSecDoc = XDocument.Parse(withSec);
-        Assert.Equal(Soap11Ns, withSecDoc.Root!.Name.NamespaceName);
-        Assert.DoesNotContain(Soap12Ns, withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("urn:attacker-hijack", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("xmlns:ext", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-body", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("smuggled-hdr", withSec, StringComparison.Ordinal);
-        Assert.DoesNotContain("<!--", withSec, StringComparison.Ordinal);
-        Assert.NotNull(withSecDoc.Descendants(XName.Get("Security", WsseNs)).SingleOrDefault());
+        withSecDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+        withSec.ShouldNotContain(Soap12Ns,Case.Sensitive);
+        withSec.ShouldNotContain("urn:attacker-hijack",Case.Sensitive);
+        withSec.ShouldNotContain("xmlns:ext",Case.Sensitive);
+        withSec.ShouldNotContain("smuggled-body",Case.Sensitive);
+        withSec.ShouldNotContain("smuggled-hdr",Case.Sensitive);
+        withSec.ShouldNotContain("<!--",Case.Sensitive);
+        withSecDoc.Descendants(XName.Get("Security", WsseNs)).SingleOrDefault().ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Soap11_ResponseProtectionFailure_WritesPrivacySafeSoap11FaultAndAudit()
     {
         // 1. Response buffer overflow on SOAP 1.1 request -> 413 SOAP 1.1 fault + response-protection audit
@@ -990,19 +992,19 @@ public sealed class Soap11Bsp11Tests : IDisposable
 
         await overflowMiddleware.InvokeAsync(overflowCtx);
 
-        Assert.Equal(StatusCodes.Status413PayloadTooLarge, overflowCtx.Response.StatusCode);
-        Assert.StartsWith("text/xml", overflowCtx.Response.ContentType, StringComparison.OrdinalIgnoreCase);
+        overflowCtx.Response.StatusCode.ShouldBe(StatusCodes.Status413PayloadTooLarge);
+        overflowCtx.Response.ContentType.ShouldStartWith("text/xml",Case.Insensitive);
         string overflowFaultXml = Encoding.UTF8.GetString(overflowRespBody.ToArray());
         XDocument overflowFaultDoc = XDocument.Parse(overflowFaultXml);
-        Assert.Equal(Soap11Ns, overflowFaultDoc.Root!.Name.NamespaceName);
-        Assert.Equal("wsse:InvalidSecurity", overflowFaultDoc.Descendants("faultcode").Single().Value);
-        Assert.Equal("CXML_WSSEC_LIMIT_EXCEEDED", overflowFaultDoc.Descendants("detail").Single().Value);
-        Assert.DoesNotContain("XXXX", overflowFaultXml, StringComparison.Ordinal);
-        Assert.Contains(audits, a =>
+        overflowFaultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+        overflowFaultDoc.Descendants("faultcode").Single().Value.ShouldBe("wsse:InvalidSecurity");
+        overflowFaultDoc.Descendants("detail").Single().Value.ShouldBe("CXML_WSSEC_LIMIT_EXCEEDED");
+        overflowFaultXml.ShouldNotContain("XXXX",Case.Sensitive);
+        audits.Any(a =>
             !a.Succeeded &&
             string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) &&
             a.FailureKind == XmlSecurityFailureKind.LimitExceeded &&
-            string.Equals(a.FailureCode, "CXML_SEC_LIMIT_INPUT_BYTES", StringComparison.Ordinal));
+            string.Equals(a.FailureCode, "CXML_SEC_LIMIT_INPUT_BYTES", StringComparison.Ordinal)).ShouldBeTrue();
 
         // 2. Response ProtectAsync failure (missing required wsa:Action on SOAP 1.1 reply) -> 400 SOAP 1.1 fault + response-protection audit
         audits.Clear();
@@ -1049,17 +1051,17 @@ public sealed class Soap11Bsp11Tests : IDisposable
 
         await protectFailMiddleware.InvokeAsync(failCtx);
 
-        Assert.Equal(StatusCodes.Status400BadRequest, failCtx.Response.StatusCode);
-        Assert.StartsWith("text/xml", failCtx.Response.ContentType, StringComparison.OrdinalIgnoreCase);
+        failCtx.Response.StatusCode.ShouldBe(StatusCodes.Status400BadRequest);
+        failCtx.Response.ContentType.ShouldStartWith("text/xml",Case.Insensitive);
         string failFaultXml = Encoding.UTF8.GetString(failRespBody.ToArray());
         XDocument failFaultDoc = XDocument.Parse(failFaultXml);
-        Assert.Equal(Soap11Ns, failFaultDoc.Root!.Name.NamespaceName);
-        Assert.Equal("wsse:InvalidSecurity", failFaultDoc.Descendants("faultcode").Single().Value);
-        Assert.DoesNotContain("do-not-leak", failFaultXml, StringComparison.Ordinal);
-        Assert.Contains(audits, a =>
+        failFaultDoc.Root!.Name.NamespaceName.ShouldBe(Soap11Ns);
+        failFaultDoc.Descendants("faultcode").Single().Value.ShouldBe("wsse:InvalidSecurity");
+        failFaultXml.ShouldNotContain("do-not-leak",Case.Sensitive);
+        audits.Any(a =>
             !a.Succeeded &&
             string.Equals(a.Stage, "response-protection", StringComparison.Ordinal) &&
-            a.FailureKind == XmlSecurityFailureKind.ProfileMismatch);
+            a.FailureKind == XmlSecurityFailureKind.ProfileMismatch).ShouldBeTrue();
     }
 
     private ValueTask<ValidatedSoapEnvelope> ValidateSoap11Async(byte[] envelope) =>

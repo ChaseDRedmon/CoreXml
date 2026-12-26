@@ -11,7 +11,9 @@ using Microsoft.AspNetCore.Mvc.Formatters;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.AspNetCore.Tests;
 
@@ -92,12 +94,10 @@ public sealed class XmlProblemEncodingTests
         request.Headers.AcceptCharset.ParseAdd(output);
         return await client.SendAsync(request);
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Utf16_exchange_checks_the_wire_bytes(bool generated, bool kestrel)
     {
         await using var app = await StartAsync(generated, kestrel);
@@ -113,27 +113,25 @@ public sealed class XmlProblemEncodingTests
             byte[] bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes(xml)];
             using var response = await PostAsync(client, "text/vnd.hospital+xml", charset, bytes, output: charset);
             response.EnsureSuccessStatusCode();
-            Assert.Equal(charset, response.Content.Headers.ContentType?.CharSet);
+            (response.Content.Headers.ContentType?.CharSet).ShouldBe(charset);
             byte[] output = await response.Content.ReadAsByteArrayAsync();
             Encoding decoder = !generic && big ? Encoding.BigEndianUnicode : Encoding.Unicode;
-            Assert.Equal(generic, output.AsSpan().StartsWith(decoder.GetPreamble()));
-            Assert.False(output.AsSpan().StartsWith(Encoding.BigEndianUnicode.GetPreamble()));
+            output.AsSpan().StartsWith(decoder.GetPreamble()).ShouldBe(generic);
+            output.AsSpan().StartsWith(Encoding.BigEndianUnicode.GetPreamble()).ShouldBeFalse();
             var element = XElement.Parse(decoder.GetString(output.AsSpan(generic ? 2 : 0)));
-            Assert.Equal(title, (string?)element.Element("Title"));
-            Assert.Equal("7", (string?)element.Element("Code"));
+            ((string?)element.Element("Title")).ShouldBe(title);
+            ((string?)element.Element("Code")).ShouldBe("7");
         }
 
         using var vendor = new HttpRequestMessage(HttpMethod.Get, "wire-xml/vendor");
         vendor.Headers.Accept.ParseAdd("text/vnd.hospital+xml");
         using var vendorResult = await client.SendAsync(vendor);
         vendorResult.EnsureSuccessStatusCode();
-        Assert.Equal("text/vnd.hospital+xml", vendorResult.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("A&B", (string?)XElement.Parse(await vendorResult.Content.ReadAsStringAsync()).Element("Title"));
+        (vendorResult.Content.Headers.ContentType?.MediaType).ShouldBe("text/vnd.hospital+xml");
+        ((string?)XElement.Parse(await vendorResult.Content.ReadAsStringAsync()).Element("Title")).ShouldBe("A&B");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Legacy_requests_require_opt_in_and_preserve_the_bom(bool generated)
     {
         foreach (bool enabled in new[] { false, true })
@@ -145,7 +143,7 @@ public sealed class XmlProblemEncodingTests
                 string order = endian.CodePage == 1200 ? "utf-16le" : "utf-16be";
                 byte[] raw = endian.GetBytes($"<?xml version='1.0' encoding='{order}'?>" + Body("café"));
                 using var wrong = await PostAsync(client, "application/xml", "utf-8", raw, ProblemType);
-                Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+                wrong.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
                 using var unlabelled = new ByteArrayContent(raw);
                 unlabelled.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
@@ -155,7 +153,7 @@ public sealed class XmlProblemEncodingTests
                 using var withBom = await PostAsync(client, "application/xml", "utf-8",
                     [.. endian.GetPreamble(), .. endian.GetBytes(Body("café"))]);
                 withBom.EnsureSuccessStatusCode();
-                Assert.Equal("café", (string?)XElement.Parse(await withBom.Content.ReadAsStringAsync()).Element("Title"));
+                ((string?)XElement.Parse(await withBom.Content.ReadAsStringAsync()).Element("Title")).ShouldBe("café");
             }
 
             foreach (string label in new[] { "iso-8859-1", "windows-1252", "cp1252" })
@@ -165,24 +163,22 @@ public sealed class XmlProblemEncodingTests
                 using var response = await PostAsync(client, "application/xml", label, bytes);
                 if (!enabled)
                 {
-                    Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
+                    response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
                     continue;
                 }
                 response.EnsureSuccessStatusCode();
-                Assert.Equal(latin ? "café" : "price €", (string?)XElement.Parse(await response.Content.ReadAsStringAsync()).Element("Title"));
+                ((string?)XElement.Parse(await response.Content.ReadAsStringAsync()).Element("Title")).ShouldBe(latin ? "café" : "price €");
                 using var bom = await PostAsync(client, "application/xml", label,
                     [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(Body("🩺"))]);
                 bom.EnsureSuccessStatusCode();
-                Assert.Equal("🩺", (string?)XElement.Parse(await bom.Content.ReadAsStringAsync()).Element("Title"));
+                ((string?)XElement.Parse(await bom.Content.ReadAsStringAsync()).Element("Title")).ShouldBe("🩺");
             }
         }
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Mvc_problems_and_model_validation_negotiate_Rfc9457(bool generated, bool kestrel)
     {
         await using var app = await StartAsync(generated, kestrel);
@@ -190,19 +186,19 @@ public sealed class XmlProblemEncodingTests
         client.DefaultRequestHeaders.Accept.ParseAdd(ProblemType);
         using var conflict = await client.GetAsync("wire-xml/problem");
         var problem = await ReadProblemAsync(conflict, HttpStatusCode.Conflict);
-        Assert.Equal("https://example.org/conflict", (string?)problem.Element(Ns + "type"));
-        Assert.Equal("Conflict", (string?)problem.Element(Ns + "title"));
-        Assert.Equal("failed <read> & retry", (string?)problem.Element(Ns + "detail"));
-        Assert.Equal("/requests/42", (string?)problem.Element(Ns + "instance"));
-        Assert.Equal("id-1", (string?)problem.Element(Ns + "trace"));
-        Assert.Equal(["one", "two"], problem.Element(Ns + "accounts")!.Elements(Ns + "i").Select(e => e.Value), StringComparer.Ordinal);
-        Assert.Equal(["true", "42", "extra"], problem.Descendants(Ns + "nested").Elements(Ns + "i").Select(e => e.Value), StringComparer.Ordinal);
+        ((string?)problem.Element(Ns + "type")).ShouldBe("https://example.org/conflict");
+        ((string?)problem.Element(Ns + "title")).ShouldBe("Conflict");
+        ((string?)problem.Element(Ns + "detail")).ShouldBe("failed <read> & retry");
+        ((string?)problem.Element(Ns + "instance")).ShouldBe("/requests/42");
+        ((string?)problem.Element(Ns + "trace")).ShouldBe("id-1");
+        NUnit.Framework.Assert.That(problem.Element(Ns + "accounts")!.Elements(Ns + "i").Select(e => e.Value), Is.EqualTo(["one", "two"]).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(problem.Descendants(Ns + "nested").Elements(Ns + "i").Select(e => e.Value), Is.EqualTo(["true", "42", "extra"]).Using((IEqualityComparer<string>)StringComparer.Ordinal));
 
         using var validation = await client.GetAsync("wire-xml/validation");
         var invalid = await ReadProblemAsync(validation, HttpStatusCode.BadRequest);
         var errors = invalid.Element(Ns + "errors")!.Elements(Ns + "i").ToArray();
-        Assert.Equal(["missing & empty", "invalid"], errors.Select(e => e.Element(Ns + "detail")!.Value), StringComparer.Ordinal);
-        Assert.All(errors, e => Assert.Equal("patient[0].id", (string?)e.Element(Ns + "field")));
+        NUnit.Framework.Assert.That(errors.Select(e => e.Element(Ns + "detail")!.Value), Is.EqualTo(["missing & empty", "invalid"]).Using((IEqualityComparer<string>)StringComparer.Ordinal));
+        errors.ShouldAllMatch(e => ((string?)e.Element(Ns + "field")).ShouldBe("patient[0].id"));
 
         // A UTF-8 body mislabelled BE used to be an unsupported charset (415).
         // BE is supported now, so invalid bytes must reach MVC model validation.
@@ -215,30 +211,30 @@ public sealed class XmlProblemEncodingTests
         {
             using var response = await PostAsync(client, "application/xml", "utf-16be", malformed, ProblemType);
             var automatic = await ReadProblemAsync(response, HttpStatusCode.BadRequest);
-            Assert.NotEmpty(automatic.Descendants(Ns + "errors").Elements(Ns + "i"));
+            automatic.Descendants(Ns + "errors").Elements(Ns + "i").ShouldNotBeEmpty();
         }
 
         client.DefaultRequestHeaders.Accept.Clear();
         client.DefaultRequestHeaders.Accept.ParseAdd("application/problem+json");
         using var json = await client.GetAsync("wire-xml/problem");
-        Assert.Equal(HttpStatusCode.Conflict, json.StatusCode);
-        Assert.Equal("application/problem+json", json.Content.Headers.ContentType?.MediaType);
+        json.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        (json.Content.Headers.ContentType?.MediaType).ShouldBe("application/problem+json");
         using var body = JsonDocument.Parse(await json.Content.ReadAsByteArrayAsync());
-        Assert.Equal(409, body.RootElement.GetProperty("status").GetInt32());
+        body.RootElement.GetProperty("status").GetInt32().ShouldBe(409);
     }
 
     private static async Task<XElement> ReadProblemAsync(HttpResponseMessage response, HttpStatusCode status)
     {
-        Assert.Equal(status, response.StatusCode);
-        Assert.Equal(ProblemType, response.Content.Headers.ContentType?.MediaType);
+        response.StatusCode.ShouldBe(status);
+        (response.Content.Headers.ContentType?.MediaType).ShouldBe(ProblemType);
         var problem = XElement.Parse(await response.Content.ReadAsStringAsync());
-        Assert.Equal(Ns + "problem", problem.Name);
-        Assert.All(problem.Descendants(), e => Assert.Equal(Ns, e.Name.Namespace));
-        Assert.Equal((int)status, (int?)problem.Element(Ns + "status"));
+        problem.Name.ShouldBe(Ns + "problem");
+        problem.Descendants().ShouldAllMatch(e => e.Name.Namespace.ShouldBe(Ns));
+        ((int?)problem.Element(Ns + "status")).ShouldBe((int)status);
         return problem;
     }
 
-    [Fact]
+    [Test]
     public async Task Direct_big_endian_problem_streams_long_escaped_fields_with_one_BOM()
     {
         var formatter = new CoreXmlOutputFormatter(TestAspNetCoreXmlContext.Default);
@@ -246,32 +242,30 @@ public sealed class XmlProblemEncodingTests
         string detail = new string('x', 8191) + "🩺" + new string('&', 33000);
         var value = new HttpValidationProblemDetails(new Dictionary<string, string[]>(StringComparer.Ordinal) { [""] = [detail] }) { Status = 400 };
         var output = Context(stream, value);
-        Assert.True(formatter.CanWriteResult(output));
+        formatter.CanWriteResult(output).ShouldBeTrue();
         await formatter.WriteResponseBodyAsync(output, Encoding.BigEndianUnicode);
         byte[] bytes = stream.ToArray();
-        Assert.True(bytes.AsSpan().StartsWith(Encoding.BigEndianUnicode.GetPreamble()));
+        bytes.AsSpan().StartsWith(Encoding.BigEndianUnicode.GetPreamble()).ShouldBeTrue();
         var doc = XElement.Parse(Encoding.BigEndianUnicode.GetString(bytes.AsSpan(2)));
-        Assert.Equal(detail, doc.Descendants(Ns + "detail").Single().Value);
-        Assert.True(stream.CanWrite);
+        doc.Descendants(Ns + "detail").Single().Value.ShouldBe(detail);
+        stream.CanWrite.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("not valid", 42)]
-    [InlineData("a:prefix", 42)]
-    [InlineData("title", "duplicate")]
-    [InlineData("numeric", double.NaN)]
+    [TestCase("not valid",42)]
+    [TestCase("a:prefix",42)]
+    [TestCase("title","duplicate")]
+    [TestCase("numeric",double.NaN)]
     public async Task Invalid_extensions_are_not_silently_discarded(string name, object value)
     {
         var formatter = new CoreXmlOutputFormatter();
         using var stream = new MemoryStream();
         var problem = new ProblemDetails();
         problem.Extensions[name] = value;
-        await Assert.ThrowsAsync<NotSupportedException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() =>
             formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8));
-        Assert.True(stream.CanWrite);
+        stream.CanWrite.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Cyclic_extensions_stop_at_the_problem_depth_limit()
     {
         var options = new XmlSerializerOptions { MaxDepth = 1024 };
@@ -281,13 +275,13 @@ public sealed class XmlProblemEncodingTests
         var recursive = new List<object>();
         recursive.Add(recursive);
         problem.Extensions["nested"] = recursive;
-        var error = await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8));
-        Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, error.FailureKind);
-        Assert.True(stream.CanWrite);
+        error.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
+        stream.CanWrite.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task Problem_numeric_and_boolean_extensions_preserve_wire_formatting_with_low_allocations()
     {
         var formatter = new CoreXmlOutputFormatter();
@@ -303,12 +297,12 @@ public sealed class XmlProblemEncodingTests
         await formatter.WriteResponseBodyAsync(Context(stream, problem), Encoding.UTF8);
         stream.Position = 0;
         var doc = XElement.Parse(Encoding.UTF8.GetString(stream.ToArray()));
-        Assert.Equal("422", doc.Element(Ns + "status")?.Value);
-        Assert.Equal("true", doc.Element(Ns + "flag")?.Value);
-        Assert.Equal("42", doc.Element(Ns + "count")?.Value);
-        Assert.Equal("19.95", doc.Element(Ns + "amount")?.Value);
-        Assert.Equal("1.5", doc.Element(Ns + "ratio")?.Value);
-        Assert.Equal(guid.ToString(), doc.Element(Ns + "id")?.Value);
+        (doc.Element(Ns + "status")?.Value).ShouldBe("422");
+        (doc.Element(Ns + "flag")?.Value).ShouldBe("true");
+        (doc.Element(Ns + "count")?.Value).ShouldBe("42");
+        (doc.Element(Ns + "amount")?.Value).ShouldBe("19.95");
+        (doc.Element(Ns + "ratio")?.Value).ShouldBe("1.5");
+        (doc.Element(Ns + "id")?.Value).ShouldBe(guid.ToString());
 
         stream.SetLength(0);
         long before = GC.GetAllocatedBytesForCurrentThread();
@@ -322,12 +316,10 @@ public sealed class XmlProblemEncodingTests
 #else
         const long maxWarmAllocationBytes = 4096;
 #endif
-        Assert.True(allocated < maxWarmAllocationBytes, $"Expected warm ProblemXml write allocation < {maxWarmAllocationBytes} B, got {allocated} B.");
+        (allocated < maxWarmAllocationBytes).ShouldBeTrue($"Expected warm ProblemXml write allocation < {maxWarmAllocationBytes} B, got {allocated} B.");
     }
-
-    [Theory]
-    [InlineData("application/xml; charset=\"utf-16le\"", false)]
-    [InlineData("application/xml; version=1; charset=utf-16be", true)]
+    [TestCase("application/xml; charset=\"utf-16le\"",false)]
+    [TestCase("application/xml; version=1; charset=utf-16be",true)]
     public async Task InputFormatter_parses_quoted_and_multi_param_charsets_without_extra_media_type_allocations(string contentType, bool bigEndian)
     {
         var formatter = new CoreXmlInputFormatter();
@@ -345,8 +337,8 @@ public sealed class XmlProblemEncodingTests
             (s, e) => new StreamReader(s, e));
 
         var result = await formatter.ReadRequestBodyAsync(context);
-        Assert.False(result.HasError);
-        Assert.Equal("hello", result.Model);
+        result.HasError.ShouldBeFalse();
+        result.Model.ShouldBe("hello");
     }
 
     private static OutputFormatterWriteContext Context(Stream destination, ProblemDetails value)

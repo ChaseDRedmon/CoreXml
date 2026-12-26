@@ -7,7 +7,8 @@ using Microsoft.CodeAnalysis.CodeFixes;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Analyzers.Tests.Packaging;
 
@@ -18,7 +19,7 @@ public sealed class XmlPackagingZipAnalyzerTests
         MetadataReference.CreateFromFile(typeof(CoreXml.Packaging.Zip.XmlZipPackageReader).Assembly.Location),
     ];
 
-    [Fact]
+    [Test]
     public async Task Gating_NoPackagingZipReference_AndPlainZipArchive_ReportsNoDiagnostics()
     {
         const string source = """
@@ -41,7 +42,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             includeSystemTextXml: false);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8001_DangerousOptInsAndUnboundedLimits_ReportsWarnings()
     {
         const string source = """
@@ -93,7 +94,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8001_SafeBoundedOptions_ReportsNoDiagnostics()
     {
         const string source = """
@@ -123,7 +124,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8002_WriteStoredFirstAfterOtherEntry_AndOverlappingPartWriters_ReportWarnings()
     {
         const string source = """
@@ -211,7 +212,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8002_ValidOrderingAndDisposedStreams_ReportsNoDiagnostics()
     {
         const string source = """
@@ -278,7 +279,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8003_MissingFinish_ReportsWarning_InsertsFinish_AndSupportsFixAll()
     {
         const string source = """
@@ -329,7 +330,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8003_AsyncPartWriter_ConvertsToAwaitUsing_AndInsertsCompleteAsync()
     {
         const string source = """
@@ -509,7 +510,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8003_AsyncPartWriter_WithSyncComplete_AndCompliantCases()
     {
         const string badSource = """
@@ -602,7 +603,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8003_UsingStatementInsideLambda_AndSeparateUsingLocal_DoNotEmitUnsafeInsertFix()
     {
         const string source = """
@@ -661,7 +662,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             equivalenceKey: null);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8004_StreamingSuggestions_AndSafeCodeFixes()
     {
         const string source = """
@@ -801,7 +802,7 @@ public sealed class XmlPackagingZipAnalyzerTests
             additionalReferences: s_packagingRefs);
     }
 
-    [Fact]
+    [Test]
     public async Task STX8005_BclPackageAndZipArchiveWithXml_ReportsMigrationInfo()
     {
         const string source = """
@@ -889,25 +890,25 @@ public sealed class XmlPackagingZipAnalyzerTests
         Document document = solution.GetDocument(docId)!;
 
         Compilation compilation = (await document.Project.GetCompilationAsync().ConfigureAwait(false))!;
-        Assert.Empty(compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error));
+        compilation.GetDiagnostics().Where(static d => d.Severity == DiagnosticSeverity.Error).ShouldBeEmpty();
 
         ImmutableArray<Diagnostic> diagnostics = await compilation
             .WithAnalyzers([new XmlPackagingZipAnalyzer()])
             .GetAnalyzerDiagnosticsAsync()
             .ConfigureAwait(false);
         diagnostics = [.. diagnostics.OrderBy(static d => d.Location.SourceSpan.Start).ThenBy(static d => d.Id, StringComparer.Ordinal)];
-        Assert.Equal(expected.Length, diagnostics.Length);
+        diagnostics.Length.ShouldBe(expected.Length);
         for (int i = 0; i < expected.Length; i++)
         {
-            Assert.Equal(expected[i].Id, diagnostics[i].Id);
+            diagnostics[i].Id.ShouldBe(expected[i].Id);
             if (expected[i].Line.HasValue)
             {
-                Assert.Equal(expected[i].Line!.Value, diagnostics[i].Location.GetLineSpan().StartLinePosition.Line + 1);
+                (diagnostics[i].Location.GetLineSpan().StartLinePosition.Line + 1).ShouldBe(expected[i].Line!.Value);
             }
 
             if (expected[i].MessageContains is not null)
             {
-                Assert.Contains(expected[i].MessageContains!, diagnostics[i].GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                diagnostics[i].GetMessage(System.Globalization.CultureInfo.InvariantCulture).ShouldContain(expected[i].MessageContains!,Case.Sensitive);
             }
         }
 
@@ -919,11 +920,11 @@ public sealed class XmlPackagingZipAnalyzerTests
             await provider.RegisterCodeFixesAsync(ctx).ConfigureAwait(false);
             if (equivalenceKey is null)
             {
-                Assert.Empty(actions);
+                actions.ShouldBeEmpty();
             }
             else
             {
-                Assert.DoesNotContain(actions, a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal));
+                actions.Any(a => string.Equals(a.EquivalenceKey, equivalenceKey, StringComparison.Ordinal)).ShouldBeFalse();
             }
         }
     }
