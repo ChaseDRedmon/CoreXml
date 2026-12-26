@@ -76,7 +76,8 @@ internal enum FastPropKind : byte
     LeafConverter,
     ScalarDictionary,
     NestedDictionary,
-    CollectionDictionary
+    CollectionDictionary,
+    IgnoredWhenReading
 }
 
 internal enum FastCollectionKind : byte
@@ -112,7 +113,7 @@ internal static class ReflectionFastCommon
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static XmlTypeInfo? TryResolveChildTypeInfoNoSideEffects(Type childType, XmlSerializerOptions options)
+    internal static XmlTypeInfo? TryResolveChildTypeInfoNoSideEffects(Type childType, XmlSerializerOptions options, bool allowPreserveInitOnly = false)
     {
         if (options.TryGetCachedTypeInfo(childType, out XmlTypeInfo? cached))
             return cached;
@@ -133,16 +134,26 @@ internal static class ReflectionFastCommon
         // An unconfigured cold reflection lookup cannot reproduce option-specific
         // contracts. Let normal resolution populate the cache without probing user policies.
         if (options.PropertyNamingPolicy is not null || options.InferClosedTypePolymorphism ||
-            options.PreserveInitOnlyPropertyDefaults) return null;
+            (!allowPreserveInitOnly && options.PreserveInitOnlyPropertyDefaults)) return null;
         if (options.TypeInfoResolver is null)
         {
             if (!XmlSerializerOptions.IsReflectionContractDiscoveryEnabled) return null;
-            try { return ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(childType); }
+            try
+            {
+                return options.PreserveInitOnlyPropertyDefaults
+                    ? ReflectionXmlTypeInfoResolver.GetTypeInfoWithOptions(childType, options)
+                    : ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(childType);
+            }
             catch { return null; }
         }
         if (options.TypeInfoResolver is ReflectionXmlTypeInfoResolver r)
         {
-            try { return r.GetTypeInfo(childType); }
+            try
+            {
+                return options.PreserveInitOnlyPropertyDefaults
+                    ? ReflectionXmlTypeInfoResolver.GetTypeInfoWithOptions(childType, options)
+                    : r.GetTypeInfo(childType);
+            }
             catch { return null; }
         }
         return null;
@@ -750,7 +761,6 @@ internal static class ReflectionFastCommon
             !AnalyzeConverters(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter, out hasCustomConverters) ||
             (options.PreservesReferences && !IsPreserveDataContractIsReference(options)) ||
             options.XopResolver is not null ||
-            options.RespectRequiredConstructorParameters ||
             options.UnmappedMemberHandling is not (XmlUnmappedMemberHandling.Skip or XmlUnmappedMemberHandling.Disallow) ||
             options.AllowDtd)
         {
@@ -767,7 +777,6 @@ internal static class ReflectionFastCommon
         bool hasDataContractEnumConverter)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
-        if (plan.IsParameterized && options.PreserveInitOnlyPropertyDefaults) return false;
         if (plan.HasDateTimeOffset && plan.UseDataContractDateTimeOffset != hasDataContractDateTimeOffsetConverter) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;

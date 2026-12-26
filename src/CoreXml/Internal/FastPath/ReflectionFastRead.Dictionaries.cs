@@ -49,16 +49,13 @@ internal static partial class ReflectionFastRead
         PropertyInfo? autoProp,
         FieldInfo? clrField,
         int propIndex,
+        int paramSlot,
         bool isSetNullable,
         bool hasDefaultValue,
         object? defaultValue,
         XmlSerializerOptions options,
         bool allowNested,
-        HashSet<Type> visiting,
-        bool useDataContractEnums,
-        bool useDataContractDateTimeOffset,
-        bool optionsScoped,
-        bool forceDeferred,
+        PlanBuildSession session,
         int baseDepth,
         int nestingDepth,
         ref bool valid4e,
@@ -82,7 +79,7 @@ internal static partial class ReflectionFastRead
 
         Type actualVal = Nullable.GetUnderlyingType(valueType) ?? valueType;
         bool nullableVal = Nullable.GetUnderlyingType(valueType) is not null;
-        FastScalarKind valScalar = ReflectionFastCommon.GetScalarKind(actualVal, useDataContractEnums, useDataContractDateTimeOffset);
+        FastScalarKind valScalar = ReflectionFastCommon.GetScalarKind(actualVal, session.UseDataContractEnums, session.UseDataContractDateTimeOffset);
         if (valScalar != FastScalarKind.None)
         {
             int depthNeeded = baseDepth + 2; // <Dict> (+1 <Entry>, +2 <Value>)
@@ -114,6 +111,7 @@ internal static partial class ReflectionFastRead
                 itemName: "Entry",
                 itemNamespace: string.Empty,
                 propIndex: propIndex,
+                paramSlot: paramSlot,
                 collectionKind: dictKind,
                 isSetNullable: isSetNullable,
                 hasDefaultValue: hasDefaultValue,
@@ -127,8 +125,7 @@ internal static partial class ReflectionFastRead
         if (ReflectionFastCommon.TryClassifyCollectionType(valueType, out FastCollectionKind innerColKind, out Type innerElemType))
         {
             FastReadProp? innerColProp = TryBuildInnerCollectionReadProp(
-                valueType, innerColKind, innerElemType, options, allowNested, visiting,
-                useDataContractEnums, useDataContractDateTimeOffset, optionsScoped, forceDeferred,
+                valueType, innerColKind, innerElemType, options, allowNested, session,
                 baseDepth + 2,
                 ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
                 ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
@@ -151,6 +148,7 @@ internal static partial class ReflectionFastRead
                 itemName: "Entry",
                 itemNamespace: string.Empty,
                 propIndex: propIndex,
+                paramSlot: paramSlot,
                 collectionKind: dictKind,
                 isSetNullable: isSetNullable,
                 hasDefaultValue: hasDefaultValue,
@@ -163,10 +161,9 @@ internal static partial class ReflectionFastRead
         {
             FastReadProp? innerDictProp = TryBuildDictionaryReadProp(
                 valueType, innerDictKind, innerValType, "Value", string.Empty,
-                setter: null, autoProp: null, clrField: null, propIndex: 0,
+                setter: null, autoProp: null, clrField: null, propIndex: 0, paramSlot: -1,
                 isSetNullable: true, hasDefaultValue: false, defaultValue: null,
-                options, allowNested, visiting,
-                useDataContractEnums, useDataContractDateTimeOffset, optionsScoped, forceDeferred,
+                options, allowNested, session,
                 baseDepth + 2, nestingDepth + 1,
                 ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
                 ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
@@ -189,6 +186,7 @@ internal static partial class ReflectionFastRead
                 itemName: "Entry",
                 itemNamespace: string.Empty,
                 propIndex: propIndex,
+                paramSlot: paramSlot,
                 collectionKind: dictKind,
                 isSetNullable: isSetNullable,
                 hasDefaultValue: hasDefaultValue,
@@ -200,16 +198,8 @@ internal static partial class ReflectionFastRead
         if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(valueType, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(valueType, options);
-        if (childInfo is null)
-            return null;
-
-        FastReadPlan? cp = forceDeferred
-            ? BuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: true, forceDeferred: true)
-            : optionsScoped
-                ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset)
-                : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
-        if (cp is null || cp.IsParameterized)
+        FastReadPlan? cp = ResolveChildPlan(valueType, options, session);
+        if (cp is null)
             return null;
 
         valid4e &= cp.ValidForFourthEdition;
@@ -239,6 +229,7 @@ internal static partial class ReflectionFastRead
             itemName: "Entry",
             itemNamespace: string.Empty,
             propIndex: propIndex,
+            paramSlot: paramSlot,
             collectionKind: dictKind,
             isSetNullable: isSetNullable,
             hasDefaultValue: hasDefaultValue,
@@ -254,11 +245,7 @@ internal static partial class ReflectionFastRead
         Type elemType,
         XmlSerializerOptions options,
         bool allowNested,
-        HashSet<Type> visiting,
-        bool useDataContractEnums,
-        bool useDataContractDateTimeOffset,
-        bool optionsScoped,
-        bool forceDeferred,
+        PlanBuildSession session,
         int colBaseDepth,
         ref bool valid4e,
         ref int requiredMaxDepth,
@@ -292,7 +279,7 @@ internal static partial class ReflectionFastRead
         bool isArray = colKind == FastCollectionKind.Array;
         Type actualItem = Nullable.GetUnderlyingType(elemType) ?? elemType;
         bool nullableItem = Nullable.GetUnderlyingType(elemType) is not null;
-        FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, useDataContractEnums, useDataContractDateTimeOffset);
+        FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem, session.UseDataContractEnums, session.UseDataContractDateTimeOffset);
         if (itemScalar != FastScalarKind.None)
         {
             int depthNeeded = colBaseDepth + 1;
@@ -333,19 +320,12 @@ internal static partial class ReflectionFastRead
         if (!ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
-        if (childInfo is null)
+        FastReadPlan? cp = ResolveChildPlan(elemType, options, session);
+        if (cp is null)
             return null;
 
-        FastReadPlan? cp = forceDeferred
-            ? BuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: true, forceDeferred: true)
-            : optionsScoped
-                ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset)
-                : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
-        if (cp is null || cp.IsParameterized)
-            return null;
-
-        if (colKind == FastCollectionKind.FrozenSet && !ReflectionFastCommon.HasDefaultObjectEquality(elemType))
+        if (colKind is FastCollectionKind.FrozenSet or FastCollectionKind.HashSet &&
+            !ReflectionFastCommon.HasDefaultObjectEquality(elemType))
             requiresDeferredMaterialization = true;
 
         valid4e &= cp.ValidForFourthEdition;
@@ -1339,9 +1319,10 @@ internal static partial class ReflectionFastRead
         bool useDcEnums,
         bool useDcDto,
         bool optionsScoped,
-        out bool cacheable)
+        out bool cacheable,
+        bool forceDeferred = false)
     {
-        cacheable = true;
+        cacheable = !forceDeferred;
         if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
                 returnType, options, rootInfo, isWrite: false, out string rootName, out string rootNs, out bool valid4e))
         {
@@ -1379,7 +1360,7 @@ internal static partial class ReflectionFastRead
                 collectionKind: dictKind,
                 collectionShape: dictShape);
 
-            RootCollectionFastReader? fastReader = RuntimeFeature.IsDynamicCodeSupported
+            RootCollectionFastReader? fastReader = (!forceDeferred && RuntimeFeature.IsDynamicCodeSupported)
                 ? TryBindScalarRootDictionaryReader(valScalar, actualVal, nullableVal)
                 : static (FastReadProp p, ref FastXmlReader r, out object? res) => TryReadDictionaryWithShape(p, ref r, out res);
             if (fastReader is null)
@@ -1396,7 +1377,8 @@ internal static partial class ReflectionFastRead
                 useDataContractEnums: useDcEnums,
                 hasIsReference: false,
                 prop: prop,
-                fastCollectionReader: fastReader);
+                fastCollectionReader: fastReader,
+                requiresDeferredMaterialization: forceDeferred);
         }
 
         if (Scalar.IsSupported(valType) || Scalar.IsSupported(actualVal))
@@ -1420,20 +1402,39 @@ internal static partial class ReflectionFastRead
             bool hasEnums = false;
             bool hasIsRef = false;
             bool hasDisallow = false;
-            bool reqDeferred = !RuntimeFeature.IsDynamicCodeSupported;
+            bool reqDeferred = !RuntimeFeature.IsDynamicCodeSupported || forceDeferred;
             bool hasLeafConv = false;
             bool hasCiCollision = false;
+            var session = new PlanBuildSession(useDcEnums, useDcDto, optionsScoped, forceDeferred);
             FastReadProp? dictProp = TryBuildDictionaryReadProp(
                 returnType, dictKind, valType, rootName, rootNs,
-                setter: null, autoProp: null, clrField: null, propIndex: 0,
+                setter: null, autoProp: null, clrField: null, propIndex: 0, paramSlot: -1,
                 isSetNullable: true, hasDefaultValue: false, defaultValue: null,
-                options, allowNested, new HashSet<Type>(),
-                useDcEnums, useDcDto, optionsScoped, forceDeferred: false,
+                options, allowNested, session,
                 baseDepth: 1, nestingDepth: 0,
                 ref valid4e, ref reqDepth, ref hasNested, ref hasDto, ref hasEnums,
                 ref hasIsRef, ref hasDisallow, ref reqDeferred, ref hasLeafConv, ref hasCiCollision);
             if (dictProp is null)
                 return null;
+
+            if (session.HasCycles)
+            {
+                session.PropagateCycles();
+                for (FastReadProp? cur = dictProp.ValueProp; cur is not null; cur = cur.ValueProp)
+                {
+                    if (cur.ChildPlan is { } leafPlan)
+                    {
+                        valid4e &= leafPlan.ValidForFourthEdition;
+                        hasDto |= leafPlan.HasDateTimeOffset;
+                        hasEnums |= leafPlan.HasEnums;
+                        hasIsRef |= leafPlan.HasIsReference;
+                        hasDisallow |= leafPlan.HasDisallowInGraph;
+                        reqDeferred |= leafPlan.RequiresDeferredMaterialization;
+                        hasLeafConv |= leafPlan.HasLeafConverters;
+                        hasCiCollision |= leafPlan.HasCaseInsensitiveCollisionInGraph;
+                    }
+                }
+            }
 
             return new FastRootReadEntry(
                 isScalar: false,
@@ -1456,17 +1457,15 @@ internal static partial class ReflectionFastRead
             return null;
 
         XmlTypeInfo? childInfo;
-        if (requireCachedPlan)
+        bool childInfoCached = options.TryGetCachedTypeInfo(valType, out childInfo);
+        if (!childInfoCached)
         {
-            if (!options.TryGetCachedTypeInfo(valType, out childInfo))
+            if (requireCachedPlan)
             {
                 cacheable = false;
                 return null;
             }
-        }
-        else
-        {
-            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(valType, options);
+            childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(valType, options, allowPreserveInitOnly: true);
         }
         if (childInfo is null)
         {
@@ -1474,17 +1473,24 @@ internal static partial class ReflectionFastRead
             return null;
         }
 
-        FastReadPlan? cp = optionsScoped
-            ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto)
-            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
-        if (cp is null || cp.IsParameterized)
+        // Never insert ephemeral/uncached XmlTypeInfo instances into s_optionsScopedReadPlans.
+        FastReadPlan? cp = forceDeferred
+            ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true)
+            : optionsScoped
+                ? (childInfoCached
+                    ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto)
+                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true))
+                : (childInfoCached
+                    ? GetOrBuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto)
+                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false));
+        if (cp is null)
             return null;
 
         if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
             TryEnsureCompiledReader(cp);
 
         valid4e &= cp.ValidForFourthEdition;
-        bool deferredRoot = cp.RequiresDeferredMaterialization || !RuntimeFeature.IsDynamicCodeSupported;
+        bool deferredRoot = forceDeferred || cp.RequiresDeferredMaterialization || !RuntimeFeature.IsDynamicCodeSupported;
 
         var nestedDictProp = new FastReadProp(
             FastPropKind.NestedDictionary,

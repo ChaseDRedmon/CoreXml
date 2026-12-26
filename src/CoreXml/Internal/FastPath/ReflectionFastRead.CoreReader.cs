@@ -42,8 +42,6 @@ internal static partial class ReflectionFastRead
             return false;
         if (options.UnmappedMemberHandling != XmlUnmappedMemberHandling.Skip || plan!.HasDisallowInGraph)
             return false;
-        if (plan.IsParameterized && reader.Depth != 0 && !ReferenceEquals(options.GetTypeInfoCore(returnType), rootInfo))
-            return false;
         if (!string.Equals(reader.LocalName, plan.RootName, StringComparison.Ordinal) ||
             !string.Equals(reader.NamespaceURI, plan.RootNamespace, StringComparison.Ordinal))
             return false;
@@ -102,8 +100,11 @@ internal static partial class ReflectionFastRead
                             if ((seenMask & bit) != 0)
                                 CoreXmlFastHelper.ThrowDuplicateMember(reader);
                             seenMask |= bit;
-                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType, reader, options);
-                            a.Setter!(instance, parsed);
+                            if (!a.IsIgnoredWhenReading)
+                            {
+                                object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType, reader, options);
+                                a.Setter!(instance, parsed);
+                            }
                             break;
                         }
                     }
@@ -192,6 +193,16 @@ internal static partial class ReflectionFastRead
 
                 if (currentDepth + 1 >= maxDepth)
                     XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
+
+                if (matched.Kind == FastPropKind.IgnoredWhenReading)
+                {
+                    ulong ignoreBit = 1UL << matched.PropIndex;
+                    if (!matched.IsUnwrapped && (seenMask & ignoreBit) != 0)
+                        CoreXmlFastHelper.ThrowDuplicateMember(reader);
+                    seenMask |= ignoreBit;
+                    XmlSerializer.SkipBounded(reader, currentDepth + 1, maxDepth);
+                    continue;
+                }
 
                 if (matched.IsUnwrapped)
                 {
@@ -288,11 +299,14 @@ internal static partial class ReflectionFastRead
                             if ((seenMask & bit) != 0)
                                 CoreXmlFastHelper.ThrowDuplicateMember(reader);
                             seenMask |= bit;
-                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType, reader, options);
-                            if (a.ParamSlot >= 0)
-                                args[a.ParamSlot] = parsed;
-                            else
-                                (unboundAssignments ??= []).Add((a.Setter!, parsed));
+                            if (!a.IsIgnoredWhenReading)
+                            {
+                                object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType, reader, options);
+                                if (a.ParamSlot >= 0)
+                                    args[a.ParamSlot] = parsed;
+                                else
+                                    (unboundAssignments ??= []).Add((a.Setter!, parsed));
+                            }
                             break;
                         }
                     }
@@ -335,6 +349,8 @@ internal static partial class ReflectionFastRead
                 (unboundAssignments ??= []).Add((tp.Setter!, textVal));
             seenMask |= 1UL << tp.PropIndex;
             ValidateRequiredMask(plan, seenMask, reader);
+            if (options.RespectRequiredConstructorParameters)
+                ValidateRequiredCtorParamMask(plan, seenMask, reader);
             if (options.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
                 ApplyParameterizedDefaults(plan, args, ref unboundAssignments, seenMask);
             object createdText = plan.CreateObjectWithArgs!(args);
@@ -353,6 +369,8 @@ internal static partial class ReflectionFastRead
         if (!empty)
         {
             FastReadProp[] elems = plan.Elements;
+            object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            List<int>? unwrappedOrder = null;
             while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
                 if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
@@ -363,6 +381,7 @@ internal static partial class ReflectionFastRead
                     string local = reader.LocalName;
                     string ns = reader.NamespaceURI;
                     FastReadProp? matched = null;
+                    int matchedIdx = -1;
                     for (int i = 0; i < elems.Length; i++)
                     {
                         FastReadProp cand = elems[i];
@@ -370,6 +389,7 @@ internal static partial class ReflectionFastRead
                             string.Equals(ns, cand.NamespaceUri, StringComparison.Ordinal))
                         {
                             matched = cand;
+                            matchedIdx = i;
                             break;
                         }
                     }
@@ -382,6 +402,28 @@ internal static partial class ReflectionFastRead
 
                     if (currentDepth + 1 >= maxDepth)
                         XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
+
+                    if (matched.Kind == FastPropKind.IgnoredWhenReading)
+                    {
+                        ulong ignoreBit = 1UL << matched.PropIndex;
+                        if (!matched.IsUnwrapped && (seenMask & ignoreBit) != 0)
+                            CoreXmlFastHelper.ThrowDuplicateMember(reader);
+                        seenMask |= ignoreBit;
+                        XmlSerializer.SkipBounded(reader, currentDepth + 1, maxDepth);
+                        continue;
+                    }
+
+                    if (matched.IsUnwrapped)
+                    {
+                        CollectionShape shape = matched.CollectionShape!;
+                        bool firstTime = unwrappedBuilders![matchedIdx] is null;
+                        object builder = unwrappedBuilders![matchedIdx] ??= shape.Create!();
+                        object? item = ReadUnwrappedItemFromCoreReader(matched, reader, currentDepth + 1, maxDepth, options);
+                        AddToCollectionBuilder(shape, builder, item);
+                        if (firstTime) (unwrappedOrder ??= []).Add(matchedIdx);
+                        seenMask |= 1UL << matched.PropIndex;
+                        continue;
+                    }
 
                     ulong bit = 1UL << matched.PropIndex;
                     if ((seenMask & bit) != 0)
@@ -421,9 +463,25 @@ internal static partial class ReflectionFastRead
                     CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
             }
             reader.ReadEndElement();
+
+            if (unwrappedOrder is not null)
+            {
+                for (int u = 0; u < unwrappedOrder.Count; u++)
+                {
+                    int idx = unwrappedOrder[u];
+                    FastReadProp p = elems[idx];
+                    object completed = CompleteCollectionBuilder(p.CollectionShape!, unwrappedBuilders![idx]!);
+                    if (p.ParamSlot >= 0)
+                        args[p.ParamSlot] = completed;
+                    else
+                        (unboundAssignments ??= []).Add((p.Setter!, completed));
+                }
+            }
         }
 
         ValidateRequiredMask(plan, seenMask, reader);
+        if (options.RespectRequiredConstructorParameters)
+            ValidateRequiredCtorParamMask(plan, seenMask, reader);
         if (options.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
             ApplyParameterizedDefaults(plan, args, ref unboundAssignments, seenMask);
         object created = plan.CreateObjectWithArgs!(args);
@@ -462,6 +520,40 @@ internal static partial class ReflectionFastRead
         {
             ThrowMissingRequired(plan, seenMask, reader);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ValidateRequiredCtorParamMask(FastReadPlan plan, ulong seenMask, CoreXmlReader reader)
+    {
+        if ((seenMask & plan.RequiredCtorParamMask) != plan.RequiredCtorParamMask)
+        {
+            ThrowMissingRequiredCtorParam(plan, seenMask, reader);
+        }
+    }
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowMissingRequiredCtorParam(FastReadPlan plan, ulong seenMask, CoreXmlReader reader)
+    {
+        for (int i = 0; i < plan.Attributes.Length; i++)
+        {
+            if ((plan.RequiredCtorParamMask & (1UL << plan.Attributes[i].PropIndex)) != 0 &&
+                (seenMask & (1UL << plan.Attributes[i].PropIndex)) == 0)
+                CoreXmlFastHelper.ThrowError(reader, $"Required constructor parameter member '{plan.Attributes[i].Name}' is missing.");
+        }
+        for (int i = 0; i < plan.Elements.Length; i++)
+        {
+            if ((plan.RequiredCtorParamMask & (1UL << plan.Elements[i].PropIndex)) != 0 &&
+                (seenMask & (1UL << plan.Elements[i].PropIndex)) == 0)
+                CoreXmlFastHelper.ThrowError(reader, $"Required constructor parameter member '{plan.Elements[i].Name}' is missing.");
+        }
+        if (plan.TextProp is { } tp &&
+            (plan.RequiredCtorParamMask & (1UL << tp.PropIndex)) != 0 &&
+            (seenMask & (1UL << tp.PropIndex)) == 0)
+        {
+            CoreXmlFastHelper.ThrowError(reader, $"Required constructor parameter member '{tp.Name}' is missing.");
+        }
+        CoreXmlFastHelper.ThrowError(reader, "A required constructor parameter member is missing.");
     }
 
     [DoesNotReturn]

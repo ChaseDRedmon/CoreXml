@@ -38,6 +38,8 @@ internal static partial class ReflectionFastRead
     private static readonly FieldInfo s_ignoreCaseField = typeof(FastXmlReader).GetField(nameof(FastXmlReader.PropertyNameCaseInsensitive), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_respectNullableField = typeof(FastXmlReader).GetField(nameof(FastXmlReader.RespectNullableAnnotations), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_applyDefaultsField = typeof(FastXmlReader).GetField(nameof(FastXmlReader.ApplyDefaultValuesOnRead), BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly FieldInfo s_respectReqCtorField = typeof(FastXmlReader).GetField(nameof(FastXmlReader.RespectRequiredConstructorParameters), BindingFlags.NonPublic | BindingFlags.Instance)!;
+    private static readonly MethodInfo s_getDefaultValueAt = typeof(ReflectionFastRead).GetMethod(nameof(GetDefaultValueAt), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_spanEqualsTag = typeof(ReflectionFastRead).GetMethod(nameof(SpanEqualsTag), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_isAsciiSpan = typeof(ReflectionFastRead).GetMethod(nameof(IsAsciiSpan), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_matchAttrIgnoreCase = typeof(ReflectionFastRead).GetMethod(nameof(MatchAttributeIndexIgnoreCase), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -166,7 +168,7 @@ internal static partial class ReflectionFastRead
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
         if (plan.RequiresDeferredMaterialization || plan.Ctor is null ||
-            (plan.IsParameterized && (plan.HasLeafConverters || plan.HasExplicitDefaultValues)))
+            (plan.IsParameterized && plan.HasLeafConverters))
             return null;
         if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
             return plan.CompiledReader;
@@ -176,6 +178,7 @@ internal static partial class ReflectionFastRead
         for (int i = 0; i < plan.Attributes.Length; i++)
         {
             FastReadAttr a = plan.Attributes[i];
+            if (a.IsIgnoredWhenReading) continue;
             if (a.Scalar == FastScalarKind.None) return null;
             if (a.ParamSlot < 0 && a.AutoProp?.SetMethod is null && a.ClrField is null) return null;
         }
@@ -189,6 +192,7 @@ internal static partial class ReflectionFastRead
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastReadProp p = plan.Elements[i];
+            if (p.Kind == FastPropKind.IgnoredWhenReading) continue;
             if (p.Kind == FastPropKind.LeafConverter)
             {
                 if (plan.IsParameterized || p.LeafConverter is null || p.Setter is null) return null;
@@ -205,27 +209,33 @@ internal static partial class ReflectionFastRead
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.ScalarDictionary)
             {
-                if (p.Scalar == FastScalarKind.None || plan.IsParameterized) return null;
+                if (p.Scalar == FastScalarKind.None) return null;
             }
             else if (p.Kind is FastPropKind.NestedDictionary)
             {
-                if (p.ChildPlan is null || plan.IsParameterized) return null;
+                if (p.ChildPlan is null) return null;
             }
             else if (p.Kind is FastPropKind.CollectionDictionary)
             {
-                if (p.ValueProp is null || plan.IsParameterized) return null;
+                if (p.ValueProp is null) return null;
             }
-            else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray) || plan.IsParameterized)
+            else if (p.Kind is not (FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray))
             {
                 return null;
             }
         }
 
-        // Pre-compile child plans so nested calls dispatch directly.
-        for (int i = 0; i < plan.ChildPlans.Length; i++)
+        // Pre-compile child plans so nested calls dispatch directly (CompilationState == 1 guards cycles).
+        for (int i = 0; i < plan.Elements.Length; i++)
         {
-            if (plan.ChildPlans[i] is { } cp && Volatile.Read(ref cp.CompilationState) == 0)
+            FastReadProp ep = plan.Elements[i];
+            if (ep.ChildPlan is { } cp && Volatile.Read(ref cp.CompilationState) == 0)
                 TryEnsureCompiledReader(cp);
+            for (FastReadProp? cur = ep.ValueProp; cur is not null; cur = cur.ValueProp)
+            {
+                if (cur.ChildPlan is { } vcp && Volatile.Read(ref vcp.CompilationState) == 0)
+                    TryEnsureCompiledReader(vcp);
+            }
         }
 
         var dm = new DynamicMethod(
@@ -262,6 +272,7 @@ internal static partial class ReflectionFastRead
         }
 
         LocalBuilder[]? paramLocals = null;
+        Type[]? slotTypes = null;
         LocalBuilder?[]? unboundLocals = null;
         if (!plan.IsParameterized)
         {
@@ -272,12 +283,13 @@ internal static partial class ReflectionFastRead
         else
         {
             object?[] defaults = plan.ParamDefaults!;
-            var slotTypes = new Type[defaults.Length];
+            slotTypes = new Type[defaults.Length];
             unboundLocals = new LocalBuilder?[plan.TotalPropertyCount];
 
             for (int i = 0; i < plan.Attributes.Length; i++)
             {
                 FastReadAttr a = plan.Attributes[i];
+                if (a.IsIgnoredWhenReading) continue;
                 if (a.ParamSlot >= 0) slotTypes[a.ParamSlot] = a.MemberType;
                 else unboundLocals[a.PropIndex] = il.DeclareLocal(a.MemberType);
             }
@@ -289,6 +301,7 @@ internal static partial class ReflectionFastRead
             for (int i = 0; i < plan.Elements.Length; i++)
             {
                 FastReadProp p = plan.Elements[i];
+                if (p.Kind == FastPropKind.IgnoredWhenReading) continue;
                 if (p.ParamSlot >= 0) slotTypes[p.ParamSlot] = p.MemberType;
                 else unboundLocals[p.PropIndex] = il.DeclareLocal(p.MemberType);
             }
@@ -384,7 +397,7 @@ internal static partial class ReflectionFastRead
                 for (int i = 0; i < plan.Elements.Length; i++)
                 {
                     FastReadProp p = plan.Elements[i];
-                    if (!p.IsUnwrapped) continue;
+                    if (!p.IsUnwrapped || p.Kind == FastPropKind.IgnoredWhenReading) continue;
                     Type listType = p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList
                         ? typeof(List<>).MakeGenericType(p.ItemType)
                         : typeof(List<>).MakeGenericType(p.ChildPlan!.Type);
@@ -471,7 +484,14 @@ internal static partial class ReflectionFastRead
                     il.Emit(OpCodes.Or);
                     il.Emit(OpCodes.Stloc, seenLocal);
 
-                    if (p.IsUnwrapped)
+                    if (p.Kind == FastPropKind.IgnoredWhenReading)
+                    {
+                        il.Emit(OpCodes.Ldarg_1);
+                        il.Emit(OpCodes.Ldloc, tagLocal);
+                        il.Emit(OpCodes.Call, s_trySkipElement);
+                        il.Emit(OpCodes.Brfalse, failLabel);
+                    }
+                    else if (p.IsUnwrapped)
                     {
                         LocalBuilder listLocal = unwrappedLocals![i]!;
                         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
@@ -577,7 +597,9 @@ internal static partial class ReflectionFastRead
                     else if (p.Kind == FastPropKind.ScalarArray)
                     {
                         Type arrType = p.ItemType.MakeArrayType();
-                        LocalBuilder arrLocal = il.DeclareLocal(arrType);
+                        LocalBuilder arrLocal = plan.IsParameterized
+                            ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
+                            : il.DeclareLocal(arrType);
                         MethodInfo helper;
                         if (p.Scalar == FastScalarKind.String)
                             helper = s_readStringArrayElem;
@@ -609,7 +631,8 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable)
                             EmitRejectNullIfRespectNullable(il, arrLocal, arrType, isNullableValueType: false, failLabel);
-                        EmitStoreToInstance(il, objLocal, arrLocal, p.AutoProp, p.ClrField);
+                        if (!plan.IsParameterized)
+                            EmitStoreToInstance(il, objLocal, arrLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.ScalarList)
                     {
@@ -646,12 +669,17 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable && p.CollectionKind != FastCollectionKind.ImmutableArray)
                             EmitRejectNullIfRespectNullable(il, listLocal, listType, isNullableValueType: false, failLabel);
-                        EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
+                        if (plan.IsParameterized)
+                            EmitStoreListCollectionToLocal(il, p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!, listLocal, p, failLabel);
+                        else
+                            EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
                     }
                     else if (p.Kind == FastPropKind.NestedElement)
                     {
                         Type childType = p.ChildPlan!.Type;
-                        LocalBuilder childLocal = il.DeclareLocal(childType);
+                        LocalBuilder childLocal = plan.IsParameterized
+                            ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
+                            : il.DeclareLocal(childType);
                         MethodInfo genericHelper = s_readNestedElem.MakeGenericMethod(childType);
                         il.Emit(OpCodes.Ldarg_0);
                         il.Emit(OpCodes.Ldfld, s_childPlansField);
@@ -663,7 +691,8 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable)
                             EmitRejectNullIfRespectNullable(il, childLocal, childType, isNullableValueType: false, failLabel);
-                        EmitStoreToInstance(il, objLocal, childLocal, p.AutoProp, p.ClrField);
+                        if (!plan.IsParameterized)
+                            EmitStoreToInstance(il, objLocal, childLocal, p.AutoProp, p.ClrField);
                     }
                     else if (p.Kind == FastPropKind.NestedList)
                     {
@@ -685,7 +714,10 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable && p.CollectionKind != FastCollectionKind.ImmutableArray)
                             EmitRejectNullIfRespectNullable(il, listLocal, listType, isNullableValueType: false, failLabel);
-                        EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
+                        if (plan.IsParameterized)
+                            EmitStoreListCollectionToLocal(il, p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!, listLocal, p, failLabel);
+                        else
+                            EmitStoreListCollectionToInstance(il, objLocal, listLocal, p, failLabel);
                     }
                     else if (p.Kind == FastPropKind.ScalarDictionary)
                     {
@@ -718,7 +750,10 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable)
                             EmitRejectNullIfRespectNullable(il, dictLocal, dictType, isNullableValueType: false, failLabel);
-                        EmitStoreDictionaryToInstance(il, objLocal, dictLocal, p);
+                        if (plan.IsParameterized)
+                            EmitStoreDictionaryToLocal(il, p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!, dictLocal, p);
+                        else
+                            EmitStoreDictionaryToInstance(il, objLocal, dictLocal, p);
                     }
                     else if (p.Kind == FastPropKind.NestedDictionary)
                     {
@@ -736,7 +771,10 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable)
                             EmitRejectNullIfRespectNullable(il, dictLocal, dictType, isNullableValueType: false, failLabel);
-                        EmitStoreDictionaryToInstance(il, objLocal, dictLocal, p);
+                        if (plan.IsParameterized)
+                            EmitStoreDictionaryToLocal(il, p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!, dictLocal, p);
+                        else
+                            EmitStoreDictionaryToInstance(il, objLocal, dictLocal, p);
                     }
                     else if (p.Kind == FastPropKind.CollectionDictionary)
                     {
@@ -751,19 +789,31 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable)
                             EmitRejectNullIfRespectNullable(il, rawDictLocal, typeof(object), isNullableValueType: false, failLabel);
-                        il.Emit(OpCodes.Ldloc, objLocal);
-                        il.Emit(OpCodes.Ldloc, rawDictLocal);
-                        il.Emit(OpCodes.Castclass, p.MemberType);
-                        if (p.ClrField is not null)
-                            il.Emit(OpCodes.Stfld, p.ClrField);
+                        if (plan.IsParameterized)
+                        {
+                            LocalBuilder dstLocal = p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!;
+                            il.Emit(OpCodes.Ldloc, rawDictLocal);
+                            il.Emit(OpCodes.Castclass, p.MemberType);
+                            il.Emit(OpCodes.Stloc, dstLocal);
+                        }
                         else
-                            il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+                        {
+                            il.Emit(OpCodes.Ldloc, objLocal);
+                            il.Emit(OpCodes.Ldloc, rawDictLocal);
+                            il.Emit(OpCodes.Castclass, p.MemberType);
+                            if (p.ClrField is not null)
+                                il.Emit(OpCodes.Stfld, p.ClrField);
+                            else
+                                il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+                        }
                     }
                     else // NestedArray
                     {
                         Type itemType = p.ChildPlan!.Type;
                         Type arrType = itemType.MakeArrayType();
-                        LocalBuilder arrLocal = il.DeclareLocal(arrType);
+                        LocalBuilder arrLocal = plan.IsParameterized
+                            ? (p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!)
+                            : il.DeclareLocal(arrType);
                         MethodInfo genericHelper = s_readNestedArrayElem.MakeGenericMethod(itemType);
                         il.Emit(OpCodes.Ldarg_0);
                         il.Emit(OpCodes.Ldfld, s_elementsField);
@@ -779,7 +829,8 @@ internal static partial class ReflectionFastRead
                         il.Emit(OpCodes.Brfalse, failLabel);
                         if (!p.IsSetNullable)
                             EmitRejectNullIfRespectNullable(il, arrLocal, arrType, isNullableValueType: false, failLabel);
-                        EmitStoreToInstance(il, objLocal, arrLocal, p.AutoProp, p.ClrField);
+                        if (!plan.IsParameterized)
+                            EmitStoreToInstance(il, objLocal, arrLocal, p.AutoProp, p.ClrField);
                     }
 
                     if (nextExpectedLocal is not null)
@@ -830,7 +881,8 @@ internal static partial class ReflectionFastRead
                     Label skipAssign = il.DefineLabel();
                     il.Emit(OpCodes.Ldloc, listLocal);
                     il.Emit(OpCodes.Brfalse, skipAssign);
-                    il.Emit(OpCodes.Ldloc, objLocal);
+                    if (!plan.IsParameterized)
+                        il.Emit(OpCodes.Ldloc, objLocal);
                     il.Emit(OpCodes.Ldloc, listLocal);
                     if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
                     {
@@ -857,10 +909,19 @@ internal static partial class ReflectionFastRead
                     {
                         il.Emit(OpCodes.Call, s_wrapFrozenSetOrNull.MakeGenericMethod(p.ItemType));
                     }
-                    if (p.ClrField is not null)
+                    if (plan.IsParameterized)
+                    {
+                        LocalBuilder dstLocal = p.ParamSlot >= 0 ? paramLocals![p.ParamSlot] : unboundLocals![p.PropIndex]!;
+                        il.Emit(OpCodes.Stloc, dstLocal);
+                    }
+                    else if (p.ClrField is not null)
+                    {
                         il.Emit(OpCodes.Stfld, p.ClrField);
+                    }
                     else
+                    {
                         il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+                    }
                     il.MarkLabel(skipAssign);
                 }
             }
@@ -881,8 +942,67 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Bne_Un, failLabel);
         }
 
+        if (plan.RequiredCtorParamMask != 0)
+        {
+            Label skipReqCtor = il.DefineLabel();
+            il.Emit(OpCodes.Ldarg_1);
+            il.Emit(OpCodes.Ldfld, s_respectReqCtorField);
+            il.Emit(OpCodes.Brfalse, skipReqCtor);
+            il.Emit(OpCodes.Ldloc, seenLocal);
+            il.Emit(OpCodes.Ldc_I8, unchecked((long)plan.RequiredCtorParamMask));
+            il.Emit(OpCodes.And);
+            il.Emit(OpCodes.Ldc_I8, unchecked((long)plan.RequiredCtorParamMask));
+            il.Emit(OpCodes.Bne_Un, failLabel);
+            il.MarkLabel(skipReqCtor);
+        }
+
         if (plan.IsParameterized)
         {
+            if (plan.HasExplicitDefaultValues)
+            {
+                Label skipParamDefaults = il.DefineLabel();
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldfld, s_applyDefaultsField);
+                il.Emit(OpCodes.Brfalse, skipParamDefaults);
+                DefaultValueEntry[] defaultEntries = plan.DefaultValues;
+                for (int d = 0; d < defaultEntries.Length; d++)
+                {
+                    ref readonly DefaultValueEntry entry = ref defaultEntries[d];
+                    if (entry.ParamSlot < 0) continue;
+                    Label alreadySeen = il.DefineLabel();
+                    ulong dBit = 1UL << entry.PropIndex;
+                    il.Emit(OpCodes.Ldloc, seenLocal);
+                    il.Emit(OpCodes.Ldc_I8, unchecked((long)dBit));
+                    il.Emit(OpCodes.And);
+                    il.Emit(OpCodes.Brtrue, alreadySeen);
+                    Type targetType = slotTypes![entry.ParamSlot];
+                    LocalBuilder dstParam = paramLocals![entry.ParamSlot];
+                    if (entry.DefaultValue is null)
+                    {
+                        if (targetType.IsValueType)
+                        {
+                            il.Emit(OpCodes.Ldloca, dstParam);
+                            il.Emit(OpCodes.Initobj, targetType);
+                        }
+                        else
+                        {
+                            il.Emit(OpCodes.Ldnull);
+                            il.Emit(OpCodes.Stloc, dstParam);
+                        }
+                    }
+                    else
+                    {
+                        il.Emit(OpCodes.Ldarg_0);
+                        il.Emit(OpCodes.Ldc_I4, d);
+                        il.Emit(OpCodes.Call, s_getDefaultValueAt);
+                        il.Emit(targetType.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, targetType);
+                        il.Emit(OpCodes.Stloc, dstParam);
+                    }
+                    il.MarkLabel(alreadySeen);
+                }
+                il.MarkLabel(skipParamDefaults);
+            }
+
             for (int c = 0; c < plan.CtorParamCount; c++)
                 il.Emit(OpCodes.Ldloc, paramLocals![c]);
             il.Emit(OpCodes.Newobj, ctor);
@@ -899,7 +1019,7 @@ internal static partial class ReflectionFastRead
             for (int i = 0; i < plan.Attributes.Length; i++)
             {
                 FastReadAttr a = plan.Attributes[i];
-                if (a.ParamSlot >= 0) continue;
+                if (a.IsIgnoredWhenReading || a.ParamSlot >= 0) continue;
                 EmitConditionalUnboundStore(il, objLocal, seenLocal, unboundLocals![a.PropIndex]!, a.PropIndex, a.AutoProp, a.ClrField);
             }
             if (plan.TextProp is { ParamSlot: < 0 } tpUnbound)
@@ -909,11 +1029,12 @@ internal static partial class ReflectionFastRead
             for (int i = 0; i < plan.Elements.Length; i++)
             {
                 FastReadProp p = plan.Elements[i];
-                if (p.ParamSlot >= 0) continue;
+                if (p.Kind == FastPropKind.IgnoredWhenReading || p.ParamSlot >= 0) continue;
                 EmitConditionalUnboundStore(il, objLocal, seenLocal, unboundLocals![p.PropIndex]!, p.PropIndex, p.AutoProp, p.ClrField);
             }
         }
-        else if (plan.HasExplicitDefaultValues)
+
+        if (plan.HasExplicitDefaultValues)
         {
             Label skipDefaults = il.DefineLabel();
             il.Emit(OpCodes.Ldarg_1);
@@ -1020,6 +1141,60 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Stfld, p.ClrField);
         else
             il.Emit(OpCodes.Callvirt, p.AutoProp!.SetMethod!);
+    }
+
+    private static object? GetDefaultValueAt(FastReadPlan plan, int index) => plan.DefaultValues[index].DefaultValue;
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    private static void EmitStoreListCollectionToLocal(
+        ILGenerator il, LocalBuilder dstLocal, LocalBuilder listLocal, FastReadProp p, Label failLabel)
+    {
+        if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Brfalse, failLabel);
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapImmutableArray.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.ObjectModelCollection)
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapObjectModelCollectionOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.HashSet)
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapHashSetOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.ReadOnlyCollection)
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapReadOnlyCollectionOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else if (p.CollectionKind == FastCollectionKind.FrozenSet)
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+            il.Emit(OpCodes.Call, s_wrapFrozenSetOrNull.MakeGenericMethod(p.ItemType));
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldloc, listLocal);
+        }
+        il.Emit(OpCodes.Stloc, dstLocal);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
+    private static void EmitStoreDictionaryToLocal(
+        ILGenerator il, LocalBuilder dstLocal, LocalBuilder dictLocal, FastReadProp p)
+    {
+        il.Emit(OpCodes.Ldloc, dictLocal);
+        if (p.CollectionKind == FastCollectionKind.FrozenDictionary)
+            il.Emit(OpCodes.Call, s_wrapFrozenDictionaryOrNull.MakeGenericMethod(p.ItemType));
+        else if (p.CollectionKind == FastCollectionKind.ImmutableDictionary)
+            il.Emit(OpCodes.Call, s_wrapImmutableDictionaryOrNull.MakeGenericMethod(p.ItemType));
+        il.Emit(OpCodes.Stloc, dstLocal);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported in TryEnsureCompiledReader.")]
@@ -1282,37 +1457,40 @@ internal static partial class ReflectionFastRead
             il.Emit(OpCodes.Or);
             il.Emit(OpCodes.Stloc, seenLocal);
 
-            LocalBuilder valLocal = plan.IsParameterized
-                ? (a.ParamSlot >= 0 ? paramLocals![a.ParamSlot] : unboundLocals![a.PropIndex]!)
-                : il.DeclareLocal(a.MemberType);
-            MethodInfo helper = a.Scalar switch
+            if (!a.IsIgnoredWhenReading)
             {
-                FastScalarKind.String => s_parseStringAttr,
-                FastScalarKind.ByteArray => s_parseByteArrayAttr,
-                FastScalarKind.Uri => s_parseUriAttr,
-                FastScalarKind.Version => s_parseVersionAttr,
-                FastScalarKind.IPAddress => s_parseIPAddressAttr,
-                FastScalarKind.IPEndPoint => s_parseIPEndPointAttr,
-                FastScalarKind.TimeZoneInfo => s_parseTimeZoneInfoAttr,
-                FastScalarKind.CultureInfo => s_parseCultureInfoAttr,
-                FastScalarKind.XmlQualifiedName => s_parseQualifiedNameAttr,
-                FastScalarKind.XmlExpandedName => s_parseExpandedNameAttr,
-                FastScalarKind.DataContractEnum => (a.IsNullableValueType
-                    ? s_parseNullableDataContractEnumAttr
-                    : s_parseDataContractEnumAttr).MakeGenericMethod(a.ActualType),
-                _ => (a.IsNullableValueType
-                    ? s_parseNullableScalarAttr
-                    : s_parseScalarAttr).MakeGenericMethod(a.ActualType)
-            };
+                LocalBuilder valLocal = plan.IsParameterized
+                    ? (a.ParamSlot >= 0 ? paramLocals![a.ParamSlot] : unboundLocals![a.PropIndex]!)
+                    : il.DeclareLocal(a.MemberType);
+                MethodInfo helper = a.Scalar switch
+                {
+                    FastScalarKind.String => s_parseStringAttr,
+                    FastScalarKind.ByteArray => s_parseByteArrayAttr,
+                    FastScalarKind.Uri => s_parseUriAttr,
+                    FastScalarKind.Version => s_parseVersionAttr,
+                    FastScalarKind.IPAddress => s_parseIPAddressAttr,
+                    FastScalarKind.IPEndPoint => s_parseIPEndPointAttr,
+                    FastScalarKind.TimeZoneInfo => s_parseTimeZoneInfoAttr,
+                    FastScalarKind.CultureInfo => s_parseCultureInfoAttr,
+                    FastScalarKind.XmlQualifiedName => s_parseQualifiedNameAttr,
+                    FastScalarKind.XmlExpandedName => s_parseExpandedNameAttr,
+                    FastScalarKind.DataContractEnum => (a.IsNullableValueType
+                        ? s_parseNullableDataContractEnumAttr
+                        : s_parseDataContractEnumAttr).MakeGenericMethod(a.ActualType),
+                    _ => (a.IsNullableValueType
+                        ? s_parseNullableScalarAttr
+                        : s_parseScalarAttr).MakeGenericMethod(a.ActualType)
+                };
 
-            il.Emit(OpCodes.Ldarg_1);
-            il.Emit(OpCodes.Ldloc, attrValLocal);
-            il.Emit(OpCodes.Ldloca, valLocal);
-            il.Emit(OpCodes.Call, helper);
-            il.Emit(OpCodes.Brfalse, failLabel);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Ldloc, attrValLocal);
+                il.Emit(OpCodes.Ldloca, valLocal);
+                il.Emit(OpCodes.Call, helper);
+                il.Emit(OpCodes.Brfalse, failLabel);
 
-            if (!plan.IsParameterized)
-                EmitStoreToInstance(il, objLocal, valLocal, a.AutoProp, a.ClrField);
+                if (!plan.IsParameterized)
+                    EmitStoreToInstance(il, objLocal, valLocal, a.AutoProp, a.ClrField);
+            }
 
             if (nextAttrLocal is not null)
             {

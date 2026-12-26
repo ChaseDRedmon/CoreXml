@@ -155,6 +155,11 @@ internal static partial class ReflectionFastRead
                 FastReadAttr a = attrs[matchedAttr];
                 ulong bit = 1UL << a.PropIndex;
                 if ((seenMask & bit) != 0) return false;
+                if (a.IsIgnoredWhenReading)
+                {
+                    seenMask |= bit;
+                    continue;
+                }
                 string raw = r.DecodeAttributeValue(rawVal);
                 if (r.StructuralError) return false;
                 if (!TryParseScalarText(a.Scalar, a.ActualType, raw, ref r, out object? parsed)) return false;
@@ -189,7 +194,13 @@ internal static partial class ReflectionFastRead
                 }
                 FastReadProp matched = elems[matchedIndex];
                 ulong bit = 1UL << matched.PropIndex;
-                if (matched.IsUnwrapped)
+                if (matched.Kind == FastPropKind.IgnoredWhenReading)
+                {
+                    if (!matched.IsUnwrapped && (seenMask & bit) != 0) return false;
+                    seenMask |= bit;
+                    if (!r.TrySkipElement(tagName)) return false;
+                }
+                else if (matched.IsUnwrapped)
                 {
                     seenMask |= bit;
                     if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![matchedIndex], ref r)) return false;
@@ -257,6 +268,11 @@ internal static partial class ReflectionFastRead
                 FastReadAttr a = attrs[matchedAttr];
                 ulong bit = 1UL << a.PropIndex;
                 if ((seenMask & bit) != 0) return false;
+                if (a.IsIgnoredWhenReading)
+                {
+                    seenMask |= bit;
+                    continue;
+                }
                 string raw = r.DecodeAttributeValue(rawVal);
                 if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, ref r, out object? parsed))
                     return false;
@@ -282,6 +298,8 @@ internal static partial class ReflectionFastRead
         else if (!r.IsSelfClosing)
         {
             FastReadProp[] elems = plan.Elements;
+            object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
+            List<int>? unwrappedOrder = null;
             int nextElem = 0;
             while (true)
             {
@@ -299,36 +317,52 @@ internal static partial class ReflectionFastRead
                 }
                 FastReadProp matched = elems[matchedIndex];
                 ulong bit = 1UL << matched.PropIndex;
+                if (matched.Kind == FastPropKind.IgnoredWhenReading)
+                {
+                    if (!matched.IsUnwrapped && (seenMask & bit) != 0) return false;
+                    seenMask |= bit;
+                    if (!r.TrySkipElement(tagName)) return false;
+                    continue;
+                }
+                if (matched.IsUnwrapped)
+                {
+                    seenMask |= bit;
+                    bool firstTime = unwrappedBuilders![matchedIndex] is null;
+                    if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![matchedIndex], ref r)) return false;
+                    if (firstTime) (unwrappedOrder ??= []).Add(matchedIndex);
+                    continue;
+                }
+
                 if ((seenMask & bit) != 0) return false;
                 seenMask |= bit;
 
-                if (r.HasDisallowedRoutineElementAttributes()) return false;
-
-                object? val;
-                if (r.HasAttributes && r.IsNilElement())
-                {
-                    if (r.StructuralError) return false;
-                    if (!ReflectionFastCommon.IsReferenceScalar(matched.Scalar) && !matched.IsNullableValueType)
-                        return false;
-                    if (r.RespectNullableAnnotations && !matched.IsSetNullable)
-                        return false;
-                    if (!r.TryConsumeNilElementBody()) return false;
-                    val = null;
-                }
-                else
-                {
-                    if (r.StructuralError || !TryReadScalarElementBoxed(matched.Scalar, matched.ActualType, ref r, out val))
-                        return false;
-                }
+                if (!TryReadPropertyValueInterpreted(matched, ref r, out object? val))
+                    return false;
 
                 if (matched.ParamSlot >= 0)
                     args[matched.ParamSlot] = val;
                 else
                     (unboundAssignments ??= []).Add((matched.Setter!, val));
             }
+
+            if (unwrappedOrder is not null)
+            {
+                for (int u = 0; u < unwrappedOrder.Count; u++)
+                {
+                    int idx = unwrappedOrder[u];
+                    FastReadProp p = elems[idx];
+                    object completed = CompleteCollectionBuilder(p.CollectionShape!, unwrappedBuilders![idx]!);
+                    if (p.ParamSlot >= 0)
+                        args[p.ParamSlot] = completed;
+                    else
+                        (unboundAssignments ??= []).Add((p.Setter!, completed));
+                }
+            }
         }
 
         if (r.StructuralError || (seenMask & plan.RequiredMask) != plan.RequiredMask)
+            return false;
+        if (r.RespectRequiredConstructorParameters && (seenMask & plan.RequiredCtorParamMask) != plan.RequiredCtorParamMask)
             return false;
 
         if (r.ApplyDefaultValuesOnRead && plan.HasExplicitDefaultValues)
@@ -346,6 +380,8 @@ internal static partial class ReflectionFastRead
         }
 
         object created = plan.CreateObjectWithArgs!(args);
+        if (created is null || !plan.Type.IsInstanceOfType(created))
+            ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
         if (unboundAssignments is not null)
         {
             for (int i = 0; i < unboundAssignments.Count; i++)
@@ -356,6 +392,40 @@ internal static partial class ReflectionFastRead
         }
         result = created;
         return true;
+    }
+
+    private static bool TryReadPropertyValueInterpreted(FastReadProp p, ref FastXmlReader r, out object? value)
+    {
+        value = null;
+        if (p.Kind == FastPropKind.LeafConverter)
+            return false;
+
+        if (p.Kind != FastPropKind.NestedElement && r.HasDisallowedRoutineElementAttributes())
+            return false;
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
+            if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
+                return false;
+            if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+                return false;
+            if (r.RespectNullableAnnotations && !p.IsSetNullable)
+                return false;
+            if (!r.TryConsumeNilElementBody()) return false;
+            value = null;
+            return true;
+        }
+        if (r.StructuralError) return false;
+
+        if (p.Kind == FastPropKind.ScalarElement)
+            return TryReadScalarElementBoxed(p.Scalar, p.ActualType, ref r, out value);
+        if (p.Kind == FastPropKind.NestedElement)
+            return ReadObjectDispatch(p.ChildPlan!, ref r, out value);
+        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
+            return TryReadScalarCollectionWithShape(p, ref r, out value);
+        if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+            return TryReadDictionaryWithShape(p, ref r, out value);
+        return TryReadNestedCollectionWithShape(p, ref r, out value);
     }
 
     // -------------------------------------------------------------------------
@@ -369,6 +439,7 @@ internal static partial class ReflectionFastRead
         NestedCollection = 2,
         LeafConverter = 3,
         PendingDictionary = 4,
+        UnwrappedNestedItem = 5,
     }
 
     private readonly struct PendingAssignment
@@ -386,6 +457,7 @@ internal static partial class ReflectionFastRead
         internal readonly KeyValuePair<string, string>[]? AncestorNamespaces;
         internal readonly int ElementDepth;
         internal readonly int ParamSlot;
+        internal readonly int ElemIndex;
 
         private PendingAssignment(
             PendingAssignmentKind kind,
@@ -400,7 +472,8 @@ internal static partial class ReflectionFastRead
             int sliceLength = 0,
             KeyValuePair<string, string>[]? ancestorNamespaces = null,
             int elementDepth = 0,
-            int paramSlot = -1)
+            int paramSlot = -1,
+            int elemIndex = -1)
         {
             Kind = kind;
             Setter = setter;
@@ -415,24 +488,28 @@ internal static partial class ReflectionFastRead
             AncestorNamespaces = ancestorNamespaces;
             ElementDepth = elementDepth;
             ParamSlot = paramSlot;
+            ElemIndex = elemIndex;
         }
 
         internal static PendingAssignment Direct(Action<object, object?> setter, object? value) =>
             new(PendingAssignmentKind.Direct, setter: setter, value: value);
 
-        internal static PendingAssignment Nested(Action<object, object?> setter, PendingObject child) =>
-            new(PendingAssignmentKind.NestedObject, setter: setter, child: child);
+        internal static PendingAssignment Nested(Action<object, object?>? setter, PendingObject child, int paramSlot = -1) =>
+            new(PendingAssignmentKind.NestedObject, setter: setter, child: child, paramSlot: paramSlot);
 
-        internal static PendingAssignment NestedCollection(Action<object, object?> setter, CollectionShape shape, List<PendingObject?> items) =>
-            new(PendingAssignmentKind.NestedCollection, setter: setter, shape: shape, childItems: items);
+        internal static PendingAssignment NestedCollection(Action<object, object?>? setter, CollectionShape shape, List<PendingObject?> items, int paramSlot = -1) =>
+            new(PendingAssignmentKind.NestedCollection, setter: setter, shape: shape, childItems: items, paramSlot: paramSlot);
 
-        internal static PendingAssignment Dictionary(Action<object, object?> setter, PendingDictionary dictionary) =>
-            new(PendingAssignmentKind.PendingDictionary, setter: setter, childDictionary: dictionary);
+        internal static PendingAssignment Dictionary(Action<object, object?>? setter, PendingDictionary dictionary, int paramSlot = -1) =>
+            new(PendingAssignmentKind.PendingDictionary, setter: setter, childDictionary: dictionary, paramSlot: paramSlot);
 
         internal static PendingAssignment LeafConverter(
             FastReadProp prop, int sliceStart, int sliceLength, KeyValuePair<string, string>[]? ancestorNamespaces, int elementDepth, int paramSlot) =>
             new(PendingAssignmentKind.LeafConverter, setter: prop.Setter, prop: prop, sliceStart: sliceStart, sliceLength: sliceLength,
                 ancestorNamespaces: ancestorNamespaces, elementDepth: elementDepth, paramSlot: paramSlot);
+
+        internal static PendingAssignment UnwrappedNestedItem(FastReadProp prop, PendingObject? child, int elemIndex) =>
+            new(PendingAssignmentKind.UnwrappedNestedItem, setter: prop.Setter, child: child, prop: prop, paramSlot: prop.ParamSlot, elemIndex: elemIndex);
     }
 
     private sealed class PendingObject(FastReadPlan plan, object?[]? args)
@@ -440,6 +517,8 @@ internal static partial class ReflectionFastRead
         internal readonly FastReadPlan Plan = plan;
         internal readonly object?[]? Args = args;
         internal List<PendingAssignment>? Assignments;
+        internal List<int>? UnwrappedOrder;
+        internal object?[]? UnwrappedCompletedScalars;
         internal ulong SeenMask;
 
         internal void Add(in PendingAssignment assignment) =>
@@ -481,6 +560,11 @@ internal static partial class ReflectionFastRead
                 FastReadAttr a = attrs[matchedAttr];
                 ulong bit = 1UL << a.PropIndex;
                 if ((seenMask & bit) != 0) return false;
+                if (a.IsIgnoredWhenReading)
+                {
+                    seenMask |= bit;
+                    continue;
+                }
                 string raw = r.DecodeAttributeValue(rawVal);
                 if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, ref r, out object? parsed))
                     return false;
@@ -507,7 +591,6 @@ internal static partial class ReflectionFastRead
         {
             FastReadProp[] elems = plan.Elements;
             object?[]? unwrappedScalarBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
-            List<PendingObject?>?[]? unwrappedNestedLists = plan.HasUnwrappedCollections ? new List<PendingObject?>?[elems.Length] : null;
             int nextElem = 0;
             while (true)
             {
@@ -525,8 +608,16 @@ internal static partial class ReflectionFastRead
                 }
                 FastReadProp matched = elems[matchedIndex];
                 ulong bit = 1UL << matched.PropIndex;
+                if (matched.Kind == FastPropKind.IgnoredWhenReading)
+                {
+                    if (!matched.IsUnwrapped && (seenMask & bit) != 0) return false;
+                    seenMask |= bit;
+                    if (!r.TrySkipElement(tagName)) return false;
+                    continue;
+                }
                 if (matched.IsUnwrapped)
                 {
+                    bool firstTime = (seenMask & bit) == 0;
                     seenMask |= bit;
                     if (matched.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
                     {
@@ -535,9 +626,11 @@ internal static partial class ReflectionFastRead
                     }
                     else
                     {
-                        if (!TryReadUnwrappedNestedPendingItem(matched, ref unwrappedNestedLists![matchedIndex], ref r))
+                        if (!TryReadUnwrappedNestedPendingValue(matched, ref r, out PendingObject? childItem))
                             return false;
+                        staged.Add(PendingAssignment.UnwrappedNestedItem(matched, childItem, matchedIndex));
                     }
+                    if (firstTime) (staged.UnwrappedOrder ??= []).Add(matchedIndex);
                     continue;
                 }
 
@@ -548,25 +641,23 @@ internal static partial class ReflectionFastRead
                     return false;
             }
 
-            if (unwrappedScalarBuilders is not null)
+            if (unwrappedScalarBuilders is not null && staged.UnwrappedOrder is { } unwrappedOrder)
             {
-                for (int i = 0; i < elems.Length; i++)
+                for (int u = 0; u < unwrappedOrder.Count; u++)
                 {
-                    if (unwrappedScalarBuilders[i] is { } scalarBuilder)
+                    int idx = unwrappedOrder[u];
+                    if (unwrappedScalarBuilders[idx] is { } scalarBuilder)
                     {
-                        FastReadProp p = elems[i];
-                        staged.Add(PendingAssignment.Direct(p.Setter!, CompleteCollectionBuilder(p.CollectionShape!, scalarBuilder)));
-                    }
-                    else if (unwrappedNestedLists![i] is { } nestedList)
-                    {
-                        FastReadProp p = elems[i];
-                        staged.Add(PendingAssignment.NestedCollection(p.Setter!, p.CollectionShape!, nestedList));
+                        (staged.UnwrappedCompletedScalars ??= new object?[elems.Length])[idx] =
+                            CompleteCollectionBuilder(elems[idx].CollectionShape!, scalarBuilder);
                     }
                 }
             }
         }
 
         if (r.StructuralError || (seenMask & plan.RequiredMask) != plan.RequiredMask)
+            return false;
+        if (r.RespectRequiredConstructorParameters && (seenMask & plan.RequiredCtorParamMask) != plan.RequiredCtorParamMask)
             return false;
 
         staged.SeenMask = seenMask;
@@ -630,49 +721,44 @@ internal static partial class ReflectionFastRead
         if (p.Kind == FastPropKind.NestedElement)
         {
             if (!ReadPendingObject(p.ChildPlan!, ref r, out PendingObject? child)) return false;
-            staged.Add(PendingAssignment.Nested(p.Setter!, child!));
+            staged.Add(PendingAssignment.Nested(p.Setter, child!, p.ParamSlot));
             return true;
         }
 
         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
         {
             if (!TryReadScalarCollectionWithShape(p, ref r, out object? col)) return false;
-            staged.Add(PendingAssignment.Direct(p.Setter!, col));
+            if (p.ParamSlot >= 0) args![p.ParamSlot] = col;
+            else staged.Add(PendingAssignment.Direct(p.Setter!, col));
             return true;
         }
 
         if (p.Kind == FastPropKind.ScalarDictionary)
         {
             if (!TryReadDictionaryWithShape(p, ref r, out object? dict)) return false;
-            staged.Add(PendingAssignment.Direct(p.Setter!, dict));
+            if (p.ParamSlot >= 0) args![p.ParamSlot] = dict;
+            else staged.Add(PendingAssignment.Direct(p.Setter!, dict));
             return true;
         }
 
         if (p.Kind is FastPropKind.NestedDictionary or FastPropKind.CollectionDictionary)
         {
             if (!TryReadPendingDictionary(p, ref r, out PendingDictionary? pendingDict)) return false;
-            staged.Add(PendingAssignment.Dictionary(p.Setter!, pendingDict!));
+            staged.Add(PendingAssignment.Dictionary(p.Setter, pendingDict!, p.ParamSlot));
             return true;
         }
 
         if (!TryReadNestedPendingCollection(p, ref r, out List<PendingObject?>? items)) return false;
-        staged.Add(PendingAssignment.NestedCollection(p.Setter!, p.CollectionShape!, items!));
+        staged.Add(PendingAssignment.NestedCollection(p.Setter, p.CollectionShape!, items!, p.ParamSlot));
         return true;
     }
 
-    private static bool TryReadUnwrappedNestedPendingItem(FastReadProp p, ref List<PendingObject?>? list, ref FastXmlReader r)
+    private static bool TryReadUnwrappedNestedPendingValue(FastReadProp p, ref FastXmlReader r, out PendingObject? child)
     {
+        child = null;
         if (r.HasAttributes && r.IsNilElement())
-        {
-            if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
-                return false;
-            (list ??= []).Add(null);
-            return true;
-        }
-        if (r.StructuralError || !ReadPendingObject(p.ChildPlan!, ref r, out PendingObject? child))
-            return false;
-        (list ??= []).Add(child);
-        return true;
+            return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
+        return !r.StructuralError && ReadPendingObject(p.ChildPlan!, ref r, out child);
     }
 
     private static bool TryReadNestedPendingCollection(FastReadProp p, ref FastXmlReader r, out List<PendingObject?>? items)
@@ -719,20 +805,46 @@ internal static partial class ReflectionFastRead
     {
         FastReadPlan plan = pending.Plan;
         List<PendingAssignment>? assignments = pending.Assignments;
+        object?[]? unwrappedBuilders = pending.UnwrappedOrder is not null ? new object?[plan.Elements.Length] : null;
 
         if (plan.IsParameterized)
         {
             object?[] args = pending.Args!;
+            List<(Action<object, object?> Setter, object? Value)>? unboundValues = null;
             if (assignments is not null)
             {
                 for (int i = 0; i < assignments.Count; i++)
                 {
                     PendingAssignment a = assignments[i];
-                    if (a.Kind == PendingAssignmentKind.LeafConverter && a.ParamSlot >= 0)
+                    if (a.Kind == PendingAssignmentKind.UnwrappedNestedItem)
                     {
-                        args[a.ParamSlot] = ExecuteLeafConverterRead(
-                            a.Prop!, utf8Xml, a.SliceStart, a.SliceLength, a.AncestorNamespaces, a.ElementDepth, options);
+                        object? item = a.Child is null ? null : MaterializePendingObject(a.Child, utf8Xml, options);
+                        CollectionShape shape = a.Prop!.CollectionShape!;
+                        object builder = unwrappedBuilders![a.ElemIndex] ??= shape.Create!();
+                        AddToCollectionBuilder(shape, builder, item);
+                        continue;
                     }
+                    object? val = MaterializePendingAssignmentValue(in a, utf8Xml, options);
+                    if (a.ParamSlot >= 0)
+                        args[a.ParamSlot] = val;
+                    else
+                        (unboundValues ??= []).Add((a.Setter!, val));
+                }
+            }
+
+            if (pending.UnwrappedOrder is { } paramUnwrappedOrder)
+            {
+                for (int u = 0; u < paramUnwrappedOrder.Count; u++)
+                {
+                    int idx = paramUnwrappedOrder[u];
+                    FastReadProp p = plan.Elements[idx];
+                    object completed = unwrappedBuilders![idx] is { } nestedBuilder
+                        ? CompleteCollectionBuilder(p.CollectionShape!, nestedBuilder)
+                        : pending.UnwrappedCompletedScalars![idx]!;
+                    if (p.ParamSlot >= 0)
+                        args[p.ParamSlot] = completed;
+                    else
+                        (unboundValues ??= []).Add((p.Setter!, completed));
                 }
             }
 
@@ -751,13 +863,12 @@ internal static partial class ReflectionFastRead
             if (created is null || !plan.Type.IsInstanceOfType(created))
                 ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
 
-            if (assignments is not null)
+            if (unboundValues is not null)
             {
-                for (int i = 0; i < assignments.Count; i++)
+                for (int i = 0; i < unboundValues.Count; i++)
                 {
-                    PendingAssignment a = assignments[i];
-                    if (a.ParamSlot >= 0) continue;
-                    ApplyPendingAssignment(created, in a, utf8Xml, options);
+                    var (setter, val) = unboundValues[i];
+                    setter(created, val);
                 }
             }
 
@@ -783,7 +894,28 @@ internal static partial class ReflectionFastRead
             for (int i = 0; i < assignments.Count; i++)
             {
                 PendingAssignment a = assignments[i];
+                if (a.Kind == PendingAssignmentKind.UnwrappedNestedItem)
+                {
+                    object? item = a.Child is null ? null : MaterializePendingObject(a.Child, utf8Xml, options);
+                    CollectionShape shape = a.Prop!.CollectionShape!;
+                    object builder = unwrappedBuilders![a.ElemIndex] ??= shape.Create!();
+                    AddToCollectionBuilder(shape, builder, item);
+                    continue;
+                }
                 ApplyPendingAssignment(obj, in a, utf8Xml, options);
+            }
+        }
+
+        if (pending.UnwrappedOrder is { } unwrappedOrder)
+        {
+            for (int u = 0; u < unwrappedOrder.Count; u++)
+            {
+                int idx = unwrappedOrder[u];
+                FastReadProp p = plan.Elements[idx];
+                object completed = unwrappedBuilders![idx] is { } nestedBuilder
+                    ? CompleteCollectionBuilder(p.CollectionShape!, nestedBuilder)
+                    : pending.UnwrappedCompletedScalars![idx]!;
+                p.Setter!(obj, completed);
             }
         }
 
@@ -793,31 +925,19 @@ internal static partial class ReflectionFastRead
         return obj;
     }
 
-    private static void ApplyPendingAssignment(object target, in PendingAssignment a, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options)
+    private static object? MaterializePendingAssignmentValue(in PendingAssignment a, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options) => a.Kind switch
     {
-        switch (a.Kind)
-        {
-            case PendingAssignmentKind.Direct:
-                a.Setter!(target, a.Value);
-                break;
-            case PendingAssignmentKind.NestedObject:
-                a.Setter!(target, MaterializePendingObject(a.Child!, utf8Xml, options));
-                break;
-            case PendingAssignmentKind.NestedCollection:
-                a.Setter!(target, MaterializeNestedCollection(a.Shape!, a.ChildItems!, utf8Xml, options));
-                break;
-            case PendingAssignmentKind.PendingDictionary:
-                a.Setter!(target, MaterializePendingDictionary(a.ChildDictionary!, utf8Xml, options));
-                break;
-            case PendingAssignmentKind.LeafConverter:
-            {
-                object? val = ExecuteLeafConverterRead(
-                    a.Prop!, utf8Xml, a.SliceStart, a.SliceLength, a.AncestorNamespaces, a.ElementDepth, options);
-                a.Setter!(target, val);
-                break;
-            }
-        }
-    }
+        PendingAssignmentKind.Direct => a.Value,
+        PendingAssignmentKind.NestedObject => MaterializePendingObject(a.Child!, utf8Xml, options),
+        PendingAssignmentKind.NestedCollection => MaterializeNestedCollection(a.Shape!, a.ChildItems!, utf8Xml, options),
+        PendingAssignmentKind.PendingDictionary => MaterializePendingDictionary(a.ChildDictionary!, utf8Xml, options),
+        PendingAssignmentKind.LeafConverter => ExecuteLeafConverterRead(
+            a.Prop!, utf8Xml, a.SliceStart, a.SliceLength, a.AncestorNamespaces, a.ElementDepth, options),
+        _ => null,
+    };
+
+    private static void ApplyPendingAssignment(object target, in PendingAssignment a, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options) =>
+        a.Setter!(target, MaterializePendingAssignmentValue(in a, utf8Xml, options));
 
     private static object MaterializeNestedCollection(
         CollectionShape shape, List<PendingObject?> pendingItems, ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options)

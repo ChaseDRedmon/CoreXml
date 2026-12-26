@@ -30,6 +30,7 @@ public ref partial struct FastXmlReader
     internal readonly bool PropertyNameCaseInsensitive;
     internal readonly bool RespectNullableAnnotations;
     internal readonly bool ApplyDefaultValuesOnRead;
+    internal readonly bool RespectRequiredConstructorParameters;
     internal List<ReflectionFastRead.DeferredLeafConverterRead>? DeferredConverterReads;
     private int _i;
     private int _attrStart;
@@ -108,7 +109,8 @@ public ref partial struct FastXmlReader
         bool disallowUnmappedOptions = false,
         bool propertyNameCaseInsensitive = false,
         bool respectNullableAnnotations = false,
-        bool applyDefaultValuesOnRead = false)
+        bool applyDefaultValuesOnRead = false,
+        bool respectRequiredConstructorParameters = false)
     {
         _bytes = bytes;
         _maxDepth = maxDepth;
@@ -116,6 +118,7 @@ public ref partial struct FastXmlReader
         PropertyNameCaseInsensitive = propertyNameCaseInsensitive;
         RespectNullableAnnotations = respectNullableAnnotations;
         ApplyDefaultValuesOnRead = applyDefaultValuesOnRead;
+        RespectRequiredConstructorParameters = respectRequiredConstructorParameters;
     }
 
     /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>
