@@ -74,10 +74,15 @@ public sealed class InitOnlyConstructorTests
         var cached = new XmlSerializerOptions(); cached.MakeReadOnly(); var definition = cached.GetTypeInfo(typeof(InitOnlyPacket)); var values = new ConcurrentBag<InitOnlyPacket>(); Parallel.For(0, 16, _ => { var p = S.Deserialize<InitOnlyPacket>(Wire, cached)!; Value(p); values.Add(p); Assert.Same(definition, cached.GetTypeInfo(typeof(InitOnlyPacket))); }); Assert.Equal(16, values.Distinct(ReferenceEqualityComparer.Instance).Count()); Assert.Equal(16, values.Select(p => p.Trace).Distinct(ReferenceEqualityComparer.Instance).Count());
     }
     [Fact]
-    public void Init_extension_does_not_admit_zero_required_private_readonly_collection_generic_or_nested_contracts()
+    public void Init_extension_rejects_invalid_shapes_while_admitting_collection_generic_and_nested_contracts()
     {
-        foreach (var t in new[] { typeof(InitOnlyZeroPrivate), typeof(InitOnlyMarkedZero), typeof(InitOnlyPrivateRejected), typeof(InitOnlyCSharpRequired), typeof(RemainingReadonly), typeof(RemainingCollection), typeof(InheritedGenericRejected) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + t.Name + "/>", t));
-        int before = InitOnlyBase.Created; Assert.Throws<NotSupportedException>(() => S.Deserialize<InitOnlyParent>("<InitOnlyParent><Child/></InitOnlyParent>")); Assert.Equal(before, InitOnlyBase.Created);
+        foreach (var t in new[] { typeof(InitOnlyZeroPrivate), typeof(InitOnlyMarkedZero), typeof(InitOnlyPrivateRejected), typeof(InitOnlyCSharpRequired), typeof(RemainingReadonly) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + t.Name + "/>", t));
+        var rc = S.Deserialize<RemainingCollection>("<RemainingCollection><Id>4</Id><Extra><Item>1</Item><Item>2</Item></Extra></RemainingCollection>")!;
+        Assert.Equal(4, rc.Id); Assert.Equal(new[] { 1, 2 }, rc.Extra);
+        Assert.Equal(5, S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value);
+        int before = InitOnlyBase.Created;
+        var parent = S.Deserialize<InitOnlyParent>("<InitOnlyParent><Child/></InitOnlyParent>")!;
+        Assert.Equal(before + 1, InitOnlyBase.Created); Assert.NotNull(parent.Child); Assert.Equal(7, parent.Child.Id);
         var manual = new XmlTypeInfo<InitOnlyZero>("manual", () => new() { Value = 9 }, []); Assert.Equal(9, S.Deserialize<InitOnlyZero>("<manual/>", new(), manual)!.Value);
     }
     private sealed class InitConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(global::CoreXml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(global::CoreXml.CoreXmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }

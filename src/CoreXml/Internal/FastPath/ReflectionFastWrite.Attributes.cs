@@ -1,7 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using System.Text;
 using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
@@ -244,6 +247,19 @@ internal static partial class ReflectionFastWrite
     {
         if (typeof(T) == typeof(Half))
             return (Half)(object)value == default(Half);
+        if (typeof(T) == typeof(BigInteger))
+            return ((BigInteger)(object)value).IsZero;
+        if (typeof(T) == typeof(Rune))
+            return ((Rune)(object)value).Value == 0;
+        if (typeof(T) == typeof(IPNetwork))
+            return ((IPNetwork)(object)value).Equals(default);
+        if (typeof(T) == typeof(Complex))
+        {
+            Complex cx = (Complex)(object)value;
+            return cx.Real == 0.0 && cx.Imaginary == 0.0;
+        }
+        if (typeof(T) == typeof(ArraySegment<byte>))
+            return ((ArraySegment<byte>)(object)value).Array is null;
         if (NumericCompat.IsExtendedNumeric(typeof(T)))
             return NumericCompat.IsDefaultValue(value);
         return EqualityComparer<T>.Default.Equals(value, default);
@@ -278,6 +294,11 @@ internal static partial class ReflectionFastWrite
         else if (typeof(T) == typeof(XmlHexBinary)) output.WriteHex(((XmlHexBinary)(object)value).Bytes);
         else if (typeof(T) == typeof(Memory<byte>)) output.WriteBase64((ReadOnlyMemory<byte>)(Memory<byte>)(object)value);
         else if (typeof(T) == typeof(ReadOnlyMemory<byte>)) output.WriteBase64((ReadOnlyMemory<byte>)(object)value);
+        else if (typeof(T) == typeof(BigInteger)) output.WriteFormat((BigInteger)(object)value);
+        else if (typeof(T) == typeof(Rune)) output.WriteFormat((Rune)(object)value, isAttribute);
+        else if (typeof(T) == typeof(IPNetwork)) output.WriteFormat((IPNetwork)(object)value);
+        else if (typeof(T) == typeof(Complex)) output.WriteFormat((Complex)(object)value);
+        else if (typeof(T) == typeof(ArraySegment<byte>)) output.WriteBase64((ArraySegment<byte>)(object)value);
         else if (typeof(T).IsEnum) Scalar.WriteAllEnumUtf8(ref output, value, isAttribute);
         else if (!NumericCompat.TryWriteUtf8(ref output, value))
             throw new InvalidOperationException("Unsupported XML attribute or text scalar.");

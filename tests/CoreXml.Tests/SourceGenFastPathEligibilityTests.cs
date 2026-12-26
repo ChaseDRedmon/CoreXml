@@ -443,9 +443,9 @@ public sealed class SourceGenFastPathEligibilityTests
         Assert.Equal(xml, Encoding.UTF8.GetString(readRes.Buffer));
         await pipe.Reader.CompleteAsync();
 
-        // Positional record class (uses ScalarCtorOrInitializer on FastRead, declines CoreReader)
+        // Positional record class (uses ScalarCtorOrInitializer on both FastRead and CoreReader)
         var positional = new SgPositionalItemRecord(99, "Widget", SgOrderStatus.Shipped);
-        var (posXml, posCopy) = VerifyFullFastPathRoundTrip(ctx, positional, expectCoreReaderFastPath: false);
+        var (posXml, posCopy) = VerifyFullFastPathRoundTrip(ctx, positional, expectCoreReaderFastPath: true);
         Assert.Equal(positional, posCopy);
 
         // Positional record default parameter preserved when omitted on wire
@@ -566,10 +566,10 @@ public sealed class SourceGenFastPathEligibilityTests
             Status = SgOrderStatus.InProgress,
         };
 
-        // 1. Legacy mode (PreserveInitOnlyPropertyDefaults = false)
+        // 1. Legacy mode (PreserveInitOnlyPropertyDefaults = false; both FastRead and CoreReader hit!)
         var preserveReflOpts = new XmlSerializerOptions { PreserveInitOnlyPropertyDefaults = true };
         var legacyCtx = SgFastPathEligibilityContext.Default;
-        var (legacyXml, legacyCopy) = VerifyFullFastPathRoundTrip(legacyCtx, model, expectCoreReaderFastPath: false, reflectionOptions: preserveReflOpts);
+        var (legacyXml, legacyCopy) = VerifyFullFastPathRoundTrip(legacyCtx, model, expectCoreReaderFastPath: true, reflectionOptions: preserveReflOpts);
         Assert.Equal("C-100", legacyCopy.Code);
         Assert.Equal(5, legacyCopy.Count);
         Assert.Equal("eu-west", legacyCopy.Region);
@@ -674,22 +674,38 @@ public sealed class SourceGenFastPathEligibilityTests
             Assert.IsType<XmlProcessingException>(coreReadEx.InnerException);
         }
 
-        // Unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
+        // [Flags] enums and XML-escaped [XmlEnum] wire names now engage full SourceGen fast paths (#1348)
         var flags = new SgFlagsHolder { Mask = SgFlagsMask.Read | SgFlagsMask.Write };
-        Assert.False(ctx.TrySerialize(typeof(SgFlagsHolder), flags, out _));
-        Assert.False(ctx.TryDeserialize(typeof(SgFlagsHolder), Encoding.UTF8.GetBytes("<SgFlagsHolder><Mask>Read Write</Mask></SgFlagsHolder>"), out _));
-        string flagsXml = XmlSerializer.Serialize(flags, ctx);
-        Assert.Equal(XmlSerializer.Serialize(flags), flagsXml);
-        Assert.Equal(flags.Mask, XmlSerializer.Deserialize<SgFlagsHolder>(flagsXml, ctx)!.Mask);
+        var (flagsXml, flagsCopy) = VerifyFullFastPathRoundTrip(ctx, flags);
+        Assert.Equal("<SgFlagsHolder><Mask>Read Write</Mask></SgFlagsHolder>", flagsXml);
+        Assert.Equal(flags.Mask, flagsCopy.Mask);
 
         var unsafeEnum = new SgUnsafeEnumHolder { Value = SgUnsafeCharEnum.Amp };
-        Assert.False(ctx.TrySerialize(typeof(SgUnsafeEnumHolder), unsafeEnum, out _));
-        Assert.Equal(XmlSerializer.Serialize(unsafeEnum), XmlSerializer.Serialize(unsafeEnum, ctx));
+        var (unsafeXml, unsafeCopy) = VerifyFullFastPathRoundTrip(ctx, unsafeEnum);
+        Assert.Equal("<SgUnsafeEnumHolder><Value>a&amp;b</Value></SgUnsafeEnumHolder>", unsafeXml);
+        Assert.Equal(SgUnsafeCharEnum.Amp, unsafeCopy.Value);
 
+        // [XmlUnmappedMemberHandling(Disallow)] now engages full SourceGen fast paths (#1350)
         var strict = new SgStrictUnmappedModel { Value = 5 };
-        Assert.False(ctx.TrySerialize(typeof(SgStrictUnmappedModel), strict, out _));
+        var (strictXml, strictCopy) = VerifyFullFastPathRoundTrip(ctx, strict);
+        Assert.Equal("<SgStrictUnmappedModel><Value>5</Value></SgStrictUnmappedModel>", strictXml);
+        Assert.Equal(5, strictCopy.Value);
         Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>", ctx));
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SgStrictUnmappedModel>("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>", ctx));
+        using (var crStream = new MemoryStream(Encoding.UTF8.GetBytes("<SgStrictUnmappedModel><Value>5</Value><Extra>1</Extra></SgStrictUnmappedModel>")))
+        using (var cr = ctx.Options.CreateCandidateReader(crStream))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
+            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
+        }
+        using (var crStream = new MemoryStream(Encoding.UTF8.GetBytes("<SgStrictUnmappedModel extra=\"1\"><Value>5</Value></SgStrictUnmappedModel>")))
+        using (var cr = ctx.Options.CreateCandidateReader(crStream))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, cr.MoveToContent());
+            Assert.Throws<XmlProcessingException>(() => { _ = ctx.TryDeserialize(typeof(SgStrictUnmappedModel), cr, out _); });
+        }
 
+        // Remaining unsupported constructs cleanly decline fast path and fall back with exact runtime semantics
         var cb = new SgCallbackModel { Value = 9 };
         Assert.False(ctx.TrySerialize(typeof(SgCallbackModel), cb, out _));
         _ = XmlSerializer.Serialize(cb, ctx);

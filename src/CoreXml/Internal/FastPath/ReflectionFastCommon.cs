@@ -1,8 +1,14 @@
 using System.Collections;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Xml;
 using CoreXml.Internal.Platform;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
@@ -44,7 +50,19 @@ internal enum FastScalarKind : byte
     Version,
     ExtendedEnum,
     DataContractEnum,
-    ExtendedNumeric
+    DataContractDateTimeOffset,
+    ExtendedNumeric,
+    BigInteger,
+    Rune,
+    IPAddress,
+    IPNetwork,
+    IPEndPoint,
+    TimeZoneInfo,
+    CultureInfo,
+    Complex,
+    ArraySegmentByte,
+    XmlQualifiedName,
+    XmlExpandedName
 }
 
 internal enum FastPropKind : byte
@@ -54,7 +72,26 @@ internal enum FastPropKind : byte
     ScalarArray,
     ScalarList,
     NestedArray,
-    NestedList
+    NestedList,
+    LeafConverter,
+    ScalarDictionary,
+    NestedDictionary,
+    CollectionDictionary,
+    IgnoredWhenReading,
+    ChoiceElement,
+    ChoiceCollection,
+    ArrayItemRulesCollection
+}
+
+internal enum FastChoiceTargetKind : byte
+{
+    None = 0,
+    Scalar = 1,
+    Nested = 2,
+    LeafConverter = 3,
+    Collection = 4,
+    Dictionary = 5,
+    NestedArrayItemLevel = 6,
 }
 
 internal enum FastCollectionKind : byte
@@ -66,6 +103,19 @@ internal enum FastCollectionKind : byte
     ObjectModelCollection = 4,
     HashSet = 5,
     ImmutableArray = 6,
+    ReadOnlyCollection = 7,
+    FrozenSet = 8,
+    Dictionary = 9,
+    DictionaryInterface = 10,
+    FrozenDictionary = 11,
+    ImmutableDictionary = 12,
+}
+
+internal enum FastDiscriminatorMode : byte
+{
+    None = 0,
+    XsiType = 1,
+    Custom = 2,
 }
 
 internal enum FastMemberIgnoreMode : byte
@@ -84,7 +134,7 @@ internal static class ReflectionFastCommon
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static XmlTypeInfo? TryResolveChildTypeInfoNoSideEffects(Type childType, XmlSerializerOptions options)
+    internal static XmlTypeInfo? TryResolveChildTypeInfoNoSideEffects(Type childType, XmlSerializerOptions options, bool allowPreserveInitOnly = false)
     {
         if (options.TryGetCachedTypeInfo(childType, out XmlTypeInfo? cached))
             return cached;
@@ -102,19 +152,29 @@ internal static class ReflectionFastCommon
             try { return dc.TryGetTypeInfoNoSideEffects(childType); }
             catch { return null; }
         }
-        // An unconfigured cold reflection lookup cannot reproduce option-specific
+        // An unconfigured cold reflection lookup cannot reproduce PropertyNamingPolicy
         // contracts. Let normal resolution populate the cache without probing user policies.
-        if (options.PropertyNamingPolicy is not null || options.InferClosedTypePolymorphism ||
-            options.PreserveInitOnlyPropertyDefaults) return null;
+        if (options.PropertyNamingPolicy is not null ||
+            (!allowPreserveInitOnly && options.PreserveInitOnlyPropertyDefaults)) return null;
         if (options.TypeInfoResolver is null)
         {
             if (!XmlSerializerOptions.IsReflectionContractDiscoveryEnabled) return null;
-            try { return ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(childType); }
+            try
+            {
+                return (options.PreserveInitOnlyPropertyDefaults || options.InferClosedTypePolymorphism)
+                    ? ReflectionXmlTypeInfoResolver.GetTypeInfoWithOptions(childType, options)
+                    : ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(childType);
+            }
             catch { return null; }
         }
         if (options.TypeInfoResolver is ReflectionXmlTypeInfoResolver r)
         {
-            try { return r.GetTypeInfo(childType); }
+            try
+            {
+                return (options.PreserveInitOnlyPropertyDefaults || options.InferClosedTypePolymorphism)
+                    ? ReflectionXmlTypeInfoResolver.GetTypeInfoWithOptions(childType, options)
+                    : r.GetTypeInfo(childType);
+            }
             catch { return null; }
         }
         return null;
@@ -131,13 +191,18 @@ internal static class ReflectionFastCommon
         int count = converters.Count;
         if (count == 0)
             return true;
+        bool sawDto = false;
+        bool sawNullDto = false;
         for (int i = 0; i < count; i++)
         {
             XmlConverter c = converters[i];
-            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance) ||
-                ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance))
             {
-                hasDataContractDateTimeOffsetConverter = true;
+                sawDto = true;
+            }
+            else if (ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            {
+                sawNullDto = true;
             }
             else if (ReferenceEquals(c, DataContractEnumConverterFactory.Instance))
             {
@@ -148,7 +213,190 @@ internal static class ReflectionFastCommon
                 return false;
             }
         }
+        if (sawDto != sawNullDto)
+            return false;
+        hasDataContractDateTimeOffsetConverter = sawDto;
         return true;
+    }
+
+    internal static bool AnalyzeConverters(
+        XmlSerializerOptions options,
+        out bool hasDataContractDateTimeOffsetConverter,
+        out bool hasDataContractEnumConverter,
+        out bool hasCustomConverters)
+    {
+        hasDataContractDateTimeOffsetConverter = false;
+        hasDataContractEnumConverter = false;
+        hasCustomConverters = false;
+        IList<XmlConverter> converters = options.Converters;
+        int count = converters.Count;
+        if (count == 0)
+            return true;
+        bool sawDto = false;
+        bool sawNullDto = false;
+        for (int i = 0; i < count; i++)
+        {
+            XmlConverter c = converters[i];
+            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance))
+            {
+                sawDto = true;
+            }
+            else if (ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            {
+                sawNullDto = true;
+            }
+            else if (ReferenceEquals(c, DataContractEnumConverterFactory.Instance))
+            {
+                hasDataContractEnumConverter = true;
+            }
+            else if (!ReferenceEquals(c, DataContractDictionaryConverterFactory.Instance))
+            {
+                // Direct XmlConverter subclasses outside XmlConverter<T> / XmlConverterFactory can override Type
+                // with observable side effects on uncached scans; decline fast path to preserve exact dispatch seams.
+                if (c is not XmlConverterFactory && !IsSealedTypedConverter(c))
+                    return false;
+                hasCustomConverters = true;
+            }
+        }
+        if (sawDto != sawNullDto)
+            return false;
+        hasDataContractDateTimeOffsetConverter = sawDto;
+        return true;
+    }
+
+    private static bool IsSealedTypedConverter(XmlConverter converter)
+    {
+        for (Type? t = converter.GetType().BaseType; t is not null && t != typeof(object); t = t.BaseType)
+        {
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(XmlConverter<>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsBuiltInDataContractFastConverter(XmlConverter converter, Type actualType)
+    {
+        if (ReferenceEquals(converter, DataContractDateTimeOffsetConverter.Instance) ||
+            ReferenceEquals(converter, DataContractNullableDateTimeOffsetConverter.Instance))
+        {
+            return true;
+        }
+        Type ct = converter.GetType();
+        if (ct.IsGenericType)
+        {
+            Type def = ct.GetGenericTypeDefinition();
+            if ((def == typeof(DataContractEnumConverter<>) || def == typeof(DataContractNullableEnumConverter<>)) &&
+                actualType.IsEnum && DataContractFastEnum.IsEligible(actualType))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static bool IsEligibleLeafConverter(XmlConverter converter) =>
+        converter is not Nodes.XmlElementNodeConverter and not IDataContractReferenceAwareConverter;
+
+    internal static bool TryFindLeafConverter(XmlPropertyInfo prop, XmlSerializerOptions options, bool allowNested, out XmlConverter? converter)
+    {
+        if (prop.Converter is { } memberConv)
+        {
+            converter = memberConv;
+            return true;
+        }
+        return TryFindConverterNoSideEffects(prop.PropertyType, prop.ActualType, options, allowNested, out converter);
+    }
+
+    internal static bool TryFindNonFastElementConverter(Type elemType, XmlSerializerOptions options, out bool hasConverter, bool allowNested = true)
+    {
+        Type actual = Nullable.GetUnderlyingType(elemType) ?? elemType;
+        if (!TryFindConverterNoSideEffects(elemType, actual, options, allowNested, out XmlConverter? resolved))
+        {
+            hasConverter = true;
+            return false;
+        }
+        hasConverter = resolved is not null;
+        return true;
+    }
+
+    private static bool TryFindConverterNoSideEffects(
+        Type type,
+        Type actualType,
+        XmlSerializerOptions options,
+        bool allowNested,
+        out XmlConverter? converter)
+    {
+        converter = null;
+        try
+        {
+            // 1. Check options.Converters and (when reflection discovery is active with null/Reflection resolver)
+            //    type-level [XmlConverter]. The 1-arg FindConverter overload never invokes custom IXmlTypeInfoResolver.
+            XmlConverter? resolved = options.FindConverter(type);
+            if (resolved is not null)
+            {
+                converter = IsBuiltInDataContractFastConverter(resolved, actualType) ? null : resolved;
+                return true;
+            }
+
+            // 2. For null / ReflectionXmlTypeInfoResolver, step 1 already checked every converter source.
+            IXmlTypeInfoResolver? resolver = options.TypeInfoResolver;
+            if (resolver is null or ReflectionXmlTypeInfoResolver)
+                return true;
+
+            // 3. Built-in framework types (and enums without [XmlConverter]) never consult TypeInfoResolver for converters.
+            if (actualType.IsArray || actualType.IsPointer || actualType.IsByRef || actualType == typeof(object) || actualType == typeof(void))
+                return true;
+            if (Scalar.IsSupported(actualType) && (!actualType.IsEnum || !actualType.IsDefined(typeof(XmlConverterAttribute), inherit: false)))
+                return true;
+            if (actualType.IsGenericType)
+            {
+                string? ns = actualType.Namespace;
+                if (string.Equals(ns, "System.Collections.Generic", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.Immutable", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.Concurrent", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.ObjectModel", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.Frozen", StringComparison.Ordinal))
+                    return true;
+            }
+
+            // 4. When nested resolution is disallowed (operation-local rootInfo or custom resolver), do not probe resolvers.
+            if (!allowNested)
+                return false;
+
+            // 5. Already-cached contract in options (no resolver call).
+            if (options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedDirect))
+            {
+                converter = cachedDirect.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+            if (actualType != type && options.TryGetCachedTypeInfo(actualType, out XmlTypeInfo? cachedActual))
+            {
+                converter = cachedActual.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+
+            // 6. Side-effect-free resolvers only.
+            if (resolver is XmlSerializerContext ctx)
+            {
+                XmlTypeInfo? ctxInfo = ctx.GetTypeInfo(actualType);
+                converter = ctxInfo?.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+            if (resolver is DataContractXmlTypeInfoResolver dc)
+            {
+                XmlTypeInfo? dcInfo = dc.TryGetTypeInfoNoSideEffects(actualType);
+                converter = dcInfo?.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+
+            // 7. Custom IXmlTypeInfoResolver: decline fast path without probing resolver.
+            return false;
+        }
+        catch
+        {
+            converter = null;
+            return false;
+        }
     }
 
     internal static bool IsPreserveDataContractIsReference(XmlSerializerOptions options) =>
@@ -159,10 +407,52 @@ internal static class ReflectionFastCommon
         (options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext ||
          (allowDataContractResolver && options.TypeInfoResolver is DataContractXmlTypeInfoResolver));
 
+    private static readonly object s_boxTrue = true;
+    private static readonly object s_boxFalse = false;
+    private static readonly ConditionalWeakTable<Type, object> s_supportedStructCache = new();
+
+    internal static bool IsSupportedStructTypeCached(Type type)
+    {
+        if (!type.IsValueType || type.IsPrimitive || type.IsEnum)
+            return false;
+        if (s_supportedStructCache.TryGetValue(type, out object? cached))
+            return ReferenceEquals(cached, s_boxTrue);
+        bool supported = XmlTypeInfo.IsSupportedStructType(type);
+        s_supportedStructCache.AddOrUpdate(type, supported ? s_boxTrue : s_boxFalse);
+        return supported;
+    }
+
+    internal static class TypedStructInfo<T>
+    {
+        internal static readonly Type? NullableUnderlying = Nullable.GetUnderlyingType(typeof(T));
+        internal static readonly Type ActualType = NullableUnderlying ?? typeof(T);
+        internal static readonly bool IsNullable = NullableUnderlying is not null;
+        internal static readonly bool IsSupportedStruct = IsSupportedStructTypeCached(ActualType);
+    }
+
+    [RequiresUnreferencedCode("Checking async enumerable collection shapes may inspect generic interfaces.")]
+    [RequiresDynamicCode("Checking collection shapes may construct generic types at runtime.")]
+    internal static bool IsEligibleFastObjectOrPolymorphicType(Type type, XmlSerializerOptions options) =>
+        (type.IsClass || type.IsInterface || IsSupportedStructTypeCached(type)) &&
+        type != typeof(object) &&
+        !type.ContainsGenericParameters &&
+        !Scalar.IsSupported(type) &&
+        !typeof(IEnumerable).IsAssignableFrom(type) &&
+        !options.GetCollection(type).IsAsyncEnumerable;
+
+    [RequiresUnreferencedCode("Checking nested child types may inspect generic interfaces.")]
+    [RequiresDynamicCode("Checking nested child types may construct generic types at runtime.")]
+    internal static bool IsEligibleNestedObjectOrPolymorphicType(Type type, XmlSerializerOptions options) =>
+        (type.IsClass || type.IsInterface || IsSupportedStructTypeCached(type)) &&
+        type != typeof(object) &&
+        !type.ContainsGenericParameters &&
+        !typeof(IEnumerable).IsAssignableFrom(type) &&
+        !options.GetCollection(type).IsAsyncEnumerable;
+
     [RequiresUnreferencedCode("Checking async enumerable collection shapes may inspect generic interfaces.")]
     [RequiresDynamicCode("Checking collection shapes may construct generic types at runtime.")]
     internal static bool IsEligibleFastObjectType(Type type, XmlSerializerOptions options) =>
-        type.IsClass &&
+        (type.IsClass || IsSupportedStructTypeCached(type)) &&
         type != typeof(object) &&
         !type.IsAbstract &&
         !Scalar.IsSupported(type) &&
@@ -172,11 +462,112 @@ internal static class ReflectionFastCommon
     [RequiresUnreferencedCode("Checking nested child types may inspect generic interfaces.")]
     [RequiresDynamicCode("Checking nested child types may construct generic types at runtime.")]
     internal static bool IsEligibleNestedObjectType(Type type, XmlSerializerOptions options) =>
-        type.IsClass &&
+        (type.IsClass || IsSupportedStructTypeCached(type)) &&
         type != typeof(object) &&
         !type.IsAbstract &&
         !typeof(IEnumerable).IsAssignableFrom(type) &&
         !options.GetCollection(type).IsAsyncEnumerable;
+
+    internal static bool IsGenericValueTupleType(Type type)
+    {
+        if (!type.IsValueType || !type.IsGenericType)
+            return false;
+        Type def = type.GetGenericTypeDefinition();
+        return def == typeof(ValueTuple<>)
+            || def == typeof(ValueTuple<,>)
+            || def == typeof(ValueTuple<,,>)
+            || def == typeof(ValueTuple<,,,>)
+            || def == typeof(ValueTuple<,,,,>)
+            || def == typeof(ValueTuple<,,,,,>)
+            || def == typeof(ValueTuple<,,,,,,>)
+            || def == typeof(ValueTuple<,,,,,,,>);
+    }
+
+    internal static FastDiscriminatorMode GetDiscriminatorMode(XmlSerializerOptions options) =>
+        options.UseXsiTypeDiscriminator
+            ? FastDiscriminatorMode.XsiType
+            : options.TypeDiscriminatorAttribute is not null
+                ? FastDiscriminatorMode.Custom
+                : FastDiscriminatorMode.None;
+
+    internal static string GetDiscriminatorLocalName(XmlSerializerOptions options) =>
+        options.TypeDiscriminatorAttribute?.Name ?? "type";
+
+    internal static string GetDiscriminatorNamespace(XmlSerializerOptions options) =>
+        options.UseXsiTypeDiscriminator
+            ? "http://www.w3.org/2001/XMLSchema-instance"
+            : options.TypeDiscriminatorAttribute?.Namespace ?? XmlTypeInfo.DiscriminatorNamespace;
+
+    internal static bool HasPolymorphicContractConflict(
+        XmlTypeInfo contract,
+        XmlSerializerOptions options,
+        out bool hasCaseInsensitiveConflict)
+    {
+        hasCaseInsensitiveConflict = false;
+        try
+        {
+            if (options.FindConverter(contract.Type, contract) is not null)
+                return true;
+        }
+        catch
+        {
+            return true;
+        }
+
+        string discLocal = GetDiscriminatorLocalName(options);
+        string discNs = GetDiscriminatorNamespace(options);
+        bool usesNested = options.UsesNestedDiscriminator;
+        bool hasCustom = options.TypeDiscriminatorAttribute is not null;
+        XmlPropertyInfo[] props = contract.PropertyArray;
+        for (int i = 0; i < props.Length; i++)
+        {
+            XmlPropertyInfo p = props[i];
+            if (p.Kind != XmlMemberKind.Attribute) continue;
+            if (string.Equals(p.NamespaceUri, discNs, StringComparison.Ordinal))
+            {
+                if (string.Equals(p.Name, discLocal, StringComparison.Ordinal))
+                {
+                    if (usesNested || string.Equals(discNs, XmlTypeInfo.DiscriminatorNamespace, StringComparison.Ordinal))
+                        return true;
+                }
+                if (string.Equals(p.Name, discLocal, StringComparison.OrdinalIgnoreCase))
+                    hasCaseInsensitiveConflict = true;
+            }
+            if (hasCustom &&
+                string.Equals(p.NamespaceUri, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal) &&
+                string.Equals(p.Name, "type", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static bool HasRegisteredDerivedType(XmlTypeInfo polyInfo, Type runtimeType)
+    {
+        if (polyInfo.DerivedTypes is not { Count: > 0 } derived)
+            return false;
+        foreach (KeyValuePair<string, XmlTypeInfo> entry in derived)
+        {
+            if (entry.Value.Type == runtimeType)
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsEligibleFastTypeInfoCore(
+        XmlTypeInfo info,
+        bool checkSerializeHandler = false,
+        bool checkCallbacks = false,
+        bool allowPolymorphic = false,
+        bool allowUnion = false) =>
+        (allowPolymorphic || info.PolymorphicBase is null) &&
+        (allowUnion || !info.IsUnion) &&
+        (!checkSerializeHandler || info.SerializeHandler is null) &&
+        (!checkCallbacks || !info.HasCallbacks) &&
+        info.Converter is null &&
+        !info.HasOverflowMembers &&
+        !info.HasMixedContent;
 
     internal static bool IsEligibleFastTypeInfo(
         XmlTypeInfo info,
@@ -184,34 +575,86 @@ internal static class ReflectionFastCommon
         XmlSerializerOptions options,
         XmlTypeInfo? converterLookupInfo,
         bool checkSerializeHandler = false,
-        bool checkCallbacks = false) =>
-        info.PolymorphicBase is null &&
-        !info.IsUnion &&
-        (!checkSerializeHandler || info.SerializeHandler is null) &&
-        (!checkCallbacks || !info.HasCallbacks) &&
-        info.Converter is null &&
-        !info.HasOverflowMembers &&
-        !info.HasMemberConverters &&
-        !info.HasChoiceProperties &&
-        !info.HasMixedContent &&
-        options.FindConverter(type, converterLookupInfo) is null;
+        bool checkCallbacks = false,
+        bool skipRootConverterLookup = false,
+        bool allowPolymorphic = false,
+        bool allowUnion = false) =>
+        IsEligibleFastTypeInfoCore(info, checkSerializeHandler, checkCallbacks, allowPolymorphic, allowUnion) &&
+        (skipRootConverterLookup || TryHasNoRootConverter(type, options, converterLookupInfo));
+
+    /// <summary>
+    /// Resolves the default XML element name for a typed <c>[XmlArrayItem(typeof(...))]</c> rule without
+    /// an explicit <c>ElementName</c>, mirroring <c>XmlSerializer.RootName</c> exactly (arrays -> <c>"Array"</c>,
+    /// generic arity stripped, DataContract <c>GetRootName</c>, converter check before type info lookup, fail-closed
+    /// when child contract resolution returns <see langword="null"/>).
+    /// </summary>
+    [RequiresUnreferencedCode("Resolving default XML element names for [XmlArrayItem(typeof(...))] types may inspect metadata.")]
+    [RequiresDynamicCode("Resolving default XML element names for [XmlArrayItem(typeof(...))] types may inspect metadata.")]
+    internal static bool TryResolveCollectionRuleDefaultName(Type itemType, XmlSerializerOptions options, out string resolvedName)
+    {
+        resolvedName = string.Empty;
+        Type actual = Nullable.GetUnderlyingType(itemType) ?? itemType;
+
+        bool hasConverter;
+        try { hasConverter = options.FindConverter(itemType) is not null; }
+        catch { return false; }
+
+        bool isCollection = false;
+        if (!hasConverter && !Scalar.IsSupported(itemType))
+        {
+            try { isCollection = options.GetCollection(itemType).ItemType is not null; }
+            catch { isCollection = false; }
+        }
+
+        if (Scalar.IsSupported(itemType) || hasConverter || isCollection)
+        {
+            if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
+            {
+                resolvedName = dcProvider.GetRootName(itemType).Name;
+                return true;
+            }
+            string name = actual.Name;
+            if (itemType.IsArray) name = "Array";
+            int tick = name.IndexOf('`', StringComparison.Ordinal);
+            if (tick >= 0) name = name[..tick];
+            resolvedName = XmlNameCharacters.EncodeLocalName(name);
+            return true;
+        }
+
+        XmlTypeInfo? info = TryResolveChildTypeInfoNoSideEffects(actual, options, allowPreserveInitOnly: true);
+        if (info is null)
+            return false;
+        resolvedName = info.RootName.Name;
+        return true;
+    }
+
+    internal static bool TryHasNoRootConverter(Type type, XmlSerializerOptions options, XmlTypeInfo? converterLookupInfo)
+    {
+        try
+        {
+            return (converterLookupInfo is null ? options.FindConverter(type) : options.FindConverter(type, converterLookupInfo)) is null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     internal static bool CanUseFastWriteOptions(
         XmlSerializerOptions options,
         bool allowDataContractModes,
         bool rejectNamespacePrefixes,
         out bool hasDataContractDateTimeOffsetConverter,
-        out bool hasDataContractEnumConverter)
+        out bool hasDataContractEnumConverter,
+        out bool hasCustomConverters)
     {
         hasDataContractDateTimeOffsetConverter = false;
         hasDataContractEnumConverter = false;
+        hasCustomConverters = false;
         if (options.IsXml11 ||
             (rejectNamespacePrefixes && options.HasNamespacePrefixes) ||
             options.IgnoreReferenceCycles ||
             options.XopResolver is not null ||
-            options.UseCollectionPropertyNameAsItemName ||
-            options.RespectNullableAnnotations ||
-            options.DictionaryKeyPolicy is not null ||
             options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
         {
             return false;
@@ -219,7 +662,7 @@ internal static class ReflectionFastCommon
 
         if (allowDataContractModes)
         {
-            if (!AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter))
+            if (!AnalyzeConverters(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter, out hasCustomConverters))
                 return false;
             if (options.ReferenceHandler is not null && !IsPreserveDataContractIsReference(options))
                 return false;
@@ -227,8 +670,7 @@ internal static class ReflectionFastCommon
         }
 
         return options.Converters.Count == 0 &&
-               options.ReferenceHandler is null &&
-               !options.UseXsiTypeDiscriminator;
+               options.ReferenceHandler is null;
     }
 
     internal static bool CanUseFastWritePlan(
@@ -240,12 +682,20 @@ internal static class ReflectionFastCommon
         int extraDepth = 0)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
-        if (plan.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault) return false;
-        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if ((plan.HasImmutableArray || plan.HasNonNullableStructProperty) && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault) return false;
+        if (plan.HasDateTimeOffset && plan.UseDataContractDateTimeOffset != hasDataContractDateTimeOffsetConverter) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
-        if (options.MaxDepth < extraDepth + plan.RequiredMaxDepth) return false;
+        if (plan.IsCyclicGraph)
+        {
+            if (options.MaxDepth < extraDepth + 1) return false;
+        }
+        else if (options.MaxDepth < extraDepth + plan.RequiredMaxDepth)
+        {
+            return false;
+        }
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
+        if (options.PropertyNameCaseInsensitive && plan.HasDiscriminatorCaseInsensitiveCollision) return false;
         return true;
     }
 
@@ -303,11 +753,147 @@ internal static class ReflectionFastCommon
                 elemType = type.GetGenericArguments()[0];
                 return true;
             }
+            if (def == typeof(ReadOnlyCollection<>))
+            {
+                kind = FastCollectionKind.ReadOnlyCollection;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+            if (def == typeof(FrozenSet<>))
+            {
+                kind = FastCollectionKind.FrozenSet;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
         }
 
         kind = FastCollectionKind.None;
         elemType = null!;
         return false;
+    }
+
+    internal static bool TryClassifyDictionaryType(Type type, out FastCollectionKind kind, out Type valueType)
+    {
+        if (type.IsGenericType)
+        {
+            Type def = type.GetGenericTypeDefinition();
+            Type[] args = type.GetGenericArguments();
+            if (args.Length == 2 && args[0] == typeof(string))
+            {
+                if (def == typeof(Dictionary<,>))
+                {
+                    kind = FastCollectionKind.Dictionary;
+                    valueType = args[1];
+                    return true;
+                }
+                if (def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>))
+                {
+                    kind = FastCollectionKind.DictionaryInterface;
+                    valueType = args[1];
+                    return true;
+                }
+                if (def == typeof(FrozenDictionary<,>))
+                {
+                    kind = FastCollectionKind.FrozenDictionary;
+                    valueType = args[1];
+                    return true;
+                }
+                if (def == typeof(ImmutableDictionary<,>) || def == typeof(IImmutableDictionary<,>))
+                {
+                    kind = FastCollectionKind.ImmutableDictionary;
+                    valueType = args[1];
+                    return true;
+                }
+            }
+        }
+
+        kind = FastCollectionKind.None;
+        valueType = null!;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsDictionaryPropKind(FastPropKind kind) =>
+        kind is FastPropKind.ScalarDictionary or FastPropKind.NestedDictionary or FastPropKind.CollectionDictionary;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsDictionaryCollectionKind(FastCollectionKind kind) =>
+        kind is FastCollectionKind.Dictionary or FastCollectionKind.DictionaryInterface
+            or FastCollectionKind.FrozenDictionary or FastCollectionKind.ImmutableDictionary;
+
+    internal static bool IsGenuineBclFrozenSet(Type runtimeType)
+    {
+        if (runtimeType.Assembly != typeof(FrozenSet<>).Assembly)
+            return false;
+        for (Type? cur = runtimeType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenSet<>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsGenuineBclFrozenDictionary(Type runtimeType)
+    {
+        if (runtimeType.Assembly != typeof(FrozenDictionary<,>).Assembly)
+            return false;
+        for (Type? cur = runtimeType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenDictionary<,>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsGenuineFastRuntimeDictionary(object value)
+    {
+        Type runtimeType = value.GetType();
+        if (runtimeType.IsGenericType)
+        {
+            Type def = runtimeType.GetGenericTypeDefinition();
+            if (def == typeof(Dictionary<,>) || def == typeof(ImmutableDictionary<,>))
+                return true;
+        }
+        return IsGenuineBclFrozenDictionary(runtimeType);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only checks whether GetHashCode/Equals/IEquatable<T> are overridden from System.Object on JIT purity path.")]
+    internal static bool HasDefaultObjectEquality(Type type)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+            return false;
+        if (type.GetMethod(nameof(object.GetHashCode), Type.EmptyTypes)?.DeclaringType != typeof(object) ||
+            type.GetMethod(nameof(object.Equals), [typeof(object)])?.DeclaringType != typeof(object))
+        {
+            return false;
+        }
+        foreach (Type iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType &&
+                iface.GetGenericTypeDefinition() == typeof(IEquatable<>) &&
+                iface.GetGenericArguments()[0] == type)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    internal static bool HasDisallowedRootConverter(
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo,
+        FastScalarKind scalarKind)
+    {
+        XmlConverter? conv = options.FindConverter(type, rootInfo);
+        if (conv is null) return false;
+        if (scalarKind == FastScalarKind.DataContractDateTimeOffset &&
+            (ReferenceEquals(conv, DataContractDateTimeOffsetConverter.Instance) ||
+             ReferenceEquals(conv, DataContractNullableDateTimeOffsetConverter.Instance)))
+        {
+            return false;
+        }
+        return true;
     }
 
     internal static bool TryResolveFastRootScalarOrCollectionName(
@@ -317,7 +903,8 @@ internal static class ReflectionFastCommon
         bool isWrite,
         out string rootName,
         out string rootNs,
-        out bool valid4e)
+        out bool valid4e,
+        FastScalarKind scalarKind = FastScalarKind.None)
     {
         rootName = string.Empty;
         rootNs = string.Empty;
@@ -334,7 +921,7 @@ internal static class ReflectionFastCommon
                 rootInfo.UnmappedMemberHandling is not null ||
                 rootInfo.Converter is not null ||
                 (isWrite && rootInfo.SerializeHandler is not null) ||
-                options.FindConverter(type, rootInfo) is not null)
+                HasDisallowedRootConverter(type, options, rootInfo, scalarKind))
             {
                 return false;
             }
@@ -345,7 +932,7 @@ internal static class ReflectionFastCommon
         {
             if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
                 return false;
-            if (options.FindConverter(type, rootInfo: null) is not null)
+            if (HasDisallowedRootConverter(type, options, rootInfo: null, scalarKind))
                 return false;
             if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider)
             {
@@ -370,19 +957,16 @@ internal static class ReflectionFastCommon
     internal static bool CanUseFastReadOptions(
         XmlSerializerOptions options,
         out bool hasDataContractDateTimeOffsetConverter,
-        out bool hasDataContractEnumConverter)
+        out bool hasDataContractEnumConverter,
+        out bool hasCustomConverters)
     {
         hasDataContractDateTimeOffsetConverter = false;
         hasDataContractEnumConverter = false;
+        hasCustomConverters = false;
         if (options.IsXml11 ||
-            !AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter) ||
+            !AnalyzeConverters(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter, out hasCustomConverters) ||
             (options.PreservesReferences && !IsPreserveDataContractIsReference(options)) ||
             options.XopResolver is not null ||
-            options.ApplyDefaultValuesOnRead ||
-            options.PropertyNameCaseInsensitive ||
-            options.UseCollectionPropertyNameAsItemName ||
-            options.RespectNullableAnnotations ||
-            options.RespectRequiredConstructorParameters ||
             options.UnmappedMemberHandling is not (XmlUnmappedMemberHandling.Skip or XmlUnmappedMemberHandling.Disallow) ||
             options.AllowDtd)
         {
@@ -399,25 +983,33 @@ internal static class ReflectionFastCommon
         bool hasDataContractEnumConverter)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
-        if (plan.IsParameterized && options.PreserveInitOnlyPropertyDefaults) return false;
-        if (hasDataContractDateTimeOffsetConverter && plan.HasDateTimeOffset) return false;
+        if (plan.HasDateTimeOffset && plan.UseDataContractDateTimeOffset != hasDataContractDateTimeOffsetConverter) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
+        if (options.PropertyNameCaseInsensitive && (plan.HasCaseInsensitiveCollisionInGraph || plan.HasDiscriminatorCaseInsensitiveCollision)) return false;
         return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsReferenceScalar(FastScalarKind kind) =>
-        kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri or FastScalarKind.Version;
+        kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri or FastScalarKind.Version
+            or FastScalarKind.IPAddress or FastScalarKind.IPEndPoint or FastScalarKind.TimeZoneInfo
+            or FastScalarKind.CultureInfo or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsVariableLengthScalar(FastScalarKind kind) =>
         kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri
             or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
-            or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+            or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum
+            or FastScalarKind.BigInteger or FastScalarKind.TimeZoneInfo or FastScalarKind.CultureInfo
+            or FastScalarKind.ArraySegmentByte or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName;
 
-    internal static FastScalarKind GetScalarKind(Type type, bool useDataContractEnums = false)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsQualifiedNameScalar(FastScalarKind kind) =>
+        kind is FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName;
+
+    internal static FastScalarKind GetScalarKind(Type type, bool useDataContractEnums = false, bool useDataContractDateTimeOffset = false)
     {
         if (type == typeof(string)) return FastScalarKind.String;
         if (type == typeof(bool)) return FastScalarKind.Boolean;
@@ -434,7 +1026,7 @@ internal static class ReflectionFastCommon
         if (type == typeof(decimal)) return FastScalarKind.Decimal;
         if (type == typeof(Guid)) return FastScalarKind.Guid;
         if (type == typeof(DateTime)) return FastScalarKind.DateTime;
-        if (type == typeof(DateTimeOffset)) return FastScalarKind.DateTimeOffset;
+        if (type == typeof(DateTimeOffset)) return useDataContractDateTimeOffset ? FastScalarKind.DataContractDateTimeOffset : FastScalarKind.DateTimeOffset;
         if (type == typeof(TimeSpan)) return FastScalarKind.TimeSpan;
         if (type == typeof(byte[])) return FastScalarKind.ByteArray;
         if (type == typeof(char)) return FastScalarKind.Char;
@@ -448,6 +1040,17 @@ internal static class ReflectionFastCommon
         if (type == typeof(ReadOnlyMemory<byte>)) return FastScalarKind.ReadOnlyMemoryByte;
         if (type == typeof(Uri)) return FastScalarKind.Uri;
         if (type == typeof(Version)) return FastScalarKind.Version;
+        if (type == typeof(BigInteger)) return FastScalarKind.BigInteger;
+        if (type == typeof(Rune)) return FastScalarKind.Rune;
+        if (type == typeof(IPAddress)) return FastScalarKind.IPAddress;
+        if (type == typeof(IPNetwork)) return FastScalarKind.IPNetwork;
+        if (type == typeof(IPEndPoint)) return FastScalarKind.IPEndPoint;
+        if (type == typeof(TimeZoneInfo)) return FastScalarKind.TimeZoneInfo;
+        if (type == typeof(CultureInfo)) return FastScalarKind.CultureInfo;
+        if (type == typeof(Complex)) return FastScalarKind.Complex;
+        if (type == typeof(ArraySegment<byte>)) return FastScalarKind.ArraySegmentByte;
+        if (type == typeof(XmlQualifiedName)) return FastScalarKind.XmlQualifiedName;
+        if (type == typeof(XmlExpandedName)) return FastScalarKind.XmlExpandedName;
         if (NumericCompat.IsExtendedNumeric(type)) return FastScalarKind.ExtendedNumeric;
         if (type.IsEnum && !type.IsDefined(typeof(XmlConverterAttribute), inherit: false))
         {

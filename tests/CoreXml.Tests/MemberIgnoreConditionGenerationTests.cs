@@ -95,7 +95,6 @@ public sealed class MemberIgnoreConditionGenerationTests
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull),XmlText]public string? Value{get;set;}}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Always),XmlRequired]public string? Value{get;set;}}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never),XmlAttribute(\"v\")]public List<int> Value{get;set;}=[];}",
-            "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never)]public List<int> Value{get;init;}=[];}",
             "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never)]public required string Value{get;set;}}"
         ];
         foreach (string body in bodies)

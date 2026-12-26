@@ -157,7 +157,7 @@ public sealed class FastPathInvalidCharacterTests
         Assert.Contains("global::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);", generated);
         // Both the text and the attribute helper carry the fused library guard+escape call
         // directly after the null check (issues #385 / #1203).
-        string normalized = generated.Replace("\r\n", "\n");
+        string normalized = string.Join("\n", generated.Replace("\r\n", "\n").Split('\n').Select(static l => l.TrimStart()));
         Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedText(ref sb, value);"));
         Assert.Equal(1, CountOccurrences(normalized, "if (value is null) return;\nglobal::CoreXml.Internal.FastXmlEscape.WriteValidatedAttribute(ref sb, value);"));
     }
@@ -222,16 +222,17 @@ public sealed class FastPathInvalidCharacterTests
     }
 
     [Fact]
-    public void CharMembersDeclineTheFastWriterSoReflectionHandlesThem()
+    public void CharMembersEncodeDecimalCodeUnitOnFastWriterWithReflectionParity()
     {
-        // Boundary: char is not a fast-write scalar, so an invalid character in a char member never
-        // reaches generated emission - TrySerialize declines and the public entry falls back.
+        // XML encodes char as its decimal UTF-16 code unit (e.g. '\u0001' -> "1"), so control code
+        // points in a char member are valid ASCII digits on the wire and engage the fast writer directly.
         var instance = new InvalidCharCharModel { C = '\u0001' };
-        Assert.False(new InvalidCharModelCtx().TrySerialize(typeof(InvalidCharCharModel), instance, out _));
-
-        // The public context entry declines and falls back, so callers still get the reflection writer's bytes.
         var ctx = new InvalidCharModelCtx();
-        Assert.Equal(S.SerializeToUtf8Bytes(instance, ctx.Options), S.SerializeToUtf8Bytes(instance, ctx));
+        Assert.True(ctx.TrySerialize(typeof(InvalidCharCharModel), instance, out byte[]? fastBytes));
+        byte[] reflectionBytes = S.SerializeToUtf8Bytes(instance, ctx.Options);
+        Assert.Equal(reflectionBytes, fastBytes);
+        Assert.Equal("<InvalidCharCharModel><C>1</C></InvalidCharCharModel>", Encoding.UTF8.GetString(fastBytes!));
+        Assert.Equal(reflectionBytes, S.SerializeToUtf8Bytes(instance, ctx));
     }
 
     [Fact]

@@ -29,5 +29,7 @@ internal static partial class NumericCompat
 
     internal static partial bool TryParseValue<T>(string text, out T value) where T : struct;
 
+    internal static partial T ParseValue<T>(string text) where T : struct;
+
     internal static partial bool TryParseBoxedSafe(string text, Type actualType, out object? parsed);
 }

@@ -225,7 +225,7 @@ public static partial class XmlSerializer
             {
                 plan = cachedPlan;
             }
-            else if (_explicitRootInfo is not null && rootInfo is not null && rootInfo.Type == type)
+            else if (_explicitRootInfo is not null && rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == Nullable.GetUnderlyingType(type)))
             {
                 // Explicit metadata may differ on every call, even with the same
                 // CLR type and options. It stays local to this document.
@@ -302,8 +302,8 @@ public static partial class XmlSerializer
                     XmlTypeInfo info = plan.TypeInfo!;
                     if (info.Wildcards is not null && plan.Unmapped == XmlUnmappedMemberHandling.Disallow)
                         ThrowHelper.ThrowInvalidOperationException("XML wildcards cannot be combined with Disallow.");
-                    if (info.ConstructorParameterIndices is not null && !isOperationRoot)
-                        ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+                    if (info.ConstructorParameterIndices is not null && info.HasOverflowMembers)
+                        ThrowHelper.ThrowNotSupportedException("Parameterized contracts do not support extension data, wildcards, namespace declarations, or mixed content.");
 
                     object? instance = null;
                     object?[]? gathered = null;

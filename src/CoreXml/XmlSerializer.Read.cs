@@ -165,7 +165,7 @@ public static partial class XmlSerializer
     private static object? ReadRootCore(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null, XmlRootOverride rootOverride = default, bool allowAsyncEnumerable = false)
     {
         ValidateRootContract(options, rootInfo);
-        if (options.GetCollection(type).IsAsyncEnumerable)
+        if (XmlTypeInfo.IsAsyncEnumerableType(type) && options.FindConverter(type, rootInfo) is null && options.GetCollection(type).IsAsyncEnumerable)
             ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root sequences or deserialize into a collection.");
         var root = ResolveRootName(type, options, ref rootInfo, rootOverride);
         ThrowIfReaderFailed(reader);
@@ -635,8 +635,9 @@ public static partial class XmlSerializer
         if (info.IsUnion)
             return ReadUnion(reader, ref namespaceBudget, info, options, defaultElementNamespace, refResolver, refId, allowAsyncEnumerable, currentDepth);
         if (participatingRoot) rootInfo = null;
-        if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
-            ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+        _ = isOperationRoot;
+        if (info.ConstructorParameterIndices is not null && info.HasOverflowMembers)
+            ThrowHelper.ThrowNotSupportedException("Parameterized contracts do not support extension data, wildcards, namespace declarations, or mixed content.");
         if (info.HasPopulateProperties)
         {
             foreach (var property in info.PropertyArray)

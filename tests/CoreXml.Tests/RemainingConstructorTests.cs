@@ -93,10 +93,13 @@ public sealed class RemainingConstructorTests
         var owned = new ApplicationException("creator"); object?[]? retained = null; var fail = Info(a => { retained = a; throw owned; }); Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>(Wire, new(), fail))); Assert.Equal(new object?[] { 3 }, retained);
     }
     [Fact]
-    public void Remaining_readonly_private_init_collection_and_nested_plans_are_not_admitted()
+    public void Remaining_readonly_and_private_init_are_rejected_while_collection_and_nested_plans_work()
     {
-        foreach (var type in new[] { typeof(RemainingPrivate), typeof(InitOnlyPrivateRejected), typeof(RemainingReadonly), typeof(RemainingCollection) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<RemainingParent>("<RemainingParent><Child/></RemainingParent>"));
+        foreach (var type in new[] { typeof(RemainingPrivate), typeof(InitOnlyPrivateRejected), typeof(RemainingReadonly) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
+        var rc = S.Deserialize<RemainingCollection>("<RemainingCollection><Id>5</Id><Extra><Item>9</Item></Extra></RemainingCollection>")!;
+        Assert.Equal(5, rc.Id); Assert.Equal(new[] { 9 }, rc.Extra);
+        var parent = S.Deserialize<RemainingParent>("<RemainingParent><Child/></RemainingParent>")!;
+        Assert.NotNull(parent.Child); Assert.Equal(7, parent.Child.Id);
     }
     private sealed class TextConverter : XmlConverter<string>
     {

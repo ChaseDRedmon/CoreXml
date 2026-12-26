@@ -69,10 +69,16 @@ public sealed class RequiredConstructorTests
         var cached = new XmlSerializerOptions(); cached.MakeReadOnly(); var definition = cached.GetTypeInfo(typeof(RequiredPacket)); var values = new ConcurrentBag<RequiredPacket>(); Parallel.For(0, 16, _ => { var p = S.Deserialize<RequiredPacket>(Wire, cached)!; Value(p); values.Add(p); Assert.Same(definition, cached.GetTypeInfo(typeof(RequiredPacket))); }); Assert.Equal(16, values.Distinct(ReferenceEqualityComparer.Instance).Count()); Assert.Equal(16, values.Select(p => p.Trace).Distinct(ReferenceEqualityComparer.Instance).Count());
     }
     [Fact]
-    public void Sets_marker_does_not_admit_NoSets_zero_fields_ignored_unmapped_nonscalar_obsolete_or_nested_plans()
+    public void Sets_marker_rejects_invalid_shapes_while_admitting_collection_generic_and_nested_plans()
     {
-        foreach (var type in new[] { typeof(RequiredNoSets), typeof(RequiredZero), typeof(RequiredField), typeof(RequiredIgnored), typeof(RequiredPrivateGet), typeof(RequiredCollection), typeof(RequiredObsolete), typeof(RequiredUnselectedSets), typeof(InheritedGenericRejected) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
-        int before = RequiredBase.Created; Assert.Throws<NotSupportedException>(() => S.Deserialize<RequiredParent>("<RequiredParent><Child/></RequiredParent>")); Assert.Equal(before, RequiredBase.Created); Assert.Equal(1, S.Deserialize<RequiredLegacyZero>("<RequiredLegacyZero><Value>1</Value></RequiredLegacyZero>")!.Value);
+        foreach (var type in new[] { typeof(RequiredNoSets), typeof(RequiredZero), typeof(RequiredField), typeof(RequiredIgnored), typeof(RequiredPrivateGet), typeof(RequiredObsolete), typeof(RequiredUnselectedSets) }) Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
+        var rc = S.Deserialize<RequiredCollection>("<RequiredCollection><Id>3</Id><Value><Item>8</Item></Value></RequiredCollection>")!;
+        Assert.Equal(3, rc.Id); Assert.Equal(new[] { 8 }, rc.Value);
+        Assert.Equal(5, S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value);
+        int before = RequiredBase.Created;
+        var parent = S.Deserialize<RequiredParent>("<RequiredParent><Child/></RequiredParent>")!;
+        Assert.Equal(before + 1, RequiredBase.Created); Assert.NotNull(parent.Child); Assert.Equal(7, parent.Child.Id);
+        Assert.Equal(1, S.Deserialize<RequiredLegacyZero>("<RequiredLegacyZero><Value>1</Value></RequiredLegacyZero>")!.Value);
     }
     private sealed class RequiredStringConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(global::CoreXml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(global::CoreXml.CoreXmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
     private sealed class RequiredSource : Stream

@@ -134,7 +134,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableDictionary<TKey,TValue> : global::System.Collections.Generic.IEnumerable<TValue> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -345,7 +345,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableSet<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -551,7 +551,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableStack<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -757,7 +757,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableQueue<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -963,7 +963,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface IImmutableList<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1178,7 +1178,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableSortedDictionary<TKey,TValue> : global::System.Collections.Generic.IEnumerable<TValue> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1372,7 +1372,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableSortedSet<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1561,7 +1561,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableArray<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -1595,8 +1595,8 @@ public class GeneratorCollectionIdentityTests
         Generate(model + "namespace System.Collections.Generic { public class List<T> {} }", false);
         Generate("extern alias core; public class Model { [core::CoreXml.Serialization.XmlAttribute(\"value\")] public global::System.Collections.Immutable.ImmutableArray<int>? Value {get;set;} }", false);
         Generate("extern alias core; public class Model { [core::CoreXml.Serialization.XmlText] public global::System.Collections.Immutable.ImmutableArray<int> Value {get;set;} }", false);
-        Generate("public class Model {}", false, root: "global::System.Collections.Immutable.ImmutableArray<int>");
-        Generate("public class Model {}", false, root: "global::System.Collections.Immutable.ImmutableArray<int>?");
+        Generate("public class Model {}", true, root: "global::System.Collections.Immutable.ImmutableArray<int>");
+        Generate("public class Model {}", true, root: "global::System.Collections.Immutable.ImmutableArray<int>?");
         var aliasOnly = References.Select(r => r is PortableExecutableReference p && string.Equals(p.FilePath, typeof(ImmutableArray<>).Assembly.Location, StringComparison.Ordinal) ? p.WithAliases(["framework"]) : r).ToArray();
         Generate("extern alias framework;" + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
 
@@ -2020,7 +2020,9 @@ public class GeneratorCollectionIdentityTests
         foreach (var (type, count) in new[] { ("global::System.Collections.Generic.IReadOnlyDictionary<int,Payload>", 1), ("global::System.Collections.ObjectModel.ReadOnlyDictionary<string,Payload>", 2), ("Derived", 1) })
             Generate(Input(Payload + "public interface Derived : global::System.Collections.Generic.IReadOnlyDictionary<string,Payload> {} public class Model { public " + type + " Value {get;set;} = null!; }")
                 .AddSyntaxTrees(CSharpSyntaxTree.ParseText(Registration)), Enumerable.Repeat("CXMLG002", count).ToArray());
-        Generate(Input("extern alias core; [core::CoreXml.Serialization.XmlSerializable(typeof(global::System.Collections.Generic.IReadOnlyDictionary<string,int>))] public partial class Context : core::CoreXml.Serialization.XmlSerializerContext {}"), ["CXMLG002"]);
+        // String-keyed root IReadOnlyDictionary<string, T> is supported (#1356); non-string key roots remain rejected.
+        Generate(Input("extern alias core; [core::CoreXml.Serialization.XmlSerializable(typeof(global::System.Collections.Generic.IReadOnlyDictionary<string,int>))] public partial class Context : core::CoreXml.Serialization.XmlSerializerContext {}"), []);
+        Generate(Input("extern alias core; [core::CoreXml.Serialization.XmlSerializable(typeof(global::System.Collections.Generic.IReadOnlyDictionary<int,int>))] public partial class Context : core::CoreXml.Serialization.XmlSerializerContext {}"), ["CXMLG002"]);
 
         static INamedTypeSymbol PropertyType(CSharpCompilation compilation) => Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(compilation.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type);
         static IAssemblySymbol Framework(CSharpCompilation compilation) => (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(References.OfType<PortableExecutableReference>().Single(r => string.Equals(r.FilePath, typeof(List<>).Assembly.Location, StringComparison.Ordinal)))!;
@@ -2097,7 +2099,7 @@ public class GeneratorCollectionIdentityTests
             }
             var duplicate = Foreign("namespace System.Collections.Generic { public interface " + family + "<T> {} }", "UnusedSet");
             Generate(Payload + "public class Model { public global::System.Collections.Generic." + family + "<Payload> Value {get;set;} = null!; }", false, References.Append(duplicate.Reference));
-            Generate("", false, root: "global::System.Collections.Generic." + family + "<int>");
+            Generate("", true, root: "global::System.Collections.Generic." + family + "<int>");
         }
         Generate("extern alias framework; namespace System.Collections.Generic { public class HashSet<T> {} } public class Model { public framework::System.Collections.Generic.ISet<int> Value {get;set;} = null!; }", false);
         Generate("public class Derived : global::System.Collections.Generic.HashSet<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
@@ -2580,7 +2582,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableList<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -2766,7 +2768,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableQueue<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -2953,7 +2955,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableStack<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -3140,7 +3142,7 @@ public class GeneratorCollectionIdentityTests
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        AssertGeneratedConsistentPerMode(generated);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableHashSet<T> : framework::System.Collections.Generic.IEnumerable<T> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -3231,7 +3233,8 @@ public class GeneratorCollectionIdentityTests
         var nativeReferences = NativeReferences();
         const string model = "public class Model { public global::System.Collections.Immutable.ImmutableDictionary<string,int> Value {get;set;} = null!; }";
         const string leaf = "public class Leaf { public int N {get;set;} }";
-        var generated = new List<string>();
+        var defaultGenerated = new List<string>();
+        var metadataGenerated = new List<string>();
         foreach (bool metadata in new[] { false, true })
         foreach (int spelling in new[] { 0, 1, 2 })
         {
@@ -3289,7 +3292,7 @@ public class GeneratorCollectionIdentityTests
                 Assert.True(SymbolEqualityComparer.Default.Equals(item, pair.TypeArguments[1]));
             }
             Assert.DoesNotContain(syntax.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>(), c => c.Expression.ToString().Contains("__xmlInfo0Collections", StringComparison.Ordinal));
-            generated.Add(tree.ToString());
+            (metadata ? metadataGenerated : defaultGenerated).Add(tree.ToString());
 
             using var pe = new MemoryStream(); EmitClean(output, pe);
             var load = new AssemblyLoadContext("immutable-native-edges", isCollectible: true);
@@ -3335,10 +3338,24 @@ public class GeneratorCollectionIdentityTests
                 Assert.Equal(7, leafType.GetProperty("N")!.GetValue(((System.Collections.IDictionary)modelType.GetProperty("Leaves")!.GetValue(copy)!)["leaf"]));
                 Assert.Equal(8, Assert.IsType<ImmutableDictionary<string,ImmutableDictionary<string,int>>>(modelType.GetProperty("Nested")!.GetValue(copy))["outer"]["inner"]);
                 Assert.Contains("<Value>1</Value>", XmlSerializer.Serialize(copy, modelType, context));
+                Assert.Equal(!metadata, context.TrySerialize(modelType, copy, out byte[]? fastBytes));
+                if (!metadata)
+                {
+                    Assert.NotNull(fastBytes);
+                    Assert.True(context.TryDeserialize(modelType, fastBytes!, out object? fastRoundTrip));
+                    Assert.NotNull(fastRoundTrip);
+                }
             }
             finally { load.Unload(); }
         }
-        Assert.All(generated, s => Assert.Equal(generated[0], s));
+        Assert.Equal(3, defaultGenerated.Count);
+        Assert.Equal(3, metadataGenerated.Count);
+        Assert.All(defaultGenerated, s => Assert.Equal(defaultGenerated[0], s));
+        Assert.All(metadataGenerated, s => Assert.Equal(metadataGenerated[0], s));
+        Assert.Contains("__WriteDict_0(", defaultGenerated[0], StringComparison.Ordinal);
+        Assert.Contains("__ReadDict_0(", defaultGenerated[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("__WriteDict_0(", metadataGenerated[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("__ReadDict_0(", metadataGenerated[0], StringComparison.Ordinal);
         const string fake = "namespace System.Collections.Immutable { public interface ImmutableDictionary<TKey,TValue> : global::System.Collections.Generic.IEnumerable<TValue> {} }";
         foreach (bool metadata in new[] { false, true })
         {
@@ -3485,7 +3502,7 @@ public class GeneratorCollectionIdentityTests
                 n => semantic.GetSymbolInfo(n).Symbol is IMethodSymbol m && string.Equals(m.Name, "__xmlInfo0Collections", StringComparison.Ordinal));
             string source = tree.ToString();
             Assert.Equal(expected.Select(t => "new " + t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "();").Order(StringComparer.Ordinal),
-                source.Split('\n').Where(l => l.StartsWith("new global::System.Collections.Concurrent.ConcurrentDictionary<", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+                source.Split('\n').Select(l => l.TrimStart()).Where(l => l.StartsWith("new global::System.Collections.Concurrent.ConcurrentDictionary<", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
             Assert.DoesNotContain("MethodInvoker", source); Assert.DoesNotContain("global::System.Collections.Generic.Dictionary<", source);
             Assert.Contains("typeof(global::Leaf)", source);
             generated.Add(source);
@@ -3811,7 +3828,7 @@ public class GeneratorCollectionIdentityTests
         // Observable members are supported by the integrated generator; readonly observables remain excluded.
         Generate("public class Model { public global::System.Collections.ObjectModel.ObservableCollection<int> Value {get;set;} = null!; }", true);
         Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int> Value {get;set;} = null!; }", false);
-        Generate("", false, root: "global::System.Collections.ObjectModel.Collection<int>");
+        Generate("", true, root: "global::System.Collections.ObjectModel.Collection<int>");
 
         static INamedTypeSymbol Framework(CSharpCompilation compilation)
         {
@@ -3933,9 +3950,10 @@ public class GeneratorCollectionIdentityTests
         Assert.True(SymbolEqualityComparer.Default.Equals(Framework(shadowInput), Assert.IsAssignableFrom<INamedTypeSymbol>(Assert.Single(shadowInput.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type).OriginalDefinition));
         Generate(shadow, false);
         Generate("public class Derived : global::System.Collections.ObjectModel.ObservableCollection<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
-        // Collection members are supported by the integrated generator; readonly collections remain excluded.
+        // Collection<T> and ReadOnlyCollection<T> (#1356) are supported; ReadOnlyObservableCollection<T> remains excluded.
         Generate("public class Model { public global::System.Collections.ObjectModel.Collection<int> Value {get;set;} = null!; }", true);
-        Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyCollection<int> Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyCollection<int> Value {get;set;} = null!; }", true);
+        Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int> Value {get;set;} = null!; }", false);
         var frameworkReference = References.OfType<PortableExecutableReference>().Single(r => string.Equals(r.FilePath, typeof(global::System.Collections.ObjectModel.ObservableCollection<>).Assembly.Location, StringComparison.Ordinal));
         var aliasOnly = References.Select(r => r == frameworkReference
             ? r.WithProperties(MetadataReferenceProperties.Assembly.WithAliases(["framework"])) : r);
@@ -4075,10 +4093,10 @@ public class GeneratorCollectionIdentityTests
         Generate("public class Derived : global::System.Collections.Generic.SortedSet<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
         foreach (string type in new[] { "global::System.Collections.ObjectModel.Collection<int>", "global::System.Collections.ObjectModel.ObservableCollection<int>", "global::System.Collections.Generic.LinkedList<int>" })
             Generate("public class Model { public " + type + " Value {get;set;} = null!; }", true);
-        // Integrated peer families (including IReadOnlySet<T>) are supported; concrete readonly wrappers remain excluded.
+        // Integrated peer families (including IReadOnlySet<T> and ReadOnlyCollection<T> per #1356) are supported; ReadOnlyObservableCollection<T> remains excluded.
         Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", true);
-        foreach (string type in new[] { "global::System.Collections.ObjectModel.ReadOnlyCollection<int>", "global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int>" })
-            Generate("public class Model { public " + type + " Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyCollection<int> Value {get;set;} = null!; }", true);
+        Generate("public class Model { public global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int> Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.Generic.SortedSet<int>");
         Generate("public class Model<T> {}", true, root: "Model<int>");
 
@@ -4230,13 +4248,26 @@ public class GeneratorCollectionIdentityTests
         }
     }
 
+    private static void AssertGeneratedConsistentPerMode(List<string> generated)
+    {
+        Assert.Equal(6, generated.Count);
+        Assert.Equal(generated[0], generated[1]);
+        Assert.Equal(generated[0], generated[2]);
+        Assert.Equal(generated[3], generated[4]);
+        Assert.Equal(generated[3], generated[5]);
+        Assert.DoesNotContain("SupportsFastDeserialize", generated[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("TryDeserialize(", generated[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("TrySerialize(", generated[3], StringComparison.Ordinal);
+        Assert.DoesNotContain("Pending", generated[3], StringComparison.Ordinal);
+    }
+
     private static string Hash(string source) => Convert.ToHexString(global::System.Security.Cryptography.SHA256.HashData(global::System.Text.Encoding.UTF8.GetBytes(source)));
     private static void Preservation(string source, string[] concrete)
     {
-        Assert.Equal(concrete.Select(t => "new " + t + "();").Order(StringComparer.Ordinal), source.Split('\n').Where(l => l.StartsWith("new global::System.Collections.Generic.", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.Equal(concrete.Select(t => "new " + t + "();").Order(StringComparer.Ordinal), source.Split('\n').Select(l => l.TrimStart()).Where(l => l.StartsWith("new global::System.Collections.Generic.", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Equal(concrete.Select(t => "[global::System.Diagnostics.CodeAnalysis.DynamicDependency(global::System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(" + t + "))]").Order(StringComparer.Ordinal),
-            source.Split('\n').Where(l => l.Contains("DynamicallyAccessedMemberTypes.PublicParameterlessConstructor", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
-        Assert.Contains("private static void __xmlInfo0Collections() {", source);
+            source.Split('\n').Select(l => l.TrimStart()).Where(l => l.Contains("DynamicallyAccessedMemberTypes.PublicParameterlessConstructor", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
+        Assert.Matches(@"private static void __xmlInfo0Collections\(\)\s*\{", source);
     }
     private static CSharpCompilation Input(string source, IEnumerable<MetadataReference>? references = null, string name = "CollectionProbe") =>
         CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], references ?? References,

@@ -131,7 +131,7 @@ public sealed class IgnoreConditionGenerationTests
             var run = driver.GetRunResult(); Assert.Null(Assert.Single(run.Results).Exception);
             if (setting.EndsWith(")1", StringComparison.Ordinal)) { Assert.Equal("CXMLG005", Assert.Single(run.Diagnostics).Id); Assert.Empty(Assert.Single(run.Results).GeneratedSources); continue; }
             Assert.Empty(run.Diagnostics); string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString(); Emit(output);
-            if (setting.Length == 0) { if (original is null) original = source; else Assert.Equal(original, source); Assert.DoesNotContain("DefaultIgnoreCondition", source); }
+            if (setting.Length == 0) { if (original is null) original = source; else Assert.Equal(original, source); Assert.DoesNotContain("DefaultIgnoreCondition = ", source); Assert.DoesNotContain("CreateGeneratedOptions", source); }
             else Assert.Contains("DefaultIgnoreCondition = global::CoreXml.Serialization.XmlIgnoreCondition.", source);
         }
     }

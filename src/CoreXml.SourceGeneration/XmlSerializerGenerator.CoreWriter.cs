@@ -23,263 +23,1083 @@ public sealed partial class XmlSerializerGenerator
         });
 
     private static void EmitCoreWriterSerializer(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
+        List<ITypeSymbol> fastWriteRoots,
+        Dictionary<ITypeSymbol, int> rootRequests,
+        HashSet<INamedTypeSymbol> modelsWithNonNullableImmutableArray,
+        LeafConverterRegistry leafConverters,
+        bool canUsePropItem,
+        bool canDictKeyPolicy,
         string editionCheck,
         string writeInteropCheck,
-        bool contextPreserveInitOnly)
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null,
+        HashSet<INamedTypeSymbol>? cyclicWriteModels = null,
+        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
+        Dictionary<INamedTypeSymbol, int>? modelIndexMap = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null,
+        HashSet<INamedTypeSymbol>? unionCiCollisionWriteModels = null,
+        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null)
     {
+        if (!CoreAssemblyCache.Get(coreAssembly).CanEmitCoreLeafConverterBridge)
+        {
+            var leafWriteModels = ComputeModelsWithLeafConverters(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: activePolyWritePlans, unionPlans: activeUnionWritePlans);
+            if (leafWriteModels.Count > 0)
+            {
+                writeModels = writeModels.Where(m => !leafWriteModels.Contains(m)).ToList();
+                var filteredSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+                fastWriteRoots = fastWriteRoots.Where(rt =>
+                {
+                    var leaves = new List<ITypeSymbol>(1);
+                    CollectNestedFastLeafTypes(coreAssembly, module, rt, leaves);
+                    for (int li = 0; li < leaves.Count; li++)
+                    {
+                        if (UnwrapNullable(coreAssembly, leaves[li]) is INamedTypeSymbol itemNamed &&
+                            leafWriteModels.Contains(itemNamed) && !filteredSet.Contains(itemNamed))
+                            return false;
+                    }
+                    return true;
+                }).ToList();
+                if (writeModels.Count == 0 && fastWriteRoots.Count == 0)
+                    return;
+            }
+        }
+        var corePolyPlans = FilterActivePolyPlans(activePolyWritePlans, writeModels);
+        var coreUnionPlans = FilterActiveUnionPlans(coreAssembly, module, activeUnionWritePlans, writeModels);
+        bool hasPolyWrite = corePolyPlans.Count > 0;
+        bool hasUnionWrite = coreUnionPlans.Count > 0;
+        bool hasChoiceOrArrayCol = choiceOrArrayColModels is { Count: > 0 };
+        var coreCyclic = cyclicWriteModels ?? new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var corePolyAttrConflicts = polyAttrConflicts ?? new Dictionary<INamedTypeSymbol, string[]>(SymbolEqualityComparer.Default);
         var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
-        var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels);
-        EmitCoreWriteEnumHelpers(b, coreWriteEnums);
+        var qNameWriteModels = ComputeModelsUsingAnyQName(coreAssembly, module, writeModels, contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans: corePolyPlans, unionPlans: coreUnionPlans);
+        bool anyQNameRoot = fastWriteRoots.Exists(rt => RootUsesAnyQName(coreAssembly, module, rt, qNameWriteModels));
+        var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels, contextType, fastWriteRoots, coreUnionPlans);
+        var dictCoreWritePlans = DictCoreWritePlanTable.Build(coreAssembly, module, writeModels, fastWriteRoots, qNameWriteModels, contextPreserveInitOnly, contextPropertyNamingPolicy, coreCyclic, coreUnionPlans);
+        var arrayItemCoreWritePlans = ArrayItemPlanTable.Build(coreAssembly, module, writeModels, isRead: false, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, qNameModels: qNameWriteModels, cyclicWriteModels: coreCyclic);
+        EmitCoreWriteEnumHelpers(w, coreWriteEnums);
+        EmitCoreWriteScalarFormatHelpers(w, coreAssembly, module, writeModels, fastWriteRoots, coreUnionPlans);
+        if (qNameWriteModels.Count > 0 || anyQNameRoot)
+            EmitCoreWriteQNameHelpers(w);
+        if (hasPolyWrite || hasUnionWrite || hasChoiceOrArrayCol)
+            EmitCoreWritePolyHelpers(w);
+        if (arrayItemCoreWritePlans.Levels.Count > 0)
+            EmitArrayItemCoreWriteHelpers(w, arrayItemCoreWritePlans, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType);
         foreach (var m in writeModels)
         {
-            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet, contextPreserveInitOnly);
+            if (coreUnionPlans.TryGetValue(m, out var up))
+            {
+                EmitUnionCoreWriteMethod(w, m, up, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                continue;
+            }
+            if (!IsAbstractOrInterface(m))
+            {
+                int mIdx = modelIndexMap is not null && modelIndexMap.TryGetValue(m, out int foundIdx) ? foundIdx : 0;
+                EmitCoreWriteModelMethod(w, coreAssembly, module, m, mIdx, writeSet, qNameWriteModels, leafConverters, dictCoreWritePlans, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, corePolyPlans, coreCyclic, arrayItemCoreWritePlans, coreUnionPlans, choiceOrArrayColModels);
+            }
+            if (corePolyPlans.TryGetValue(m, out var pp))
+                EmitCoreWritePolyMethod(w, m, pp, coreAssembly, qNameWriteModels, coreCyclic);
+        }
+        dictCoreWritePlans.EmitHelpers(w, coreAssembly, module, writeSet, qNameWriteModels, canDictKeyPolicy, contextType, corePolyPlans, coreCyclic, coreUnionPlans);
+
+        bool canTypedFastPath = CoreAssemblyCache.Get(coreAssembly).CanEmitTypedFastPathInterface;
+        string coreExtraDiscGuard = (!hasPolyWrite && !hasUnionWrite && !writeInteropCheck.Contains("Options.UseXsiTypeDiscriminator", StringComparison.Ordinal) && ((activePolyWritePlans is { Count: > 0 }) || (activeUnionWritePlans is { Count: > 0 })))
+            ? "Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null || "
+            : "";
+        string coreGuardExpr =
+            editionCheck + writeInteropCheck + coreExtraDiscGuard +
+            (CanEmitXopResolverOptionGuard(coreAssembly) ? "writer.XopResolver is not null || " : "") +
+            "Options.WriteIndented || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || " +
+            (canDictKeyPolicy ? "" : "Options.DictionaryKeyPolicy is not null || ") +
+            "Options.MaxDepth != 64";
+
+        if (canTypedFastPath)
+        {
+            foreach (var m in writeModels)
+            {
+                if (m.TypeKind != TypeKind.Struct) continue;
+                var full = FormatTypeNoTupleNames(m);
+                var simple = FastMethodName(m);
+                var rootName = GetFastRoot(coreAssembly, m);
+                var rootNs = GetRootNamespace(coreAssembly, m);
+                bool usesQName = qNameWriteModels.Contains(m);
+                bool isCyclic = coreCyclic.Contains(m);
+                bool isUnion = coreUnionPlans.ContainsKey(m);
+                bool needsCycleGuard = isCyclic || (choiceOrArrayColModels is not null && choiceOrArrayColModels.Contains(m));
+                bool hasUnionCi = unionCiCollisionWriteModels is not null && unionCiCollisionWriteModels.Contains(m);
+                using (w.Method($"private bool __TrySerializeCoreWriter_{simple}(in {full} __v, global::CoreXml.CoreXmlWriter writer)"))
+                {
+                    w.WriteIf(coreGuardExpr, "return false;");
+                    if (needsCycleGuard)
+                        w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                    if (hasUnionCi)
+                        w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                    if (corePolyAttrConflicts.TryGetValue(m, out var sConf))
+                        EmitPolyAttrConflictCheck(w, sConf, "return false;");
+                    if (usesQName)
+                        w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+                    w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
+                    w.WriteLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
+                    if (modelsWithNonNullableImmutableArray.Contains(m))
+                        w.WriteLine("if (__ignoreDefault) return false;");
+                    if (isCyclic)
+                        w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                    if (isUnion)
+                    {
+                        w.WriteLine($"__WriteCoreUnion_{simple}(writer, {Literal(rootName)}, {Literal(rootNs)}, in __v, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                    }
+                    else
+                    {
+                        w.WriteCall("writer.WriteStartElement", Literal(rootName), Literal(rootNs));
+                        if (HasNonReadOnlyStructGetter(coreAssembly, m))
+                        {
+                            w.WriteLine("var __vc = __v;");
+                            w.WriteLine($"__WriteCore_{simple}(writer, ref __vc, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                        }
+                        else
+                        {
+                            w.WriteLine($"__WriteCore_{simple}(writer, in __v, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                        }
+                        w.WriteCall("writer.WriteEndElement");
+                    }
+                    w.WriteReturn("true");
+                }
+
+                if (!IsExplicitMetadataNullableRoot(coreAssembly, rootRequests, m))
+                {
+                    using (w.Method($"private bool __TrySerializeCoreWriterNull_{simple}(in {full}? __nv, global::CoreXml.CoreXmlWriter writer)"))
+                    {
+                        w.WriteIf(coreGuardExpr, "return false;");
+                        if (needsCycleGuard)
+                            w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                        if (hasUnionCi)
+                            w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                        if (corePolyAttrConflicts.TryGetValue(m, out var snConf))
+                            EmitPolyAttrConflictCheck(w, snConf, "return false;");
+                        w.WriteLine($"if (!__nv.HasValue) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
+                        w.WriteLine("var __v = __nv.Value;");
+                        w.WriteReturn($"__TrySerializeCoreWriter_{simple}(in __v, writer)");
+                    }
+                }
+            }
         }
 
-        var w = new SourceWriter(b);
         using (w.Method("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::CoreXml.CoreXmlWriter writer)"))
         {
             w.WriteThrowIfNull("writer");
-            w.WriteIndented("if (")
-                .Append(editionCheck).Append(writeInteropCheck)
-                .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "writer.XopResolver is not null || " : "")
-                .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
-            w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::CoreXml.Serialization.XmlIgnoreCondition.Never;");
-            w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::CoreXml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
+            w.WriteIf(coreGuardExpr, "return false;");
+            w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
+            w.WriteLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
 
             foreach (var m in writeModels)
             {
-                var full = ModelSymbolCache.Get(m).FullyQualifiedName;
+                var full = FormatTypeNoTupleNames(m);
                 var rootName = GetFastRoot(coreAssembly, m);
                 var rootNs = GetRootNamespace(coreAssembly, m);
+                bool usesQName = qNameWriteModels.Contains(m);
+                bool isCyclic = coreCyclic.Contains(m);
+                bool needsCycleGuard = isCyclic || (choiceOrArrayColModels is not null && choiceOrArrayColModels.Contains(m));
+                bool hasUnionCi = unionCiCollisionWriteModels is not null && unionCiCollisionWriteModels.Contains(m);
+                bool isStruct = m.TypeKind == TypeKind.Struct;
+                string valArg = StructWriteParamMod(coreAssembly, m) + "__v";
+                if (coreUnionPlans.ContainsKey(m))
+                {
+                    using (w.If($"type == typeof({full})"))
+                    {
+                        if (needsCycleGuard)
+                            w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                        if (hasUnionCi)
+                            w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                        if (corePolyAttrConflicts.TryGetValue(m, out var uConf))
+                            EmitPolyAttrConflictCheck(w, uConf, "return false;");
+                        if (usesQName)
+                            w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+                        if (modelsWithNonNullableImmutableArray.Contains(m))
+                            w.WriteLine("if (__ignoreDefault) return false;");
+                        if (!isStruct)
+                            w.WriteLine($"if (value is null) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
+                        w.WriteLine($"if (value is not {full} __v) return false;");
+                        if (isCyclic)
+                            w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                        w.WriteLine($"__WriteCoreUnion_{FastMethodName(m)}(writer, {Literal(rootName)}, {Literal(rootNs)}, {(isStruct ? "in __v" : "__v")}, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                        w.WriteReturn("true");
+                    }
+                    if (isStruct && !IsExplicitMetadataNullableRoot(coreAssembly, rootRequests, m))
+                    {
+                        using (w.If($"type == typeof({full}?)"))
+                        {
+                            if (needsCycleGuard)
+                                w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                            if (hasUnionCi)
+                                w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                            if (corePolyAttrConflicts.TryGetValue(m, out var unConf))
+                                EmitPolyAttrConflictCheck(w, unConf, "return false;");
+                            if (usesQName)
+                                w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+                            if (modelsWithNonNullableImmutableArray.Contains(m))
+                                w.WriteLine("if (__ignoreDefault) return false;");
+                            w.WriteLine($"if (value is null) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
+                            w.WriteLine($"if (value is not {full} __v) return false;");
+                            if (isCyclic)
+                                w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                            w.WriteLine($"__WriteCoreUnion_{FastMethodName(m)}(writer, {Literal(rootName)}, {Literal(rootNs)}, in __v, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                            w.WriteReturn("true");
+                        }
+                    }
+                    continue;
+                }
+                if (corePolyPlans.TryGetValue(m, out var rootPolyPlan))
+                {
+                    using (w.If($"type == typeof({full})"))
+                    {
+                        if (needsCycleGuard)
+                            w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                        if (hasUnionCi)
+                            w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                        if (corePolyAttrConflicts.TryGetValue(m, out var pConf))
+                            EmitPolyAttrConflictCheck(w, pConf, "return false;");
+                        if (usesQName)
+                            w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+                        if (modelsWithNonNullableImmutableArray.Contains(m))
+                            w.WriteLine("if (__ignoreDefault) return false;");
+                        w.WriteLine($"if (value is null) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
+                        w.WriteLine($"if (value is not {full} __v) return false;");
+                        EmitPolyWriteAllowlistCheck(w, m, rootPolyPlan, "__v", "return false;");
+                        if (isCyclic)
+                            w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                        w.WriteLine($"__WriteCorePoly_{FastMethodName(m)}(writer, {Literal(rootName)}, {Literal(rootNs)}, __v, 0, __ignoreNull, __ignoreDefault, true{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                        w.WriteReturn("true");
+                    }
+                    continue;
+                }
                 using (w.If($"type == typeof({full})"))
                 {
-                    w.WriteLine($"var __v = value as {full};");
-                    w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) return false;");
-                    w.WriteCall("writer.WriteStartElement", SourceWriter.Literal(rootName), SourceWriter.Literal(rootNs));
-                    w.WriteCall($"__WriteCore_{FastMethodName(m)}", "writer", "__v", "__ignoreNull", "__ignoreDefault");
+                    if (needsCycleGuard)
+                        w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                    if (hasUnionCi)
+                        w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                    if (corePolyAttrConflicts.TryGetValue(m, out var cConf))
+                        EmitPolyAttrConflictCheck(w, cConf, "return false;");
+                    if (usesQName)
+                        w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+                    if (modelsWithNonNullableImmutableArray.Contains(m))
+                        w.WriteLine("if (__ignoreDefault) return false;");
+                    if (isStruct)
+                    {
+                        w.WriteLine($"if (value is not {full} __v) return false;");
+                    }
+                    else
+                    {
+                        w.WriteLine($"var __v = value as {full};");
+                        w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) return false;");
+                    }
+                    if (isCyclic)
+                        w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                    w.WriteCall("writer.WriteStartElement", Literal(rootName), Literal(rootNs));
+                    w.WriteLine($"__WriteCore_{FastMethodName(m)}(writer, {valArg}, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
                     w.WriteCall("writer.WriteEndElement");
                     w.WriteReturn("true");
                 }
+                if (isStruct && !IsExplicitMetadataNullableRoot(coreAssembly, rootRequests, m))
+                {
+                    using (w.If($"type == typeof({full}?)"))
+                    {
+                        if (needsCycleGuard)
+                            w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+                        if (hasUnionCi)
+                            w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+                        if (corePolyAttrConflicts.TryGetValue(m, out var csConf))
+                            EmitPolyAttrConflictCheck(w, csConf, "return false;");
+                        if (usesQName)
+                            w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+                        if (modelsWithNonNullableImmutableArray.Contains(m))
+                            w.WriteLine("if (__ignoreDefault) return false;");
+                        w.WriteLine($"if (value is null) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
+                        w.WriteLine($"if (value is not {full} __v) return false;");
+                        if (isCyclic)
+                            w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                        w.WriteCall("writer.WriteStartElement", Literal(rootName), Literal(rootNs));
+                        w.WriteLine($"__WriteCore_{FastMethodName(m)}(writer, {valArg}, 0, __ignoreNull, __ignoreDefault{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
+                        w.WriteCall("writer.WriteEndElement");
+                        w.WriteReturn("true");
+                    }
+                }
+            }
+
+            foreach (var rootType in fastWriteRoots)
+            {
+                EmitCoreWriteRootDispatch(w, coreAssembly, module, rootType, writeSet, qNameWriteModels, modelsWithNonNullableImmutableArray, dictCoreWritePlans, contextType, corePolyPlans, coreCyclic, corePolyAttrConflicts, coreUnionPlans, unionCiCollisionWriteModels, choiceOrArrayColModels);
             }
 
             w.WriteReturn("false");
         }
     }
 
+    private static void EmitCoreWriteQNameHelpers(SourceWriter w)
+    {
+        using (w.Method("private static void __ValidateCoreQNameWrite(string localName, string ns, global::CoreXml.Xml10Edition edition)"))
+        {
+            w.WriteLine("if (localName.Length == 0) throw new global::System.ArgumentException(\"A qualified name with a non-empty namespace must have a non-empty local name.\", \"localName\");");
+            w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(localName, edition)) throw new global::System.ArgumentException(\"'\" + localName + \"' is not a valid XML NCName.\", \"localName\");");
+            w.WriteLine("if (string.Equals(ns, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) throw new global::System.ArgumentException(\"The reserved xmlns namespace URI cannot qualify an XML qualified name.\", \"ns\");");
+            using (w.For("int __i = 0; __i < ns.Length; __i++"))
+            {
+                w.WriteLine("char __c = ns[__i];");
+                using (w.If("char.IsHighSurrogate(__c)"))
+                {
+                    w.WriteLine("if (__i + 1 >= ns.Length || !char.IsLowSurrogate(ns[++__i]))");
+                    using (w.IndentScope())
+                        w.WriteLine("throw new global::System.ArgumentException(\"Namespace URI contains an unpaired surrogate character.\", \"ns\");");
+                }
+                using (w.ElseIf("char.IsLowSurrogate(__c) || (__c < 0x20 && __c is not ('\\t' or '\\n' or '\\r')) || __c is '\\uFFFE' or '\\uFFFF'"))
+                {
+                    w.WriteLine("throw new global::System.ArgumentException(\"Namespace URI contains an invalid XML character.\", \"ns\");");
+                }
+            }
+        }
+        using (w.Method("private static void __EnsureCoreQNamePrefix(global::CoreXml.CoreXmlWriter w, string ns, ref int synIdx)"))
+        {
+            w.WriteLine("if (ns.Length == 0 || w.LookupPrefix(ns) is not null) return;");
+            w.WriteLine("synIdx = checked(synIdx + 1);");
+            w.WriteLine("w.WriteAttributeString(\"xmlns\", \"q\" + synIdx.ToString(global::System.Globalization.CultureInfo.InvariantCulture), \"http://www.w3.org/2000/xmlns/\", ns);");
+        }
+        using (w.Method("private void __WriteCoreQNameElem(global::CoreXml.CoreXmlWriter w, string elemName, string elemNs, string localName, string ns, bool isEmpty, int qBaseSyn)"))
+        {
+            w.WriteCall("w.WriteStartElement", "elemName", "elemNs");
+            using (w.If("!isEmpty"))
+            {
+                w.WriteLine("__ValidateCoreQNameWrite(localName, ns, Options.XmlEdition);");
+                w.WriteLine("int __qLeaf = qBaseSyn;");
+                w.WriteLine("__EnsureCoreQNamePrefix(w, ns, ref __qLeaf);");
+                w.WriteCall("w.WriteQualifiedName", "localName", "ns");
+            }
+            w.WriteCall("w.WriteEndElement");
+        }
+        using (w.Method("private void __WriteCoreQNameAttr(global::CoreXml.CoreXmlWriter w, string attrName, string localName, string ns, bool isEmpty, ref int synIdx)"))
+        {
+            w.WriteLine("if (isEmpty) { w.WriteAttributeString(null, attrName, string.Empty, string.Empty); return; }");
+            w.WriteLine("__ValidateCoreQNameWrite(localName, ns, Options.XmlEdition);");
+            w.WriteLine("__EnsureCoreQNamePrefix(w, ns, ref synIdx);");
+            w.WriteCall("w.WriteStartAttribute", "null", "attrName", "string.Empty");
+            w.WriteCall("w.WriteQualifiedName", "localName", "ns");
+            w.WriteCall("w.WriteEndAttribute");
+        }
+        using (w.Method("private void __WriteCoreQNameText(global::CoreXml.CoreXmlWriter w, string localName, string ns, bool isEmpty, ref int synIdx)"))
+        {
+            w.WriteLine("if (isEmpty) { w.WriteString(string.Empty); return; }");
+            w.WriteLine("__ValidateCoreQNameWrite(localName, ns, Options.XmlEdition);");
+            w.WriteLine("__EnsureCoreQNamePrefix(w, ns, ref synIdx);");
+            w.WriteCall("w.WriteQualifiedName", "localName", "ns");
+        }
+    }
+
+    private static void EmitCoreWriteRootDispatch(
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> qNameWriteModels,
+        HashSet<INamedTypeSymbol> modelsWithNonNullableImmutableArray,
+        DictCoreWritePlanTable dictCoreWritePlans,
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
+        HashSet<INamedTypeSymbol>? coreCyclic = null,
+        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null,
+        HashSet<INamedTypeSymbol>? unionCiCollisionWriteModels = null,
+        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null)
+    {
+        string full = FormatTypeNoTupleNames(rootType);
+        string rootName = GetRootScalarOrCollectionWireName(coreAssembly, rootType);
+        string rootLit = Literal(rootName);
+        bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
+        bool rootUsesQName = RootUsesAnyQName(coreAssembly, module, rootType, qNameWriteModels);
+        bool rootIsCyclic = coreCyclic is not null && RootContainsCyclicModel(coreAssembly, module, rootType, coreCyclic);
+        bool rootNeedsCycleGuard = rootIsCyclic || (choiceOrArrayColModels is not null && RootReferencesAnyModelIn(coreAssembly, module, rootType, choiceOrArrayColModels));
+        bool rootHasUnionCi = unionCiCollisionWriteModels is not null && RootReferencesAnyModelIn(coreAssembly, module, rootType, unionCiCollisionWriteModels);
+        var rootConflicts = polyAttrConflicts is not null ? CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts) : null;
+        using (w.If($"type == typeof({full})"))
+        {
+            if (rootNeedsCycleGuard)
+                w.WriteLine("if (Options.IgnoreReferenceCycles) return false;");
+            if (rootHasUnionCi)
+                w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
+            if (rootConflicts is not null)
+                EmitPolyAttrConflictCheck(w, rootConflicts, "return false;");
+            if (rootUsesQName)
+                w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
+
+            if (TryClassifyFastCollection(coreAssembly, module, rootType, out var colKind, out var itemType))
+            {
+                var itemUnwrapped = UnwrapNullable(coreAssembly, itemType);
+                if (itemUnwrapped is INamedTypeSymbol itemModel && modelsWithNonNullableImmutableArray.Contains(itemModel))
+                    w.WriteLine("if (__ignoreDefault) return false;");
+
+                using (w.If("value is null"))
+                {
+                    if (canBeNull)
+                    {
+                        w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {rootLit}, string.Empty);");
+                        w.WriteReturn("true");
+                    }
+                    else
+                    {
+                        w.WriteReturn("false");
+                    }
+                }
+
+                var unwrappedCol = UnwrapNullable(coreAssembly, rootType);
+                string colFull = unwrappedCol.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString(s_fullyQualifiedNullableFormat);
+                w.WriteLine($"if (value is not {colFull} __vc) return false;");
+                if (colKind == FastCollectionKind.ImmutableArray)
+                    w.WriteLine("if (__vc.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                if (rootIsCyclic)
+                    w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                w.WriteCall("writer.WriteStartElement", rootLit, "string.Empty");
+
+                SourceWriter.BlockScope loopScope = colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray
+                    ? w.For("int __i = 0; __i < __vc.Length; __i++")
+                    : colKind == FastCollectionKind.ExactList
+                        ? w.For("int __i = 0; __i < __vc.Count; __i++")
+                        : w.ForEach("var __it in __vc");
+                using (loopScope)
+                {
+                    if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray or FastCollectionKind.ExactList)
+                        w.WriteLine("var __it = __vc[__i];");
+                    EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "r",
+                        depthExpr: "1", writerVar: "writer", ignoreNullVar: "__ignoreNull", ignoreDefaultVar: "__ignoreDefault", qBaseSynExpr: "0", contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                }
+                w.WriteCall("writer.WriteEndElement");
+                w.WriteReturn("true");
+            }
+            else if (dictCoreWritePlans.TryGet(rootType, out var rootDictPlan) && rootDictPlan is not null)
+            {
+                var rootLeaves = new List<ITypeSymbol>(1);
+                CollectNestedFastLeafTypes(coreAssembly, module, rootType, rootLeaves);
+                for (int li = 0; li < rootLeaves.Count; li++)
+                {
+                    if (UnwrapNullable(coreAssembly, rootLeaves[li]) is INamedTypeSymbol leafModel &&
+                        modelsWithNonNullableImmutableArray.Contains(leafModel))
+                    {
+                        w.WriteLine("if (__ignoreDefault) return false;");
+                        break;
+                    }
+                }
+                using (w.If("value is null"))
+                {
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {rootLit}, string.Empty);");
+                    w.WriteReturn("true");
+                }
+                w.WriteLine($"if (value is not {rootDictPlan.ParamDisplay} __vd) return false;");
+                if (rootDictPlan.HasCyclicValue)
+                    w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+                w.WriteCall("writer.WriteStartElement", rootLit, "string.Empty");
+                w.WriteLine($"__WriteCoreDict_{rootDictPlan.Id}(writer, __vd, 0, __ignoreNull, __ignoreDefault{(rootDictPlan.HasCyclicValue ? ", ref __activeCycles" : "")}{(rootDictPlan.UsesQName ? ", 0" : "")});");
+                w.WriteCall("writer.WriteEndElement");
+                w.WriteReturn("true");
+            }
+            else
+            {
+                var unwrapped = UnwrapNullable(coreAssembly, rootType);
+                string unwrappedFull = FormatTypeNoTupleNames(unwrapped);
+                var core = CoreAssemblyCache.Get(coreAssembly);
+                using (w.If("value is null"))
+                {
+                    if (canBeNull)
+                    {
+                        w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {rootLit}, string.Empty);");
+                        w.WriteReturn("true");
+                    }
+                    else
+                    {
+                        w.WriteReturn("false");
+                    }
+                }
+                if (unwrapped is INamedTypeSymbol ipRoot && core.IsIPAddressType(ipRoot))
+                {
+                    w.WriteLine("if (value is not global::System.Net.IPAddress __sv || (value.GetType() != typeof(global::System.Net.IPAddress) && (!value.GetType().IsNested || value.GetType().DeclaringType != typeof(global::System.Net.IPAddress)))) return false;");
+                }
+                else
+                {
+                    w.WriteLine($"if (value.GetType() != typeof({unwrappedFull})) return false;");
+                    w.WriteLine($"var __sv = ({unwrappedFull})value;");
+                }
+
+                if (unwrapped.SpecialType == SpecialType.System_String)
+                {
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(writer, {rootLit}, string.Empty, __sv, ignoreNull: false);");
+                }
+                else if (unwrapped is INamedTypeSymbol uriRoot && core.IsUriType(uriRoot))
+                {
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(writer, {rootLit}, string.Empty, __sv.OriginalString, ignoreNull: false);");
+                }
+                else if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
+                {
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(writer, {rootLit}, string.Empty, __sv, ignoreNull: false);");
+                }
+                else if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
+                {
+                    EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, "__sv", rootLit, "string.Empty", unwrappedFull, writerVar: "writer", qBaseSynExpr: "0");
+                }
+                w.WriteReturn("true");
+            }
+        }
+    }
+
     private static void EmitCoreWriteModelMethod(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol m,
+        int modelIndex,
         HashSet<INamedTypeSymbol> writeSet,
-        bool contextPreserveInitOnly)
+        HashSet<INamedTypeSymbol> qNameWriteModels,
+        LeafConverterRegistry leafConverters,
+        DictCoreWritePlanTable dictCoreWritePlans,
+        bool canUsePropItem,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
+        HashSet<INamedTypeSymbol>? coreCyclic = null,
+        ArrayItemPlanTable? arrayItemCoreWritePlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null,
+        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null)
     {
-        var full = ModelSymbolCache.Get(m).FullyQualifiedName;
-        b.Append("private static void __WriteCore_").Append(FastMethodName(m))
-            .Append("(global::CoreXml.CoreXmlWriter w, ").Append(full).AppendLine(" v, bool ignoreNull, bool ignoreDefault) {");
-
-        // 1. Attributes first (ordered by [XmlPropertyOrder], preserving declaration order on ties)
-        var attrProps = Properties(m)
-            .Where(p => string.Equals(PropertyFactsCache.Get(p, coreAssembly).Kind, "Attribute", StringComparison.Ordinal))
-            .OrderBy(p => PropertyFactsCache.Get(p, coreAssembly).Order);
-        foreach (var p in attrProps)
+        var full = FormatTypeNoTupleNames(m);
+        string paramMod = StructWriteParamMod(coreAssembly, m);
+        bool usesQName = qNameWriteModels.Contains(m);
+        bool isCyclic = coreCyclic is not null && coreCyclic.Contains(m);
+        var elemMembersForCycleCheck = GetTextMember(coreAssembly, m) is null
+            ? GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy)
+            : [];
+        bool modelHasChoiceOrArrayCol = false;
+        if (choiceOrArrayColModels is not null)
         {
-            var pf = PropertyFactsCache.Get(p, coreAssembly);
-            var propExpr = FormatFastPropertyAccess(m, p, "v");
-            var xmlName = pf.MemberName;
-            var attrName = Literal(xmlName);
-            var t = UnwrapNullable(coreAssembly, p.Type);
-            bool nullableVal = IsNullableValueType(p.Type);
-            bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
-            bool neverIgnore = isRequired || pf.IgnoreCondition == 0;
-
-            if (t.SpecialType == SpecialType.System_String)
+            for (int ci = 0; ci < elemMembersForCycleCheck.Length; ci++)
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
-                if (IsXmlLanguage(coreAssembly, p))
+                var ce = elemMembersForCycleCheck[ci];
+                if (ce.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit) continue;
+                if ((ce.HasComplexArrayRules && arrayItemCoreWritePlans is not null && arrayItemCoreWritePlans.TryGet(m, ce.Symbol, out _)) ||
+                    (ce.IsChoice && ce.ChoicePlan is { IsCollection: true } && !ce.Type.IsValueType))
                 {
-                    b.Append("{ global::CoreXml.Internal.FastWriteValidation.Validate(__a_").Append(p.Name).Append("); ");
-                    b.Append("w.WriteAttributeString(\"xml\", \"lang\", ").Append(Literal(ReservedXmlNamespace))
-                        .Append(", __a_").Append(p.Name).AppendLine("); }");
-                }
-                else
-                {
-                    b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, ")
-                        .Append(attrName).Append(", __a_").Append(p.Name).AppendLine(");");
-                }
-                if (isRequired)
-                {
-                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
+                    modelHasChoiceOrArrayCol = true;
+                    break;
                 }
             }
-            else if (nullableVal || !t.IsValueType)
+        }
+        bool trackCycle = isCyclic && m.TypeKind == TypeKind.Class && HasNonScalarWriteMembers(coreAssembly, module, m, writeSet, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        using (w.Method($"private void __WriteCore_{FastMethodName(m)}(global::CoreXml.CoreXmlWriter w, {paramMod}{full} v, int __depth, bool ignoreNull, bool ignoreDefault{(isCyclic ? ", ref global::System.Collections.Generic.List<object>? __activeCycles" : "")}{(usesQName ? ", int __qBaseSyn" : "")})"))
+        {
+            if (isCyclic)
+                w.WriteLine("if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+            if (!isCyclic && modelHasChoiceOrArrayCol)
+                w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
+            if (trackCycle)
             {
-                b.Append("if (").Append(propExpr).Append(" is { } __a_").Append(p.Name).Append(") ");
-                EmitCoreWriteFormattedAttribute(b, t, attrName, "__a_" + p.Name);
-                b.AppendLine();
-                if (isRequired)
+                w.WriteLine("__PushCoreCycle(ref __activeCycles, v);");
+                using (w.Try())
                 {
-                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(attrName).AppendLine(");");
+                    EmitBody();
+                }
+                using (w.Finally())
+                {
+                    w.WriteLine("__PopCoreCycle(__activeCycles);");
                 }
             }
             else
             {
-                if (neverIgnore)
+                EmitBody();
+            }
+
+            void EmitBody()
+            {
+                if (usesQName)
+                    w.WriteLine("int __qSyn = __qBaseSyn;");
+
+                // 1. Attributes first (ordered by [XmlPropertyOrder], preserving declaration order on ties)
+                var attrMembers = GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                for (int attrIdx = 0; attrIdx < attrMembers.Length; attrIdx++)
                 {
-                    EmitCoreWriteFormattedAttribute(b, t, attrName, propExpr);
-                    b.AppendLine();
+                    var attr = attrMembers[attrIdx];
+                    var propExpr = FormatFastMemberAccess(m, attr, "v");
+                    if (attr.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
+                    {
+                        w.WriteLine($"_ = {propExpr};");
+                        continue;
+                    }
+                    var attrName = Literal(attr.XmlName);
+                    var t = UnwrapNullable(coreAssembly, attr.Type);
+                    bool canBeNull = attr.Type.IsReferenceType || IsNullableValueType(attr.Type);
+                    bool isRequired = attr.IsRequired;
+                    string attrLocal = "__a" + attrIdx.ToString(CultureInfo.InvariantCulture);
+                    string nonNullGuard = WriteElementNonNullDefaultGuard(attr, attrLocal, t as INamedTypeSymbol, canBeNull);
+                    string reqNullThrow = (!attr.IsGetNullable
+                        ? "if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(" + Literal($"Member '{attr.XmlName}' does not allow a null getter result.") + "); "
+                        : "") + "global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(" + attrName + ");";
+
+                    var coreCache = CoreAssemblyCache.Get(coreAssembly);
+                    if (t.SpecialType == SpecialType.System_String)
+                    {
+                        w.WriteIndented($"if ({propExpr} is {{ }} {attrLocal}) {{ ");
+                        if (nonNullGuard.Length > 0) w.Append($"if ({nonNullGuard}) ");
+                        if (attr.IsXmlLanguage)
+                        {
+                            w.Append($"{{ global::CoreXml.Internal.FastWriteValidation.Validate({attrLocal}); w.WriteAttributeString(\"xml\", \"lang\", {Literal(ReservedXmlNamespace)}, {attrLocal}); }}");
+                        }
+                        else
+                        {
+                            w.Append($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, {attrName}, {attrLocal});");
+                        }
+                        w.AppendLine(" }");
+                        if (isRequired)
+                            w.WriteLine($"else {{ {reqNullThrow} }}");
+                    }
+                    else if (t is INamedTypeSymbol uriAttr && coreCache.IsUriType(uriAttr))
+                    {
+                        w.WriteIndented($"if ({propExpr} is {{ }} {attrLocal}) {{ ");
+                        if (nonNullGuard.Length > 0) w.Append($"if ({nonNullGuard}) ");
+                        w.AppendLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringAttribute(w, {attrName}, {attrLocal}.OriginalString); }}");
+                        if (isRequired)
+                            w.WriteLine($"else {{ {reqNullThrow} }}");
+                    }
+                    else if (t is INamedTypeSymbol qAttr && coreCache.IsQualifiedNameType(qAttr))
+                    {
+                        w.WriteIndented($"if ({propExpr} is {{ }} {attrLocal}) {{ ");
+                        if (nonNullGuard.Length > 0) w.Append($"if ({nonNullGuard}) ");
+                        w.AppendLine($"__WriteCoreQNameAttr(w, {attrName}, {attrLocal}.Name, {attrLocal}.Namespace, {attrLocal}.IsEmpty, ref __qSyn); }}");
+                        if (isRequired)
+                            w.WriteLine($"else {{ {reqNullThrow} }}");
+                    }
+                    else if (canBeNull)
+                    {
+                        w.WriteIndented($"if ({propExpr} is {{ }} {attrLocal}) {{ ");
+                        if (nonNullGuard.Length > 0) w.Append($"if ({nonNullGuard}) ");
+                        AppendCoreWriteFormattedAttribute(w, coreAssembly, t, attrName, attrLocal);
+                        w.AppendLine(" }");
+                        if (isRequired)
+                            w.WriteLine($"else {{ {reqNullThrow} }}");
+                    }
+                    else
+                    {
+                        if (nonNullGuard.Length == 0)
+                        {
+                            w.WriteIndented("");
+                            AppendCoreWriteFormattedAttribute(w, coreAssembly, t, attrName, propExpr);
+                            w.AppendLine();
+                        }
+                        else
+                        {
+                            w.WriteLine($"var {attrLocal} = {propExpr};");
+                            w.WriteIndented($"if ({nonNullGuard}) ");
+                            AppendCoreWriteFormattedAttribute(w, coreAssembly, t, attrName, attrLocal);
+                            w.AppendLine();
+                        }
+                    }
                 }
-                else
+
+                // 2. [XmlText] member (mutually exclusive with elements)
+                var textMember = GetFastTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                if (textMember is { } tm)
                 {
-                    var actualFull = t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    b.Append("if (!ignoreDefault || !global::System.Collections.Generic.EqualityComparer<").Append(actualFull).Append(">.Default.Equals(").Append(propExpr).Append(", default)) ");
-                    EmitCoreWriteFormattedAttribute(b, t, attrName, propExpr);
-                    b.AppendLine();
+                    var propExpr = FormatFastMemberAccess(m, tm, "v");
+                    var tt = UnwrapNullable(coreAssembly, tm.Type);
+                    bool nullableVal = IsNullableValueType(tm.Type);
+                    var textCache = CoreAssemblyCache.Get(coreAssembly);
+                    string textMemberName = tm.XmlName;
+                    string nullGetterThrow = !tm.IsGetNullable
+                        ? "if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(" + Literal($"Member '{textMemberName}' does not allow a null getter result.") + "); "
+                        : "";
+                    if (tt.SpecialType == SpecialType.System_String)
+                    {
+                        w.WriteLine($"if ({propExpr} is {{ }} __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextString(w, __tx);");
+                        w.WriteLine($"else {{ {nullGetterThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(textMemberName)}); }}");
+                    }
+                    else if (tt is INamedTypeSymbol textUri && textCache.IsUriType(textUri))
+                    {
+                        w.WriteLine($"if ({propExpr} is {{ }} __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextString(w, __tx.OriginalString);");
+                        w.WriteLine($"else {{ {nullGetterThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(textMemberName)}); }}");
+                    }
+                    else if (tt is INamedTypeSymbol textQName && textCache.IsQualifiedNameType(textQName))
+                    {
+                        w.WriteLine($"if ({propExpr} is {{ }} __tx) __WriteCoreQNameText(w, __tx.Name, __tx.Namespace, __tx.IsEmpty, ref __qSyn);");
+                        w.WriteLine($"else {{ {nullGetterThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(textMemberName)}); }}");
+                    }
+                    else if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
+                    {
+                        w.WriteLine($"if ({propExpr} is {{ }} __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextBase64(w, __tx);");
+                        w.WriteLine($"else {{ {nullGetterThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(textMemberName)}); }}");
+                    }
+                    else if (nullableVal)
+                    {
+                        if (tt is INamedTypeSymbol nullableEnumText && nullableEnumText.TypeKind == TypeKind.Enum &&
+                            TryAnalyzeFastEnum(coreAssembly, nullableEnumText, out var enumTextPlan, contextType) &&
+                            enumTextPlan is not null && enumTextPlan.CanFormatEmpty)
+                        {
+                            string emptyMsg = Literal($"Empty nullable text '{textMemberName}' would read as null; use an element member.");
+                            w.WriteLine($"if ({propExpr} is {{ }} __tx) {{ string __txs = __FormatEnum_{FastMethodName(nullableEnumText)}(__tx); if (__txs.Length == 0) throw new global::CoreXml.XmlProcessingException({emptyMsg}); w.WriteString(__txs); }}");
+                        }
+                        else
+                        {
+                            string? emptyCond = TryGetEmptyValueScalarCondition(coreAssembly, tt, "__tx");
+                            if (emptyCond is not null)
+                            {
+                                string emptyMsg = Literal($"Empty nullable text '{textMemberName}' would read as null; use an element member.");
+                                w.WriteIndented($"if ({propExpr} is {{ }} __tx) {{ if ({emptyCond}) throw new global::CoreXml.XmlProcessingException({emptyMsg}); ");
+                                AppendCoreWriteTextFormatted(w, coreAssembly, tt, "__tx");
+                                w.AppendLine(" }");
+                            }
+                            else
+                            {
+                                w.WriteIndented($"if ({propExpr} is {{ }} __tx) ");
+                                AppendCoreWriteTextFormatted(w, coreAssembly, tt, "__tx");
+                                w.AppendLine();
+                            }
+                        }
+                        if (tm.IsRequired)
+                            w.WriteLine($"else {{ {nullGetterThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(textMemberName)}); }}");
+                        else if (nullGetterThrow.Length > 0)
+                            w.WriteLine($"else {{ {nullGetterThrow}}}");
+                    }
+                    else if (!tt.IsValueType)
+                    {
+                        w.WriteIndented($"if ({propExpr} is {{ }} __tx) ");
+                        AppendCoreWriteTextFormatted(w, coreAssembly, tt, "__tx");
+                        w.AppendLine();
+                        w.WriteLine($"else {{ {nullGetterThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(textMemberName)}); }}");
+                    }
+                    else if (tt is INamedTypeSymbol memText && (textCache.IsMemoryByteType(memText) || textCache.IsReadOnlyMemoryByteType(memText)))
+                    {
+                        w.WriteLine($"{{ var __tx = {propExpr}; w.WriteString(__tx.IsEmpty ? string.Empty : __FormatCore_Base64Memory(__tx)); }}");
+                    }
+                    else if (tt is INamedTypeSymbol segText && textCache.IsArraySegmentByteType(segText))
+                    {
+                        w.WriteLine($"{{ var __tx = {propExpr}; if (__tx.Count > 0) w.WriteBase64(__tx.Array!, __tx.Offset, __tx.Count); else w.WriteString(string.Empty); }}");
+                    }
+                    else
+                    {
+                        w.WriteIndented("");
+                        AppendCoreWriteTextFormatted(w, coreAssembly, tt, propExpr);
+                        w.AppendLine();
+                    }
+                    return;
+                }
+
+                // 3. Elements (ordered by [XmlPropertyOrder], preserving declaration order on ties; mapped fields follow properties)
+                var elemMembers = GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                bool ownerHasActiveCycles = isCyclic || modelHasChoiceOrArrayCol;
+                for (int i = 0; i < elemMembers.Length; i++)
+                {
+                    var elem = elemMembers[i];
+                    string propExpr = FormatFastMemberAccess(m, elem, "v");
+                    string suffix = (i + 1).ToString(CultureInfo.InvariantCulture);
+                    EmitCoreWriteElementProperty(w, coreAssembly, module, m, modelIndex, elem, i, propExpr, writeSet, qNameWriteModels, leafConverters, dictCoreWritePlans, canUsePropItem, suffix, usesQName ? "__qSyn" : "0", contextType, corePolyPlans, coreCyclic, arrayItemCoreWritePlans, coreUnionPlans, ownerHasActiveCycles);
                 }
             }
         }
+    }
 
-        // 2. [XmlText] member (mutually exclusive with elements)
-        var textMember = GetTextMember(coreAssembly, m);
-        if (textMember is not null)
+    private static void EmitCoreWriteNullElement(SourceWriter w, in FastMember member, string elemName, string elemNs, string writerVar = "w")
+    {
+        string? cond = ElementNullWriteCondition(member);
+        if (cond is null) return;
+        using (w.ConditionalBlock(cond.Length > 0, "if (" + cond + ")"))
         {
-            var propExpr = FormatFastPropertyAccess(m, textMember, "v");
-            var tt = UnwrapNullable(coreAssembly, textMember.Type);
-            bool nullableVal = IsNullableValueType(textMember.Type);
-            if (tt.SpecialType == SpecialType.System_String)
-            {
-                b.Append("if (").Append(propExpr).AppendLine(" is { } __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextString(w, __tx);");
-                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
-            }
-            else if (tt is IArrayTypeSymbol textArr && IsByteArray(textArr))
-            {
-                b.Append("if (").Append(propExpr).AppendLine(" is { } __tx) global::CoreXml.Internal.CoreXmlFastHelper.WriteTextBase64(w, __tx);");
-                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
-            }
-            else if (nullableVal)
-            {
-                b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
-                EmitCoreWriteTextFormatted(b, tt, "__tx");
-                b.AppendLine();
-                if (IsEffectivelyRequired(coreAssembly, module, m, textMember, contextPreserveInitOnly))
-                    b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
-            }
-            else if (!tt.IsValueType)
-            {
-                b.Append("if (").Append(propExpr).Append(" is { } __tx) ");
-                EmitCoreWriteTextFormatted(b, tt, "__tx");
-                b.AppendLine();
-                b.Append("else global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(GetMemberName(coreAssembly, textMember))).AppendLine(");");
-            }
-            else
-            {
-                EmitCoreWriteTextFormatted(b, tt, propExpr);
-                b.AppendLine();
-            }
-            b.AppendLine("}");
-            return;
+            if (!member.IsGetNullable)
+                w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+            w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {elemName}, {elemNs});");
         }
+    }
 
-        // 3. Elements (ordered by [XmlPropertyOrder], preserving declaration order on ties)
-        int idx = 0;
-        var elemProps = Properties(m)
-            .Where(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
-            .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0);
-        foreach (var p in elemProps)
-        {
-            idx++;
-            string propExpr = FormatFastPropertyAccess(m, p, "v");
-            string xmlName = GetMemberName(coreAssembly, p);
-            string elemName = Literal(xmlName);
-            string elemNs = Literal(GetNamespace(coreAssembly, p));
-            bool isUnwrapped = IsUnwrappedElement(coreAssembly, p);
-            bool isRequired = IsEffectivelyRequired(coreAssembly, module, m, p, contextPreserveInitOnly);
-            bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
-            string suffix = idx.ToString(CultureInfo.InvariantCulture);
-
-            EmitCoreWriteElementProperty(b, coreAssembly, module, p, propExpr, xmlName, elemName, elemNs, isUnwrapped, isRequired, neverIgnore, writeSet, suffix);
-        }
-
-        b.AppendLine("}");
+    private static void EmitCoreInvokeLeafConverterWrite(SourceWriter w, LeafConverterEntry lcEntry, string nonNullValExpr)
+    {
+        w.WriteLine($"global::CoreXml.Internal.FastConverterBridge.WriteCoreLeafWithConverter(w, {lcEntry.AccessExpr}, {nonNullValExpr}, __depth + 1, Options);");
     }
 
     private static void EmitCoreWriteElementProperty(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
-        IPropertySymbol p,
+        INamedTypeSymbol model,
+        int modelIndex,
+        in FastMember member,
+        int memberIndex,
         string propExpr,
-        string xmlName,
-        string elemName,
-        string elemNs,
-        bool isUnwrapped,
-        bool isRequired,
-        bool neverIgnore,
         HashSet<INamedTypeSymbol> writeSet,
-        string suffix)
+        HashSet<INamedTypeSymbol> qNameWriteModels,
+        LeafConverterRegistry leafConverters,
+        DictCoreWritePlanTable dictCoreWritePlans,
+        bool canUsePropItem,
+        string suffix,
+        string qBaseSynExpr,
+        INamedTypeSymbol? contextType,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
+        HashSet<INamedTypeSymbol>? coreCyclic = null,
+        ArrayItemPlanTable? arrayItemCoreWritePlans = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null,
+        bool ownerHasActiveCycles = false)
     {
-        var type = p.Type;
+        var writeMode = member.WriteIgnoreMode;
+        if (writeMode == GenIgnoreWriteMode.AlwaysOmit)
+        {
+            w.WriteLine($"_ = {propExpr};");
+            return;
+        }
+        if (member.IsChoice)
+        {
+            EmitChoiceCoreWriteMember(w, coreAssembly, module, model, modelIndex, member, memberIndex, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, ownerHasActiveCycles, qBaseSynExpr, contextType);
+            return;
+        }
+        if (member.HasComplexArrayRules && arrayItemCoreWritePlans is not null && arrayItemCoreWritePlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
+        {
+            EmitArrayItemCoreWriteMember(w, model, member, memberIndex, arrLevel, ownerHasActiveCycles, qBaseSynExpr);
+            return;
+        }
+        var type = member.Type;
         var unwrapped = UnwrapNullable(coreAssembly, type);
         bool nullableVal = IsNullableValueType(type);
-        bool omitNull = GetIgnoreCondition(coreAssembly, p) == 3 && !isRequired;
-        string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
+        bool canBeNull = nullableVal || !type.IsValueType;
+        bool isUnwrapped = member.IsUnwrapped;
+        string xmlName = member.XmlName;
+        string elemName = Literal(xmlName);
+        string elemNs = Literal(member.Namespace);
+
+        // Leaf [XmlConverter] element
+        if (member.IsLeafConverter && leafConverters.TryGetForMember(member.Symbol, type, out var lcEntry) && lcEntry is not null)
+        {
+            string local = "__lc" + suffix;
+            if (canBeNull)
+            {
+                using (w.If($"{propExpr} is {{ }} {local}"))
+                {
+                    string nonNullGuard = WriteElementNonNullDefaultGuard(member, local, unwrapped as INamedTypeSymbol, canBeNull: true);
+                    using (w.ConditionalBlock(nonNullGuard.Length > 0, "if (" + nonNullGuard + ")"))
+                    {
+                        w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                        EmitCoreInvokeLeafConverterWrite(w, lcEntry, local);
+                        w.WriteCall("w.WriteEndElement");
+                    }
+                }
+                using (w.Else())
+                {
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                }
+            }
+            else
+            {
+                string fullType = FormatTypeNoTupleNames(type);
+                using (w.Block())
+                {
+                    w.WriteLine($"var {local} = {propExpr};");
+                    string condExpr = "";
+                    if (writeMode is GenIgnoreWriteMode.WhenWritingDefault or GenIgnoreWriteMode.Inherit)
+                    {
+                        string notDef = member.HasDefaultValue && !member.DefaultValue.IsNull
+                            ? "!(" + member.DefaultValue.MatchCondition(local) + ")"
+                            : "!global::System.Collections.Generic.EqualityComparer<" + fullType + ">.Default.Equals(default, " + local + ")";
+                        condExpr = writeMode == GenIgnoreWriteMode.WhenWritingDefault ? notDef : "!ignoreDefault || " + notDef;
+                    }
+                    using (w.ConditionalBlock(condExpr.Length > 0, "if (" + condExpr + ")"))
+                    {
+                        w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                        EmitCoreInvokeLeafConverterWrite(w, lcEntry, local);
+                        w.WriteCall("w.WriteEndElement");
+                    }
+                }
+            }
+            return;
+        }
 
         // Scalar element
         if (unwrapped.SpecialType == SpecialType.System_String)
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append(", ").Append(ignoreNullArg).AppendLine(");");
+            if (member.IsGetNullable && !member.HasDefaultValue)
+            {
+                bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
+                bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
+                string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {propExpr}, {ignoreNullArg});");
+            }
+            else
+            {
+                string local = "__s" + suffix;
+                string nonNullGuard = WriteElementNonNullDefaultGuard(member, local, unwrapped as INamedTypeSymbol, canBeNull: true);
+                using (w.If($"{propExpr} is {{ }} {local}"))
+                {
+                    if (nonNullGuard.Length > 0)
+                        w.WriteIf(nonNullGuard, $"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
+                    else
+                        w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
+                }
+                using (w.Else())
+                {
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                }
+            }
+            return;
+        }
+        if (unwrapped is INamedTypeSymbol uriElem && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriElem))
+        {
+            if (member.IsGetNullable && !member.HasDefaultValue)
+            {
+                bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
+                bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
+                string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {propExpr}?.OriginalString, {ignoreNullArg});");
+            }
+            else
+            {
+                string local = "__s" + suffix;
+                w.WriteLine($"if ({propExpr} is {{ }} {local}) global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, {elemName}, {elemNs}, {local}.OriginalString, ignoreNull: false);");
+                using (w.Else())
+                {
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                }
+            }
             return;
         }
         if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(propExpr).Append(", ").Append(ignoreNullArg).AppendLine(");");
+            if (member.IsGetNullable && !member.HasDefaultValue)
+            {
+                bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
+                bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
+                string ignoreNullArg = neverIgnore ? "false" : omitNull ? "true" : "ignoreNull";
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, {elemName}, {elemNs}, {propExpr}, {ignoreNullArg});");
+            }
+            else
+            {
+                string local = "__s" + suffix;
+                w.WriteLine($"if ({propExpr} is {{ }} {local}) global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, {elemName}, {elemNs}, {local}, ignoreNull: false);");
+                using (w.Else())
+                {
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                }
+            }
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
+        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
         {
-            EmitCoreWriteScalarValue(b, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, emitNilWhenNull: true, checkIgnoreDefault: !neverIgnore && !nullableVal && namedScalar.IsValueType, alwaysEmitNil: neverIgnore);
+            EmitCoreWriteScalarValue(w, coreAssembly, namedScalar, nullableVal, propExpr, elemName, elemNs, suffix, member, qBaseSynExpr: qBaseSynExpr);
             return;
         }
 
         // Nested registered model
-        if (unwrapped is INamedTypeSymbol namedModel && writeSet.Contains(namedModel))
+        if (unwrapped is INamedTypeSymbol rawNamedModel && writeSet.Contains(NormalizeTupleNamedType(rawNamedModel)))
         {
-            var full = namedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("if (").Append(propExpr).Append(" is { } __m").Append(suffix).AppendLine(") {");
-            b.Append("if (((global::System.Object)__m").Append(suffix).Append(").GetType() != typeof(").Append(full).AppendLine(")) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
-            b.Append("__WriteCore_").Append(FastMethodName(namedModel)).Append("(w, __m").Append(suffix).AppendLine(", ignoreNull, ignoreDefault);");
-            b.AppendLine("w.WriteEndElement();");
-            if (omitNull)
+            INamedTypeSymbol namedModel = NormalizeTupleNamedType(rawNamedModel);
+            var full = FormatTypeNoTupleNames(namedModel);
+            bool nestedIsStruct = namedModel.TypeKind == TypeKind.Struct;
+            bool nestedIsCyclic = coreCyclic is not null && coreCyclic.Contains(namedModel);
+            bool nestedIsPoly = corePolyPlans is not null && corePolyPlans.ContainsKey(namedModel);
+            bool nestedIsUnion = coreUnionPlans is not null && coreUnionPlans.ContainsKey(namedModel);
+            string cycleArg = nestedIsCyclic ? ", ref __activeCycles" : "";
+            string qArg = qNameWriteModels.Contains(namedModel) ? ", " + qBaseSynExpr : "";
+            string argPrefix = StructWriteParamMod(coreAssembly, namedModel);
+            if (nestedIsUnion)
             {
-                b.AppendLine("}");
+                if (nestedIsStruct && !nullableVal)
+                {
+                    using (w.Block())
+                    {
+                        w.WriteLine($"var __m{suffix} = {propExpr};");
+                        w.WriteLine($"__WriteCoreUnion_{FastMethodName(namedModel)}(w, {elemName}, {elemNs}, in __m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
+                    }
+                }
+                else
+                {
+                    using (w.If($"{propExpr} is {{ }} __m{suffix}"))
+                    {
+                        w.WriteLine($"__WriteCoreUnion_{FastMethodName(namedModel)}(w, {elemName}, {elemNs}, {(nestedIsStruct ? "in " : "")}__m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
+                    }
+                    using (w.Else())
+                    {
+                        EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                    }
+                }
                 return;
             }
-            b.Append(neverIgnore ? "} else global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, " : "} else if (!ignoreNull) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ")
-                .Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
+            if (nestedIsPoly)
+            {
+                using (w.If($"{propExpr} is {{ }} __m{suffix}"))
+                {
+                    using (w.If("Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null"))
+                    {
+                        w.WriteLine($"__WriteCorePoly_{FastMethodName(namedModel)}(w, {elemName}, {elemNs}, __m{suffix}, __depth + 1, ignoreNull, ignoreDefault, false{cycleArg}{qArg});");
+                    }
+                    using (w.Else())
+                    {
+                        if (IsAbstractOrInterface(namedModel))
+                        {
+                            w.WriteLine("global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                        }
+                        else
+                        {
+                            w.WriteLine($"if (((global::System.Object)__m{suffix}).GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                            w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                            w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}(w, __m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
+                            w.WriteCall("w.WriteEndElement");
+                        }
+                    }
+                }
+                using (w.Else())
+                {
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                }
+                return;
+            }
+            if (nestedIsStruct && !nullableVal)
+            {
+                using (w.Block())
+                {
+                    w.WriteLine($"var __m{suffix} = {propExpr};");
+                    w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                    w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}(w, {argPrefix}__m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
+                    w.WriteCall("w.WriteEndElement");
+                }
+            }
+            else
+            {
+                using (w.If($"{propExpr} is {{ }} __m{suffix}"))
+                {
+                    if (!nestedIsStruct)
+                        w.WriteLine($"if (((global::System.Object)__m{suffix}).GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                    w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                    w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}(w, {argPrefix}__m{suffix}, __depth + 1, ignoreNull, ignoreDefault{cycleArg}{qArg});");
+                    w.WriteCall("w.WriteEndElement");
+                }
+                using (w.Else())
+                {
+                    EmitCoreWriteNullElement(w, member, elemName, elemNs);
+                }
+            }
             return;
         }
 
-        // Collection (SZArray or List<T> / IList<T> / ICollection<T> / IEnumerable<T>)
-        ITypeSymbol? itemType = null;
-        bool isArray = false;
-        bool isList = false;
-        if (unwrapped is IArrayTypeSymbol colArr)
+        // Dictionary property
+        if (dictCoreWritePlans.TryGet(type, out var dictPlan) && dictPlan is not null)
         {
-            itemType = colArr.ElementType;
-            isArray = true;
-        }
-        else if (unwrapped is INamedTypeSymbol colNamed && IsSupportedCollectionType(module, colNamed))
-        {
-            itemType = colNamed.TypeArguments[0];
-            isList = string.Equals(colNamed.OriginalDefinition.ToDisplayString(), "System.Collections.Generic.List<T>", StringComparison.Ordinal);
+            using (w.If($"{propExpr} is {{ }} __d{suffix}"))
+            {
+                w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                w.WriteLine($"__WriteCoreDict_{dictPlan.Id}(w, __d{suffix}, __depth + 1, ignoreNull, ignoreDefault{(dictPlan.HasCyclicValue ? ", ref __activeCycles" : "")}{(dictPlan.UsesQName ? ", " + qBaseSynExpr : "")});");
+                w.WriteCall("w.WriteEndElement");
+            }
+            using (w.Else())
+            {
+                EmitCoreWriteNullElement(w, member, elemName, elemNs);
+            }
+            return;
         }
 
-        if (itemType is null) return;
+        // Collection (SZArray, List<T>, interfaces, Collection<T>, HashSet/ISet/IReadOnlySet, ImmutableArray<T>/ImmutableArray<T>?, ReadOnlyCollection<T>, FrozenSet<T>)
+        if (!TryClassifyFastCollection(coreAssembly, module, type, out var colKind, out var itemType)) return;
 
         string itemName;
         string itemNs;
@@ -290,175 +1110,540 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
-            GetArrayItem(coreAssembly, p, out string? customItemName, out string? customItemNs);
-            itemName = Literal(customItemName ?? "Item");
-            itemNs = Literal(customItemNs ?? string.Empty);
+            itemName = member.ArrayItemElementName is { } explicitItemName
+                ? Literal(explicitItemName)
+                : (canUsePropItem && !string.Equals(xmlName, "Item", StringComparison.Ordinal)
+                    ? "(Options.UseCollectionPropertyNameAsItemName ? " + elemName + " : \"Item\")"
+                    : "\"Item\"");
+            itemNs = member.ArrayItemNamespace is { } explicitItemNs
+                ? Literal(explicitItemNs)
+                : (canUsePropItem && member.Namespace.Length != 0
+                    ? "(Options.UseCollectionPropertyNameAsItemName ? " + elemNs + " : string.Empty)"
+                    : "string.Empty");
         }
 
-        b.Append("if (").Append(propExpr).Append(" is { } __c").Append(suffix).AppendLine(") {");
-        if (!isUnwrapped)
+        string itemDepth = isUnwrapped ? "__depth + 1" : "__depth + 2";
+        if (colKind == FastCollectionKind.ImmutableArray && !nullableVal)
         {
-            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
+            using (w.Block())
+            {
+                w.WriteLine($"var __c{suffix} = {propExpr};");
+                w.WriteLine($"if (__c{suffix}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                if (!isUnwrapped)
+                    w.WriteCall("w.WriteStartElement", elemName, elemNs);
+                using (w.For($"int __i{suffix} = 0; __i{suffix} < __c{suffix}.Length; __i{suffix}++"))
+                {
+                    w.WriteLine($"var __it{suffix} = __c{suffix}[__i{suffix}];");
+                    EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr: itemDepth, qBaseSynExpr: qBaseSynExpr, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                }
+                if (!isUnwrapped)
+                    w.WriteCall("w.WriteEndElement");
+            }
+            return;
         }
 
-        if (isArray)
+        using (w.If($"{propExpr} is {{ }} __c{suffix}"))
         {
-            b.Append("for (int __i").Append(suffix).Append(" = 0; __i").Append(suffix).Append(" < __c").Append(suffix).Append(".Length; __i").Append(suffix).AppendLine("++) {");
-            b.Append("var __it").Append(suffix).Append(" = __c").Append(suffix).Append("[__i").Append(suffix).AppendLine("];");
-        }
-        else if (isList)
-        {
-            b.Append("for (int __i").Append(suffix).Append(" = 0; __i").Append(suffix).Append(" < __c").Append(suffix).Append(".Count; __i").Append(suffix).AppendLine("++) {");
-            b.Append("var __it").Append(suffix).Append(" = __c").Append(suffix).Append("[__i").Append(suffix).AppendLine("];");
-        }
-        else
-        {
-            b.Append("foreach (var __it").Append(suffix).Append(" in __c").Append(suffix).AppendLine(") {");
-        }
+            if (colKind == FastCollectionKind.ImmutableArray)
+                w.WriteLine($"if (__c{suffix}.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+            if (!isUnwrapped)
+                w.WriteCall("w.WriteStartElement", elemName, elemNs);
 
-        EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix);
-        b.AppendLine("}");
+            SourceWriter.BlockScope loopScope = colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray
+                ? w.For($"int __i{suffix} = 0; __i{suffix} < __c{suffix}.Length; __i{suffix}++")
+                : colKind == FastCollectionKind.ExactList
+                    ? w.For($"int __i{suffix} = 0; __i{suffix} < __c{suffix}.Count; __i{suffix}++")
+                    : w.ForEach($"var __it{suffix} in __c{suffix}");
+            using (loopScope)
+            {
+                if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray or FastCollectionKind.ExactList)
+                    w.WriteLine($"var __it{suffix} = __c{suffix}[__i{suffix}];");
+                EmitCoreWriteCollectionItem(w, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr: itemDepth, qBaseSynExpr: qBaseSynExpr, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+            }
 
-        if (!isUnwrapped)
-        {
-            b.AppendLine("w.WriteEndElement();");
+            if (!isUnwrapped)
+                w.WriteCall("w.WriteEndElement");
         }
         if (isUnwrapped)
         {
-            if (isRequired)
+            string? nullCond = ElementNullWriteCondition(member);
+            bool needNullableCheck = nullCond is not null && !member.IsGetNullable;
+            if (needNullableCheck || member.IsRequired)
             {
-                b.Append("} else global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(").Append(Literal(xmlName)).AppendLine(");");
-            }
-            else
-            {
-                b.AppendLine("}");
+                using (w.Else())
+                {
+                    if (needNullableCheck)
+                    {
+                        if (nullCond!.Length > 0)
+                            w.WriteLine($"if ({nullCond} && Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+                        else
+                            w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{member.XmlName}' does not allow a null getter result.")});");
+                    }
+                    if (member.IsRequired)
+                        w.WriteLine($"global::CoreXml.Internal.XmlThrowHelper.ThrowRequiredMemberNull({Literal(member.XmlName)});");
+                }
             }
         }
         else
         {
-            if (omitNull)
+            using (w.Else())
             {
-                b.AppendLine("}");
-                return;
+                EmitCoreWriteNullElement(w, member, elemName, elemNs);
             }
-            b.Append(neverIgnore ? "} else global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, " : "} else if (!ignoreNull) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ")
-                .Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
         }
     }
 
     private static void EmitCoreWriteCollectionItem(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         ITypeSymbol itemType,
         string itemExpr,
         string itemName,
         string itemNs,
         HashSet<INamedTypeSymbol> writeSet,
-        string suffix)
+        HashSet<INamedTypeSymbol> qNameWriteModels,
+        string suffix,
+        string depthExpr = "__depth + 1",
+        string writerVar = "w",
+        string ignoreNullVar = "ignoreNull",
+        string ignoreDefaultVar = "ignoreDefault",
+        string qBaseSynExpr = "0",
+        INamedTypeSymbol? contextType = null,
+        Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
+        HashSet<INamedTypeSymbol>? coreCyclic = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
     {
         var unwrapped = UnwrapNullable(coreAssembly, itemType);
         bool nullableVal = IsNullableValueType(itemType);
 
         if (unwrapped.SpecialType == SpecialType.System_String)
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
+            w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement({writerVar}, {itemName}, {itemNs}, {itemExpr}, ignoreNull: false);");
+            return;
+        }
+        if (unwrapped is INamedTypeSymbol uriItem && CoreAssemblyCache.Get(coreAssembly).IsUriType(uriItem))
+        {
+            w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteStringElement({writerVar}, {itemName}, {itemNs}, {itemExpr}?.OriginalString, ignoreNull: false);");
             return;
         }
         if (unwrapped is IArrayTypeSymbol arr && IsByteArray(arr))
         {
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element(w, ").Append(itemName).Append(", ").Append(itemNs).Append(", ").Append(itemExpr).AppendLine(", ignoreNull: false);");
+            w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteBase64Element({writerVar}, {itemName}, {itemNs}, {itemExpr}, ignoreNull: false);");
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true))
+        if (unwrapped is INamedTypeSymbol namedScalar && IsWriteSupportedScalarOrEnum(coreAssembly, namedScalar, extendedWriteScalars: true, contextType))
         {
-            EmitCoreWriteScalarValue(b, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", emitNilWhenNull: true, checkIgnoreDefault: false, alwaysEmitNil: true);
+            EmitCoreWriteScalarValue(w, coreAssembly, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", GenIgnoreWriteMode.NeverIgnore, writerVar, qBaseSynExpr);
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedModel && writeSet.Contains(namedModel))
+        if (unwrapped is INamedTypeSymbol rawNamedModel && writeSet.Contains(NormalizeTupleNamedType(rawNamedModel)))
         {
-            var full = namedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("if (").Append(itemExpr).Append(" is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");
-            b.AppendLine("else {");
-            b.Append("if (((global::System.Object)").Append(itemExpr).Append(").GetType() != typeof(").Append(full).AppendLine(")) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-            b.Append("w.WriteStartElement(").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");
-            b.Append("__WriteCore_").Append(FastMethodName(namedModel)).Append("(w, ").Append(itemExpr).AppendLine(", ignoreNull, ignoreDefault);");
-            b.AppendLine("w.WriteEndElement();");
-            b.AppendLine("}");
+            INamedTypeSymbol namedModel = NormalizeTupleNamedType(rawNamedModel);
+            var full = FormatTypeNoTupleNames(namedModel);
+            bool itemIsStruct = namedModel.TypeKind == TypeKind.Struct;
+            bool itemIsCyclic = coreCyclic is not null && coreCyclic.Contains(namedModel);
+            bool itemIsPoly = corePolyPlans is not null && corePolyPlans.ContainsKey(namedModel);
+            bool itemIsUnion = coreUnionPlans is not null && coreUnionPlans.ContainsKey(namedModel);
+            string cycleArg = itemIsCyclic ? ", ref __activeCycles" : "";
+            string qArg = qNameWriteModels.Contains(namedModel) ? ", " + qBaseSynExpr : "";
+            string argPrefix = StructWriteParamMod(coreAssembly, namedModel);
+            if (itemIsUnion)
+            {
+                if (itemIsStruct && !nullableVal)
+                {
+                    using (w.Block())
+                    {
+                        w.WriteLine($"var __itVal{suffix} = {itemExpr};");
+                        w.WriteLine($"__WriteCoreUnion_{FastMethodName(namedModel)}({writerVar}, {itemName}, {itemNs}, in __itVal{suffix}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                    }
+                }
+                else if (itemIsStruct)
+                {
+                    w.WriteLine($"if ({itemExpr} is {{ }} __itVal{suffix}) __WriteCoreUnion_{FastMethodName(namedModel)}({writerVar}, {itemName}, {itemNs}, in __itVal{suffix}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                    w.WriteLine($"else global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {itemName}, {itemNs});");
+                }
+                else
+                {
+                    w.WriteLine($"if ({itemExpr} is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {itemName}, {itemNs});");
+                    w.WriteLine($"else __WriteCoreUnion_{FastMethodName(namedModel)}({writerVar}, {itemName}, {itemNs}, {itemExpr}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                }
+                return;
+            }
+            if (itemIsPoly)
+            {
+                w.WriteLine($"if ({itemExpr} is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {itemName}, {itemNs});");
+                using (w.ElseIf("Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null"))
+                {
+                    w.WriteLine($"__WriteCorePoly_{FastMethodName(namedModel)}({writerVar}, {itemName}, {itemNs}, {itemExpr}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}, false{cycleArg}{qArg});");
+                }
+                using (w.Else())
+                {
+                    if (IsAbstractOrInterface(namedModel))
+                    {
+                        w.WriteLine("global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                    }
+                    else
+                    {
+                        w.WriteLine($"if (((global::System.Object){itemExpr}).GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                        w.WriteCall(writerVar + ".WriteStartElement", itemName, itemNs);
+                        w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}({writerVar}, {itemExpr}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                        w.WriteCall(writerVar + ".WriteEndElement");
+                    }
+                }
+                return;
+            }
+            if (itemIsStruct && !nullableVal)
+            {
+                using (w.Block())
+                {
+                    w.WriteLine($"var __itVal{suffix} = {itemExpr};");
+                    w.WriteCall(writerVar + ".WriteStartElement", itemName, itemNs);
+                    w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}({writerVar}, {argPrefix}__itVal{suffix}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                    w.WriteCall(writerVar + ".WriteEndElement");
+                }
+            }
+            else if (itemIsStruct)
+            {
+                using (w.If($"{itemExpr} is {{ }} __itVal{suffix}"))
+                {
+                    w.WriteCall(writerVar + ".WriteStartElement", itemName, itemNs);
+                    w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}({writerVar}, {argPrefix}__itVal{suffix}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                    w.WriteCall(writerVar + ".WriteEndElement");
+                }
+                using (w.Else())
+                {
+                    w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {itemName}, {itemNs});");
+                }
+            }
+            else
+            {
+                w.WriteLine($"if ({itemExpr} is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {itemName}, {itemNs});");
+                using (w.Else())
+                {
+                    w.WriteLine($"if (((global::System.Object){itemExpr}).GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                    w.WriteCall(writerVar + ".WriteStartElement", itemName, itemNs);
+                    w.WriteLine($"__WriteCore_{FastMethodName(namedModel)}({writerVar}, {itemExpr}, {depthExpr}, {ignoreNullVar}, {ignoreDefaultVar}{cycleArg}{qArg});");
+                    w.WriteCall(writerVar + ".WriteEndElement");
+                }
+            }
         }
     }
 
     private static void EmitCoreWriteScalarValue(
-        StringBuilder b,
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
         INamedTypeSymbol namedScalar,
         bool nullableVal,
         string expr,
         string elemName,
         string elemNs,
         string suffix,
-        bool emitNilWhenNull,
-        bool checkIgnoreDefault,
-        bool alwaysEmitNil = false)
+        in FastMember member,
+        string writerVar = "w",
+        string qBaseSynExpr = "0")
     {
         var full = namedScalar.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        string nilGuard = alwaysEmitNil ? "else " : "else if (!ignoreNull) ";
-
         if (nullableVal || !namedScalar.IsValueType)
         {
-            b.Append("if (").Append(expr).Append(" is { } __s").Append(suffix).AppendLine(") {");
-            EmitCoreWriteDirectScalar(b, namedScalar, "__s" + suffix, elemName, elemNs, full);
-            if (emitNilWhenNull)
+            string local = "__s" + suffix;
+            string nonNullGuard = WriteElementNonNullDefaultGuard(member, local, namedScalar, canBeNull: true);
+            using (w.If($"{expr} is {{ }} {local}"))
             {
-                b.Append("} ").Append(nilGuard).Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(elemName).Append(", ").Append(elemNs).AppendLine(");");
+                using (w.ConditionalBlock(nonNullGuard.Length > 0, "if (" + nonNullGuard + ")"))
+                {
+                    EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, local, elemName, elemNs, full, writerVar, qBaseSynExpr);
+                }
             }
-            else
+            using (w.Else())
             {
-                b.AppendLine("}");
+                EmitCoreWriteNullElement(w, member, elemName, elemNs, writerVar);
             }
             return;
         }
 
-        if (checkIgnoreDefault)
+        string nonNullValLocal = "__s" + suffix;
+        string condExpr = WriteElementNonNullDefaultGuard(member, nonNullValLocal, namedScalar, canBeNull: false);
+        if (condExpr.Length > 0)
         {
-            b.Append("if (!ignoreDefault || !global::System.Collections.Generic.EqualityComparer<").Append(full).Append(">.Default.Equals(").Append(expr).AppendLine(", default)) {");
-            EmitCoreWriteDirectScalar(b, namedScalar, expr, elemName, elemNs, full);
-            b.AppendLine("}");
+            w.WriteLine($"var {nonNullValLocal} = {expr};");
+            using (w.If(condExpr))
+            {
+                EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, nonNullValLocal, elemName, elemNs, full, writerVar, qBaseSynExpr);
+            }
         }
         else
         {
-            EmitCoreWriteDirectScalar(b, namedScalar, expr, elemName, elemNs, full);
+            EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, expr, elemName, elemNs, full, writerVar, qBaseSynExpr);
         }
     }
 
-    private static void EmitCoreWriteDirectScalar(StringBuilder b, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full)
+    private static void EmitCoreWriteScalarValue(
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        INamedTypeSymbol namedScalar,
+        bool nullableVal,
+        string expr,
+        string elemName,
+        string elemNs,
+        string suffix,
+        GenIgnoreWriteMode writeMode,
+        string writerVar = "w",
+        string qBaseSynExpr = "0")
+    {
+        var full = namedScalar.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool neverIgnore = writeMode == GenIgnoreWriteMode.NeverIgnore;
+        bool omitNull = writeMode is GenIgnoreWriteMode.WhenWritingNull or GenIgnoreWriteMode.WhenWritingDefault;
+
+        if (nullableVal || !namedScalar.IsValueType)
+        {
+            using (w.If($"{expr} is {{ }} __s{suffix}"))
+            {
+                EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, "__s" + suffix, elemName, elemNs, full, writerVar, qBaseSynExpr);
+            }
+            if (!omitNull)
+            {
+                if (neverIgnore)
+                    w.WriteLine($"else global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {elemName}, {elemNs});");
+                else
+                    w.WriteLine($"else if (!ignoreNull) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement({writerVar}, {elemName}, {elemNs});");
+            }
+            return;
+        }
+
+        if (writeMode == GenIgnoreWriteMode.WhenWritingDefault)
+        {
+            string local = "__s" + suffix;
+            w.WriteLine($"var {local} = {expr};");
+            using (w.If(NonDefaultCondition(local, namedScalar)))
+            {
+                EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, local, elemName, elemNs, full, writerVar, qBaseSynExpr);
+            }
+        }
+        else if (writeMode == GenIgnoreWriteMode.Inherit)
+        {
+            string local = "__s" + suffix;
+            w.WriteLine($"var {local} = {expr};");
+            using (w.If("!ignoreDefault || " + NonDefaultCondition(local, namedScalar)))
+            {
+                EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, local, elemName, elemNs, full, writerVar, qBaseSynExpr);
+            }
+        }
+        else
+        {
+            EmitCoreWriteDirectScalar(w, coreAssembly, namedScalar, expr, elemName, elemNs, full, writerVar, qBaseSynExpr);
+        }
+    }
+
+    private static void EmitCoreWriteScalarFormatHelpers(
+        SourceWriter w,
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> writeModels,
+        List<ITypeSymbol>? fastWriteRoots = null,
+        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
+    {
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        bool needSingle = false, needDouble = false, needDateTime = false, needDateTimeOffset = false,
+             needTimeSpan = false, needHalf = false, needHexBinary = false, needBase64Mem = false, needExtNumeric = false,
+             needRune = false, needComplex = false;
+
+        void ScanType(ITypeSymbol raw)
+        {
+            var leaves = new List<ITypeSymbol>(1);
+            CollectNestedFastLeafTypes(coreAssembly, module, raw, leaves);
+            for (int li = 0; li < leaves.Count; li++)
+            {
+                var t = UnwrapNullable(coreAssembly, leaves[li]);
+                if (t.SpecialType == SpecialType.System_Single) { needSingle = true; continue; }
+                if (t.SpecialType == SpecialType.System_Double) { needDouble = true; continue; }
+                if (t is not INamedTypeSymbol named) continue;
+                if (cache.IsXmlHexBinaryType(named)) { needHexBinary = true; continue; }
+                if (cache.IsMemoryByteType(named) || cache.IsReadOnlyMemoryByteType(named)) { needBase64Mem = true; continue; }
+                if (cache.IsNet11ExtendedNumeric(named)) { needExtNumeric = true; continue; }
+                if (cache.IsRuneType(named)) { needRune = true; continue; }
+                if (cache.IsComplexType(named)) { needComplex = true; continue; }
+                if (named.ContainingType is null &&
+                    named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+                {
+                    switch (named.MetadataName)
+                    {
+                        case "DateTime": needDateTime = true; break;
+                        case "DateTimeOffset": needDateTimeOffset = true; break;
+                        case "TimeSpan": needTimeSpan = true; break;
+                        case "Half": needHalf = true; break;
+                    }
+                }
+            }
+        }
+
+        foreach (var m in writeModels)
+        {
+            if (coreUnionPlans is not null && coreUnionPlans.TryGetValue(m, out var up))
+            {
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                    ScanType(up.Cases[ci].NonNullCaseType);
+                continue;
+            }
+            if (IsAbstractOrInterface(m)) continue;
+            foreach (var p in ReadableProperties(coreAssembly, m))
+            {
+                if (GetKind(coreAssembly, p) is not null && !IsEligibleFastLeafConverterMember(coreAssembly, p, p.Type))
+                    ScanType(p.Type);
+            }
+            foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly: false, contextPropertyNamingPolicy: 0))
+            {
+                if (elem.IsLeafConverter || (!elem.IsChoice && !elem.HasComplexArrayRules)) continue;
+                var extraLeaves = new List<ITypeSymbol>(2);
+                CollectFastMemberLeafTypes(coreAssembly, module, elem, extraLeaves);
+                for (int eli = 0; eli < extraLeaves.Count; eli++) ScanType(extraLeaves[eli]);
+            }
+            int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
+            foreach (var f in GetFastFieldsForModel(coreAssembly, m))
+            {
+                if ((IsGenericValueTupleMetadataName(m) || GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) != 1) &&
+                    (IsGenericValueTupleMetadataName(m) || !IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type)))
+                    ScanType(f.Type);
+            }
+        }
+        if (fastWriteRoots is not null)
+        {
+            foreach (var root in fastWriteRoots)
+                ScanType(root);
+        }
+
+        static void EmitBufHelper(SourceWriter sw, string helperName, string paramType)
+        {
+            using (sw.Method($"private static string {helperName}({paramType} v)"))
+            {
+                sw.WriteLine("global::CoreXml.Internal.StackBuffer64<byte> __buf = default;");
+                sw.WriteLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+                sw.WriteLine("try { __sb.WriteFormat(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
+            }
+        }
+
+        bool canExtWrite = CanEmitExtendedWriteScalars(coreAssembly);
+        bool canExtFastWrite = cache.CanEmitExtendedFastWriteScalars;
+        if (needSingle && canExtWrite) EmitBufHelper(w, "__FormatCore_Single", "float");
+        if (needDouble) EmitBufHelper(w, "__FormatCore_Double", "double");
+        if (needDateTime && canExtWrite) EmitBufHelper(w, "__FormatCore_DateTime", "global::System.DateTime");
+        if (needDateTimeOffset && canExtWrite) EmitBufHelper(w, "__FormatCore_DateTimeOffset", "global::System.DateTimeOffset");
+        if (needTimeSpan && canExtWrite) EmitBufHelper(w, "__FormatCore_TimeSpan", "global::System.TimeSpan");
+        if (needHalf && canExtFastWrite) EmitBufHelper(w, "__FormatCore_Half", "global::System.Half");
+        if (needHexBinary)
+        {
+            using (w.Method("private static string __FormatCore_HexBinary(global::CoreXml.XmlHexBinary v)"))
+            {
+                w.WriteLine("string s = global::System.Convert.ToHexString(v.Bytes.Span);");
+                w.WriteLine("if (global::System.Runtime.InteropServices.MemoryMarshal.TryGetMemoryManager<byte, global::System.Buffers.MemoryManager<byte>>(v.Bytes, out var __mgr)) global::System.GC.KeepAlive(__mgr);");
+                w.WriteReturn("s");
+            }
+        }
+        if (needBase64Mem)
+        {
+            using (w.Method("private static string __FormatCore_Base64Memory(global::System.ReadOnlyMemory<byte> v)"))
+            {
+                w.WriteLine("string s = global::System.Convert.ToBase64String(v.Span);");
+                w.WriteLine("if (global::System.Runtime.InteropServices.MemoryMarshal.TryGetMemoryManager<byte, global::System.Buffers.MemoryManager<byte>>(v, out var __mgr)) global::System.GC.KeepAlive(__mgr);");
+                w.WriteReturn("s");
+            }
+        }
+        if (needExtNumeric && canExtFastWrite)
+        {
+            using (w.Method("private static string __FormatCore_ExtendedNumeric<T>(T v) where T : struct"))
+            {
+                w.WriteLine("global::CoreXml.Internal.StackBuffer64<byte> __buf = default;");
+                w.WriteLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+                w.WriteLine("try { __sb.WriteExtendedNumeric(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
+            }
+        }
+        if (needRune)
+        {
+            using (w.Method("private static string __FormatCore_Rune(global::System.Text.Rune v)"))
+            {
+                w.WriteLine("int __cp = v.Value;");
+                w.WriteLine("if ((__cp < 0x20 && __cp is not (0x09 or 0x0A or 0x0D)) || __cp is 0xFFFE or 0xFFFF)");
+                using (w.IndentScope())
+                    w.WriteLine("throw new global::CoreXml.XmlProcessingException(\"The Rune value is not a valid XML 1.0 character.\");");
+                w.WriteReturn("v.ToString()");
+            }
+        }
+        if (needComplex && cache.CanEmitModernBclFastWriteScalars)
+        {
+            using (w.Method("private static string __FormatCore_Complex(global::System.Numerics.Complex v)"))
+            {
+                w.WriteLine("global::CoreXml.Internal.StackBuffer128<byte> __buf = default;");
+                w.WriteLine("var __sb = new global::CoreXml.Internal.FastUtf8Buffer(__buf.AsSpan());");
+                w.WriteLine("try { __sb.WriteFormat(v); return __sb.ToUtf16String(); } finally { __sb.Dispose(); }");
+            }
+        }
+    }
+
+    private static void EmitCoreWriteDirectScalar(SourceWriter w, IAssemblySymbol coreAssembly, INamedTypeSymbol namedScalar, string valExpr, string elemName, string elemNs, string full, string writerVar = "w", string qBaseSynExpr = "0")
     {
         if (namedScalar.TypeKind == TypeKind.Enum)
         {
-            b.Append("w.WriteStartElement(").Append(elemName).Append(", ").Append(elemNs).Append("); w.WriteString(__FormatEnum_")
-                .Append(FastMethodName(namedScalar)).Append('(').Append(valExpr).AppendLine(")); w.WriteEndElement();");
+            w.WriteLine($"{{ string __es = __FormatEnum_{FastMethodName(namedScalar)}({valExpr}); {writerVar}.WriteStartElement({elemName}, {elemNs}); if (__es.Length > 0) {writerVar}.WriteString(__es); {writerVar}.WriteEndElement(); }}");
             return;
         }
         switch (namedScalar.SpecialType)
         {
             case SpecialType.System_Int32:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt32Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteInt32Element({writerVar}, {elemName}, {elemNs}, {valExpr});");
+                return;
             case SpecialType.System_Int64:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteInt64Element(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteInt64Element({writerVar}, {elemName}, {elemNs}, {valExpr});");
+                return;
             case SpecialType.System_Boolean:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteBooleanElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteBooleanElement({writerVar}, {elemName}, {elemNs}, {valExpr});");
+                return;
             case SpecialType.System_Decimal:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteDecimalElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).AppendLine(");");
-                break;
-            default:
-                b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedElement(w, ").Append(elemName).Append(", ").Append(elemNs).Append(", ").Append(valExpr).Append(", typeof(").Append(full).AppendLine("));");
-                break;
+                w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteDecimalElement({writerVar}, {elemName}, {elemNs}, {valExpr});");
+                return;
         }
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        if (cache.IsXmlHexBinaryType(namedScalar))
+        {
+            w.WriteLine($"{{ var __hx = {valExpr}; {writerVar}.WriteStartElement({elemName}, {elemNs}); if (!__hx.Bytes.IsEmpty) {writerVar}.WriteString(__FormatCore_HexBinary(__hx)); {writerVar}.WriteEndElement(); }}");
+            return;
+        }
+        if (cache.IsMemoryByteType(namedScalar) || cache.IsReadOnlyMemoryByteType(namedScalar))
+        {
+            w.WriteLine($"{{ var __bm = {valExpr}; {writerVar}.WriteStartElement({elemName}, {elemNs}); if (!__bm.IsEmpty) {writerVar}.WriteString(__FormatCore_Base64Memory(__bm)); {writerVar}.WriteEndElement(); }}");
+            return;
+        }
+        if (cache.IsArraySegmentByteType(namedScalar))
+        {
+            w.WriteLine($"{{ var __as = {valExpr}; {writerVar}.WriteStartElement({elemName}, {elemNs}); if (__as.Count > 0) {writerVar}.WriteBase64(__as.Array!, __as.Offset, __as.Count); {writerVar}.WriteEndElement(); }}");
+            return;
+        }
+        if (cache.IsCultureInfoType(namedScalar))
+        {
+            w.WriteLine($"{{ string __cs = {valExpr}.Name; {writerVar}.WriteStartElement({elemName}, {elemNs}); if (__cs.Length > 0) {writerVar}.WriteString(__cs); {writerVar}.WriteEndElement(); }}");
+            return;
+        }
+        if (cache.IsTimeZoneInfoType(namedScalar))
+        {
+            w.WriteLine($"{{ string __ts = {valExpr}.Id; {writerVar}.WriteStartElement({elemName}, {elemNs}); if (__ts.Length > 0) {writerVar}.WriteString(__ts); {writerVar}.WriteEndElement(); }}");
+            return;
+        }
+        if (cache.IsQualifiedNameType(namedScalar))
+        {
+            w.WriteLine($"{{ var __qn = {valExpr}; __WriteCoreQNameElem({writerVar}, {elemName}, {elemNs}, __qn.Name, __qn.Namespace, __qn.IsEmpty, {qBaseSynExpr}); }}");
+            return;
+        }
+        if (TryDirectFormattedExpr(coreAssembly, namedScalar, valExpr) is { } directExpr)
+        {
+            w.WriteLine($"{writerVar}.WriteStartElement({elemName}, {elemNs}); {writerVar}.WriteString({directExpr}); {writerVar}.WriteEndElement();");
+            return;
+        }
+        w.WriteLine($"global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedElement({writerVar}, {elemName}, {elemNs}, {valExpr}, typeof({full}));");
     }
 
-    private static string? TryDirectFormattedExpr(ITypeSymbol scalarType, string valExpr)
+    private static string? TryDirectFormattedExpr(IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr)
     {
+        bool canExtWrite = CanEmitExtendedWriteScalars(coreAssembly);
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        bool canExtFastWrite = cache.CanEmitExtendedFastWriteScalars;
         switch (scalarType.SpecialType)
         {
             case SpecialType.System_Boolean:
@@ -474,57 +1659,317 @@ public sealed partial class XmlSerializerGenerator
             case SpecialType.System_Int64:
             case SpecialType.System_UInt64:
                 return valExpr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+            case SpecialType.System_Single:
+                return canExtWrite ? "__FormatCore_Single(" + valExpr + ")" : null;
+            case SpecialType.System_Double:
+                return "__FormatCore_Double(" + valExpr + ")";
             case SpecialType.System_Decimal:
                 return valExpr + ".ToString(global::System.Globalization.NumberFormatInfo.InvariantInfo)";
-            default:
-                if (scalarType is INamedTypeSymbol
-                    {
-                        Name: "Guid",
-                        Arity: 0,
-                        ContainingType: null,
-                        ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true }
-                    })
-                {
-                    return valExpr + ".ToString()";
-                }
-                return null;
         }
+        if (scalarType is not INamedTypeSymbol named)
+            return null;
+        if (cache.IsXmlHexBinaryType(named))
+            return "__FormatCore_HexBinary(" + valExpr + ")";
+        if (cache.IsMemoryByteType(named) || cache.IsReadOnlyMemoryByteType(named))
+            return "__FormatCore_Base64Memory(" + valExpr + ")";
+        if (cache.IsArraySegmentByteType(named))
+            return "global::System.Convert.ToBase64String(global::System.MemoryExtensions.AsSpan(" + valExpr + "))";
+        if (cache.IsBigIntegerType(named))
+            return valExpr + ".ToString(global::System.Globalization.NumberFormatInfo.InvariantInfo)";
+        if (cache.IsRuneType(named))
+            return "__FormatCore_Rune(" + valExpr + ")";
+        if (cache.IsIPAddressType(named) || cache.IsIPNetworkType(named) || cache.IsIPEndPointType(named))
+            return valExpr + ".ToString()";
+        if (cache.IsTimeZoneInfoType(named))
+            return valExpr + ".Id";
+        if (cache.IsCultureInfoType(named))
+            return valExpr + ".Name";
+        if (cache.IsComplexType(named))
+            return cache.CanEmitModernBclFastWriteScalars ? "__FormatCore_Complex(" + valExpr + ")" : null;
+        if (cache.IsNet11ExtendedNumeric(named))
+            return canExtFastWrite ? "__FormatCore_ExtendedNumeric(" + valExpr + ")" : null;
+        if (named.ContainingType is null &&
+            named.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+        {
+            return named.MetadataName switch
+            {
+                "Guid" => valExpr + ".ToString()",
+                "DateTime" when canExtWrite => "__FormatCore_DateTime(" + valExpr + ")",
+                "DateTimeOffset" when canExtWrite => "__FormatCore_DateTimeOffset(" + valExpr + ")",
+                "TimeSpan" when canExtWrite => "__FormatCore_TimeSpan(" + valExpr + ")",
+                "Half" when canExtFastWrite => "__FormatCore_Half(" + valExpr + ")",
+                "Int128" or "UInt128" => valExpr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)",
+                "DateOnly" => valExpr + ".ToString(\"yyyy-MM-dd\", global::System.Globalization.CultureInfo.InvariantCulture)",
+                "TimeOnly" => valExpr + ".ToString(\"HH:mm:ss.fffffff\", global::System.Globalization.CultureInfo.InvariantCulture)",
+                "Version" => valExpr + ".ToString()",
+                _ => null,
+            };
+        }
+        return null;
     }
 
-    private static void EmitCoreWriteFormattedAttribute(StringBuilder b, ITypeSymbol scalarType, string attrName, string valExpr)
+    private static void AppendCoreWriteFormattedAttribute(SourceWriter w, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string attrName, string valExpr)
     {
         if (scalarType is INamedTypeSymbol enumAttr && enumAttr.TypeKind == TypeKind.Enum)
         {
-            b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, __FormatEnum_")
-                .Append(FastMethodName(enumAttr)).Append('(').Append(valExpr).Append("));");
+            w.Append($"w.WriteAttributeString(null, {attrName}, string.Empty, __FormatEnum_{FastMethodName(enumAttr)}({valExpr}));");
         }
-        else if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        else if (TryDirectFormattedExpr(coreAssembly, scalarType, valExpr) is { } formattedExpr)
         {
-            b.Append("w.WriteAttributeString(null, ").Append(attrName).Append(", string.Empty, ").Append(formattedExpr).Append(");");
+            w.Append($"w.WriteAttributeString(null, {attrName}, string.Empty, {formattedExpr});");
         }
         else
         {
             var actualFull = scalarType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, ")
-                .Append(attrName).Append(", ").Append(valExpr).Append(", typeof(").Append(actualFull).Append("));");
+            w.Append($"global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, {attrName}, {valExpr}, typeof({actualFull}));");
         }
     }
 
-    private static void EmitCoreWriteTextFormatted(StringBuilder b, ITypeSymbol scalarType, string valExpr)
+    private static void AppendCoreWriteTextFormatted(SourceWriter w, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr)
     {
         if (scalarType is INamedTypeSymbol enumText && enumText.TypeKind == TypeKind.Enum)
         {
-            b.Append("w.WriteString(__FormatEnum_").Append(FastMethodName(enumText)).Append('(').Append(valExpr).Append("));");
+            w.Append($"w.WriteString(__FormatEnum_{FastMethodName(enumText)}({valExpr}));");
         }
-        else if (TryDirectFormattedExpr(scalarType, valExpr) is { } formattedExpr)
+        else if (scalarType is INamedTypeSymbol segText && CoreAssemblyCache.Get(coreAssembly).IsArraySegmentByteType(segText))
         {
-            b.Append("w.WriteString(").Append(formattedExpr).Append(");");
+            w.Append($"w.WriteBase64({valExpr}.Array!, {valExpr}.Offset, {valExpr}.Count);");
+        }
+        else if (TryDirectFormattedExpr(coreAssembly, scalarType, valExpr) is { } formattedExpr)
+        {
+            w.Append($"w.WriteString({formattedExpr});");
         }
         else
         {
             var actualFull = scalarType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("global::CoreXml.Internal.CoreXmlFastHelper.WriteTextFormatted(w, ")
-                .Append(valExpr).Append(", typeof(").Append(actualFull).Append("));");
+            w.Append($"global::CoreXml.Internal.CoreXmlFastHelper.WriteTextFormatted(w, {valExpr}, typeof({actualFull}));");
+        }
+    }
+
+    private sealed class DictCoreWritePlan
+    {
+        public int Id { get; }
+        public FastDictionaryKind Kind { get; }
+        public ITypeSymbol ValueType { get; }
+        public string ParamDisplay { get; }
+        public bool UsesQName { get; }
+        public bool HasCyclicValue { get; }
+        public DictCoreWritePlan? InnerDictPlan { get; }
+
+        public DictCoreWritePlan(int id, FastDictionaryKind kind, ITypeSymbol valueType, string paramDisplay, bool usesQName, bool hasCyclicValue, DictCoreWritePlan? innerDictPlan)
+        {
+            Id = id;
+            Kind = kind;
+            ValueType = valueType;
+            ParamDisplay = paramDisplay;
+            UsesQName = usesQName;
+            HasCyclicValue = hasCyclicValue;
+            InnerDictPlan = innerDictPlan;
+        }
+    }
+
+    private sealed class DictCoreWritePlanTable
+    {
+        private readonly Dictionary<string, DictCoreWritePlan> _byKey = new(StringComparer.Ordinal);
+        public List<DictCoreWritePlan> Plans { get; } = [];
+
+        private static string KeyFor(ITypeSymbol dictType) =>
+            FormatTypeNoTupleNames(dictType.WithNullableAnnotation(NullableAnnotation.NotAnnotated), includeNullable: true);
+
+        public bool TryGet(ITypeSymbol dictType, out DictCoreWritePlan? plan) =>
+            _byKey.TryGetValue(KeyFor(dictType), out plan);
+
+        public static DictCoreWritePlanTable Build(
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            List<INamedTypeSymbol> writeModels,
+            List<ITypeSymbol> fastWriteRoots,
+            HashSet<INamedTypeSymbol> qNameWriteModels,
+            bool contextPreserveInitOnly,
+            int contextPropertyNamingPolicy,
+            HashSet<INamedTypeSymbol>? coreCyclic = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
+        {
+            var table = new DictCoreWritePlanTable();
+
+            DictCoreWritePlan Register(ITypeSymbol dictType)
+            {
+                string key = KeyFor(dictType);
+                if (table._byKey.TryGetValue(key, out var existing))
+                    return existing;
+                TryClassifyFastDictionary(coreAssembly, module, dictType, out var kind, out var valType);
+                DictCoreWritePlan? innerPlan = TryClassifyFastDictionary(coreAssembly, module, valType, out _, out _)
+                    ? Register(valType)
+                    : null;
+                bool usesQName = RootUsesAnyQName(coreAssembly, module, dictType, qNameWriteModels);
+                bool hasCyclic = coreCyclic is not null && RootContainsCyclicModel(coreAssembly, module, dictType, coreCyclic);
+                var plan = new DictCoreWritePlan(table.Plans.Count, kind, valType, key, usesQName, hasCyclic, innerPlan);
+                table._byKey[key] = plan;
+                table.Plans.Add(plan);
+                return plan;
+            }
+
+            void ScanTypeForDicts(ITypeSymbol t)
+            {
+                if (TryClassifyFastDictionary(coreAssembly, module, t, out _, out _))
+                    Register(t);
+                else if (TryClassifyFastCollection(coreAssembly, module, t, out _, out var it))
+                    ScanTypeForDicts(it);
+            }
+
+            foreach (var m in writeModels)
+            {
+                if (coreUnionPlans is not null && coreUnionPlans.TryGetValue(m, out var up))
+                {
+                    for (int ci = 0; ci < up.Cases.Length; ci++)
+                        ScanTypeForDicts(up.Cases[ci].NonNullCaseType);
+                    continue;
+                }
+                if (IsAbstractOrInterface(m)) continue;
+                foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || elem.IsLeafConverter) continue;
+                    if (elem.ChoicePlan is { } cp)
+                    {
+                        for (int bi = 0; bi < cp.Branches.Length; bi++)
+                            ScanTypeForDicts(cp.Branches[bi].BranchType);
+                    }
+                    else
+                    {
+                        ScanTypeForDicts(elem.Type);
+                        for (int ri = 0; ri < elem.ArrayItemRules.Length; ri++)
+                            if (elem.ArrayItemRules[ri].ItemType is { } rt) ScanTypeForDicts(rt);
+                    }
+                }
+            }
+            foreach (var rootType in fastWriteRoots)
+            {
+                if (TryClassifyFastDictionary(coreAssembly, module, rootType, out _, out _))
+                    Register(rootType);
+            }
+            return table;
+        }
+
+        public void EmitHelpers(
+            SourceWriter w,
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            HashSet<INamedTypeSymbol> writeSet,
+            HashSet<INamedTypeSymbol> qNameWriteModels,
+            bool canDictKeyPolicy,
+            INamedTypeSymbol? contextType,
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
+            HashSet<INamedTypeSymbol>? coreCyclic = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
+        {
+            for (int i = 0; i < Plans.Count; i++)
+                EmitHelper(w, Plans[i], coreAssembly, module, writeSet, qNameWriteModels, canDictKeyPolicy, contextType, corePolyPlans, coreCyclic, coreUnionPlans);
+        }
+
+        private static void EmitHelper(
+            SourceWriter w,
+            DictCoreWritePlan plan,
+            IAssemblySymbol coreAssembly,
+            IModuleSymbol module,
+            HashSet<INamedTypeSymbol> writeSet,
+            HashSet<INamedTypeSymbol> qNameWriteModels,
+            bool canDictKeyPolicy,
+            INamedTypeSymbol? contextType,
+            Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
+            HashSet<INamedTypeSymbol>? coreCyclic = null,
+            Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null)
+        {
+            using (w.Method($"private void __WriteCoreDict_{plan.Id.ToString(CultureInfo.InvariantCulture)}(global::CoreXml.CoreXmlWriter w, {plan.ParamDisplay} __dict, int __depth, bool ignoreNull, bool ignoreDefault{(plan.HasCyclicValue ? ", ref global::System.Collections.Generic.List<object>? __activeCycles" : "")}{(plan.UsesQName ? ", int __qBaseSyn" : "")})"))
+            {
+                if (plan.HasCyclicValue)
+                    w.WriteLine("if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+                if (canDictKeyPolicy)
+                {
+                    w.WriteLine("var __kp = Options.DictionaryKeyPolicy;");
+                    w.WriteLine("global::System.Collections.Generic.HashSet<string>? __seenKeys = null;");
+                }
+                using (w.ForEach("var __kv in __dict"))
+                {
+                    w.WriteLine("string __k = __kv.Key;");
+                    if (canDictKeyPolicy)
+                    {
+                        if (plan.Kind is FastDictionaryKind.DictionaryInterface or FastDictionaryKind.ReadOnlyDictionaryInterface)
+                        {
+                            w.WriteLine("if (__kp is not null) __k = __TransformDictKey(__k, __kp, ref __seenKeys);");
+                            w.WriteLine("else if (__k is null) { if (__dict is global::System.Collections.IDictionary) __k = string.Empty; else global::System.ArgumentNullException.ThrowIfNull(__k, \"key\"); }");
+                        }
+                        else
+                        {
+                            w.WriteLine("if (__kp is not null) __k = __TransformDictKey(__k, __kp, ref __seenKeys);");
+                        }
+                    }
+                    else if (plan.Kind is FastDictionaryKind.DictionaryInterface or FastDictionaryKind.ReadOnlyDictionaryInterface)
+                    {
+                        w.WriteLine("if (__k is null) { if (__dict is global::System.Collections.IDictionary) __k = string.Empty; else global::System.ArgumentNullException.ThrowIfNull(__k, \"key\"); }");
+                    }
+                    w.WriteCall("w.WriteStartElement", "\"Entry\"", "string.Empty");
+                    w.WriteCall("w.WriteAttributeString", "null", "\"key\"", "string.Empty", "__k");
+                    w.WriteLine("var __dv = __kv.Value;");
+
+                    string qSynArg = plan.UsesQName ? "__qBaseSyn" : "0";
+                    if (plan.InnerDictPlan is { } inner)
+                    {
+                        w.WriteLine("if (__dv is null) global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, \"Value\", string.Empty);");
+                        using (w.Else())
+                        {
+                            w.WriteCall("w.WriteStartElement", "\"Value\"", "string.Empty");
+                            w.WriteLine($"__WriteCoreDict_{inner.Id}(w, __dv, __depth + 2, ignoreNull, ignoreDefault{(inner.HasCyclicValue ? ", ref __activeCycles" : "")}{(inner.UsesQName ? ", " + qSynArg : "")});");
+                            w.WriteCall("w.WriteEndElement");
+                        }
+                    }
+                    else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
+                    {
+                        bool isImm = colKind == FastCollectionKind.ImmutableArray;
+                        bool isNullableImm = isImm && IsNullableValueType(plan.ValueType);
+                        if (isImm && !isNullableImm)
+                        {
+                            w.WriteLine("if (__dv.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                            w.WriteCall("w.WriteStartElement", "\"Value\"", "string.Empty");
+                            using (w.For("int __ci = 0; __ci < __dv.Length; __ci++"))
+                            {
+                                w.WriteLine("var __cit = __dv[__ci];");
+                                EmitCoreWriteCollectionItem(w, coreAssembly, colItem, "__cit", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 3", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                            }
+                            w.WriteCall("w.WriteEndElement");
+                        }
+                        else
+                        {
+                            using (w.If("__dv is { } __cv"))
+                            {
+                                if (isImm)
+                                    w.WriteLine("if (__cv.IsDefault) throw new global::System.InvalidOperationException(\"Cannot serialize an uninitialized ImmutableArray.\");");
+                                w.WriteCall("w.WriteStartElement", "\"Value\"", "string.Empty");
+                                SourceWriter.BlockScope loopScope = colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray
+                                    ? w.For("int __ci = 0; __ci < __cv.Length; __ci++")
+                                    : colKind == FastCollectionKind.ExactList
+                                        ? w.For("int __ci = 0; __ci < __cv.Count; __ci++")
+                                        : w.ForEach("var __cit in __cv");
+                                using (loopScope)
+                                {
+                                    if (colKind is FastCollectionKind.Array or FastCollectionKind.ImmutableArray or FastCollectionKind.ExactList)
+                                        w.WriteLine("var __cit = __cv[__ci];");
+                                    EmitCoreWriteCollectionItem(w, coreAssembly, colItem, "__cit", "\"Item\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 3", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                                }
+                                w.WriteCall("w.WriteEndElement");
+                            }
+                            using (w.Else())
+                            {
+                                w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(w, \"Value\", string.Empty);");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        EmitCoreWriteCollectionItem(w, coreAssembly, plan.ValueType, "__dv", "\"Value\"", "string.Empty", writeSet, qNameWriteModels, "d", depthExpr: "__depth + 2", qBaseSynExpr: qSynArg, contextType: contextType, corePolyPlans: corePolyPlans, coreCyclic: coreCyclic, coreUnionPlans: coreUnionPlans);
+                    }
+                    w.WriteCall("w.WriteEndElement");
+                }
+            }
         }
     }
 }

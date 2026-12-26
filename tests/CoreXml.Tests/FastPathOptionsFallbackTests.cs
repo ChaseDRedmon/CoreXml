@@ -60,32 +60,45 @@ public sealed class FastPathOptionsFallbackTests
     }
 
     [Fact]
-    public void PropertyNameCaseInsensitive_ReadFallsBack()
+    public void PropertyNameCaseInsensitive_ReadEngagesFastPath()
     {
         var ctx = new OptionsFallbackContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
-        Assert.False(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out _));
+        byte[] mixed = Encoding.UTF8.GetBytes("<OptionsFallbackModel><nAmE>x</nAmE><cOuNt>3</cOuNt></OptionsFallbackModel>");
+        Assert.True(ctx.TryDeserialize(typeof(OptionsFallbackModel), mixed, out var v));
+        var m = Assert.IsType<OptionsFallbackModel>(v);
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
     }
 
     [Fact]
-    public void RespectRequiredConstructorParameters_ReadFallsBack()
+    public void RespectRequiredConstructorParameters_ReadEngagesFastPath()
     {
         var ctx = new OptionsFallbackContext(new XmlSerializerOptions { RespectRequiredConstructorParameters = true });
-        Assert.False(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out _));
+        Assert.True(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        var m = Assert.IsType<OptionsFallbackModel>(v);
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
     }
 
     [Fact]
-    public void RespectNullableAnnotations_ReadFallsBack()
+    public void RespectNullableAnnotations_ReadEngagesFastPath()
     {
         var ctx = new OptionsFallbackContext(new XmlSerializerOptions { RespectNullableAnnotations = true });
-        Assert.False(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out _));
+        Assert.True(ctx.TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        var m = Assert.IsType<OptionsFallbackModel>(v);
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
     }
 
     [Fact]
-    public void DictionaryKeyPolicy_WriteFallsBack()
+    public void DictionaryKeyPolicy_WriteEngagesFastPath()
     {
-        var ctx = new OptionsFallbackContext(new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase });
+        var opts = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
+        var ctx = new OptionsFallbackContext(opts);
         var m = new OptionsFallbackModel { Name = "x", Count = 3 };
-        Assert.False(ctx.TrySerialize(typeof(OptionsFallbackModel), m, out _));
+        Assert.True(ctx.TrySerialize(typeof(OptionsFallbackModel), m, out byte[]? bytes));
+        Assert.NotNull(bytes);
+        Assert.Equal(S.Serialize(m, new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase }), Encoding.UTF8.GetString(bytes!));
     }
 
     [Fact]

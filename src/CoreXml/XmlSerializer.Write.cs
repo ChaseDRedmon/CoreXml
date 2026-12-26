@@ -80,20 +80,23 @@ public static partial class XmlSerializer
         }
         bool trackRef = refResolver is not null && value is not null &&
                         (resolvedConverter is null || resolvedConverter is IDataContractReferenceAwareConverter) &&
-                        ShouldTrackReference(actualType, rootInfo, options);
+                        ShouldTrackReference(actualType, rootInfo, options, resolvedConverter);
         string? assignedRefId = null;
         bool refAlreadyExists = false;
         if (trackRef)
         {
             if (!actualType.IsInstanceOfType(value))
                 ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
-            var preShape = options.GetCollection(type);
-            if (preShape.IsConcurrentQueue && value!.GetType() != type)
-                ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
-            if (preShape.IsConcurrentStack && value!.GetType() != type)
-                ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
-            if (preShape.ItemType is null && value!.GetType() != actualType && !IsPolymorphicUnionRuntime(actualType, rootInfo, options))
-                Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
+            if (resolvedConverter is null)
+            {
+                var preShape = options.GetCollection(type);
+                if (preShape.IsConcurrentQueue && value!.GetType() != type)
+                    ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+                if (preShape.IsConcurrentStack && value!.GetType() != type)
+                    ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
+                if (preShape.ItemType is null && value!.GetType() != actualType && !IsPolymorphicUnionRuntime(actualType, rootInfo, options))
+                    Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
+            }
             assignedRefId = GetValidatedReferenceId(refResolver!, value!, out refAlreadyExists);
         }
         bool suppressDiscriminatorForCycle = (discriminator is not null && refAlreadyExists)
@@ -180,7 +183,7 @@ public static partial class XmlSerializer
         }
         else
         {
-            bool cycle = active is not null && active.Contains(value);
+            bool cycle = !actualType.IsValueType && active is not null && active.Contains(value);
             if (cycle && !options.EffectiveIgnoreReferenceCycles) ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
             bool addedToActive = false;
             try
@@ -368,7 +371,7 @@ public static partial class XmlSerializer
                     }
                     else
                     {
-                    if (info.HasNonScalarElement || info.HasMixedContent)
+                    if (!info.Type.IsValueType && (info.HasNonScalarElement || info.HasMixedContent))
                     {
                         active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                         addedToActive = active.Add(value);
@@ -797,6 +800,12 @@ public static partial class XmlSerializer
         {
             if (!TryWriteXopBinary(writer, mem, options))
                 WriteBase64Memory(writer, mem);
+            return;
+        }
+        if (value is ArraySegment<byte> seg)
+        {
+            if (seg.Count > 0)
+                writer.WriteBase64(seg.Array!, seg.Offset, seg.Count);
             return;
         }
         if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter)
@@ -1287,6 +1296,20 @@ public static partial class XmlSerializer
         public readonly HashSet<object>? Active = active;
         public readonly int Depth = depth;
         public readonly XmlReferenceResolver? RefResolver = refResolver;
+    }
+
+    internal static void WriteWithConverterContext(XmlConverter converter, CoreXmlWriter writer, object value, XmlSerializerOptions options, int depth)
+    {
+        ConverterWriteContext prevCtx = s_converterWriteContext;
+        s_converterWriteContext = new ConverterWriteContext(prevCtx.Active, depth, prevCtx.RefResolver);
+        try
+        {
+            converter.WriteCore(writer, value, options);
+        }
+        finally
+        {
+            s_converterWriteContext = prevCtx;
+        }
     }
 
     internal static void WriteNestedElement(CoreXmlWriter writer, string name, string ns, object? value, Type type, XmlSerializerOptions options)

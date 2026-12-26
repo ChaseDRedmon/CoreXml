@@ -1,10 +1,12 @@
 using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -42,63 +44,117 @@ internal static partial class ReflectionFastWrite
             return true;
         if (options.WriteIndented)
             return false;
+        if (value is null)
+        {
+            if (Nullable.GetUnderlyingType(type) is { } underlying &&
+                ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
+                TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan))
+            {
+                CoreXmlFastHelper.WriteNilElement(writer, nilPlan!.RootName, nilPlan.RootNamespace);
+                return true;
+            }
+            return false;
+        }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan))
             return false;
 
         bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
         bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
-        WriteObjectToCoreWriter(plan!, plan!.RootName, plan.RootNamespace, value!, writer, ignoreNull, ignoreDefault, options.IgnoreNullValues);
+        List<object>? activeCycles = null;
+        WriteObjectToCoreWriter(plan!, plan!.RootName, plan.RootNamespace, value!, writer, depth: 0, options, ignoreNull, ignoreDefault, options.IgnoreNullValues, ref activeCycles);
         return true;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteObjectToCoreWriter(
         FastWritePlan plan, string elemName, string elemNs, object value,
-        CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
+        CoreXmlWriter writer, int depth, XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
     {
+        if (plan.PolymorphicTable is not null)
+        {
+            WritePolymorphicToCoreWriter(plan, elemName, elemNs, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
+        if (plan.UnionTable is not null)
+        {
+            WriteUnionToCoreWriter(plan, elemName, elemNs, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
+        if (options is not null && depth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         if (value.GetType() != plan.Type)
             XmlThrowHelper.ThrowPolymorphismNotSupported();
 
-        writer.WriteStartElement(elemName, elemNs);
-
-        if (!legacyIgnoreNull || plan.AllAutoProperties)
+        bool trackCycle = plan.IsCyclicGraph && !plan.Type.IsValueType && plan.HasNonScalarMembers;
+        if (trackCycle)
         {
-            CompiledCoreBodyWriter? compiled = plan.CompiledCoreWriter;
-            if (compiled is not null)
+            if (activeCycles is not null)
             {
-                compiled(plan, value, writer, ignoreNull, ignoreDefault);
-                writer.WriteEndElement();
-                return;
+                for (int i = 0; i < activeCycles.Count; i++)
+                {
+                    if (ReferenceEquals(activeCycles[i], value))
+                        ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+                }
             }
+            (activeCycles ??= []).Add(value);
+        }
 
-            if (Volatile.Read(ref plan.CoreWriterCompilationState) == 0 &&
-                RuntimeFeature.IsDynamicCodeSupported &&
-                Interlocked.Increment(ref plan.CoreWriterHitCount) >= 2)
+        try
+        {
+            writer.WriteStartElement(elemName, elemNs);
+
+            bool canUseCompiled = !plan.IsCyclicGraph && !plan.HasPolymorphismInGraph && !plan.HasUnionInGraph && !plan.HasChoiceOrArrayItemRules &&
+                (options is null || (!options.RespectNullableAnnotations && options.XmlEdition == Xml10Edition.Fifth)) &&
+                !plan.HasDefaultValues && !plan.HasLeafConverters &&
+                (!legacyIgnoreNull || plan.AllAutoProperties);
+            if (canUseCompiled)
             {
-                compiled = TryEnsureCompiledCoreWriter(plan);
+                CompiledCoreBodyWriter? compiled = plan.CompiledCoreWriter;
                 if (compiled is not null)
                 {
                     compiled(plan, value, writer, ignoreNull, ignoreDefault);
                     writer.WriteEndElement();
                     return;
                 }
-            }
-        }
 
-        WriteBodyToCoreWriterInterpreted(plan, value, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
-        writer.WriteEndElement();
+                if (Volatile.Read(ref plan.CoreWriterCompilationState) == 0 &&
+                    RuntimeFeature.IsDynamicCodeSupported &&
+                    Interlocked.Increment(ref plan.CoreWriterHitCount) >= 2)
+                {
+                    compiled = TryEnsureCompiledCoreWriter(plan);
+                    if (compiled is not null)
+                    {
+                        compiled(plan, value, writer, ignoreNull, ignoreDefault);
+                        writer.WriteEndElement();
+                        return;
+                    }
+                }
+            }
+
+            WriteBodyToCoreWriterInterpreted(plan, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            writer.WriteEndElement();
+        }
+        finally
+        {
+            if (trackCycle)
+                activeCycles!.RemoveAt(activeCycles.Count - 1);
+        }
     }
 
     private static void WriteBodyToCoreWriterInterpreted(
-        FastWritePlan plan, object value, CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
+        FastWritePlan plan, object value, CoreXmlWriter writer, int depth, XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
     {
+        bool respectNullable = options is not null && options.RespectNullableAnnotations;
+        int syntheticQNamePrefixIndex = 0;
         if (plan.HasAttributes)
         {
             FastWriteAttr[] attrs = plan.Attributes;
             for (int i = 0; i < attrs.Length; i++)
             {
                 FastWriteAttr a = attrs[i];
-                object? val = a.GetAttributeValue(value, ignoreDefault);
+                object? val = a.GetAttributeValue(value, ignoreDefault, respectNullable);
                 if (val is null) continue;
                 if (a.Scalar == FastScalarKind.String)
                 {
@@ -107,6 +163,10 @@ internal static partial class ReflectionFastWrite
                 else if (a.Scalar == FastScalarKind.DataContractEnum)
                 {
                     CoreXmlFastHelper.WriteStringAttribute(writer, a.Name, FormatDataContractEnumToString(a.ActualType, val));
+                }
+                else if (ReflectionFastCommon.IsQualifiedNameScalar(a.Scalar))
+                {
+                    WriteQualifiedNameAttributeToCoreWriter(writer, a.Name, val, options, ref syntheticQNamePrefixIndex);
                 }
                 else
                 {
@@ -121,6 +181,8 @@ internal static partial class ReflectionFastWrite
             if (tp.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) return;
             if (val is null)
             {
+                if (respectNullable && !tp.IsGetNullable)
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{tp.Name}' does not allow a null getter result.");
                 if (tp.IsNullableValueType && !tp.IsRequired) return;
                 XmlThrowHelper.ThrowNullTextMember(tp.Name);
             }
@@ -152,6 +214,24 @@ internal static partial class ReflectionFastWrite
                     XmlSerializer.WriteBase64Memory(writer, rom);
                 }
             }
+            else if (tp.Scalar == FastScalarKind.ArraySegmentByte)
+            {
+                ArraySegment<byte> seg = (ArraySegment<byte>)val;
+                if (seg.Count == 0)
+                {
+                    if (tp.IsNullableValueType)
+                        ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+                    CoreXmlFastHelper.WriteTextString(writer, string.Empty);
+                }
+                else
+                {
+                    writer.WriteBase64(seg.Array!, seg.Offset, seg.Count);
+                }
+            }
+            else if (ReflectionFastCommon.IsQualifiedNameScalar(tp.Scalar))
+            {
+                WriteQualifiedNameTextToCoreWriter(writer, val, options, ref syntheticQNamePrefixIndex);
+            }
             else if (tp.Scalar == FastScalarKind.DataContractEnum)
             {
                 string dcText = FormatDataContractEnumToString(tp.ActualType, val);
@@ -174,42 +254,87 @@ internal static partial class ReflectionFastWrite
         {
             FastWriteProp p = elems[i];
             object? member = p.Getter(value);
-            if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) continue;
-            if (member is null)
-            {
-                if (p.IsUnwrapped) continue;
-                if (p.EffectiveLegacyIgnoreNull(legacyIgnoreNull)) continue;
-                if (p.MemberType.IsValueType && !p.IsNullableValueType)
-                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
-                if (p.EffectiveIgnoreNull(ignoreNull)) continue;
-                CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
-                continue;
-            }
-
-            if (p.Kind == FastPropKind.ScalarElement)
-            {
-                if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
-                {
-                    ThrowHelper.ThrowValueNotAssignable(p.MemberType);
-                }
-                if (p.EffectiveIgnoreDefault(ignoreDefault) && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
-                WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member);
-                continue;
-            }
-
-            if (p.Kind == FastPropKind.NestedElement)
-            {
-                FastWritePlan child = p.ChildPlan!;
-                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
-                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-                WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, member, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
-                continue;
-            }
-
-            if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
-                ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
-            WriteCollectionToCoreWriter(p, member, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
+            WriteSingleElementToCoreWriter(p, value, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
         }
+    }
+
+    private static void WriteSingleElementToCoreWriter(
+        FastWriteProp p, object owner, object? member, CoreXmlWriter writer, int depth,
+        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
+    {
+        if (p.Kind is FastPropKind.ChoiceElement or FastPropKind.ChoiceCollection)
+        {
+            WriteChoicePropertyToCoreWriter(p, owner, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
+        if (p.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit) return;
+        if (member is null)
+        {
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    if (options is not null && depth + 1 >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                    CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
+                    return;
+            }
+        }
+
+        if (p.Kind == FastPropKind.LeafConverter)
+        {
+            if (p.ShouldOmitNonNull(member, ignoreDefault)) return;
+            XmlSerializerOptions convOptions = options ?? XmlSerializer.DefaultOptions;
+            if (depth + 1 >= convOptions.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {convOptions.MaxDepth}."));
+            if (!p.ActualType.IsInstanceOfType(member))
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+            writer.WriteStartElement(p.Name, p.NamespaceUri);
+            XmlSerializer.WriteWithConverterContext(p.LeafConverter!, writer, member, convOptions, depth + 1);
+            writer.WriteEndElement();
+            return;
+        }
+
+        if (p.Kind == FastPropKind.ScalarElement)
+        {
+            if (!p.IsPureDirect && !p.ActualType.IsInstanceOfType(member))
+            {
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType);
+            }
+            if (p.ShouldOmitNonNull(member, ignoreDefault)) return;
+            if (options is not null && depth + 1 >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member, options);
+            return;
+        }
+
+        if (p.Kind == FastPropKind.NestedElement)
+        {
+            if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) return;
+            FastWritePlan child = p.ChildPlan!;
+            if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+            WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, member, writer, depth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            return;
+        }
+
+        if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) return;
+        if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
+            ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+        if (p.Kind == FastPropKind.ArrayItemRulesCollection)
+            WriteArrayItemRulesCollectionToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+        else if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
+            WriteDictionaryToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+        else
+            WriteCollectionToCoreWriter(p, member, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
     }
 
     private static string FormatDataContractEnumToString(Type enumType, object value)
@@ -228,8 +353,65 @@ internal static partial class ReflectionFastWrite
         }
     }
 
+    private static void EnsureQualifiedNamePrefixBoundForCoreWriter(
+        CoreXmlWriter writer,
+        string ns,
+        ref int syntheticPrefixIndex,
+        XmlSerializerNamespaces? optionsNs)
+    {
+        if (ns.Length == 0) return;
+        if (writer.LookupPrefix(ns) is not null) return;
+        var coreUtf8 = writer as CoreUtf8XmlWriter;
+        while (true)
+        {
+            syntheticPrefixIndex = checked(syntheticPrefixIndex + 1);
+            string candidate = "q" + syntheticPrefixIndex.ToString(CultureInfo.InvariantCulture);
+            if (coreUtf8 is not null)
+            {
+                if (coreUtf8.TryLookupActiveNamespace(candidate, out _))
+                    continue;
+            }
+            else if (optionsNs is not null && optionsNs.TryGetNamespace(candidate, out _))
+            {
+                continue;
+            }
+            writer.WriteAttributeString("xmlns", candidate, ReflectionFastCommon.XmlnsNamespace, ns);
+            return;
+        }
+    }
+
+    private static void WriteQualifiedNameAttributeToCoreWriter(
+        CoreXmlWriter writer, string attrLocalName, object value, XmlSerializerOptions? options, ref int syntheticPrefixIndex)
+    {
+        UnpackQualifiedName(value, out string localName, out string ns, out bool isEmpty);
+        if (isEmpty)
+        {
+            writer.WriteAttributeString(null, attrLocalName, string.Empty, string.Empty);
+            return;
+        }
+        FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, options?.XmlEdition ?? Xml10Edition.Fifth);
+        EnsureQualifiedNamePrefixBoundForCoreWriter(writer, ns, ref syntheticPrefixIndex, options?.FrozenNamespaces);
+        writer.WriteStartAttribute(null, attrLocalName, string.Empty);
+        writer.WriteQualifiedName(localName, ns);
+        writer.WriteEndAttribute();
+    }
+
+    private static void WriteQualifiedNameTextToCoreWriter(
+        CoreXmlWriter writer, object value, XmlSerializerOptions? options, ref int syntheticPrefixIndex)
+    {
+        UnpackQualifiedName(value, out string localName, out string ns, out bool isEmpty);
+        if (isEmpty)
+        {
+            writer.WriteString(string.Empty);
+            return;
+        }
+        FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, options?.XmlEdition ?? Xml10Edition.Fifth);
+        EnsureQualifiedNamePrefixBoundForCoreWriter(writer, ns, ref syntheticPrefixIndex, options?.FrozenNamespaces);
+        writer.WriteQualifiedName(localName, ns);
+    }
+
     private static void WriteScalarElementToCoreWriter(
-        CoreXmlWriter writer, string name, string ns, FastScalarKind kind, Type actualType, object value)
+        CoreXmlWriter writer, string name, string ns, FastScalarKind kind, Type actualType, object value, XmlSerializerOptions? options)
     {
         switch (kind)
         {
@@ -255,12 +437,43 @@ internal static partial class ReflectionFastWrite
                 writer.WriteEndElement();
                 break;
             }
+            case FastScalarKind.ArraySegmentByte:
+            {
+                ArraySegment<byte> seg = (ArraySegment<byte>)value;
+                writer.WriteStartElement(name, ns);
+                if (seg.Count > 0)
+                    writer.WriteBase64(seg.Array!, seg.Offset, seg.Count);
+                writer.WriteEndElement();
+                break;
+            }
+            case FastScalarKind.XmlQualifiedName:
+            case FastScalarKind.XmlExpandedName:
+            {
+                writer.WriteStartElement(name, ns);
+                UnpackQualifiedName(value, out string localName, out string qns, out bool isEmpty);
+                if (!isEmpty)
+                {
+                    FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, qns, options?.XmlEdition ?? Xml10Edition.Fifth);
+                    int synIdx = 0;
+                    EnsureQualifiedNamePrefixBoundForCoreWriter(writer, qns, ref synIdx, options?.FrozenNamespaces);
+                    writer.WriteQualifiedName(localName, qns);
+                }
+                writer.WriteEndElement();
+                break;
+            }
             case FastScalarKind.DataContractEnum:
             {
                 string dcText = FormatDataContractEnumToString(actualType, value);
                 writer.WriteStartElement(name, ns);
                 if (dcText.Length > 0)
                     writer.WriteString(dcText);
+                writer.WriteEndElement();
+                break;
+            }
+            case FastScalarKind.DataContractDateTimeOffset:
+            {
+                writer.WriteStartElement(name, ns);
+                DataContractDateTimeOffsetConverter.WriteCoreDateTimeOffset(writer, (DateTimeOffset)value);
                 writer.WriteEndElement();
                 break;
             }
@@ -289,8 +502,12 @@ internal static partial class ReflectionFastWrite
     }
 
     private static void WriteCollectionToCoreWriter(
-        FastWriteProp p, object collectionObj, CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
+        FastWriteProp p, object collectionObj, CoreXmlWriter writer, int depth, XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
     {
+        if (!p.IsUnwrapped && options is not null && depth + 1 >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
         {
             var arr = (Array)collectionObj;
@@ -313,9 +530,11 @@ internal static partial class ReflectionFastWrite
                 itemActual = Nullable.GetUnderlyingType(itemActual) ?? itemActual;
                 for (int i = 0; i < count; i++)
                 {
+                    if (options is not null && itemDepth >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                     object? item = arr.GetValue(i);
                     if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-                    else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                    else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item, options);
                 }
             }
             else
@@ -324,8 +543,13 @@ internal static partial class ReflectionFastWrite
                 for (int i = 0; i < count; i++)
                 {
                     object? item = arr.GetValue(i);
-                    if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-                    else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                    if (item is null)
+                    {
+                        if (options is not null && itemDepth >= options.MaxDepth)
+                            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                        CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
+                    }
+                    else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, itemDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
                 }
             }
             if (!p.IsUnwrapped)
@@ -341,11 +565,20 @@ internal static partial class ReflectionFastWrite
             foreach (object? item in (IEnumerable)collectionObj)
             {
                 ValidateListItem(itemType, item);
-                if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
+                if (item is null)
+                {
+                    if (options is not null && itemDepth >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                    CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
+                }
                 else if (p.Kind == FastPropKind.ScalarList)
-                    WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                {
+                    if (options is not null && itemDepth >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                    WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item, options);
+                }
                 else
-                    WriteObjectToCoreWriter(p.ChildPlan!, p.ItemName, p.ItemNamespace, item, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                    WriteObjectToCoreWriter(p.ChildPlan!, p.ItemName, p.ItemNamespace, item, writer, itemDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
             if (!p.IsUnwrapped) writer.WriteEndElement();
             return;
@@ -370,9 +603,11 @@ internal static partial class ReflectionFastWrite
             Type itemActual = Nullable.GetUnderlyingType(p.ItemType) ?? p.ItemType;
             for (int i = 0; i < listCount; i++)
             {
+                if (options is not null && itemDepth >= options.MaxDepth)
+                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                 object? item = list[i];
                 if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-                else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item, options);
             }
         }
         else
@@ -381,8 +616,13 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < listCount; i++)
             {
                 object? item = list[i];
-                if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-                else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                if (item is null)
+                {
+                    if (options is not null && itemDepth >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                    CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
+                }
+                else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, itemDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
         }
         if (!p.IsUnwrapped)
@@ -399,7 +639,7 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
             return plan.CompiledCoreWriter;
 
-        if (plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums) return null;
+        if (plan.Type.IsValueType || plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset || plan.HasDefaultValues || plan.HasLeafConverters || plan.HasDictionaries || plan.IsCyclicGraph || plan.HasPolymorphismInGraph || plan.HasUnionInGraph || plan.HasChoiceOrArrayItemRules) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
@@ -411,6 +651,7 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
+            if (!p.IsCollectionNullable) return null;
             if (p.AutoProp?.GetMethod is null && p.ClrField is null) return null;
             if (p.Kind == FastPropKind.ScalarElement)
             {
@@ -425,15 +666,23 @@ internal static partial class ReflectionFastWrite
                     return null;
                 if (p.Scalar is FastScalarKind.None or FastScalarKind.Uri or FastScalarKind.Version
                     or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
-                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.ExtendedNumeric)
+                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric
+                    or FastScalarKind.BigInteger or FastScalarKind.Rune or FastScalarKind.IPAddress or FastScalarKind.IPNetwork
+                    or FastScalarKind.IPEndPoint or FastScalarKind.TimeZoneInfo or FastScalarKind.CultureInfo or FastScalarKind.Complex
+                    or FastScalarKind.ArraySegmentByte or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName)
                     return null;
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
             {
-                if (p.CollectionKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList))
+                if (p.CollectionKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList) || p.ItemType.IsValueType)
                     return null;
             }
-            else if (p.Kind != FastPropKind.NestedElement)
+            else if (p.Kind == FastPropKind.NestedElement)
+            {
+                if (p.MemberType.IsValueType)
+                    return null;
+            }
+            else
             {
                 return null;
             }
@@ -703,7 +952,8 @@ internal static partial class ReflectionFastWrite
             if (!p.EffectiveIgnoreNull(ignoreNull)) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
             return;
         }
-        WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, val, writer, ignoreNull, ignoreDefault, legacyIgnoreNull: false);
+        List<object>? activeCycles = null;
+        WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, val, writer, depth: 0, options: null, ignoreNull, ignoreDefault, legacyIgnoreNull: false, ref activeCycles);
     }
 
     private static void WriteNestedListToCoreWriterHelper(
@@ -714,9 +964,10 @@ internal static partial class ReflectionFastWrite
             if (!p.IsUnwrapped && !p.EffectiveIgnoreNull(ignoreNull)) CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
             return;
         }
+        List<object>? activeCycles = null;
         if (p.IsDerivedList(listObj))
         {
-            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, ignoreDefault, legacyIgnoreNull: false);
+            WriteCollectionToCoreWriter(p, listObj, writer, depth: 0, options: null, ignoreNull, ignoreDefault, legacyIgnoreNull: false, ref activeCycles);
             return;
         }
         var list = (IList)listObj;
@@ -736,7 +987,7 @@ internal static partial class ReflectionFastWrite
         {
             object? item = list[i];
             if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-            else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, ignoreNull, ignoreDefault, legacyIgnoreNull: false);
+            else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, depth: 0, options: null, ignoreNull, ignoreDefault, legacyIgnoreNull: false, ref activeCycles);
         }
         if (!p.IsUnwrapped)
             writer.WriteEndElement();
@@ -761,13 +1012,14 @@ internal static partial class ReflectionFastWrite
             }
             return;
         }
+        List<object>? activeCycles = null;
         if (!p.IsUnwrapped)
             writer.WriteStartElement(p.Name, p.NamespaceUri);
         for (int i = 0; i < count; i++)
         {
             object? item = arr[i];
             if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-            else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, ignoreNull, ignoreDefault, legacyIgnoreNull: false);
+            else WriteObjectToCoreWriter(child, p.ItemName, p.ItemNamespace, item, writer, depth: 0, options: null, ignoreNull, ignoreDefault, legacyIgnoreNull: false, ref activeCycles);
         }
         if (!p.IsUnwrapped)
             writer.WriteEndElement();
@@ -783,7 +1035,8 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(listObj))
         {
-            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            List<object>? activeCycles = null;
+            WriteCollectionToCoreWriter(p, listObj, writer, depth: 0, options: null, ignoreNull, false, legacyIgnoreNull: false, ref activeCycles);
             return;
         }
         var list = (List<string?>)listObj;
@@ -846,7 +1099,8 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(listObj))
         {
-            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            List<object>? activeCycles = null;
+            WriteCollectionToCoreWriter(p, listObj, writer, depth: 0, options: null, ignoreNull, false, legacyIgnoreNull: false, ref activeCycles);
             return;
         }
         var list = (List<byte[]?>)listObj;
@@ -894,7 +1148,8 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(listObj))
         {
-            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            List<object>? activeCycles = null;
+            WriteCollectionToCoreWriter(p, listObj, writer, depth: 0, options: null, ignoreNull, false, legacyIgnoreNull: false, ref activeCycles);
             return;
         }
         var list = (List<T>)listObj;
@@ -944,7 +1199,8 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(listObj))
         {
-            WriteCollectionToCoreWriter(p, listObj, writer, ignoreNull, false, legacyIgnoreNull: false);
+            List<object>? activeCycles = null;
+            WriteCollectionToCoreWriter(p, listObj, writer, depth: 0, options: null, ignoreNull, false, legacyIgnoreNull: false, ref activeCycles);
             return;
         }
         var list = (List<T?>)listObj;
@@ -1040,6 +1296,13 @@ internal static partial class ReflectionFastWrite
         if (scalar == FastScalarKind.DataContractEnum)
         {
             WriteDataContractEnumItemToCoreWriter(writer, name, ns, value);
+            return;
+        }
+        if (scalar == FastScalarKind.DataContractDateTimeOffset)
+        {
+            writer.WriteStartElement(name, ns);
+            DataContractDateTimeOffsetConverter.WriteCoreDateTimeOffset(writer, (DateTimeOffset)(object)value);
+            writer.WriteEndElement();
             return;
         }
         writer.WriteStartElement(name, ns);

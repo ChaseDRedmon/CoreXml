@@ -23,18 +23,16 @@ public sealed partial class XmlSerializerGenerator
             || IsFrameworkType(module, named, "System.Numerics.Decimal128");
     }
 
+    private static bool IsQualifiedNameType(IAssemblySymbol coreAssembly, ITypeSymbol type) =>
+        type is INamedTypeSymbol named && CoreAssemblyCache.Get(coreAssembly).IsQualifiedNameType(named);
+
     private static bool IsQualifiedNameType(IModuleSymbol module, ITypeSymbol type)
     {
-        if (type is not INamedTypeSymbol named || named.ContainingType is not null) return false;
-        if (string.Equals(named.MetadataName, "XmlQualifiedName", StringComparison.Ordinal) &&
-            named.ContainingNamespace is { Name: "Xml", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
-            return IsFrameworkType(module, named, "System.Xml.XmlQualifiedName");
-        if (string.Equals(named.MetadataName, "XmlExpandedName", StringComparison.Ordinal) &&
-            named.ContainingNamespace is { Name: "Xml",
-                ContainingNamespace: { Name: "Text",
-                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } })
-            return true;
-        return false;
+        if (type is not INamedTypeSymbol named || named.ContainingType is not null || named.Arity != 0) return false;
+        var coreSerializer = ModuleTypeCache.Get(module).GetUniqueFrameworkType("CoreXml.XmlSerializer");
+        if (coreSerializer is not null)
+            return CoreAssemblyCache.Get(coreSerializer.ContainingAssembly).IsQualifiedNameType(named);
+        return IsFrameworkType(module, named, "System.Xml.XmlQualifiedName");
     }
 
     private static bool IsSupportedDictionaryKeyType(IModuleSymbol module, ITypeSymbol type) =>
@@ -186,25 +184,25 @@ public sealed partial class XmlSerializerGenerator
         return policy is { } p ? ConvertKnownNamingPolicy(p, field.Name) : field.Name;
     }
 
-    private static bool TypeTreeHasP7FConverterOrNumeric(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, int depth = 0)
+    private static bool TypeTreeHasP7FConverterOrNumeric(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, int depth = 0, bool allowExtendedNumerics = false)
     {
         if (depth > 8) return false;
-        if (IsExtendedNumericType(module, type)) return true;
+        if (!allowExtendedNumerics && IsExtendedNumericType(module, type)) return true;
         ITypeSymbol unwrapped = UnwrapNullable(type);
         if (unwrapped is INamedTypeSymbol unwrappedNamed && FindDirectAttributeOrSubclass(coreAssembly, unwrappedNamed, ConverterAttr) is not null)
             return true;
         if (type is IArrayTypeSymbol array)
-            return TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, array.ElementType, depth + 1);
+            return TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, array.ElementType, depth + 1, allowExtendedNumerics);
         if (TryCollection(module, type, out ITypeSymbol? item, out _))
         {
             if (type is INamedTypeSymbol colNamed)
             {
                 INamedTypeSymbol concreteCol = CollectionType(module, colNamed);
                 if (concreteCol.TypeArguments.Length == 2 &&
-                    (IsExtendedNumericType(module, concreteCol.TypeArguments[0]) || IsQualifiedNameType(module, concreteCol.TypeArguments[0])))
+                    (IsExtendedNumericType(module, concreteCol.TypeArguments[0]) || IsQualifiedNameType(coreAssembly, concreteCol.TypeArguments[0])))
                     return true;
             }
-            if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1))
+            if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1, allowExtendedNumerics))
                 return true;
         }
         if (TryAsyncEnumerable(module, type, out _))
@@ -212,36 +210,224 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy)
+    private static bool IsDisallowedFastLeafConverterType(IAssemblySymbol coreAssembly, INamedTypeSymbol converterType)
     {
-        if (contextPropertyNamingPolicy != 0) return true;
+        var cache = CoreAssemblyCache.Get(coreAssembly);
+        var nodeConv = cache.GetType("CoreXml.Nodes.XmlElementNodeConverter");
+        if (nodeConv is not null && SymbolEqualityComparer.Default.Equals(converterType, nodeConv))
+            return true;
+        var dcRefAware = cache.GetType("CoreXml.Internal.IDataContractReferenceAwareConverter");
+        if (dcRefAware is not null && converterType.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, dcRefAware)))
+            return true;
+        return false;
+    }
+
+    private static bool TryGetFastLeafConverterSource(
+        IAssemblySymbol coreAssembly,
+        ISymbol member,
+        ITypeSymbol memberType,
+        out ISymbol? converterSource,
+        out bool isMemberLevel)
+    {
+        converterSource = null;
+        isMemberLevel = false;
+        var baseContract = CoreAssemblyCache.Get(coreAssembly).GetType(ConverterAttr);
+        if (baseContract is null)
+            return false;
+
+        AttributeData? attr = FindDirectAttributeOrSubclass(coreAssembly, member, ConverterAttr);
+        if (attr is not null)
+        {
+            isMemberLevel = true;
+            converterSource = member;
+        }
+        else if (UnwrapNullable(coreAssembly, memberType) is INamedTypeSymbol unwrappedNamed &&
+                 FindDirectAttributeOrSubclass(coreAssembly, unwrappedNamed, ConverterAttr) is { } typeAttr)
+        {
+            attr = typeAttr;
+            isMemberLevel = false;
+            converterSource = unwrappedNamed;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (!SymbolEqualityComparer.Default.Equals(attr.AttributeClass, baseContract))
+            return false;
+        if (attr.ConstructorArguments.Length != 1 || attr.ConstructorArguments[0].Value is not INamedTypeSymbol rawConverterType)
+            return false;
+        if (IsDisallowedFastLeafConverterType(coreAssembly, rawConverterType))
+            return false;
+        return true;
+    }
+
+    private static bool IsEligibleFastLeafConverterMember(IAssemblySymbol coreAssembly, ISymbol member, ITypeSymbol memberType) =>
+        TryGetFastLeafConverterSource(coreAssembly, member, memberType, out _, out _);
+
+    private readonly struct LeafConverterMeta
+    {
+        public string InstantiationExpr { get; }
+        public bool IsFactory { get; }
+        public bool IsMemberLevel { get; }
+        public string? ConcreteConverterTypeFqn { get; }
+        public bool ConvertedTargetIsNullableValueType { get; }
+        public ITypeSymbol TargetType { get; }
+        public ITypeSymbol UnwrappedTargetType { get; }
+
+        public LeafConverterMeta(
+            string instantiationExpr,
+            bool isFactory,
+            bool isMemberLevel,
+            string? concreteConverterTypeFqn,
+            bool convertedTargetIsNullableValueType,
+            ITypeSymbol targetType,
+            ITypeSymbol unwrappedTargetType)
+        {
+            InstantiationExpr = instantiationExpr;
+            IsFactory = isFactory;
+            IsMemberLevel = isMemberLevel;
+            ConcreteConverterTypeFqn = concreteConverterTypeFqn;
+            ConvertedTargetIsNullableValueType = convertedTargetIsNullableValueType;
+            TargetType = targetType;
+            UnwrappedTargetType = unwrappedTargetType;
+        }
+    }
+
+    private static bool TryAnalyzeLeafConverterMeta(
+        IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding,
+        ISymbol member,
+        ITypeSymbol memberType,
+        out LeafConverterMeta meta)
+    {
+        meta = default;
+        if (!TryGetFastLeafConverterSource(coreAssembly, member, memberType, out ISymbol? convSource, out bool isMemberLevel) ||
+            convSource is null)
+        {
+            return false;
+        }
+        ITypeSymbol resolveTarget = isMemberLevel ? memberType : UnwrapNullable(coreAssembly, memberType);
+        string? expr = ResolveConverterInstantiationCore(
+            coreAssembly, binding, convSource, resolveTarget,
+            out _, out string? error, out bool isFactory, out INamedTypeSymbol? closedConverterType, out ITypeSymbol? convertedTypeArg);
+        if (expr is null || error is not null || closedConverterType is null)
+            return false;
+        if (IsDisallowedFastLeafConverterType(coreAssembly, closedConverterType))
+            return false;
+        if (!CanEmitType(binding, memberType))
+            return false;
+        string? concreteFqn = isFactory
+            ? null
+            : closedConverterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        bool targetIsNullableVal = convertedTypeArg is not null && IsNullableValueType(convertedTypeArg);
+        meta = new LeafConverterMeta(
+            expr,
+            isFactory,
+            isMemberLevel,
+            concreteFqn,
+            targetIsNullableVal,
+            memberType,
+            UnwrapNullable(coreAssembly, memberType));
+        return true;
+    }
+
+    private static bool HasAnyP7FFeature(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        int contextPropertyNamingPolicy,
+        bool allowExtendedNumerics = false,
+        bool allowFastNamingAndIgnore = false,
+        bool allowLeafConverters = false,
+        bool allowFastDefaultValues = false,
+        bool allowChoices = false,
+        bool allowComplexArrayRules = false)
+    {
+        if (!allowFastNamingAndIgnore && contextPropertyNamingPolicy != 0) return true;
         if (TryAsyncEnumerable(module, model, out _)) return true;
-        if (FindDirectAttributeOrSubclass(coreAssembly, model, NamingPolicyAttr) is not null) return true;
-        if (GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
+        if (FindDirectAttributeOrSubclass(coreAssembly, model, NamingPolicyAttr) is not null &&
+            (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, model, out _) is null)) return true;
+        if (!allowFastNamingAndIgnore && GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
         if (FindDirectAttributeOrSubclass(coreAssembly, model, ConverterAttr) is not null) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length > 0) return true;
-        if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasChoiceProperties) return true;
+        if (!allowChoices && ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasChoiceProperties) return true;
         foreach (var p in ReadableProperties(coreAssembly, model))
         {
-            if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null) return true;
-            if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null) return true;
-            if (HasDefaultValueAttr(p)) return true;
-            if (HasComplexArrayRules(PropertyFactsCache.Get(p, coreAssembly))) return true;
-            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type)) return true;
+            if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null &&
+                (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, p, out _) is null)) return true;
+            var pf = PropertyFactsCache.Get(p, coreAssembly);
+            if (!allowComplexArrayRules && HasComplexArrayRules(pf)) return true;
+            GeneratedChoicePlan? pChoicePlan = null;
+            bool isChoiceProp = allowChoices && string.Equals(pf.Kind, "Element", StringComparison.Ordinal) &&
+                TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out pChoicePlan, out _) && pChoicePlan is not null;
+            bool isLeafConv = !isChoiceProp && allowLeafConverters &&
+                string.Equals(pf.Kind, "Element", StringComparison.Ordinal) &&
+                !pf.IsUnwrapped &&
+                !pf.HasArrayItem &&
+                !TryAsyncEnumerable(module, p.Type, out _) &&
+                IsEligibleFastLeafConverterMember(coreAssembly, p, p.Type);
+            if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null && !isLeafConv) return true;
+            if (HasDefaultValueAttr(p) && (!allowFastDefaultValues || !TryResolveFastDefaultValue(coreAssembly, p, p.Type, out _))) return true;
+            if (!isLeafConv && !isChoiceProp && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            if (isChoiceProp && pChoicePlan is not null)
+            {
+                for (int bi = 0; bi < pChoicePlan.Branches.Length; bi++)
+                {
+                    if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, pChoicePlan.Branches[bi].BranchType, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
+            if (allowComplexArrayRules && pf.ArrayItemRules.Length > 0)
+            {
+                for (int ri = 0; ri < pf.ArrayItemRules.Length; ri++)
+                {
+                    if (pf.ArrayItemRules[ri].ItemType is { } rItem &&
+                        TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, rItem, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
         }
+        int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
         foreach (var f in AllMappedFields(coreAssembly, model))
         {
-            if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null) return true;
-            if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null) return true;
-            if (FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
-            if (HasDefaultValueAttr(f)) return true;
-            if (!GetFieldArrayNullability(coreAssembly, f)) return true;
+            if (GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1) continue;
+            if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null &&
+                (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, f, out _) is null)) return true;
+            if (!allowFastNamingAndIgnore && FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
+            if (!allowComplexArrayRules && !GetFieldArrayNullability(coreAssembly, f)) return true;
             var fRules = GetMemberArrayItemRules(coreAssembly, f);
-            if (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0))) return true;
-            if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type)) return true;
+            if (!allowComplexArrayRules && (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0)))) return true;
+            GeneratedChoicePlan? fChoicePlan = null;
+            bool isChoiceField = allowChoices && IsExplicitlyIncludedField(coreAssembly, f) &&
+                TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out fChoicePlan, out _) && fChoicePlan is not null;
+            bool isFieldLeafConv = !isChoiceField && allowLeafConverters &&
+                fRules.Length == 0 &&
+                !TryAsyncEnumerable(module, f.Type, out _) &&
+                IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type);
+            if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null && !isFieldLeafConv) return true;
+            if (HasDefaultValueAttr(f) && (!allowFastDefaultValues || !TryResolveFastDefaultValue(coreAssembly, f, f.Type, out _))) return true;
+            if (!isFieldLeafConv && !isChoiceField && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            if (isChoiceField && fChoicePlan is not null)
+            {
+                for (int bi = 0; bi < fChoicePlan.Branches.Length; bi++)
+                {
+                    if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, fChoicePlan.Branches[bi].BranchType, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
+            if (allowComplexArrayRules && fRules.Length > 0)
+            {
+                for (int ri = 0; ri < fRules.Length; ri++)
+                {
+                    if (fRules[ri].ItemType is { } rItem &&
+                        TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, rItem, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
         }
         return false;
     }
@@ -252,10 +438,25 @@ public sealed partial class XmlSerializerGenerator
         ISymbol targetSymbol,
         ITypeSymbol targetType,
         out bool hasConverter,
-        out string? error)
+        out string? error) =>
+        ResolveConverterInstantiationCore(coreAssembly, binding, targetSymbol, targetType, out hasConverter, out error, out _, out _, out _);
+
+    private static string? ResolveConverterInstantiationCore(
+        IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding,
+        ISymbol targetSymbol,
+        ITypeSymbol targetType,
+        out bool hasConverter,
+        out string? error,
+        out bool isFactory,
+        out INamedTypeSymbol? closedConverterType,
+        out ITypeSymbol? convertedTypeArg)
     {
         hasConverter = false;
         error = null;
+        isFactory = false;
+        closedConverterType = null;
+        convertedTypeArg = null;
         AttributeData? attr = FindDirectAttributeOrSubclass(coreAssembly, targetSymbol, ConverterAttr);
         if (attr is null) return null;
         hasConverter = true;
@@ -328,8 +529,6 @@ public sealed partial class XmlSerializerGenerator
 
         var converterBase = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Serialization.XmlConverter`1");
         var factoryBase = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Serialization.XmlConverterFactory");
-        bool isFactory = false;
-        ITypeSymbol? convertedTypeArg = null;
         for (INamedTypeSymbol? cur = converterType; cur is not null; cur = cur.BaseType)
         {
             if (factoryBase is not null && SymbolEqualityComparer.Default.Equals(cur, factoryBase))
@@ -344,6 +543,7 @@ public sealed partial class XmlSerializerGenerator
             }
         }
 
+        closedConverterType = converterType;
         string fullConv = converterType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         if (isFactory)
         {
@@ -507,18 +707,18 @@ public sealed partial class XmlSerializerGenerator
     private static bool NeedsUnsafeExtensionDataField(ISymbol extMember) =>
         extMember is IFieldSymbol f && f.DeclaredAccessibility != Accessibility.Public;
 
-    private static void EmitExtensionDataUnsafeAccessors(StringBuilder b, int modelIndex, ISymbol extMember)
+    private static void EmitExtensionDataUnsafeAccessors(SourceWriter w, int modelIndex, ISymbol extMember)
     {
         if (extMember is IPropertySymbol prop)
         {
             if (NeedsUnsafeExtensionDataGetter(prop))
-                EmitUnsafePropertyGetterDecl(b, modelIndex, 999990, prop);
+                EmitUnsafePropertyGetterDecl(w, modelIndex, 999990, prop);
             if (NeedsUnsafeExtensionDataSetter(prop))
-                EmitUnsafePropertySetterDecl(b, modelIndex, 999990, prop);
+                EmitUnsafePropertySetterDecl(w, modelIndex, 999990, prop);
         }
         else if (extMember is IFieldSymbol field && NeedsUnsafeExtensionDataField(field))
         {
-            EmitUnsafeFieldDecl(b, modelIndex, 999990, field);
+            EmitUnsafeFieldDecl(w, modelIndex, 999990, field);
         }
     }
 
@@ -537,37 +737,46 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void AppendWithExtensionData(StringBuilder b, int modelIndex, ISymbol extMember)
+    private static void AppendWithExtensionData(SourceWriter w, int modelIndex, ISymbol extMember)
     {
-        var format = SymbolDisplayFormat.FullyQualifiedFormat;
-        var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
         if (extMember is IPropertySymbol prop)
         {
-            string declaring = prop.ContainingType.ToDisplayString(format);
-            string receiver = "((" + declaring + ")o)";
+            string declaring = FormatTypeNoTupleNames(prop.ContainingType);
+            bool isValueType = prop.ContainingType.IsValueType;
+            string receiver = isValueType && prop.GetMethod is { IsReadOnly: false }
+                ? StructReceiver(prop.ContainingType, "o")
+                : "((" + declaring + ")o)";
+            string unsafeTarget = isValueType ? "ref " + StructReceiver(prop.ContainingType, "o") : "((" + declaring + ")o)";
+            string propTypeFull = FormatTypeNoTupleNames(prop.Type, includeNullable: false);
+            string propCastType = FormatTypeForNonNullableGenericOwner(prop.OriginalDefinition.Type, prop.Type, prop.ContainingType);
             string getExpr = NeedsUnsafeExtensionDataGetter(prop)
-                ? FormatUnsafeAccessorCallTarget(modelIndex, "Get", 999990, prop.ContainingType) + "(" + receiver + ")"
+                ? FormatUnsafeAccessorCallTarget(modelIndex, "Get", 999990, prop.ContainingType) + "(" + unsafeTarget + ")"
                 : receiver + "." + Escape(prop.Name);
             string setExpr = prop.SetMethod is null || IsErrorObsolete(prop.SetMethod)
                 ? "null"
                 : NeedsUnsafeExtensionDataSetter(prop)
-                    ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999990, prop.ContainingType) + "(" + receiver + ", (" + prop.Type.ToDisplayString(castFormat) + ")v!)"
-                    : "static (o,v) => " + receiver + "." + Escape(prop.Name) + " = (" + prop.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithExtensionData(typeof(").Append(prop.Type.ToDisplayString(format))
-                .Append("), static o => ").Append(getExpr).Append(", ").Append(setExpr).Append(')');
+                    ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999990, prop.ContainingType) + "(" + unsafeTarget + ", (" + propCastType + ")v!)"
+                    : "static (o,v) => " + (isValueType ? StructReceiver(prop.ContainingType, "o") : "((" + declaring + ")o)") + "." + Escape(prop.Name) + " = (" + propCastType + ")v!";
+            w.Append($".WithExtensionData(typeof({propTypeFull}), static o => {getExpr}, {setExpr})");
         }
         else if (extMember is IFieldSymbol field)
         {
-            string declaring = field.ContainingType.ToDisplayString(format);
+            string declaring = FormatTypeNoTupleNames(field.ContainingType);
+            bool isValueType = field.ContainingType.IsValueType;
             string receiver = "((" + declaring + ")o)";
+            string unsafeTarget = isValueType ? "ref " + StructReceiver(field.ContainingType, "o") : receiver;
+            string fieldTypeFull = FormatTypeNoTupleNames(field.Type, includeNullable: false);
+            string fieldCastType = FormatTypeForNonNullableGenericOwner(field.OriginalDefinition.Type, field.Type, field.ContainingType);
             string fieldAccess = NeedsUnsafeExtensionDataField(field)
-                ? FormatUnsafeAccessorCallTarget(modelIndex, "Field", 999990, field.ContainingType) + "(" + receiver + ")"
+                ? FormatUnsafeAccessorCallTarget(modelIndex, "Field", 999990, field.ContainingType) + "(" + unsafeTarget + ")"
                 : receiver + "." + Escape(field.Name);
+            string fieldSetAccess = NeedsUnsafeExtensionDataField(field)
+                ? fieldAccess
+                : (isValueType ? StructReceiver(field.ContainingType, "o") + "." + Escape(field.Name) : fieldAccess);
             string setExpr = field.IsReadOnly
                 ? "null"
-                : "static (o,v) => " + fieldAccess + " = (" + field.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithExtensionData(typeof(").Append(field.Type.ToDisplayString(format))
-                .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
+                : "static (o,v) => " + fieldSetAccess + " = (" + fieldCastType + ")v!";
+            w.Append($".WithExtensionData(typeof({fieldTypeFull}), static o => {fieldAccess}, {setExpr})");
         }
     }
 
@@ -668,18 +877,18 @@ public sealed partial class XmlSerializerGenerator
         return null;
     }
 
-    private static void EmitNamespaceDeclarationsUnsafeAccessors(StringBuilder b, int modelIndex, ISymbol nsMember)
+    private static void EmitNamespaceDeclarationsUnsafeAccessors(SourceWriter w, int modelIndex, ISymbol nsMember)
     {
         if (nsMember is IPropertySymbol prop)
         {
             if (NeedsUnsafeExtensionDataGetter(prop))
-                EmitUnsafePropertyGetterDecl(b, modelIndex, 999991, prop);
+                EmitUnsafePropertyGetterDecl(w, modelIndex, 999991, prop);
             if (NeedsUnsafeExtensionDataSetter(prop))
-                EmitUnsafePropertySetterDecl(b, modelIndex, 999991, prop);
+                EmitUnsafePropertySetterDecl(w, modelIndex, 999991, prop);
         }
         else if (nsMember is IFieldSymbol field && NeedsUnsafeExtensionDataField(field))
         {
-            EmitUnsafeFieldDecl(b, modelIndex, 999991, field);
+            EmitUnsafeFieldDecl(w, modelIndex, 999991, field);
         }
     }
 
@@ -698,7 +907,7 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void AppendWithNamespaceDeclarations(StringBuilder b, int modelIndex, ISymbol nsMember)
+    private static void AppendWithNamespaceDeclarations(SourceWriter w, int modelIndex, ISymbol nsMember)
     {
         var format = SymbolDisplayFormat.FullyQualifiedFormat;
         var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -716,8 +925,7 @@ public sealed partial class XmlSerializerGenerator
                 : NeedsUnsafeExtensionDataSetter(prop)
                     ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999991, prop.ContainingType) + "(" + receiver + ", (" + prop.Type.ToDisplayString(castFormat) + ")v!)"
                     : "static (o,v) => " + receiver + "." + Escape(prop.Name) + " = (" + prop.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithNamespaceDeclarations(typeof(").Append(prop.Type.ToDisplayString(format))
-                .Append("), ").Append(getExpr).Append(", ").Append(setExpr).Append(')');
+            w.Append($".WithNamespaceDeclarations(typeof({prop.Type.ToDisplayString(format)}), {getExpr}, {setExpr})");
         }
         else if (nsMember is IFieldSymbol field)
         {
@@ -729,8 +937,7 @@ public sealed partial class XmlSerializerGenerator
             string setExpr = field.IsReadOnly
                 ? "null"
                 : "static (o,v) => " + fieldAccess + " = (" + field.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithNamespaceDeclarations(typeof(").Append(field.Type.ToDisplayString(format))
-                .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
+            w.Append($".WithNamespaceDeclarations(typeof({field.Type.ToDisplayString(format)}), static o => {fieldAccess}, {setExpr})");
         }
     }
 }

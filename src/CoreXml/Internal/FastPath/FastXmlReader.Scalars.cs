@@ -1,8 +1,12 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Text;
+using System.Xml;
 using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
@@ -88,7 +92,8 @@ public ref partial struct FastXmlReader
 
     private const NumberStyles UnsignedIntStyles = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
-    internal bool TryReadByte(out byte value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadByte(out byte value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -107,7 +112,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadSByte(out sbyte value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadSByte(out sbyte value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -126,7 +132,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadInt16(out short value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadInt16(out short value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -145,7 +152,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt16(out ushort value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt16(out ushort value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -164,7 +172,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt32(out uint value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt32(out uint value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -183,7 +192,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt64(out ulong value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt64(out ulong value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -202,7 +212,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadTimeSpan(out TimeSpan value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadTimeSpan(out TimeSpan value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -631,7 +642,8 @@ public ref partial struct FastXmlReader
         return SimpleReadStatus.Ok;
     }
 
-    internal bool TryReadChar(out char value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadChar(out char value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -656,7 +668,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadHalf(out Half value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadHalf(out Half value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -708,7 +721,8 @@ public ref partial struct FastXmlReader
         }
     }
 
-    internal bool TryReadInt128(out Int128 value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadInt128(out Int128 value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -727,7 +741,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadUInt128(out UInt128 value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadUInt128(out UInt128 value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -746,7 +761,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadDateOnly(out DateOnly value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadDateOnly(out DateOnly value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -765,7 +781,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadTimeOnly(out TimeOnly value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadTimeOnly(out TimeOnly value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -787,7 +804,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadHexBinary(out XmlHexBinary value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadHexBinary(out XmlHexBinary value)
     {
         if (StructuralError)
         {
@@ -880,7 +898,8 @@ public ref partial struct FastXmlReader
         _ => -1
     };
 
-    internal bool TryReadMemoryByte(out Memory<byte> value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadMemoryByte(out Memory<byte> value)
     {
         if (TryReadBase64(out byte[] bytes))
         {
@@ -891,7 +910,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> value)
     {
         if (TryReadBase64(out byte[] bytes))
         {
@@ -902,7 +922,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadVersion([NotNullWhen(true)] out Version? value)
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadVersion([NotNullWhen(true)] out Version? value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -1033,7 +1054,8 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    internal bool TryReadExtendedNumeric<T>(out T value) where T : struct
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadExtendedNumeric<T>(out T value) where T : struct
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
         if (status == SimpleReadStatus.Ok)
@@ -1069,5 +1091,577 @@ public ref partial struct FastXmlReader
         value = null;
         StructuralError = true;
         return false;
+    }
+
+    // ---- Modern BCL Scalars & Prefix-Aware Qualified Names ----
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadBigInteger(out BigInteger value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = default;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> raw, base64: false, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (raw.Length > ScalarExtended.MaxBigIntegerRawLength && raw.Contains((byte)'\r'))
+            {
+                // Raw CRLF may normalize below the character bound; decline cleanly to general path.
+                value = default;
+                StructuralError = true;
+                return false;
+            }
+            if (FastScalar.TryParseBigIntegerUtf8(raw, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseBigInteger(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadRune(out Rune value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = default;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> raw, base64: false, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (raw.Contains((byte)'\r'))
+            {
+                if ((raw.Length == 1 && raw[0] == (byte)'\r') ||
+                    (raw.Length == 2 && raw[0] == (byte)'\r' && raw[1] == (byte)'\n'))
+                {
+                    value = new Rune('\n');
+                    return true;
+                }
+            }
+            else if (raw.Length <= 4 &&
+                     Rune.DecodeFromUtf8(raw, out Rune rune, out int consumed) == OperationStatus.Done &&
+                     consumed == raw.Length &&
+                     Utf8XmlPrimitives.IsXmlChar(rune.Value))
+            {
+                value = rune;
+                return true;
+            }
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseRune(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadIPAddress([NotNullWhen(true)] out IPAddress? value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = null;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (ScalarExtended.TryParseStrictIPAddressUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseIPAddress(text, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadIPNetwork(out IPNetwork value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = default;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (ScalarExtended.TryParseIPNetworkUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseIPNetwork(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadIPEndPoint([NotNullWhen(true)] out IPEndPoint? value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = null;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (FastScalar.TryParseIPEndPointUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseIPEndPoint(text, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadTimeZoneInfo([NotNullWhen(true)] out TimeZoneInfo? value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = null;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (FastScalar.TryParseTimeZoneInfoUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseTimeZoneInfo(text, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadCultureInfo([NotNullWhen(true)] out CultureInfo? value)
+    {
+        if (StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            value = CultureInfo.InvariantCulture;
+            return true;
+        }
+        SimpleReadStatus status = TryReadSimpleElementAllowEmptyUtf8(out ReadOnlySpan<byte> raw, trim: false);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (raw.IsEmpty)
+            {
+                value = CultureInfo.InvariantCulture;
+                return true;
+            }
+            ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
+            if (FastScalar.TryParseCultureInfoUtf8(trimmed, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseCultureInfo(text, out value))
+                return true;
+        }
+        value = null;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadComplex(out Complex value)
+    {
+        if (StructuralError || IsSelfClosing)
+        {
+            value = default;
+            StructuralError = true;
+            return false;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (ScalarExtended.TryParseComplexUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseComplex(text, out value))
+                return true;
+        }
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadArraySegmentByte(out ArraySegment<byte> value)
+    {
+        if (StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            value = new ArraySegment<byte>([]);
+            return true;
+        }
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed, base64: true);
+        if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseArraySegmentByte(text, out value))
+                return true;
+            value = default;
+            StructuralError = true;
+            return false;
+        }
+        if (status == SimpleReadStatus.Error)
+        {
+            value = default;
+            return false;
+        }
+        if (trimmed.IsEmpty)
+        {
+            value = new ArraySegment<byte>([]);
+            return true;
+        }
+        bool valid = status == SimpleReadStatus.Ok
+            ? TryDecodeStrictCompactBase64Utf8(trimmed, out byte[] bytes)
+            : TryDecodeStrictSpacedBase64Utf8(trimmed, out bytes);
+        if (!valid)
+        {
+            value = default;
+            StructuralError = true;
+            return false;
+        }
+        value = new ArraySegment<byte>(bytes);
+        return true;
+    }
+
+    internal static bool TryDecodeStrictCompactBase64Utf8(ReadOnlySpan<byte> utf8, out byte[] value)
+    {
+        if (utf8.IsEmpty)
+        {
+            value = [];
+            return true;
+        }
+        if ((utf8.Length & 3) != 0)
+        {
+            value = [];
+            return false;
+        }
+        // RFC 4648 §3.5: unused trailing bits before '=' padding must be zero on both net10.0 and net11.0.
+        if (utf8[^1] == (byte)'=')
+        {
+            if (utf8[^2] == (byte)'=')
+            {
+                int v1 = FastScalar.Base64ByteValue(utf8[^3]);
+                if (v1 < 0 || (v1 & 0x0F) != 0)
+                {
+                    value = [];
+                    return false;
+                }
+            }
+            else
+            {
+                int v2 = FastScalar.Base64ByteValue(utf8[^2]);
+                if (v2 < 0 || (v2 & 0x03) != 0)
+                {
+                    value = [];
+                    return false;
+                }
+            }
+        }
+        return TryDecodeCompactBase64Utf8(utf8, out value);
+    }
+
+    internal static bool TryDecodeStrictSpacedBase64Utf8(ReadOnlySpan<byte> span, out byte[] value)
+    {
+        // Check RFC 4648 §3.5 canonical pad bits on the final non-XML-space quantum before delegating.
+        if (span.Length > 0 && span[^1] == (byte)'=')
+        {
+            int p3 = span.Length - 1;
+            int p2 = XmlByteScan.LastIndexOfNonSpace(span[..p3]);
+            if (p2 < 0) { value = []; return false; }
+            if (span[p2] == (byte)'=')
+            {
+                int p1 = XmlByteScan.LastIndexOfNonSpace(span[..p2]);
+                if (p1 < 0) { value = []; return false; }
+                int v1 = FastScalar.Base64ByteValue(span[p1]);
+                if (v1 < 0 || (v1 & 0x0F) != 0)
+                {
+                    value = [];
+                    return false;
+                }
+            }
+            else
+            {
+                int v2 = FastScalar.Base64ByteValue(span[p2]);
+                if (v2 < 0 || (v2 & 0x03) != 0)
+                {
+                    value = [];
+                    return false;
+                }
+            }
+        }
+        return TryDecodeSpacedBase64Utf8(span, out value);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadQualifiedName([NotNullWhen(true)] out XmlQualifiedName? value)
+    {
+        if (!TryReadQualifiedNameElementParts(out string localName, out string namespaceUri, out bool isEmpty))
+        {
+            value = null;
+            return false;
+        }
+        value = isEmpty ? XmlQualifiedName.Empty : new XmlQualifiedName(localName, namespaceUri);
+        return true;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public bool TryReadExpandedName([NotNullWhen(true)] out XmlExpandedName? value)
+    {
+        if (!TryReadQualifiedNameElementParts(out string localName, out string namespaceUri, out bool isEmpty))
+        {
+            value = null;
+            return false;
+        }
+        value = isEmpty ? Scalar.EmptyExpandedName : new XmlExpandedName(localName, namespaceUri);
+        return true;
+    }
+
+    private bool TryReadQualifiedNameElementParts(out string localName, out string namespaceUri, out bool isEmpty)
+    {
+        if (StructuralError)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = true;
+            return true;
+        }
+
+        int start = _i;
+        ReadOnlySpan<byte> remaining = _bytes[start..];
+        int lt = remaining.IndexOf((byte)'<');
+        if (lt < 0 || start + lt + 1 >= _bytes.Length)
+        {
+            StructuralError = true;
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+
+        byte next = _bytes[start + lt + 1];
+        if (next == (byte)'/')
+        {
+            ReadOnlySpan<byte> slice = _bytes.Slice(start, lt);
+            if (!slice.Contains((byte)'&') && slice.IndexOf("]]>"u8) < 0)
+            {
+                int closeTagStart = start + lt;
+                int gt = IndexOf((byte)'>', closeTagStart + 2);
+                if (gt < 0 || !NameMatchesTop(CloseName(closeTagStart + 2, gt)))
+                {
+                    StructuralError = true;
+                    localName = string.Empty;
+                    namespaceUri = string.Empty;
+                    isEmpty = false;
+                    return false;
+                }
+                // CRITICAL: Resolve QName prefix BEFORE PopNamespace() so element-local xmlns:* declarations remain in scope.
+                bool resolved = TryParseQualifiedNamePartsUtf8InScope(slice, out localName, out namespaceUri, out isEmpty);
+                PopName();
+                PopNamespace();
+                _i = gt + 1;
+                if (!resolved)
+                {
+                    StructuralError = true;
+                    return false;
+                }
+                return true;
+            }
+        }
+        else if (next is not ((byte)'!' or (byte)'?'))
+        {
+            StructuralError = true;
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+
+        // Fallback path for comments, PIs, CDATA, or entity references inside the QName element:
+        // read text without popping namespace scope, resolve QName while scope is active, then pop scope.
+        localName = string.Empty;
+        namespaceUri = string.Empty;
+        isEmpty = false;
+        string text = ReadTextKeepNamespace();
+        bool ok = !StructuralError && TryParseQualifiedNamePartsStringInScope(text, out localName, out namespaceUri, out isEmpty);
+        PopNamespace();
+        if (!ok)
+        {
+            StructuralError = true;
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        return true;
+    }
+
+    private string ReadTextKeepNamespace()
+    {
+        int start = _i;
+        bool sawSegments = false;
+        while (_i < _bytes.Length)
+        {
+            int lt = IndexOf((byte)'<', _i);
+            if (lt < 0) { _i = _bytes.Length; break; }
+            _i = lt;
+            if (_i + 1 >= _bytes.Length) break;
+            byte c2 = _bytes[_i + 1];
+            if (c2 == (byte)'!')
+            {
+                if (IsCdataAt(_i))
+                {
+                    sawSegments = true;
+                    int close = IndexOfCdataEnd(_i + 9);
+                    if (close < 0)
+                    {
+                        StructuralError = true;
+                        _i = _bytes.Length;
+                        break;
+                    }
+                    _i = close + 3;
+                    continue;
+                }
+                if (IsCommentAt(_i, _bytes.Length))
+                {
+                    sawSegments = true;
+                    if (!TrySkipComment()) break;
+                    continue;
+                }
+                break;
+            }
+            if (c2 == (byte)'?')
+            {
+                sawSegments = true;
+                if (!TrySkipProcessingInstruction()) break;
+                continue;
+            }
+            break;
+        }
+        int end = _i;
+        {
+            int gt = _i < _bytes.Length ? IndexOf((byte)'>', _i) : -1;
+            if (gt < 0 || _i + 1 >= _bytes.Length || _bytes[_i + 1] != (byte)'/')
+            {
+                StructuralError = true;
+            }
+            else
+            {
+                if (!NameMatchesTop(CloseName(_i + 2, gt))) StructuralError = true;
+                else PopName();
+                _i = gt + 1;
+            }
+        }
+
+        if (StructuralError) return string.Empty;
+        if (!sawSegments) return DecodeLiteral(_bytes.Slice(start, end - start));
+
+        var text = new StringBuilder(end - start);
+        int i = start;
+        while (i < end)
+        {
+            if (_bytes[i] == (byte)'<' && i + 1 < end)
+            {
+                byte b2 = _bytes[i + 1];
+                if (b2 == (byte)'!' && IsCdataAt(i, end))
+                {
+                    int contentStart = i + 9;
+                    int close = IndexOfCdataEnd(contentStart);
+                    int contentEnd = (close < 0 || close > end) ? end : close;
+                    text.Append(DecodeCdata(_bytes.Slice(contentStart, contentEnd - contentStart)));
+                    if (StructuralError) return string.Empty;
+                    i = (close < 0 || close + 3 > end) ? end : close + 3;
+                    continue;
+                }
+                if (b2 == (byte)'!' && IsCommentAt(i, end))
+                {
+                    int dd = _bytes.Slice(i + 4, end - (i + 4)).IndexOf("--"u8);
+                    i = (dd < 0 || i + 4 + dd + 3 > end) ? end : i + 4 + dd + 3;
+                    continue;
+                }
+                if (b2 == (byte)'?')
+                {
+                    int piEnd = _bytes.Slice(i + 2, end - (i + 2)).IndexOf("?>"u8);
+                    i = (piEnd < 0 || i + 2 + piEnd + 2 > end) ? end : i + 2 + piEnd + 2;
+                    continue;
+                }
+            }
+            int nextSpecial = FindNextMarkupInText(i, end);
+            int segEnd = nextSpecial < 0 ? end : nextSpecial;
+            text.Append(DecodeLiteral(_bytes.Slice(i, segEnd - i)));
+            if (StructuralError) return string.Empty;
+            i = segEnd;
+        }
+        return text.ToString();
     }
 }

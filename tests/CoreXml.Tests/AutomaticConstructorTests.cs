@@ -86,24 +86,26 @@ public sealed class AutomaticConstructorTests
     [Fact]
     public void Unsupported_automatic_shapes_do_not_probe_or_choose_a_different_constructor()
     {
-        foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(InheritedGenericRejected), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
+        foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
         {
             var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; Assert.Null(info.CreateObjectWithArgs); Assert.Null(info.CreateObject);
             Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
         }
+        Assert.Equal(5, S.Deserialize<InheritedGenericRejected>("<InheritedGenericRejected><Value>5</Value></InheritedGenericRejected>")!.Value);
         Assert.Equal(0, AutoOptional.Created); Assert.Equal(0, AutoMany.Created);
         Assert.Equal(8, S.Deserialize<AutoOptional>("<AutoOptional/>")!.Value); Assert.Equal(1, AutoOptional.Created);
         Assert.Equal(42, S.Deserialize<AutoRef>("<AutoRef><Value>42</Value></AutoRef>")!.Value); Assert.Equal(1, AutoRef.Created);
     }
     [Fact]
-    public void Unsupported_nested_plans_keep_legacy_parent_effects_and_never_create_the_child()
+    public void Nested_parameterized_plans_construct_children_under_both_reflection_and_manual_parents()
     {
         int before = AutoScalarRoot.Created; AutoParent.Created = 0;
-        const string xml = "<AutoParent><Child count='7'><wire-label xmlns='urn:values'>x</wire-label></Child></AutoParent>";
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<AutoParent>(xml)); Assert.Equal(1, AutoParent.Created); Assert.Equal(before, AutoScalarRoot.Created);
-        var p = new XmlPropertyInfo("Child", typeof(AutoScalarRoot), _ => null, (_, _) => { }); int creates = 0;
+        const string xml = "<AutoParent><Child count='7'><wire-label xmlns='urn:values'>A&amp;B</wire-label></Child></AutoParent>";
+        var parent = S.Deserialize<AutoParent>(xml)!; Assert.Equal(1, AutoParent.Created); Assert.Equal(before + 1, AutoScalarRoot.Created); Value(parent.Child);
+        var p = new XmlPropertyInfo("Child", typeof(AutoScalarRoot), o => ((AutoParent)o).Child, (o, v) => ((AutoParent)o).Child = (AutoScalarRoot?)v); int creates = 0;
         var manual = new XmlTypeInfo<AutoParent>("parent", () => { creates++; return new AutoParent(); }, [p]);
-        Assert.Throws<NotSupportedException>(() => S.Deserialize<AutoParent>(xml.Replace("AutoParent", "parent", StringComparison.Ordinal), new(), manual)); Assert.Equal(1, creates); Assert.Equal(before, AutoScalarRoot.Created);
+        var manualParent = S.Deserialize<AutoParent>(xml.Replace("AutoParent", "parent", StringComparison.Ordinal), new(), manual)!;
+        Assert.Equal(1, creates); Assert.Equal(before + 2, AutoScalarRoot.Created); Value(manualParent.Child);
     }
     [Fact]
     public void Explicit_replacement_stays_authoritative_and_opaque_converters_do_not_discover_unselected_constructors()

@@ -54,7 +54,9 @@ public sealed partial class XmlSerializerGenerator
             bool classifierIsFactory,
             string? discriminatorAttributeName,
             string? discriminatorNamespace,
-            UnionCaseSpec[] cases)
+            UnionCaseSpec[] cases,
+            bool hasPublicValueProperty = false,
+            bool needsDefensiveCopy = false)
         {
             UnionType = unionType;
             RootName = rootName;
@@ -68,6 +70,8 @@ public sealed partial class XmlSerializerGenerator
             DiscriminatorAttributeName = discriminatorAttributeName;
             DiscriminatorNamespace = discriminatorNamespace;
             Cases = cases;
+            HasPublicValueProperty = hasPublicValueProperty;
+            NeedsDefensiveCopy = needsDefensiveCopy;
         }
 
         public INamedTypeSymbol UnionType { get; }
@@ -82,6 +86,20 @@ public sealed partial class XmlSerializerGenerator
         public string? DiscriminatorAttributeName { get; }
         public string? DiscriminatorNamespace { get; }
         public UnionCaseSpec[] Cases { get; }
+        public bool HasPublicValueProperty { get; }
+        public bool NeedsDefensiveCopy { get; }
+        public UnionCaseSpec? FirstNullableCase
+        {
+            get
+            {
+                for (int i = 0; i < Cases.Length; i++)
+                {
+                    if (Cases[i].IsNullable)
+                        return Cases[i];
+                }
+                return null;
+            }
+        }
     }
 
     private static bool IsCSharpUnion(IModuleSymbol module, INamedTypeSymbol type)
@@ -212,12 +230,28 @@ public sealed partial class XmlSerializerGenerator
             unionType.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, iUnionSymbol));
 
         bool hasHasValue = false;
-        if (!implementsIUnion)
+        bool hasPublicValueProperty = false;
+        bool needsDefensiveCopy = false;
+        bool nonReadOnlyStruct = unionType.TypeKind == TypeKind.Struct && !unionType.IsReadOnly;
+        if (implementsIUnion)
         {
-            hasHasValue = unionType.GetMembers("HasValue").OfType<IPropertySymbol>().Any(p =>
+            IPropertySymbol? valProp = unionType.GetMembers("Value").OfType<IPropertySymbol>().FirstOrDefault(p =>
+                !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
+                p.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
+                p.Type.SpecialType == SpecialType.System_Object);
+            hasPublicValueProperty = valProp is not null;
+            if (nonReadOnlyStruct && (valProp?.GetMethod is { IsReadOnly: false } || valProp is null))
+                needsDefensiveCopy = true;
+        }
+        else
+        {
+            IPropertySymbol? hasValueProp = unionType.GetMembers("HasValue").OfType<IPropertySymbol>().FirstOrDefault(p =>
                 !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
                 p.GetMethod?.DeclaredAccessibility == Accessibility.Public &&
                 p.Type.SpecialType == SpecialType.System_Boolean);
+            hasHasValue = hasValueProp is not null;
+            if (nonReadOnlyStruct && hasValueProp?.GetMethod is { IsReadOnly: false })
+                needsDefensiveCopy = true;
 
             foreach (UnionCaseSpec c in cases)
             {
@@ -234,6 +268,8 @@ public sealed partial class XmlSerializerGenerator
                     error = $"custom [Union] type without IUnion is missing public bool TryGetValue(out {c.NonNullCaseType.ToDisplayString()})";
                     return false;
                 }
+                if (nonReadOnlyStruct && !tryGet.IsReadOnly)
+                    needsDefensiveCopy = true;
                 c.TryGetOutTypeDisplay = tryGet.Parameters[0].Type.ToDisplayString(NullableFullyQualifiedFormat);
             }
         }
@@ -375,7 +411,9 @@ public sealed partial class XmlSerializerGenerator
             classifierIsFactory,
             discAttrName,
             discAttrNs,
-            cases.ToArray());
+            cases.ToArray(),
+            hasPublicValueProperty,
+            needsDefensiveCopy);
         return true;
     }
 
@@ -529,6 +567,22 @@ public sealed partial class XmlSerializerGenerator
                         return false;
                     continue;
                 }
+
+                if (namedCase.TypeKind == TypeKind.Struct && namedCase.DeclaredAccessibility == Accessibility.Public &&
+                    IsSupportedStructModel(coreAssembly, module, NormalizeTupleNamedType(namedCase)))
+                {
+                    if (!Validate(coreAssembly, module, binding, NormalizeTupleNamedType(namedCase), diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
+                        return false;
+                    continue;
+                }
+
+                if (namedCase.TypeKind == TypeKind.Interface && namedCase.DeclaredAccessibility == Accessibility.Public &&
+                    IsPolymorphicCandidate(coreAssembly, module, namedCase, contextInferClosed))
+                {
+                    if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
+                        return false;
+                    continue;
+                }
             }
 
             diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), $"union case type '{c.NonNullCaseType}' is not supported for XML source generation", model);
@@ -577,7 +631,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void AppendUnionTypeInfo(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol model,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module)
@@ -592,85 +646,82 @@ public sealed partial class XmlSerializerGenerator
             _ => "global::CoreXml.Serialization.XmlUnionRepresentation.Tagged",
         };
 
-        b.Append("global::CoreXml.Serialization.Metadata.XmlTypeInfo.CreateUnion<").Append(full).Append(">(");
-        b.Append(Literal(p.RootName)).Append(", ");
-        b.AppendLine("new global::CoreXml.Serialization.XmlUnionCaseInfo[] {");
+        w.Append($"global::CoreXml.Serialization.Metadata.XmlTypeInfo.CreateUnion<{full}>({Literal(p.RootName)}, ");
+        w.AppendLine("new global::CoreXml.Serialization.XmlUnionCaseInfo[] {");
         for (int i = 0; i < p.Cases.Length; i++)
         {
             UnionCaseSpec c = p.Cases[i];
             string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("new global::CoreXml.Serialization.XmlUnionCaseInfo(typeof(")
-                .Append(caseFull)
-                .Append("), ")
-                .Append(Literal(c.XmlName))
-                .Append(", ")
-                .Append(Literal(c.XmlNamespace))
-                .Append(", ")
-                .Append(c.IsNullable ? "true" : "false")
-                .AppendLine("),");
+            w.WriteLine($"new global::CoreXml.Serialization.XmlUnionCaseInfo(typeof({caseFull}), {Literal(c.XmlName)}, {Literal(c.XmlNamespace)}, {(c.IsNullable ? "true" : "false")}),");
         }
-        b.AppendLine("}, static (__caseType, __value) => {");
-        for (int i = 0; i < p.Cases.Length; i++)
+        w.WriteLine("}, static (__caseType, __value) =>");
+        w.WriteLine("{");
+        using (w.IndentScope())
         {
-            UnionCaseSpec c = p.Cases[i];
-            string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            string castType = c.CaseType.ToDisplayString(NullableFullyQualifiedFormat);
-            b.Append("if (__caseType == typeof(").Append(caseFull).Append(")) return new ").Append(full)
-                .Append("((").Append(castType).Append(")__value!").AppendLine(");");
-        }
-        b.AppendLine("throw new global::System.NotSupportedException($\"Unsupported union case '{__caseType}'.\");");
-        b.AppendLine("}, static __union => {");
-        if (p.ImplementsIUnion)
-        {
-            b.AppendLine("object? __v = ((global::System.Runtime.CompilerServices.IUnion)__union).Value;");
-            b.AppendLine("if (__v is null) return (null, null);");
-            b.AppendLine("global::System.Type __rt = __v.GetType();");
             for (int i = 0; i < p.Cases.Length; i++)
             {
                 UnionCaseSpec c = p.Cases[i];
                 string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                ITypeSymbol actualCase = UnwrapNullable(c.NonNullCaseType);
-                string actualFull = actualCase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append("if (__rt == typeof(").Append(actualFull).Append(")) return (typeof(").Append(caseFull).AppendLine("), __v);");
+                string castType = c.CaseType.ToDisplayString(NullableFullyQualifiedFormat);
+                w.WriteLine($"if (__caseType == typeof({caseFull})) return new {full}(({castType})__value!);");
             }
-            for (int i = 0; i < p.Cases.Length; i++)
-            {
-                UnionCaseSpec c = p.Cases[i];
-                string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                ITypeSymbol actualCase = UnwrapNullable(c.NonNullCaseType);
-                string actualFull = actualCase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                b.Append("if (__v is ").Append(actualFull).Append(") return (typeof(").Append(caseFull).AppendLine("), __v);");
-            }
-            b.AppendLine("return (__rt, __v);");
+            w.WriteLine("throw new global::System.NotSupportedException($\"Unsupported union case '{__caseType}'.\");");
         }
-        else
+        w.WriteLine("}, static __union =>");
+        w.WriteLine("{");
+        using (w.IndentScope())
         {
-            if (p.HasHasValue)
-                b.AppendLine("if (!__union.HasValue) return (null, null);");
-            for (int i = 0; i < p.Cases.Length; i++)
+            if (p.ImplementsIUnion)
             {
-                UnionCaseSpec c = p.Cases[i];
-                string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                string outType = c.TryGetOutTypeDisplay ?? c.CaseType.ToDisplayString(NullableFullyQualifiedFormat);
-                string varName = string.Create(CultureInfo.InvariantCulture, $"__c{i}");
-                b.Append("if (__union.TryGetValue(out ").Append(outType).Append(' ').Append(varName)
-                    .Append(")) return (typeof(").Append(caseFull).Append("), ").Append(varName).AppendLine(");");
+                w.WriteLine("object? __v = ((global::System.Runtime.CompilerServices.IUnion)__union).Value;");
+                w.WriteLine("if (__v is null) return (null, null);");
+                w.WriteLine("global::System.Type __rt = __v.GetType();");
+                for (int i = 0; i < p.Cases.Length; i++)
+                {
+                    UnionCaseSpec c = p.Cases[i];
+                    string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    ITypeSymbol actualCase = UnwrapNullable(c.NonNullCaseType);
+                    string actualFull = actualCase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    w.WriteLine($"if (__rt == typeof({actualFull})) return (typeof({caseFull}), __v);");
+                }
+                for (int i = 0; i < p.Cases.Length; i++)
+                {
+                    UnionCaseSpec c = p.Cases[i];
+                    string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    ITypeSymbol actualCase = UnwrapNullable(c.NonNullCaseType);
+                    string actualFull = actualCase.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    w.WriteLine($"if (__v is {actualFull}) return (typeof({caseFull}), __v);");
+                }
+                w.WriteReturn("(__rt, __v)");
             }
-            b.AppendLine("return (null, null);");
+            else
+            {
+                if (p.HasHasValue)
+                    w.WriteLine("if (!__union.HasValue) return (null, null);");
+                for (int i = 0; i < p.Cases.Length; i++)
+                {
+                    UnionCaseSpec c = p.Cases[i];
+                    string caseFull = c.NonNullCaseType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    string outType = c.TryGetOutTypeDisplay ?? c.CaseType.ToDisplayString(NullableFullyQualifiedFormat);
+                    string varName = string.Create(CultureInfo.InvariantCulture, $"__c{i}");
+                    w.WriteLine($"if (__union.TryGetValue(out {outType} {varName})) return (typeof({caseFull}), {varName});");
+                }
+                w.WriteReturn("(null, null)");
+            }
         }
-        b.Append("}, ").Append(Literal(p.RootNamespace)).Append(", ").Append(repLiteral);
+        w.WriteIndented($"}}, {Literal(p.RootNamespace)}, {repLiteral}");
         if (p.ClassifierType is not null)
         {
             string classifierFull = p.ClassifierType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             if (p.ClassifierIsFactory)
-                b.Append(", classifierFactory: new ").Append(classifierFull).Append("()");
+                w.Append($", classifierFactory: new {classifierFull}()");
             else
-                b.Append(", classifier: new ").Append(classifierFull).Append("().Classify");
+                w.Append($", classifier: new {classifierFull}().Classify");
         }
         if (p.DiscriminatorAttributeName is not null)
-            b.Append(", discriminatorAttributeName: ").Append(Literal(p.DiscriminatorAttributeName));
+            w.Append($", discriminatorAttributeName: {Literal(p.DiscriminatorAttributeName)}");
         if (p.DiscriminatorNamespace is not null)
-            b.Append(", discriminatorNamespace: ").Append(Literal(p.DiscriminatorNamespace));
-        b.Append(')');
+            w.Append($", discriminatorNamespace: {Literal(p.DiscriminatorNamespace)}");
+        w.Append(')');
     }
 }

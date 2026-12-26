@@ -382,6 +382,10 @@ public static partial class XmlSerializer
             stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value);
     }
 
+    private static readonly ConditionalWeakTable<XmlTypeInfo, object> s_asyncCustomConverterCache = new();
+    private static readonly object s_hasAsyncCustomConverter = new();
+    private static readonly object s_noAsyncCustomConverter = new();
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static bool TryDeserializeContiguousUtf8Fast(ReadOnlySpan<byte> span, Type returnType, XmlSerializerOptions options,
@@ -392,9 +396,123 @@ public static partial class XmlSerializer
             return false;
         if (span.Length > options.MaxCharactersFromEntities && span.IndexOf((byte)'&') >= 0)
             return false;
-        if (context is not null && !hasExplicitTypeInfo && context.TryDeserializeFast(returnType, span, out value))
+        if (context is not null && !hasExplicitTypeInfo &&
+            !GraphHasCustomConverterForAsyncRead(returnType, options, context) &&
+            context.TryDeserializeFast(returnType, span, out value))
             return true;
-        return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value);
+        return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value, allowLeafConverters: false);
+    }
+
+    private static bool IsAsyncDisallowedConverter(XmlConverter? converter, Type actualType) =>
+        converter is not null and not Nodes.XmlElementNodeConverter &&
+        !Internal.ReflectionFastCommon.IsBuiltInDataContractFastConverter(converter, actualType);
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool GraphHasCustomConverterForAsyncRead(Type returnType, XmlSerializerOptions options, XmlSerializerContext context)
+    {
+        bool canCacheByTypeInfo = options.Converters.Count == 0;
+        XmlTypeInfo? rootInfo = context.GetTypeInfo(returnType);
+        if (canCacheByTypeInfo && rootInfo is not null)
+        {
+            if (s_asyncCustomConverterCache.TryGetValue(rootInfo, out object? cached))
+                return ReferenceEquals(cached, s_hasAsyncCustomConverter);
+
+            bool computed = ComputeGraphHasCustomConverterForAsyncRead(returnType, rootInfo, options, context);
+            s_asyncCustomConverterCache.AddOrUpdate(rootInfo, computed ? s_hasAsyncCustomConverter : s_noAsyncCustomConverter);
+            return computed;
+        }
+        return ComputeGraphHasCustomConverterForAsyncRead(returnType, rootInfo, options, context);
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool ComputeGraphHasCustomConverterForAsyncRead(Type returnType, XmlTypeInfo? rootInfo, XmlSerializerOptions options, XmlSerializerContext context)
+    {
+        HashSet<Type>? visited = null;
+        return Visit(returnType, rootInfo, ref visited, rootKey: returnType, depth: 0);
+
+        bool Visit(Type type, XmlTypeInfo? explicitInfo, ref HashSet<Type>? seen, Type rootKey, int depth)
+        {
+            if (depth > 64)
+                return true;
+
+            if (depth > 0)
+            {
+                if (type == rootKey)
+                    return false;
+                seen ??= [rootKey];
+                if (!seen.Add(type))
+                    return false;
+            }
+
+            Type actual = Nullable.GetUnderlyingType(type) ?? type;
+            XmlTypeInfo? info = explicitInfo is not null && (explicitInfo.Type == type || explicitInfo.Type == actual)
+                ? explicitInfo
+                : context.GetTypeInfo(type) ?? (actual != type ? context.GetTypeInfo(actual) : null);
+
+            if (info?.Converter is { } infoConv && IsAsyncDisallowedConverter(infoConv, actual))
+                return true;
+
+            try
+            {
+                if (IsAsyncDisallowedConverter(options.FindConverter(type, info), actual))
+                    return true;
+                if (actual != type && IsAsyncDisallowedConverter(options.FindConverter(actual, info), actual))
+                    return true;
+            }
+            catch
+            {
+                return true;
+            }
+
+            if (info is not null)
+            {
+                XmlPropertyInfo[] props = info.PropertyArray;
+                for (int i = 0; i < props.Length; i++)
+                {
+                    XmlPropertyInfo p = props[i];
+                    if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                        continue;
+                    if (IsAsyncDisallowedConverter(p.Converter, p.ActualType))
+                        return true;
+                    if (Visit(p.PropertyType, explicitInfo: null, ref seen, rootKey, depth + 1))
+                        return true;
+                }
+                if (info.DerivedTypes is { Count: > 0 } derived)
+                {
+                    foreach (XmlTypeInfo d in derived.Values)
+                    {
+                        if (Visit(d.Type, d, ref seen, rootKey, depth + 1))
+                            return true;
+                    }
+                }
+            }
+
+            if (actual.IsArray)
+            {
+                if (actual.GetElementType() is { } elem && Visit(elem, explicitInfo: null, ref seen, rootKey, depth + 1))
+                    return true;
+            }
+            else if (!Scalar.IsSupported(actual) && actual != typeof(object))
+            {
+                CollectionShape shape;
+                try
+                {
+                    shape = options.GetCollection(actual);
+                }
+                catch
+                {
+                    return true;
+                }
+                if (shape.ItemType is not null && Visit(shape.ItemType, explicitInfo: null, ref seen, rootKey, depth + 1))
+                    return true;
+                if (shape.KeyType is not null && Visit(shape.KeyType, explicitInfo: null, ref seen, rootKey, depth + 1))
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     private static bool HasNonUtf8Signature(ReadOnlySpan<byte> span) =>

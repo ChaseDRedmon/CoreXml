@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using CoreXml.SourceGeneration;
@@ -167,5 +168,148 @@ public sealed class SourceWriterTests
 
         var poly = Assert.Throws<NotSupportedException>(static () => CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported());
         Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", poly.Message);
+    }
+
+    [Fact]
+    public void LineHandler_LazyIndentation_SkipsTrailingSpacesForEmptyInterpolations()
+    {
+        var w = new SourceWriter();
+        string? nullStr = null;
+        ReadOnlySpan<char> emptySpan = default;
+
+        using (w.Block("if (true)"))
+        {
+            w.WriteLine($"");
+            w.WriteLine($"{string.Empty}");
+            w.WriteLine($"{nullStr}");
+            w.WriteLine($"{emptySpan}");
+            w.WriteLine($"{default(EmptySpanFormattable)}");
+            w.WriteLine($"{string.Empty}{"x"}");
+            w.WriteLine($"a{"b"}c");
+            w.WriteLine($"{42}");
+        }
+
+        Assert.Equal(0, w.Indentation);
+        const string expected = "if (true)\n{\n\n\n\n\n\n    x\n    abc\n    42\n}\n";
+        Assert.Equal(expected, w.ToString());
+    }
+
+    [Fact]
+    public void WriteIndented_InterpolatedHandler_AlwaysEmitsIndentationForEmptyAndNonEmpty()
+    {
+        var w = new SourceWriter();
+        string? nullStr = null;
+
+        using (w.Block("if (true)"))
+        {
+            w.WriteIndented("").AppendLine("// plain");
+            w.WriteIndented($"").AppendLine("// empty");
+            w.WriteIndented($"{string.Empty}").AppendLine("// emptyStr");
+            w.WriteIndented($"{nullStr}").AppendLine("// null");
+            w.WriteIndented($"{default(EmptySpanFormattable)}").AppendLine("// emptySpanFmt");
+            w.WriteIndented($"{"a"}{1}").AppendLine(";");
+        }
+
+        Assert.Equal(0, w.Indentation);
+        const string expected =
+            "if (true)\n{\n" +
+            "    // plain\n" +
+            "    // empty\n" +
+            "    // emptyStr\n" +
+            "    // null\n" +
+            "    // emptySpanFmt\n" +
+            "    a1;\n" +
+            "}\n";
+        Assert.Equal(expected, w.ToString());
+    }
+
+    [Fact]
+    public void InterpolatedHandlers_HandleLongSpanFormattableAndInvariantCulture()
+    {
+        string longExpected = new('z', 70);
+        var longValue = new LongSpanFormattable(longExpected);
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+            var w = new SourceWriter();
+            using (w.Block("if (true)"))
+            {
+                w.WriteLine($"{longValue}");
+                w.WriteIndented($"{longValue}").Append($"|{1.5}|").AppendLine($"{-42L}|{99u}|{18446744073709551615UL}");
+                w.WriteLine($"{1.5}");
+                w.WriteIndented("").Append(123456).AppendLine($"|{longValue}");
+            }
+
+            Assert.Equal(0, w.Indentation);
+            string expected =
+                "if (true)\n{\n" +
+                $"    {longExpected}\n" +
+                $"    {longExpected}|1.5|-42|99|18446744073709551615\n" +
+                "    1.5\n" +
+                $"    123456|{longExpected}\n" +
+                "}\n";
+            Assert.Equal(expected, w.ToString());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    [Fact]
+    public void UsingDoWhileAndWriteIf_EmitExpectedSyntax()
+    {
+        var w = new SourceWriter();
+        using (w.Using("var s = GetStream()"))
+        {
+            using (w.DoWhile("s.CanRead"))
+            {
+                w.WriteIf("done", "break;");
+            }
+        }
+
+        Assert.Equal(0, w.Indentation);
+        const string expected =
+            "using (var s = GetStream())\n" +
+            "{\n" +
+            "    do\n" +
+            "    {\n" +
+            "        if (done) break;\n" +
+            "    } while (s.CanRead);\n" +
+            "}\n";
+        Assert.Equal(expected, w.ToString());
+    }
+
+    private readonly struct EmptySpanFormattable : ISpanFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider) => string.Empty;
+
+        public override string ToString() => string.Empty;
+
+        public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        {
+            charsWritten = 0;
+            return true;
+        }
+    }
+
+    private readonly struct LongSpanFormattable(string value) : ISpanFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider) => value;
+
+        public override string ToString() => value;
+
+        public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider)
+        {
+            if (destination.Length < value.Length)
+            {
+                charsWritten = 0;
+                return false;
+            }
+            value.AsSpan().CopyTo(destination);
+            charsWritten = value.Length;
+            return true;
+        }
     }
 }

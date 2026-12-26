@@ -32,6 +32,9 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     private const string ImmutableStackPrefix = "global::System.Collections.Immutable.ImmutableStack<";
     private const string ImmutableSortedDictionaryPrefix = "global::System.Collections.Immutable.ImmutableSortedDictionary<";
     private const string ImmutableDictionaryPrefix = "global::System.Collections.Immutable.ImmutableDictionary<";
+    private const string FrozenSetPrefix = "global::System.Collections.Frozen.FrozenSet<";
+    private const string FrozenDictionaryPrefix = "global::System.Collections.Frozen.FrozenDictionary<";
+    private const string ReadOnlyCollectionPrefix = "global::System.Collections.ObjectModel.ReadOnlyCollection<";
     private static readonly DiagnosticDescriptor InvalidContext = new("CXMLG001", "Invalid XML serializer context", "{0}", "CoreXml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor UnsupportedModel = new("CXMLG002", "Unsupported XML model", "Type '{0}' is unsupported: {1}", "CoreXml", DiagnosticSeverity.Error, true);
     private static readonly DiagnosticDescriptor InvalidPropertyName = new("CXMLG003", "Invalid generated XML metadata member", "{0}", "CoreXml", DiagnosticSeverity.Error, true);
@@ -341,7 +344,9 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         var defaults = RuntimeSettings(settings, diagnostics, cancellationToken);
         if (modes is null || defaults is null)
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
-        if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
+        if (type.ContainingType is not null || type.TypeParameters.Length != 0 ||
+            type.IsFileLocal ||
+            type.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal) ||
             type.DeclaringSyntaxReferences.Any(r => r.GetSyntax(cancellationToken) is not ClassDeclarationSyntax { Modifiers: var mods } || !mods.Any(SyntaxKind.PartialKeyword)) ||
             !SymbolEqualityComparer.Default.Equals(type.BaseType, contextContract) || type.IsAbstract ||
             type.InstanceConstructors.Where(c => c.Parameters.Length == 0).Take(2).Count() != 1)
@@ -358,12 +363,54 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 $"'{type}' Default requires a zero-parameter constructor that satisfies required members and is not marked Obsolete(error: true).");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
+        bool usesDataContract = ContextUsesDataContractAttributes(settings);
+        bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         var roots = new List<INamedTypeSymbol>();
+        var rootEntries = new List<ITypeSymbol>();
+        var rootEntrySet = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         var requests = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
+        var rootRequests = new Dictionary<ITypeSymbol, int>(SymbolEqualityComparer.Default);
         var invalid = false;
         var structuralRequests = new Dictionary<INamedTypeSymbol, bool>(SymbolEqualityComparer.Default);
         for (int i = 0; i < registrations.Length; i++)
-            if (registrations[i].ConstructorArguments.FirstOrDefault().Value is INamedTypeSymbol model)
+        {
+            object? rawArg = registrations[i].ConstructorArguments.FirstOrDefault().Value;
+            if (rawArg is ITypeSymbol rawRegType)
+                rawArg = NormalizeTupleType(compilation, rawRegType);
+            if (!usesDataContract && rawArg is ITypeSymbol regType &&
+                (IsSupportedRootScalar(coreAssembly, regType, type) || IsSupportedRootCollection(coreAssembly, module, regType, type, out _, out _, contextInferClosed) || IsSupportedRootDictionary(coreAssembly, module, regType, type, out _, out _, contextInferClosed) || IsSupportedRootNullableStruct(coreAssembly, module, regType, type, out _)))
+            {
+                if (rootRequests.TryGetValue(regType, out int previousRootMode) && previousRootMode != modes[i])
+                {
+                    ReportModeError(registrations[i], diagnostics, $"Type '{regType}' has conflicting effective generation modes. Use the same mode for duplicate registrations.", cancellationToken);
+                    invalid = true;
+                }
+                var structuralArguments = registrations[i].NamedArguments.Where(a => string.Equals(a.Key, "StructuralStruct", StringComparison.Ordinal)).ToArray();
+                var structuralSyntax = registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken) as AttributeSyntax;
+                int structuralSyntaxCount = structuralSyntax?.ArgumentList?.Arguments.Count(a => string.Equals(a.NameEquals?.Name.Identifier.ValueText, "StructuralStruct", StringComparison.Ordinal)) ?? 0;
+                if (structuralArguments.Length > 1 || structuralSyntaxCount > 1 ||
+                    structuralSyntaxCount > structuralArguments.Length ||
+                    structuralArguments.Any(a => a.Value.Kind != TypedConstantKind.Primitive ||
+                        a.Value.Type?.SpecialType != SpecialType.System_Boolean || a.Value.Value is not bool))
+                {
+                    diagnostics.Report(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
+                        regType.ToDisplayString(), "StructuralStruct requires exactly one Boolean constant when specified");
+                    invalid = true;
+                    continue;
+                }
+                if (structuralArguments.Length == 1 && (bool)structuralArguments[0].Value.Value!)
+                {
+                    diagnostics.Report(UnsupportedModel, registrations[i].ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation(),
+                        regType.ToDisplayString(), "StructuralStruct is only supported on structural structs");
+                    invalid = true;
+                    continue;
+                }
+                rootRequests[regType] = modes[i];
+                if (rootEntrySet.Add(regType))
+                    rootEntries.Add(regType);
+                continue;
+            }
+            if (rawArg is INamedTypeSymbol model)
             {
                 if (requests.TryGetValue(model, out int previous) && previous != modes[i])
                 {
@@ -399,14 +446,14 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 diagnostics.Report(InvalidContext, type.Locations.FirstOrDefault(), "XmlSerializable requires a supported model type.");
                 invalid = true;
             }
+        }
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
-        if (ContextUsesDataContractAttributes(settings))
+        if (usesDataContract)
         {
             bool dcSupportsUtf8Literals = ctx.SemanticModel.SyntaxTree.Options is CSharpParseOptions dcParseOptions &&
                 dcParseOptions.LanguageVersion >= LanguageVersion.CSharp11;
             return TransformDataContractContext(compilation, coreAssembly, module, type, roots, registrations, requests, settings, defaults, dcSupportsUtf8Literals, diagnostics, cancellationToken);
         }
-        bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
         bool contextPreserveInitOnly = ContextPreservesInitOnlyDefaults(settings);
         int contextPropertyNamingPolicy = settings.SelectMany(setting => setting.NamedArguments)
             .FirstOrDefault(argument => string.Equals(argument.Key, "PropertyNamingPolicy", StringComparison.Ordinal)).Value.Value is int selectedPropPolicy && selectedPropPolicy is >= 1 and <= 6
@@ -414,11 +461,19 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         var closedGenericAllowed = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var models = new List<INamedTypeSymbol>();
         var collections = new Dictionary<INamedTypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
-        foreach (var model in roots) AddModel(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed);
+        var rootCollections = new Dictionary<ITypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
+        foreach (var model in roots) AddModel(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed, contextType: type);
+        foreach (var rootEntry in rootEntries)
+        {
+            var rCols = new SortedSet<string>(StringComparer.Ordinal);
+            rootCollections[rootEntry] = rCols;
+            ObjectTypes(coreAssembly, module, rootEntry, rCols);
+            DiscoverRootEntryModels(coreAssembly, module, compilation, rootEntry, contextInferClosed, models, collections, closedGenericAllowed, type);
+        }
         var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
         {
-            if (!Validate(coreAssembly, module, binding, model, diagnostics, validated, structuralRequests.TryGetValue(model, out bool structural) && structural, contextInferClosed, closedGenericAllowed, contextPreserveInitOnly, contextPropertyNamingPolicy)) { invalid = true; continue; }
+            if (!Validate(coreAssembly, module, binding, model, diagnostics, validated, structuralRequests.TryGetValue(model, out bool structural) && structural, contextInferClosed, closedGenericAllowed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type)) { invalid = true; continue; }
             if (UnmappedAttribute(model, coreAssembly) is not { } unmapped) continue;
             if (unmapped.ConstructorArguments.Length == 1 &&
                 unmapped.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int policy } && policy is 0 or 1 &&
@@ -427,6 +482,11 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 unmapped.ApplicationSyntaxReference?.GetSyntax(cancellationToken).GetLocation() ?? model.Locations.FirstOrDefault(),
                 model.ToDisplayString(), "XmlUnmappedMemberHandling requires Skip (0) or Disallow (1) on a supported non-enumerable ordinary class.", model);
             invalid = true;
+        }
+        foreach (var rootEntry in rootEntries)
+        {
+            if (!ValidateRootEntry(coreAssembly, module, binding, rootEntry, diagnostics, validated, contextInferClosed, closedGenericAllowed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type))
+                invalid = true;
         }
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         // Preserve admission diagnostics before checking emitted identities.
@@ -454,7 +514,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 $"Context '{type}' cannot emit generated options with the expected globally bound Core identities.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        var names = PropertyNames(type, coreAssembly, module, contextInferClosed, contextPreserveInitOnly, structuralRequests, models, registrations, defaults.Length != 0, collections, diagnostics, cancellationToken);
+        var names = PropertyNames(compilation, type, coreAssembly, module, contextInferClosed, contextPreserveInitOnly, structuralRequests, models, rootEntries, registrations, defaults.Length != 0, collections, rootCollections, diagnostics, cancellationToken);
         if (names is null) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         var handlers = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
         foreach (var model in models)
@@ -462,20 +522,62 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 !IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed) &&
                 DirectHandler(coreAssembly, module, binding, model, contextPreserveInitOnly, contextPropertyNamingPolicy) is { } handler)
                 handlers.Add(model, handler);
-        bool metadataOnly = models.Exists(m => requests.TryGetValue(m, out int mode) && mode != 0);
-        bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
-        var readModels = ComputeReadSupportedModels(coreAssembly, module, models, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
-        var writeModels = providerShadowed ? new List<INamedTypeSymbol>() : ComputeWriteSupportedModels(coreAssembly, module, models, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
-        if (metadataOnly)
+        bool hasMetadataModel = models.Exists(m => requests.TryGetValue(m, out int mode) && mode != 0);
+        bool hasMetadataRoot = rootEntries.Exists(r => rootRequests.TryGetValue(r, out int mode) && mode != 0);
+        List<INamedTypeSymbol> fastCandidateModels;
+        if (!hasMetadataModel && !hasMetadataRoot)
         {
-            readModels.RemoveAll(m => requests.ContainsKey(m));
-            writeModels.RemoveAll(m => requests.ContainsKey(m));
+            fastCandidateModels = models;
         }
+        else
+        {
+            var defaultQueue = new List<INamedTypeSymbol>();
+            var dummyCollections = new Dictionary<INamedTypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
+            var dummyClosedGenericAllowed = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+            foreach (var model in roots)
+            {
+                if (requests.TryGetValue(model, out int mMode) && mMode == 0)
+                    AddModel(coreAssembly, module, compilation, model, contextInferClosed, defaultQueue, dummyCollections, dummyClosedGenericAllowed, contextType: type);
+            }
+            foreach (var rootEntry in rootEntries)
+            {
+                if (rootRequests.TryGetValue(rootEntry, out int rMode) && rMode == 0)
+                    DiscoverRootEntryModels(coreAssembly, module, compilation, rootEntry, contextInferClosed, defaultQueue, dummyCollections, dummyClosedGenericAllowed, type);
+            }
+            var defaultReachable = new HashSet<INamedTypeSymbol>(defaultQueue, SymbolEqualityComparer.Default);
+            fastCandidateModels = new List<INamedTypeSymbol>();
+            foreach (var m in models)
+            {
+                if (defaultReachable.Contains(m) && !(requests.TryGetValue(m, out int mMode) && mMode != 0))
+                    fastCandidateModels.Add(m);
+            }
+        }
+        bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
+        var polyPlans = BuildPolymorphicPlanMap(coreAssembly, module, compilation, fastCandidateModels, structuralRequests, contextInferClosed);
+        var unionPlans = BuildUnionPlanMap(coreAssembly, module, fastCandidateModels, structuralRequests);
+        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans);
+        HashSet<INamedTypeSymbol> cyclicWriteModels;
+        List<INamedTypeSymbol> writeModels;
+        if (providerShadowed)
+        {
+            writeModels = new List<INamedTypeSymbol>();
+            cyclicWriteModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        }
+        else
+        {
+            writeModels = ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans, cyclicWriteModels: out cyclicWriteModels);
+        }
+        var readModelSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
+        var writeModelSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+        var fastReadRoots = ComputeFastReadRootEntries(coreAssembly, module, rootEntries, rootRequests, readModelSet, type);
+        var fastWriteRoots = providerShadowed
+            ? new List<ITypeSymbol>()
+            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type, polyPlans: polyPlans, cyclicWriteModels: cyclicWriteModels, unionPlans: unionPlans);
         bool supportsUtf8Literals = ctx.SemanticModel.SyntaxTree.Options is CSharpParseOptions parseOptions &&
             parseOptions.LanguageVersion >= LanguageVersion.CSharp11;
         string? editionGuard = null;
         if (CanBindEditionContract(coreAssembly, binding) &&
-            HasFifthEditionOnlyNames(coreAssembly, readModels.Concat(writeModels).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)))
+            HasFifthEditionOnlyNames(coreAssembly, module, readModels.Concat(writeModels).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPropertyNamingPolicy, fastReadRoots.Concat(fastWriteRoots).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default), polyPlans, unionPlans))
         {
             bool configuredFourth = settings.SelectMany(s => s.NamedArguments)
                 .Any(a => string.Equals(a.Key, "XmlEdition", StringComparison.Ordinal) && a.Value.Value is int ed && ed == 4);
@@ -483,25 +585,134 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 ? "Options.XmlEdition == global::CoreXml.Xml10Edition.Fourth || "
                 : "Options.XmlEdition != global::CoreXml.Xml10Edition.Fifth || ";
         }
-        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels, supportsUtf8Literals, editionGuard, cancellationToken);
+        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, rootEntries, names, defaults, collections, rootCollections, structuralRequests, handlers, readModels, writeModels, fastReadRoots, fastWriteRoots, rootRequests, supportsUtf8Literals, editionGuard, polyPlans, unionPlans, cancellationToken);
         return new ContextResult(SafeHint(type), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
 
 
-    private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IEnumerable<INamedTypeSymbol> models)
+    private static void DiscoverRootEntryModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        Compilation compilation,
+        ITypeSymbol rootEntry,
+        bool contextInferClosed,
+        List<INamedTypeSymbol> models,
+        Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
+        HashSet<INamedTypeSymbol> closedGenericAllowed,
+        INamedTypeSymbol contextType)
+    {
+        if (IsSupportedRootNullableStruct(coreAssembly, module, rootEntry, contextType, out var underlyingStruct) && underlyingStruct is not null)
+        {
+            AddModel(coreAssembly, module, compilation, underlyingStruct, contextInferClosed, models, collections, closedGenericAllowed, contextType: contextType);
+            return;
+        }
+        var leaves = new List<ITypeSymbol>();
+        CollectNestedFastLeafTypes(coreAssembly, module, rootEntry, leaves);
+        for (int i = 0; i < leaves.Count; i++)
+        {
+            var leafUnwrapped = UnwrapNullable(coreAssembly, leaves[i]);
+            if (leafUnwrapped is INamedTypeSymbol leafModel)
+            {
+                leafModel = NormalizeTupleNamedType(leafModel);
+                if (FindDirectAttributeOrSubclass(coreAssembly, leafModel, ConverterAttr) is not null ||
+                    IsCSharpUnion(module, leafModel) ||
+                    IsSupportedStructModel(coreAssembly, module, leafModel) ||
+                    (leafModel.TypeKind == TypeKind.Interface && IsPolymorphicCandidate(coreAssembly, module, leafModel, contextInferClosed)) ||
+                    (leafModel.TypeKind == TypeKind.Class && !IsScalar(coreAssembly, leafModel) &&
+                     !TryCollection(module, leafModel, out _, out _) && !TryAsyncEnumerable(module, leafModel, out _)))
+                {
+                    AddModel(coreAssembly, module, compilation, leafModel, contextInferClosed, models, collections, closedGenericAllowed, contextType: contextType);
+                }
+            }
+        }
+    }
+
+    private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IModuleSymbol module, IEnumerable<INamedTypeSymbol> models, int contextPropertyNamingPolicy = 0, IEnumerable<ITypeSymbol>? rootEntries = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
         foreach (var m in models)
         {
+            if (unionPlans is not null && unionPlans.TryGetValue(m, out var up))
+            {
+                if (!XmlNameCharacters.IsFourthEditionNCName(up.RootName)) return true;
+                if (up.DiscriminatorAttributeName is { } discName && !XmlNameCharacters.IsFourthEditionNCName(discName)) return true;
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                {
+                    if (!XmlNameCharacters.IsFourthEditionNCName(up.Cases[ci].XmlName)) return true;
+                }
+                continue;
+            }
             if (!XmlNameCharacters.IsFourthEditionNCName(GetFastRoot(coreAssembly, m))) return true;
-            foreach (var p in Properties(m))
+            if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
+            {
+                for (int i = 0; i < pp.DerivedEntries.Length; i++)
+                {
+                    if (!XmlNameCharacters.IsFourthEditionNCName(pp.DerivedEntries[i].Token))
+                        return true;
+                }
+            }
+            if (IsAbstractOrInterface(m)) continue;
+            foreach (var p in ReadableProperties(coreAssembly, m))
             {
                 var kind = GetKind(coreAssembly, p);
                 if (kind is null or "Text") continue;
-                if (!XmlNameCharacters.IsFourthEditionNCName(GetMemberName(coreAssembly, p))) return true;
+                if (string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                    TryAnalyzeChoice(coreAssembly, module, m, p, p.Type, out var cp, out _) && cp is not null)
+                {
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
+                        if (!XmlNameCharacters.IsFourthEditionNCName(cp.Branches[bi].Name)) return true;
+                    continue;
+                }
+                if (!XmlNameCharacters.IsFourthEditionNCName(ResolveGeneratedPropertyName(coreAssembly, m, p, contextPropertyNamingPolicy))) return true;
                 if (GetArrayItem(coreAssembly, p, out var arrayItemName, out _) &&
                     arrayItemName is not null &&
                     !XmlNameCharacters.IsFourthEditionNCName(arrayItemName))
+                    return true;
+                if (string.Equals(kind, "Element", StringComparison.Ordinal))
+                {
+                    var rules = PropertyFactsCache.Get(p, coreAssembly).ArrayItemRules;
+                    for (int ri = 0; ri < rules.Length; ri++)
+                    {
+                        var r = rules[ri];
+                        string? rn = r.ElementName ?? (r.ItemType is not null ? ResolveSymbolArrayItemDefaultName(coreAssembly, module, r.ItemType) : null);
+                        if (rn is not null && !XmlNameCharacters.IsFourthEditionNCName(rn)) return true;
+                    }
+                }
+            }
+            int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
+            foreach (var f in GetFastFieldsForModel(coreAssembly, m))
+            {
+                if (!IsGenericValueTupleMetadataName(m) && GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1) continue;
+                if (!IsGenericValueTupleMetadataName(m) && IsExplicitlyIncludedField(coreAssembly, f) &&
+                    TryAnalyzeChoice(coreAssembly, module, m, f, f.Type, out var fcp, out _) && fcp is not null)
+                {
+                    for (int bi = 0; bi < fcp.Branches.Length; bi++)
+                        if (!XmlNameCharacters.IsFourthEditionNCName(fcp.Branches[bi].Name)) return true;
+                    continue;
+                }
+                bool isInc = IsGenericValueTupleMetadataName(m) || IsExplicitlyIncludedField(coreAssembly, f);
+                if (!XmlNameCharacters.IsFourthEditionNCName(ResolveGeneratedFieldName(coreAssembly, m, f, isIncluded: isInc, contextPropertyNamingPolicy))) return true;
+                if (!IsGenericValueTupleMetadataName(m) && GetFieldArrayItem(coreAssembly, f, out var fItemName, out _) &&
+                    fItemName is not null &&
+                    !XmlNameCharacters.IsFourthEditionNCName(fItemName))
+                    return true;
+                if (!IsGenericValueTupleMetadataName(m))
+                {
+                    var rules = GetMemberArrayItemRules(coreAssembly, f);
+                    for (int ri = 0; ri < rules.Length; ri++)
+                    {
+                        var r = rules[ri];
+                        string? rn = r.ElementName ?? (r.ItemType is not null ? ResolveSymbolArrayItemDefaultName(coreAssembly, module, r.ItemType) : null);
+                        if (rn is not null && !XmlNameCharacters.IsFourthEditionNCName(rn)) return true;
+                    }
+                }
+            }
+        }
+        if (rootEntries is not null)
+        {
+            foreach (var root in rootEntries)
+            {
+                if (!XmlNameCharacters.IsFourthEditionNCName(GetRootScalarOrCollectionWireName(coreAssembly, root)))
                     return true;
             }
         }
@@ -639,17 +850,44 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         return invalid ? null : string.Join(", ", assignments);
     }
 
-    private static string[]? PropertyNames(INamedTypeSymbol type, IAssemblySymbol coreAssembly, IModuleSymbol module, bool contextInferClosed, bool contextPreserveInitOnly, Dictionary<INamedTypeSymbol, bool> structuralRequests, List<INamedTypeSymbol> models, AttributeData[] registrations, bool emitsDefaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, DiagnosticBag diagnostics, CancellationToken cancellationToken)
+    private static string[]? PropertyNames(Compilation compilation, INamedTypeSymbol type, IAssemblySymbol coreAssembly, IModuleSymbol module, bool contextInferClosed, bool contextPreserveInitOnly, Dictionary<INamedTypeSymbol, bool> structuralRequests, List<INamedTypeSymbol> models, List<ITypeSymbol> rootEntries, AttributeData[] registrations, bool emitsDefaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, Dictionary<ITypeSymbol, SortedSet<string>> rootCollections, DiagnosticBag diagnostics, CancellationToken cancellationToken)
     {
-        var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
+        var explicitNames = new Dictionary<ITypeSymbol, string>(SymbolEqualityComparer.Default);
+        var seenRegisteredNames = new Dictionary<ITypeSymbol, string>(SymbolEqualityComparer.Default);
+        var rootEntrySet = new HashSet<ITypeSymbol>(rootEntries, SymbolEqualityComparer.Default);
         bool invalid = false;
         foreach (var registration in registrations)
         {
-            var model = (INamedTypeSymbol)registration.ConstructorArguments[0].Value!;
-            string name = registration.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "TypeInfoPropertyName", StringComparison.Ordinal)).Value.Value as string ?? model.Name;
-            if (explicitNames.TryGetValue(model, out string? previous) && !string.Equals(previous, name, StringComparison.Ordinal))
-                Error($"Type '{model}' has conflicting generated property names '{previous}' and '{name}'.", registration);
-            else explicitNames[model] = name;
+            var regType = NormalizeTupleType(compilation, (ITypeSymbol)registration.ConstructorArguments[0].Value!);
+            string? explicitProp = registration.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "TypeInfoPropertyName", StringComparison.Ordinal)).Value.Value as string;
+            string name;
+            if (explicitProp is not null)
+            {
+                name = explicitProp;
+            }
+            else if (rootEntrySet.Contains(regType))
+            {
+                name = regType is INamedTypeSymbol rn && !rn.IsGenericType
+                    ? rn.Name
+                    : SynthesizeAutoRootPropertyName(regType, new HashSet<string>(StringComparer.Ordinal));
+            }
+            else
+            {
+                name = ((INamedTypeSymbol)regType).Name;
+            }
+            if (seenRegisteredNames.TryGetValue(regType, out string? previous))
+            {
+                if (!string.Equals(previous, name, StringComparison.Ordinal))
+                    Error($"Type '{regType}' has conflicting generated property names '{previous}' and '{name}'.", registration);
+                else if (explicitProp is not null)
+                    explicitNames[regType] = name;
+            }
+            else
+            {
+                seenRegisteredNames[regType] = name;
+                if (explicitProp is not null)
+                    explicitNames[regType] = name;
+            }
         }
         if (emitsDefaults && (string.Equals(type.Name, "CreateGeneratedOptions", StringComparison.Ordinal) || type.GetMembers("CreateGeneratedOptions").Length != 0))
             Error($"Context '{type}' cannot emit generated runtime settings because 'CreateGeneratedOptions' conflicts with the context name or an existing member. Remove the runtime settings or rename the conflicting declaration.");
@@ -674,18 +912,30 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 CollectModelUnsafeAccessorMemberNames(reserved, i, coreAssembly, module, models[i], isStruct, contextPreserveInitOnly);
                 return reserved;
             })
+            .Concat(Enumerable.Range(0, rootEntries.Count).SelectMany(j =>
+            {
+                int entryIdx = models.Count + j;
+                var reserved = new List<string>(2) { string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{entryIdx}") };
+                if (rootCollections.TryGetValue(rootEntries[j], out var rCols) && rCols.Count != 0)
+                    reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{entryIdx}Collections"));
+                return reserved;
+            }))
             .Concat(s_reservedContextMembers))
         {
             if (string.Equals(name, type.Name, StringComparison.Ordinal) || type.GetMembers(name).Length != 0)
                 Error($"Context '{type}' already declares reserved generated member '{name}'.");
             occupied.Add(name);
         }
-        var names = new string[models.Count];
-        for (int i = 0; i < models.Count; i++)
+        int totalEntries = models.Count + rootEntries.Count;
+        var names = new string[totalEntries];
+        for (int i = 0; i < totalEntries; i++)
         {
-            string name = explicitNames.TryGetValue(models[i], out string? custom)
+            ITypeSymbol entry = i < models.Count ? models[i] : rootEntries[i - models.Count];
+            string name = explicitNames.TryGetValue(entry, out string? custom)
                 ? custom
-                : (models[i].IsGenericType ? SynthesizeAutoPropertyName(models[i], occupied) : models[i].Name);
+                : (i < models.Count
+                    ? (models[i].IsGenericType || IsZeroArityValueTupleType(module, models[i]) ? SynthesizeAutoPropertyName(models[i], occupied) : models[i].Name)
+                    : SynthesizeAutoRootPropertyName(entry, occupied));
             names[i] = name;
             bool identifier = name.Length != 0 && !name.StartsWith('@') && !name.Contains('\\', StringComparison.Ordinal) &&
                 !name.Any(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format) &&

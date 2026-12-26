@@ -3,6 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -572,17 +574,24 @@ internal static class ReferenceGraphValidator
             type == typeof(Half) ||
             type == typeof(Int128) ||
             type == typeof(UInt128) ||
+            type == typeof(BigInteger) ||
+            type == typeof(Complex) ||
             type == typeof(Rune) ||
             type == typeof(Index) ||
             type == typeof(Range) ||
             type == typeof(Uri) ||
             type == typeof(Version) ||
+            type == typeof(IPAddress) ||
+            (type.IsNested && type.DeclaringType == typeof(IPAddress)) ||
+            type == typeof(IPNetwork) ||
+            type == typeof(IPEndPoint) ||
             type == typeof(DBNull) ||
             type == typeof(XmlQualifiedName) ||
             type == typeof(XmlExpandedName) ||
             type == typeof(XmlHexBinary) ||
             type == typeof(byte[]) ||
             type == typeof(char[]) ||
+            type == typeof(ArraySegment<byte>) ||
             type == typeof(Memory<byte>) ||
             type == typeof(ReadOnlyMemory<byte>) ||
             type == typeof(Memory<char>) ||
