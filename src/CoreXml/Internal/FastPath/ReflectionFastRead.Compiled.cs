@@ -171,7 +171,7 @@ internal static partial class ReflectionFastRead
 
     private static bool CanCompileReadPlan(FastReadPlan plan)
     {
-        if (plan.RequiresDeferredMaterialization || (plan.Ctor is null && !plan.IsImplicitStructDefault) ||
+        if (plan.PolymorphicTable is not null || plan.RequiresDeferredMaterialization || (plan.Ctor is null && !plan.IsImplicitStructDefault) ||
             ((plan.IsParameterized || plan.Type.IsValueType) && plan.HasLeafConverters))
             return false;
 
@@ -227,17 +227,36 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
+    private static void PrecompileChildReadPlanTree(FastReadPlan cp)
+    {
+        if (cp.PolymorphicTable is { } table)
+        {
+            if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) == 0)
+                TryEnsureCompiledReader(bp);
+            FastPolymorphicReadEntry[] entries = table.Entries;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                FastReadPlan dp = entries[i].DerivedPlan;
+                if (!dp.Type.IsValueType && Volatile.Read(ref dp.CompilationState) == 0)
+                    TryEnsureCompiledReader(dp);
+            }
+            return;
+        }
+        if (!cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
+            TryEnsureCompiledReader(cp);
+    }
+
     private static void PrecompileChildReadPlans(FastReadPlan plan)
     {
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastReadProp ep = plan.Elements[i];
-            if (ep.ChildPlan is { } cp && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
-                TryEnsureCompiledReader(cp);
+            if (ep.ChildPlan is { } cp)
+                PrecompileChildReadPlanTree(cp);
             for (FastReadProp? cur = ep.ValueProp; cur is not null; cur = cur.ValueProp)
             {
-                if (cur.ChildPlan is { } vcp && !vcp.Type.IsValueType && Volatile.Read(ref vcp.CompilationState) == 0)
-                    TryEnsureCompiledReader(vcp);
+                if (cur.ChildPlan is { } vcp)
+                    PrecompileChildReadPlanTree(vcp);
             }
         }
     }
@@ -332,6 +351,11 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ReadStructTypedDispatch<T>(FastReadPlan plan, bool isNullableResult, ref FastXmlReader r, out T result)
     {
+        if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())
+        {
+            result = default!;
+            return false;
+        }
         if (!plan.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported)
         {
             if (isNullableResult)
@@ -3288,8 +3312,9 @@ internal static partial class ReflectionFastRead
 
         byte[] itemName = p.ItemNameUtf8;
         string itemNs = p.ItemNamespace;
-        CompiledObjectReader? compiled = childPlan.CompiledReader;
-        if (compiled is null && Volatile.Read(ref childPlan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref childPlan.HitCount) >= 2)
+        bool isPoly = childPlan.PolymorphicTable is not null;
+        CompiledObjectReader? compiled = isPoly ? null : childPlan.CompiledReader;
+        if (!isPoly && compiled is null && Volatile.Read(ref childPlan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref childPlan.HitCount) >= 2)
             compiled = TryEnsureCompiledReader(childPlan);
 
         while (true)
@@ -3312,10 +3337,14 @@ internal static partial class ReflectionFastRead
                 continue;
             }
             if (r.StructuralError) { result = null; return false; }
-            object? itemObj;
-            bool ok = compiled is not null
-                ? compiled(childPlan, ref r, out itemObj)
-                : ReadObjectInterpreted(childPlan, ref r, out itemObj);
+            object? itemObj = null;
+            bool ok = isPoly
+                ? ReadObjectDispatch(childPlan, ref r, out itemObj)
+                : compiled is not null
+                    ? (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()
+                        ? false
+                        : compiled(childPlan, ref r, out itemObj))
+                    : ReadObjectDispatch(childPlan, ref r, out itemObj);
             if (!ok) { result = null; return false; }
             list.Add((TItem)itemObj!);
         }
@@ -4221,7 +4250,8 @@ internal static partial class ReflectionFastRead
     private static bool TryReadNestedStructElem<TChild>(FastReadPlan childPlan, ref FastXmlReader r, out TChild result)
         where TChild : struct
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
+            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
         {
             result = default;
             return false;
@@ -4246,7 +4276,8 @@ internal static partial class ReflectionFastRead
             result = null;
             return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
         }
-        if (r.StructuralError)
+        if (r.StructuralError ||
+            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
         {
             result = null;
             return false;
@@ -4305,7 +4336,8 @@ internal static partial class ReflectionFastRead
                 if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
                 continue;
             }
-            if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError) { result = null; return false; }
+            if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
+                (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) { result = null; return false; }
             if (compiled is not null)
             {
                 if (!compiled(childPlan, ref r, out TItem item)) { result = null; return false; }
@@ -4361,7 +4393,8 @@ internal static partial class ReflectionFastRead
                 list.Add(null);
                 continue;
             }
-            if (r.StructuralError) { result = null; return false; }
+            if (r.StructuralError ||
+                (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) { result = null; return false; }
             if (compiled is not null)
             {
                 if (!compiled(childPlan, ref r, out TItem item)) { result = null; return false; }
@@ -4404,7 +4437,8 @@ internal static partial class ReflectionFastRead
     private static bool TryReadUnwrappedNestedStructItem<TItem>(FastReadPlan childPlan, ref FastXmlReader r, ref List<TItem>? list)
         where TItem : struct
     {
-        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError) return false;
+        if ((r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
+            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) return false;
         CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
         if (compiled is not null)
         {
@@ -4426,7 +4460,8 @@ internal static partial class ReflectionFastRead
             (list ??= new List<TItem?>()).Add(null);
             return true;
         }
-        if (r.StructuralError) return false;
+        if (r.StructuralError ||
+            (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())) return false;
         CompiledTypedReader<TItem>? compiled = GetOrCompileTypedStructReader<TItem>(childPlan);
         if (compiled is not null)
         {

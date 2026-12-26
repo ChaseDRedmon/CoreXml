@@ -134,8 +134,9 @@ internal static partial class ReflectionFastWrite
 
     private static bool CanCompileBodyElements(FastWritePlan plan)
     {
-        if (plan.Elements.Length == 0) return false;
+        if (plan.Elements.Length == 0 || plan.IsCyclicGraph || plan.PolymorphicTable is not null) return false;
         if (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) return false;
+        if (HasPolymorphicDeclinableCollisionRisk(plan)) return false;
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
@@ -174,6 +175,27 @@ internal static partial class ReflectionFastWrite
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static void PrecompileChildWritePlanTree(FastWritePlan cp)
+    {
+        if (cp.PolymorphicTable is { } table)
+        {
+            if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) == 0)
+                TryEnsureCompiledWriter(bp);
+            FastPolymorphicWriteEntry[] entries = table.Entries;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                FastWritePlan dp = entries[i].DerivedPlan;
+                if (!dp.Type.IsValueType && Volatile.Read(ref dp.CompilationState) == 0)
+                    TryEnsureCompiledWriter(dp);
+            }
+            return;
+        }
+        if (!cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
+            TryEnsureCompiledWriter(cp);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static CompiledBodyWriter? TryEnsureCompiledWriter(FastWritePlan plan)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
@@ -185,8 +207,8 @@ internal static partial class ReflectionFastWrite
         // Pre-compile reference child plans so nested calls dispatch directly without re-checking.
         for (int i = 0; i < plan.ChildPlans.Length; i++)
         {
-            if (plan.ChildPlans[i] is { } cp && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
-                TryEnsureCompiledWriter(cp);
+            if (plan.ChildPlans[i] is { } cp)
+                PrecompileChildWritePlanTree(cp);
         }
 
         var dm = new DynamicMethod(
@@ -619,8 +641,14 @@ internal static partial class ReflectionFastWrite
         ref FastUtf8Buffer sb, object? member, FastWritePlan plan, FastWriteProp p, string parentNs,
         int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
     {
-        var scope = new QNameWriteScope(plan.ActiveRootPrefixes, options.XmlEdition);
+        if (sb.Declined) return;
+        var scope = new QNameWriteScope(
+            plan.ActiveRootPrefixes,
+            options.XmlEdition,
+            xsiInScope: plan.XsiPrebound,
+            historyCount: (plan.ActiveRootPrefixes?.History.Length ?? 1) + depth);
         WriteSingleElementInterpreted(p, member, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+        if (scope.DeclinedCollision) sb.Declined = true;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -1952,16 +1980,32 @@ internal static partial class ReflectionFastWrite
         }
         bool respectNullable = options.RespectNullableAnnotations;
         string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+        if (childPlan.PolymorphicTable is not null)
+        {
+            if (sb.Declined) return;
+            var polyScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + depth);
+            WritePolymorphicElementToBuffer(
+                childPlan, value, p.OpenPrefix, [], p.NsDecl, p.CloseTag,
+                p.NamespaceUri, childDefaultNs, includeNsDecl: !sameNs, isRoot: false,
+                depth + 1, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref polyScope);
+            if (polyScope.DeclinedCollision) sb.Declined = true;
+            return;
+        }
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
         bool useCompiled = childCompiled is not null && string.Equals(childDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
         if (childPlan.HasAttributes)
         {
+            if (sb.Declined) return;
             if (value.GetType() != childPlan.Type) ThrowPolymorphism();
             var childScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
             int attrSynIdx = 0;
             sb.WriteBytes(p.OpenPrefix);
             WriteAttributes(childPlan, value, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref childScope, ref attrSynIdx);
-            if (childScope.DeclinedCollision) return;
+            if (childScope.DeclinedCollision) { sb.Declined = true; return; }
             if (childPlan.TextProp is { } childTp)
             {
                 if (ReflectionFastCommon.IsQualifiedNameScalar(childTp.Scalar))
@@ -1987,6 +2031,7 @@ internal static partial class ReflectionFastWrite
                 childCompiled!(childPlan, value, ref sb, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
             else
                 WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, depth + 1, options, indented: false, ignoreNull, ignoreDefault, ref childScope);
+            if (childScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
             if (sb.Length > tagEnd + 1) sb.WriteBytes(p.CloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return;
@@ -2018,7 +2063,9 @@ internal static partial class ReflectionFastWrite
         {
             var childScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
             WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, depth + 1, options, indented: false, ignoreNull, ignoreDefault, ref childScope);
+            if (childScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
         }
+        if (sb.Declined) return;
         if (sb.Length > bodyStart) sb.WriteBytes(p.CloseTag);
         else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
     }
@@ -2046,8 +2093,14 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(list))
         {
-            var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            if (sb.Declined) return;
+            var scope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, depth));
             WriteCollectionProperty(p, list, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref scope);
+            if (scope.DeclinedCollision) sb.Declined = true;
             return;
         }
         ReadOnlySpan<TItem> span = CollectionsMarshal.AsSpan(list);
@@ -2101,6 +2154,28 @@ internal static partial class ReflectionFastWrite
         string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
         int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
         bool respectNullable = options.RespectNullableAnnotations;
+        if (childPlan.PolymorphicTable is not null)
+        {
+            if (sb.Declined) return;
+            int parentHistCount = (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, itemDepth - 1);
+            var polyScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: parentHistCount);
+            for (int i = 0; i < span.Length; i++)
+            {
+                TItem? item = span[i];
+                if (item is null) { sb.WriteBytes(itemNil); continue; }
+                WritePolymorphicElementToBuffer(
+                    childPlan, item, itemOpenPrefix, [], p.ItemNsDecl, itemClose,
+                    p.ItemNamespace, itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
+                    itemDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref polyScope);
+                if (polyScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
         CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
         bool useCompiled = childCompiled is not null && string.Equals(itemDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
 
@@ -2117,7 +2192,7 @@ internal static partial class ReflectionFastWrite
                 int attrSynIdx = 0;
                 sb.WriteBytes(itemOpenPrefix);
                 WriteAttributes(childPlan, item, ref sb, itemDefaultNs, ignoreDefault, respectNullable, ref itemScope, ref attrSynIdx);
-                if (itemScope.DeclinedCollision) return;
+                if (itemScope.DeclinedCollision) { sb.Declined = true; return; }
                 if (itemTextProp is not null)
                 {
                     if (ReflectionFastCommon.IsQualifiedNameScalar(itemTextProp.Scalar))
@@ -2141,6 +2216,7 @@ internal static partial class ReflectionFastWrite
                 sb.WriteByte((byte)'>');
                 if (useCompiled && !itemScope.HasSyntheticBindings) childCompiled!(childPlan, item, ref sb, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
                 else WriteBodyInterpreted(childPlan, item, ref sb, itemDefaultNs, itemDepth, options, indented: false, ignoreNull, ignoreDefault, ref itemScope);
+                if (itemScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
                 if (sb.Length > tagEnd + 1) sb.WriteBytes(itemClose);
                 else { sb.Length = tagEnd; sb.Write(" />"u8); }
             }
@@ -2512,7 +2588,11 @@ internal static partial class ReflectionFastWrite
                     return;
             }
         }
-        var nestedSeqScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        var nestedSeqScope = new QNameWriteScope(
+            childPlan.ActiveRootPrefixes,
+            options.XmlEdition,
+            xsiInScope: p.XsiPrebound,
+            historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, depth));
         WriteCollectionProperty(p, seq, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref nestedSeqScope);
     }
 
@@ -2674,8 +2754,8 @@ internal static partial class ReflectionFastWrite
 
             for (int i = 0; i < plan.ChildPlans.Length; i++)
             {
-                if (plan.ChildPlans[i] is { } cp && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
-                    TryEnsureCompiledWriter(cp);
+                if (plan.ChildPlans[i] is { } cp)
+                    PrecompileChildWritePlanTree(cp);
             }
 
             var dm = new DynamicMethod(
@@ -2724,6 +2804,7 @@ internal static partial class ReflectionFastWrite
                 sb.WriteBytes(p.RootOpenTag);
                 int bodyStart = sb.Length;
                 bodyWriter!(p, in value, ref sb, p.BodyDefaultNamespace, 0, options, ignoreNull, ignoreDefault);
+                if (sb.Declined) return false;
                 if (sb.Length > bodyStart) sb.WriteBytes(p.RootCloseTag);
                 else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
                 return true;
@@ -2763,7 +2844,7 @@ internal static partial class ReflectionFastWrite
                 bodyWriter(p, in value, ref sb, p.BodyDefaultNamespace, 0, options, ignoreNull, ignoreDefault);
             else
                 WriteBodyInterpreted(p, value!, ref sb, p.BodyDefaultNamespace, 0, options, indented: false, ignoreNull, ignoreDefault, ref scope);
-            if (scope.DeclinedCollision) return false;
+            if (scope.DeclinedCollision || sb.Declined) return false;
             if (sb.Length > tagEnd + 1) sb.WriteBytes(p.RootCloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return true;
@@ -3048,6 +3129,7 @@ internal static partial class ReflectionFastWrite
                 if (plan.HasNonEmptyChildElementNamespaces && plan.Elements.Length > 0)
                 {
                     scope.DeclinedCollision = true;
+                    sb.Declined = true;
                     return;
                 }
                 pfx = scope.AllocateSyntheticPrefix(ref attrSynIdx);
@@ -3293,7 +3375,7 @@ internal static partial class ReflectionFastWrite
                 attrWriter(childPlan, in value, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref childScope, ref attrSynIdx);
             else
                 WriteAttributes(childPlan, boxed = value, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref childScope, ref attrSynIdx);
-            if (childScope.DeclinedCollision) return;
+            if (childScope.DeclinedCollision) { sb.Declined = true; return; }
             if (childPlan.TextProp is { } childTp)
             {
                 CompiledTypedTextWriter<TChild>? textWriter = (CompiledTypedTextWriter<TChild>?)childPlan.CompiledStructText;
@@ -3327,6 +3409,7 @@ internal static partial class ReflectionFastWrite
                 bodyWriter!(childPlan, in value, ref sb, childDefaultNs, depth, options, ignoreNull, ignoreDefault);
             else
                 WriteBodyInterpreted(childPlan, boxed ?? value, ref sb, childDefaultNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref childScope);
+            if (childScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
             if (sb.Length > tagEnd + 1) sb.WriteBytes(closeTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return;
@@ -3395,8 +3478,14 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(list))
         {
-            var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            if (sb.Declined) return;
+            var scope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, depth));
             WriteCollectionProperty(p, list, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref scope);
+            if (scope.DeclinedCollision) sb.Declined = true;
             return;
         }
         int count = list.Count;
@@ -3525,8 +3614,14 @@ internal static partial class ReflectionFastWrite
         }
         if (p.IsDerivedList(list))
         {
-            var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            if (sb.Declined) return;
+            var scope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, depth));
             WriteCollectionProperty(p, list, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref scope);
+            if (scope.DeclinedCollision) sb.Declined = true;
             return;
         }
         int count = list.Count;

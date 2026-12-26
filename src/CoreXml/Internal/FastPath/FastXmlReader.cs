@@ -31,7 +31,14 @@ public ref partial struct FastXmlReader
     internal readonly bool RespectNullableAnnotations;
     internal readonly bool ApplyDefaultValuesOnRead;
     internal readonly bool RespectRequiredConstructorParameters;
+    internal readonly FastDiscriminatorMode DiscriminatorMode;
+    internal readonly byte[]? DiscriminatorLocalUtf8;
+    internal readonly string? DiscriminatorNamespace;
     internal List<ReflectionFastRead.DeferredLeafConverterRead>? DeferredConverterReads;
+    private int _consumedDiscriminatorDepth;
+    private FastDiscriminatorMode _consumedDiscriminatorMode;
+    private byte[]? _consumedDiscriminatorLocalUtf8;
+    private string? _consumedDiscriminatorNamespace;
     private int _i;
     private int _attrStart;
     private int _attrEnd;
@@ -110,7 +117,10 @@ public ref partial struct FastXmlReader
         bool propertyNameCaseInsensitive = false,
         bool respectNullableAnnotations = false,
         bool applyDefaultValuesOnRead = false,
-        bool respectRequiredConstructorParameters = false)
+        bool respectRequiredConstructorParameters = false,
+        FastDiscriminatorMode discriminatorMode = FastDiscriminatorMode.None,
+        byte[]? discriminatorLocalUtf8 = null,
+        string? discriminatorNamespace = null)
     {
         _bytes = bytes;
         _maxDepth = maxDepth;
@@ -119,6 +129,9 @@ public ref partial struct FastXmlReader
         RespectNullableAnnotations = respectNullableAnnotations;
         ApplyDefaultValuesOnRead = applyDefaultValuesOnRead;
         RespectRequiredConstructorParameters = respectRequiredConstructorParameters;
+        DiscriminatorMode = discriminatorMode;
+        DiscriminatorLocalUtf8 = discriminatorLocalUtf8;
+        DiscriminatorNamespace = discriminatorNamespace;
     }
 
     /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>

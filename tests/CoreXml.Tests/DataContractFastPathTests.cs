@@ -713,9 +713,15 @@ public sealed class DataContractFastPathTests
 
         // Polymorphic [KnownType]
         DcPolyBase poly = new DcPolyDerived { Id = 7, Extra = "derived-val" };
-        Assert.False(ReflectionFastWrite.TryGetEligiblePlan(poly, typeof(DcPolyBase), options, rootInfo: null, out _));
+        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(poly, typeof(DcPolyBase), options, rootInfo: null, out _));
+        Assert.True(ReflectionFastWrite.TrySerializeToBytes(poly, typeof(DcPolyBase), options, rootInfo: null, out byte[]? fastPolyBytes));
         byte[] polyBytes = XmlSerializer.SerializeToUtf8Bytes(poly, options);
+        Assert.Equal(polyBytes, fastPolyBytes);
         Assert.Contains(":type=", Encoding.UTF8.GetString(polyBytes), StringComparison.Ordinal);
+        Assert.True(ReflectionFastRead.TryDeserializeSpan(polyBytes.AsSpan(), typeof(DcPolyBase), options, rootInfo: null, out object? fastPolyObj));
+        var fastRoundPoly = Assert.IsType<DcPolyDerived>(fastPolyObj);
+        Assert.Equal(7, fastRoundPoly.Id);
+        Assert.Equal("derived-val", fastRoundPoly.Extra);
         var roundPoly = Assert.IsType<DcPolyDerived>(XmlSerializer.Deserialize<DcPolyBase>(polyBytes.AsSpan(), options));
         Assert.Equal(7, roundPoly.Id);
         Assert.Equal("derived-val", roundPoly.Extra);

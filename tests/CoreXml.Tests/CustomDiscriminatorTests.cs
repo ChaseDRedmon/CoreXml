@@ -233,9 +233,11 @@ public sealed class CustomDiscriminatorTests
         Assert.Equal("express", XElement.Parse(Encoding.UTF8.GetString(wire)).Element("Shipping")!.Attribute(XName.Get("kind", Ns))?.Value);
         Assert.False(context.TrySerialize(typeof(Parcel), parcel, out _));
         Assert.False(context.TryDeserialize(typeof(Parcel), wire, out _));
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(parcel, typeof(Parcel), options, null, out _));
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(wire, typeof(Parcel), options, null, out _));
-        Assert.False(ReflectionFastWrite.TryGetStreamingCollectionPlan(
+        Assert.True(ReflectionFastWrite.TrySerializeToBytes(parcel, typeof(Parcel), options, null, out byte[]? fastParcelBytes));
+        Assert.Equal(wire, fastParcelBytes);
+        Assert.True(ReflectionFastRead.TryDeserializeSpan(wire, typeof(Parcel), options, null, out object? fastParcel));
+        Assert.Equal(2, Assert.IsType<Express>(Assert.IsType<Parcel>(fastParcel).Shipping).Days);
+        Assert.True(ReflectionFastWrite.TryGetStreamingCollectionPlan(
             new Delivery[] { new Express() }, typeof(Delivery[]), "Parcels", "", options, null, out _));
         Assert.Equal(2, Assert.IsType<Express>(S.Deserialize<Parcel>(wire, context)!.Shipping).Days);
         Assert.Equal(2, Assert.IsType<Express>(S.Deserialize<Parcel>(wire, options)!.Shipping).Days);

@@ -16,7 +16,7 @@ internal static partial class ReflectionFastRead
         CoreXmlReader reader, Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out object? value)
     {
         value = null;
-        if (options.UsesNestedDiscriminator || options.PreservesReferences || options.XopResolver is not null || reader.XopResolver is not null)
+        if (options.PreservesReferences || options.XopResolver is not null || reader.XopResolver is not null)
             return false;
         if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
             return false;
@@ -51,6 +51,7 @@ internal static partial class ReflectionFastRead
         {
             if (!allowNil)
                 CoreXmlFastHelper.ThrowNullCannotRepresent(reader, returnType);
+            ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: plan.PolymorphicTable is not null);
             CoreXmlFastHelper.ConsumeNilElement(reader);
             if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
                 CoreXmlFastHelper.ThrowError(reader, "Content after the root element.");
@@ -71,6 +72,16 @@ internal static partial class ReflectionFastRead
     {
         if (currentDepth >= maxDepth)
             XmlSerializer.ThrowDepthExceeded(reader, maxDepth);
+        if (plan.PolymorphicTable is not null)
+        {
+            plan = ResolvePolymorphicCoreReaderPlan(plan, reader, options, isRoot: currentDepth == 0);
+        }
+        else if (options.UseXsiTypeDiscriminator)
+        {
+            string? xsiTok = reader.GetAttribute("type", CoreXmlFastHelper.XsiNamespace);
+            if (xsiTok is not null && !XmlSerializer.MatchesExpandedDiscriminator(reader, xsiTok, new XmlExpandedName(plan.RootName, plan.RootNamespace)))
+                CoreXmlFastHelper.ThrowError(reader, "Unknown root discriminator.");
+        }
         if (plan.IsParameterized)
             return ReadParameterizedObjectFromCoreReader(plan, reader, currentDepth, maxDepth, options);
 
@@ -226,6 +237,7 @@ internal static partial class ReflectionFastRead
                 {
                     if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
                         CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                    ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
                     CoreXmlFastHelper.ConsumeNilElement(reader);
                     if (options.RespectNullableAnnotations && !matched.IsSetNullable)
                         CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
@@ -435,6 +447,7 @@ internal static partial class ReflectionFastRead
                     {
                         if (matched.MemberType.IsValueType && !matched.IsNullableValueType)
                             CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.MemberType);
+                        ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
                         CoreXmlFastHelper.ConsumeNilElement(reader);
                         if (options.RespectNullableAnnotations && !matched.IsSetNullable)
                             CoreXmlFastHelper.ThrowError(reader, $"Member '{matched.Name}' does not allow a null input.");
@@ -589,6 +602,7 @@ internal static partial class ReflectionFastRead
         {
             if (p.ItemType.IsValueType && !p.IsNullableValueType)
                 CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
+            ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
             CoreXmlFastHelper.ConsumeNilElement(reader);
             return null;
         }
