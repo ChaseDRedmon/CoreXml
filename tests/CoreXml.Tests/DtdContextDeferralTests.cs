@@ -5,7 +5,6 @@ using System.Xml;
 using System.Xml.Linq;
 using Xunit;
 using XmlTools.Shared;
-using RecordingReader = CoreXml.Tests.CandidateReaderTests.RecordingReader;
 
 namespace CoreXml.Tests;
 

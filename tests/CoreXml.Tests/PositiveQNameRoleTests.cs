@@ -3,7 +3,6 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Xunit;
-using static CoreXml.Tests.P3InternalDtdValidationTests;
 using CoreWriter = CoreXml.Internal.Writer.CoreUtf8XmlWriter;
 
 namespace CoreXml.Tests;

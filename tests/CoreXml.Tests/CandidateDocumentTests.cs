@@ -2,7 +2,6 @@ using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
 using Xunit;
-using RecordingReader = CoreXml.Tests.CandidateReaderTests.RecordingReader;
 
 namespace CoreXml.Tests;
 

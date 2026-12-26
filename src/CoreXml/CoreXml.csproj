@@ -38,6 +38,9 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CoreXml.Tests" />
+    <InternalsVisibleTo Include="CoreXml.Serialization.Tests" />
+    <InternalsVisibleTo Include="CoreXml.SourceGeneration.Tests" />
+    <InternalsVisibleTo Include="CoreXml.Corpus.Tests" />
     <InternalsVisibleTo Include="XmlConformance" />
     <InternalsVisibleTo Include="CoreXml.Benchmarks" />
     <None Include="README.md" Pack="true" PackagePath="/" />

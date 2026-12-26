@@ -3,7 +3,6 @@ using CoreXml.Internal.Reader;
 using CoreXml;
 using System.Xml;
 using Xunit;
-using RecordingReader = CoreXml.Tests.CandidateReaderTests.RecordingReader;
 
 namespace CoreXml.Tests;
 

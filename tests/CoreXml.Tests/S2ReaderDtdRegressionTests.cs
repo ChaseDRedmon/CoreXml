@@ -91,12 +91,12 @@ public sealed class S2ReaderDtdRegressionTests
             XmlDtdValidationResult result;
             if (bytes)
             {
-                using var stream = new P3InternalDtdValidationTests.BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
+                using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
                 result = options.ValidateInternalDtd(stream);
             }
             else
             {
-                using var text = new P3InternalDtdValidationTests.BorrowedText(xml, chunk);
+                using var text = new BorrowedText(xml, chunk);
                 result = options.ValidateInternalDtd(text);
             }
 
