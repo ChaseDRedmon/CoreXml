@@ -12,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml;
 using CoreXml.Internal.Platform;
+using CoreXml.Serialization;
 
 namespace CoreXml.Internal;
 
@@ -89,8 +90,28 @@ internal static partial class ReflectionFastWrite
     private static readonly MethodInfo s_writeNullableScalarArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNullableScalarListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNullableScalarListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedStructElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedStructElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedNullableStructElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedNullableStructElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeNestedArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedStructListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedStructListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedStructArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedStructArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedStructImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedStructImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedStructSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedStructSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedNullableStructListElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedNullableStructListElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedNullableStructArrayElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedNullableStructArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedNullableStructImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedNullableStructImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNestedNullableStructSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNestedNullableStructSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructStringAttr = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructStringAttrHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructValueAttr = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructValueAttrHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructNullableValueAttr = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructNullableValueAttrHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructBoxedAttr = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructBoxedAttrHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructStringText = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructStringTextHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructValueText = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructValueTextHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructNullableValueText = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructNullableValueTextHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeStructBoxedText = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStructBoxedTextHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeNonNullStructRootFromNullable = typeof(ReflectionFastWrite).GetMethod(nameof(WriteNonNullStructRootFromNullableHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_writeRootNilTag = typeof(ReflectionFastWrite).GetMethod(nameof(WriteRootNilTagHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeStringSeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringSequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeStringImmElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteStringImmutableArrayElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_writeByteArraySeqElem = typeof(ReflectionFastWrite).GetMethod(nameof(WriteByteArraySequenceElementHelper), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -111,6 +132,46 @@ internal static partial class ReflectionFastWrite
     private static readonly FieldInfo s_elementsField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.Elements), BindingFlags.NonPublic | BindingFlags.Instance)!;
     private static readonly FieldInfo s_childPlansField = typeof(FastWritePlan).GetField(nameof(FastWritePlan.ChildPlans), BindingFlags.NonPublic | BindingFlags.Instance)!;
 
+    private static bool CanCompileBodyElements(FastWritePlan plan)
+    {
+        if (plan.Elements.Length == 0) return false;
+        if (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) return false;
+        for (int i = 0; i < plan.Elements.Length; i++)
+        {
+            FastWriteProp p = plan.Elements[i];
+            if (p.AutoProp?.GetMethod is null && p.ClrField is null) return false;
+            if (p.Kind == FastPropKind.ScalarElement)
+            {
+                if (p.Scalar == FastScalarKind.None) return false;
+                if (!p.IsNullableValueType &&
+                    p.Scalar is not (FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName) &&
+                    GetCompiledScalarHelper(p.Scalar) is null)
+                    return false;
+            }
+            else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.ScalarDictionary)
+            {
+                if (p.Scalar == FastScalarKind.None) return false;
+            }
+            else if (p.Kind is FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray or FastPropKind.NestedDictionary)
+            {
+                if (p.ChildPlan is null) return false;
+            }
+            else if (p.Kind == FastPropKind.CollectionDictionary)
+            {
+                if (p.ValueProp is null) return false;
+            }
+            else if (p.Kind == FastPropKind.LeafConverter)
+            {
+                if (p.LeafConverter is null) return false;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static CompiledBodyWriter? TryEnsureCompiledWriter(FastWritePlan plan)
@@ -119,47 +180,12 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
             return plan.CompiledBody;
 
-        // Only compile when all elements are pure auto-properties or fields of fast-supported shapes (including mixed namespaces, nullable value types, eligible enums, and nested [XmlText] children).
-        if (plan.Elements.Length == 0) return null;
-        if (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) return null;
-        for (int i = 0; i < plan.Elements.Length; i++)
-        {
-            FastWriteProp p = plan.Elements[i];
-            if (p.AutoProp?.GetMethod is null && p.ClrField is null) return null;
-            if (p.Kind == FastPropKind.ScalarElement)
-            {
-                if (p.Scalar == FastScalarKind.None) return null;
-                if (!p.IsNullableValueType &&
-                    p.Scalar is not (FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName) &&
-                    GetCompiledScalarHelper(p.Scalar) is null)
-                    return null;
-            }
-            else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.ScalarDictionary)
-            {
-                if (p.Scalar == FastScalarKind.None) return null;
-            }
-            else if (p.Kind is FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray or FastPropKind.NestedDictionary)
-            {
-                if (p.ChildPlan is null) return null;
-            }
-            else if (p.Kind == FastPropKind.CollectionDictionary)
-            {
-                if (p.ValueProp is null) return null;
-            }
-            else if (p.Kind == FastPropKind.LeafConverter)
-            {
-                if (p.LeafConverter is null) return null;
-            }
-            else
-            {
-                return null;
-            }
-        }
+        if (!CanCompileBodyElements(plan)) return null;
 
-        // Pre-compile child plans so nested calls dispatch directly without re-checking.
+        // Pre-compile reference child plans so nested calls dispatch directly without re-checking.
         for (int i = 0; i < plan.ChildPlans.Length; i++)
         {
-            if (plan.ChildPlans[i] is { } cp && Volatile.Read(ref cp.CompilationState) == 0)
+            if (plan.ChildPlans[i] is { } cp && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
                 TryEnsureCompiledWriter(cp);
         }
 
@@ -186,7 +212,7 @@ internal static partial class ReflectionFastWrite
 
         // var o = (T)instance;
         il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Castclass, plan.Type);
+        il.Emit(plan.Type.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, plan.Type);
         il.Emit(OpCodes.Stloc, typedLocal);
 
         // byte[][] lits = plan.Literals;
@@ -194,6 +220,19 @@ internal static partial class ReflectionFastWrite
         il.Emit(OpCodes.Ldfld, s_literalsField);
         il.Emit(OpCodes.Stloc, literalsLocal);
 
+        EmitBodyElementsIL(il, plan, typedLocal, ownerIsByRefArg1: false, literalsLocal);
+
+        il.Emit(OpCodes.Ret);
+        var compiled = dm.CreateDelegate<CompiledBodyWriter>();
+        plan.CompiledBody = compiled;
+        return compiled;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static void EmitBodyElementsIL(ILGenerator il, FastWritePlan plan, LocalBuilder? typedLocal, bool ownerIsByRefArg1, LocalBuilder literalsLocal)
+    {
+        bool ownerIsValueType = plan.Type.IsValueType;
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
@@ -204,7 +243,7 @@ internal static partial class ReflectionFastWrite
             if (p.Kind is FastPropKind.LeafConverter or FastPropKind.CollectionDictionary || p.HasDefaultValue || p.DefaultValueTest is not null)
             {
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                EmitLoadPropMember(il, typedLocal, p);
+                EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
                 if (p.MemberType.IsValueType)
                     il.Emit(OpCodes.Box, p.MemberType);
                 il.Emit(OpCodes.Ldarg_0); // plan
@@ -223,11 +262,11 @@ internal static partial class ReflectionFastWrite
 
             if (p.Kind == FastPropKind.ScalarElement)
             {
-                LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, typedLocal, p, i);
+                LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, i);
                 if (ReflectionFastCommon.IsQualifiedNameScalar(p.Scalar))
                 {
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
+                    EmitLoadCheckedOrPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, checkedMemberLocal);
                     il.Emit(OpCodes.Ldarg_0); // plan
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Ldfld, s_elementsField);
@@ -242,7 +281,7 @@ internal static partial class ReflectionFastWrite
                 {
                     string elemDefaultNs = p.HasPrefix ? plan.BodyDefaultNamespace : p.NamespaceUri;
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
+                    EmitLoadCheckedOrPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, checkedMemberLocal);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     if (p.IsNullableValueType)
@@ -265,7 +304,7 @@ internal static partial class ReflectionFastWrite
                         ? s_writeNullableDataContractEnumElem
                         : s_writeNullableScalarElem).MakeGenericMethod(p.ActualType);
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
+                    EmitLoadCheckedOrPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, checkedMemberLocal);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 2); // EmptyTag / EmptyWithNsTag
@@ -284,7 +323,7 @@ internal static partial class ReflectionFastWrite
                         _ => GetCompiledScalarHelper(p.Scalar)!
                     };
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
+                    EmitLoadCheckedOrPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, checkedMemberLocal);
                     EmitLoadLiteral(il, literalsLocal, litBase);     // OpenTag / OpenWithNsTag
                     EmitLoadLiteral(il, literalsLocal, litBase + 1); // CloseTag
                     if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
@@ -308,7 +347,7 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
             {
-                LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, typedLocal, p, i);
+                LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, i);
                 bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
                 bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection
                     or FastCollectionKind.HashSet or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet;
@@ -336,7 +375,7 @@ internal static partial class ReflectionFastWrite
                         : isImm ? s_writeRefScalarImmElem : isSeq ? s_writeRefScalarSeqElem : s_writeRefScalarListElem)
                         .MakeGenericMethod(p.ItemType);
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
+                    EmitLoadCheckedOrPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, checkedMemberLocal);
                     il.Emit(OpCodes.Ldarg_0); // plan
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Ldfld, s_elementsField);
@@ -368,7 +407,7 @@ internal static partial class ReflectionFastWrite
                     }
                 }
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                EmitLoadCheckedOrPropMember(il, typedLocal, p, checkedMemberLocal);
+                EmitLoadCheckedOrPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p, checkedMemberLocal);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
@@ -379,34 +418,75 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind == FastPropKind.NestedElement)
             {
-                il.Emit(OpCodes.Ldarg_2); // ref sb
-                EmitLoadPropMember(il, typedLocal, p);
-                il.Emit(OpCodes.Ldarg_0);
-                il.Emit(OpCodes.Ldfld, s_elementsField);
-                il.Emit(OpCodes.Ldc_I4, i);
-                il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldarg_0);
-                il.Emit(OpCodes.Ldfld, s_childPlansField);
-                il.Emit(OpCodes.Ldc_I4, i);
-                il.Emit(OpCodes.Ldelem_Ref);
-                il.Emit(OpCodes.Ldarg_3); // parentNs
-                il.Emit(OpCodes.Ldarg, 4); // depth
-                il.Emit(OpCodes.Ldarg, 5); // options
-                il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
-                il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
-                il.Emit(OpCodes.Call, s_writeNestedElem);
+                if (p.MemberType.IsValueType)
+                {
+                    LocalBuilder childValLocal = il.DeclareLocal(p.MemberType);
+                    EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
+                    il.Emit(OpCodes.Stloc, childValLocal);
+                    MethodInfo structHelper = (p.IsNullableValueType ? s_writeNestedNullableStructElem : s_writeNestedStructElem)
+                        .MakeGenericMethod(p.ChildPlan!.Type);
+                    il.Emit(OpCodes.Ldarg_2); // ref sb
+                    il.Emit(OpCodes.Ldloca, childValLocal); // in TChild / in TChild?
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, s_elementsField);
+                    il.Emit(OpCodes.Ldc_I4, i);
+                    il.Emit(OpCodes.Ldelem_Ref);
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, s_childPlansField);
+                    il.Emit(OpCodes.Ldc_I4, i);
+                    il.Emit(OpCodes.Ldelem_Ref);
+                    il.Emit(OpCodes.Ldarg_3); // parentNs
+                    il.Emit(OpCodes.Ldarg, 4); // depth
+                    il.Emit(OpCodes.Ldarg, 5); // options
+                    il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                    il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+                    il.Emit(OpCodes.Call, structHelper);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldarg_2); // ref sb
+                    EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, s_elementsField);
+                    il.Emit(OpCodes.Ldc_I4, i);
+                    il.Emit(OpCodes.Ldelem_Ref);
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, s_childPlansField);
+                    il.Emit(OpCodes.Ldc_I4, i);
+                    il.Emit(OpCodes.Ldelem_Ref);
+                    il.Emit(OpCodes.Ldarg_3); // parentNs
+                    il.Emit(OpCodes.Ldarg, 4); // depth
+                    il.Emit(OpCodes.Ldarg, 5); // options
+                    il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                    il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+                    il.Emit(OpCodes.Call, s_writeNestedElem);
+                }
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
             {
                 bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
                 bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection
                     or FastCollectionKind.HashSet or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet;
-                MethodInfo genericHelper = (p.Kind == FastPropKind.NestedArray
-                    ? s_writeNestedArrayElem
-                    : isImm ? s_writeNestedImmElem : isSeq ? s_writeNestedSeqElem : s_writeNestedListElem)
-                    .MakeGenericMethod(p.ChildPlan!.Type);
+                MethodInfo helperDef;
+                if (p.ItemType.IsValueType)
+                {
+                    helperDef = p.IsNullableValueType
+                        ? (p.Kind == FastPropKind.NestedArray
+                            ? s_writeNestedNullableStructArrayElem
+                            : isImm ? s_writeNestedNullableStructImmElem : isSeq ? s_writeNestedNullableStructSeqElem : s_writeNestedNullableStructListElem)
+                        : (p.Kind == FastPropKind.NestedArray
+                            ? s_writeNestedStructArrayElem
+                            : isImm ? s_writeNestedStructImmElem : isSeq ? s_writeNestedStructSeqElem : s_writeNestedStructListElem);
+                }
+                else
+                {
+                    helperDef = p.Kind == FastPropKind.NestedArray
+                        ? s_writeNestedArrayElem
+                        : isImm ? s_writeNestedImmElem : isSeq ? s_writeNestedSeqElem : s_writeNestedListElem;
+                }
+                MethodInfo genericHelper = helperDef.MakeGenericMethod(p.ChildPlan!.Type);
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                EmitLoadPropMember(il, typedLocal, p);
+                EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
@@ -429,7 +509,7 @@ internal static partial class ReflectionFastWrite
                 {
                     MethodInfo refHelper = s_writeRefScalarDictElem.MakeGenericMethod(p.ItemType);
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadPropMember(il, typedLocal, p);
+                    EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
                     il.Emit(OpCodes.Ldarg_0); // plan
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Ldfld, s_elementsField);
@@ -454,7 +534,7 @@ internal static partial class ReflectionFastWrite
                         dictHelper = s_writeScalarDictElem.MakeGenericMethod(p.ItemType);
 
                     il.Emit(OpCodes.Ldarg_2); // ref sb
-                    EmitLoadPropMember(il, typedLocal, p);
+                    EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
                     il.Emit(OpCodes.Ldarg_0);
                     il.Emit(OpCodes.Ldfld, s_elementsField);
                     il.Emit(OpCodes.Ldc_I4, i);
@@ -468,9 +548,11 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind == FastPropKind.NestedDictionary)
             {
-                MethodInfo nestedDictHelper = s_writeNestedDictElem.MakeGenericMethod(p.ChildPlan!.Type);
+                MethodInfo nestedDictHelper = (p.ItemType.IsValueType
+                    ? (p.IsNullableValueType ? s_writeNestedNullableStructDictElem : s_writeNestedStructDictElem)
+                    : s_writeNestedDictElem).MakeGenericMethod(p.ChildPlan!.Type);
                 il.Emit(OpCodes.Ldarg_2); // ref sb
-                EmitLoadPropMember(il, typedLocal, p);
+                EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
                 il.Emit(OpCodes.Ldarg_0);
                 il.Emit(OpCodes.Ldfld, s_elementsField);
                 il.Emit(OpCodes.Ldc_I4, i);
@@ -487,25 +569,20 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Call, nestedDictHelper);
             }
         }
-
-        il.Emit(OpCodes.Ret);
-        var compiled = dm.CreateDelegate<CompiledBodyWriter>();
-        plan.CompiledBody = compiled;
-        return compiled;
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledWriter; only accesses Nullable<T>.HasValue.")]
     [UnconditionalSuppressMessage("Trimming", "IL2080", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledWriter; only accesses Nullable<T>.HasValue.")]
-    private static LocalBuilder? EmitNullableAnnotationGuardIfNeeded(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p, int propIndex)
+    private static LocalBuilder? EmitNullableAnnotationGuardIfNeeded(ILGenerator il, bool ownerIsValueType, LocalBuilder? typedLocal, bool ownerIsByRefArg1, FastWriteProp p, int propIndex)
     {
         if (p.IsGetNullable)
             return null;
-        bool isNullableVal = p.Kind == FastPropKind.ScalarElement && p.IsNullableValueType;
+        bool isNullableVal = p.Kind is FastPropKind.ScalarElement or FastPropKind.NestedElement && p.IsNullableValueType;
         if (p.MemberType.IsValueType && !isNullableVal)
             return null;
 
         LocalBuilder loc = il.DeclareLocal(p.MemberType);
-        EmitLoadPropMember(il, typedLocal, p);
+        EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
         il.Emit(OpCodes.Stloc, loc);
         Label notNull = il.DefineLabel();
         if (isNullableVal)
@@ -530,12 +607,12 @@ internal static partial class ReflectionFastWrite
         return loc;
     }
 
-    private static void EmitLoadCheckedOrPropMember(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p, LocalBuilder? checkedMemberLocal)
+    private static void EmitLoadCheckedOrPropMember(ILGenerator il, bool ownerIsValueType, LocalBuilder? typedLocal, bool ownerIsByRefArg1, FastWriteProp p, LocalBuilder? checkedMemberLocal)
     {
         if (checkedMemberLocal is not null)
             il.Emit(OpCodes.Ldloc, checkedMemberLocal);
         else
-            EmitLoadPropMember(il, typedLocal, p);
+            EmitLoadPropMember(il, ownerIsValueType, typedLocal, ownerIsByRefArg1, p);
     }
 
     private static void WriteSingleElementFromCompiledHelper(
@@ -554,14 +631,30 @@ internal static partial class ReflectionFastWrite
             ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
     }
 
-    private static void EmitLoadPropMember(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p)
+    private static void EmitLoadPropMember(ILGenerator il, bool ownerIsValueType, LocalBuilder? typedLocal, bool ownerIsByRefArg1, FastWriteProp p)
     {
-        il.Emit(OpCodes.Ldloc, typedLocal);
+        if (ownerIsValueType)
+        {
+            if (ownerIsByRefArg1)
+                il.Emit(OpCodes.Ldarg_1);
+            else
+                il.Emit(OpCodes.Ldloca, typedLocal!);
+            if (p.ClrField is not null)
+                il.Emit(OpCodes.Ldfld, p.ClrField);
+            else
+                il.Emit(OpCodes.Call, p.AutoProp!.GetMethod!);
+            return;
+        }
+
+        il.Emit(OpCodes.Ldloc, typedLocal!);
         if (p.ClrField is not null)
             il.Emit(OpCodes.Ldfld, p.ClrField);
         else
             il.Emit(OpCodes.Callvirt, p.AutoProp!.GetMethod!);
     }
+
+    private static void EmitLoadPropMember(ILGenerator il, LocalBuilder typedLocal, FastWriteProp p) =>
+        EmitLoadPropMember(il, ownerIsValueType: false, typedLocal, ownerIsByRefArg1: false, p);
 
     private static void EmitEffectiveIgnoreNull(ILGenerator il, FastMemberIgnoreMode mode, int optIgnoreNullArg)
     {
@@ -2421,5 +2514,1162 @@ internal static partial class ReflectionFastWrite
         }
         var nestedSeqScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
         WriteCollectionProperty(p, seq, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref nestedSeqScope);
+    }
+
+    // -------------------------------------------------------------------------
+    // Zero-Boxing JIT Compiled Struct Writers (Root, Nested, Collections, Attrs, Text)
+    // -------------------------------------------------------------------------
+
+    private static bool TryWriteRootTyped<T>(FastWritePlan plan, in T value, bool isNullable, XmlSerializerOptions options, ref FastUtf8Buffer sb)
+    {
+        if (RuntimeFeature.IsDynamicCodeSupported &&
+            !options.WriteIndented &&
+            !(plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) &&
+            (!options.IgnoreNullValues || plan.AllAutoProperties))
+        {
+            if (!isNullable)
+            {
+                CompiledTypedRootWriter<T>? rootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledStructRoot;
+                if (rootWriter is null && Volatile.Read(ref plan.StructCompilationState) == 0)
+                {
+                    TryEnsureCompiledStructWriters<T>(plan);
+                    rootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledStructRoot;
+                }
+                if (rootWriter is not null)
+                    return rootWriter(plan, in value, options, ref sb);
+            }
+            else
+            {
+                CompiledTypedRootWriter<T>? nullableRootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledNullableStructRoot;
+                if (nullableRootWriter is null && Volatile.Read(ref plan.NullableStructCompilationState) == 0)
+                {
+                    TryEnsureCompiledNullableStructRootWriter<T>(plan);
+                    nullableRootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledNullableStructRoot;
+                }
+                if (nullableRootWriter is not null)
+                    return nullableRootWriter(plan, in value, options, ref sb);
+            }
+        }
+
+        object? boxed = value;
+        if (boxed is null)
+        {
+            sb.WriteBytes(plan.RootNilTag);
+            return true;
+        }
+        return TryWriteRoot(plan, boxed, options, ref sb);
+    }
+
+    private static bool WriteNonNullStructRootFromNullableHelper<TStruct>(
+        FastWritePlan plan, in TStruct value, XmlSerializerOptions options, ref FastUtf8Buffer sb)
+        where TStruct : struct
+    {
+        CompiledTypedRootWriter<TStruct>? rootWriter = (CompiledTypedRootWriter<TStruct>?)plan.CompiledStructRoot;
+        if (rootWriter is null && Volatile.Read(ref plan.StructCompilationState) == 0)
+        {
+            TryEnsureCompiledStructWriters<TStruct>(plan);
+            rootWriter = (CompiledTypedRootWriter<TStruct>?)plan.CompiledStructRoot;
+        }
+        if (rootWriter is not null)
+            return rootWriter(plan, in value, options, ref sb);
+        return TryWriteRoot(plan, value, options, ref sb);
+    }
+
+    private static void WriteRootNilTagHelper(FastWritePlan plan, ref FastUtf8Buffer sb) =>
+        sb.WriteBytes(plan.RootNilTag);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void EnsureCompiledStructWritersForChild<TStruct>(FastWritePlan childPlan)
+        where TStruct : struct
+    {
+        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref childPlan.StructCompilationState) == 0)
+            TryEnsureCompiledStructWriters<TStruct>(childPlan);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2075", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; Nullable<T>.HasValue and GetValueOrDefault are always preserved.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2090", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; Nullable<T>.HasValue and GetValueOrDefault are always preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static void TryEnsureCompiledNullableStructRootWriter<TNullable>(FastWritePlan plan)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported) return;
+        if (Interlocked.CompareExchange(ref plan.NullableStructCompilationState, 1, 0) != 0)
+            return;
+
+        Type? underlying = Nullable.GetUnderlyingType(typeof(TNullable));
+        if (underlying is null || underlying != plan.Type)
+            return;
+
+        MethodInfo hasValueGetter = typeof(TNullable).GetProperty("HasValue")!.GetMethod!;
+        MethodInfo getValueOrDefault = typeof(TNullable).GetMethod("GetValueOrDefault", Type.EmptyTypes)!;
+        MethodInfo writeInner = s_writeNonNullStructRootFromNullable.MakeGenericMethod(underlying);
+
+        var dm = new DynamicMethod(
+            "StxFastNullableStructRoot_" + underlying.Name,
+            typeof(bool),
+            [typeof(FastWritePlan), typeof(TNullable).MakeByRefType(), typeof(XmlSerializerOptions), typeof(FastUtf8Buffer).MakeByRefType()],
+            typeof(ReflectionFastWrite).Module,
+            skipVisibility: true);
+
+        ILGenerator il = dm.GetILGenerator();
+        LocalBuilder innerLocal = il.DeclareLocal(underlying);
+        Label hasValueLabel = il.DefineLabel();
+
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Call, hasValueGetter);
+        il.Emit(OpCodes.Brtrue_S, hasValueLabel);
+
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_3);
+        il.Emit(OpCodes.Call, s_writeRootNilTag);
+        il.Emit(OpCodes.Ldc_I4_1);
+        il.Emit(OpCodes.Ret);
+
+        il.MarkLabel(hasValueLabel);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Call, getValueOrDefault);
+        il.Emit(OpCodes.Stloc, innerLocal);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldloca, innerLocal);
+        il.Emit(OpCodes.Ldarg_2);
+        il.Emit(OpCodes.Ldarg_3);
+        il.Emit(OpCodes.Call, writeInner);
+        il.Emit(OpCodes.Ret);
+
+        plan.CompiledNullableStructRoot = dm.CreateDelegate<CompiledTypedRootWriter<TNullable>>();
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static void TryEnsureCompiledStructWriters<TStruct>(FastWritePlan plan)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported) return;
+        if (typeof(TStruct) != plan.Type) return;
+        if (Interlocked.CompareExchange(ref plan.StructCompilationState, 1, 0) != 0)
+            return;
+
+        if (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces)
+            return;
+
+        CompiledTypedAttrWriter<TStruct>? attrWriter = null;
+        if (plan.HasAttributes)
+        {
+            attrWriter = TryCompileStructAttributesWriter<TStruct>(plan);
+            if (attrWriter is null) return;
+            plan.CompiledStructAttrs = attrWriter;
+        }
+
+        CompiledTypedTextWriter<TStruct>? textWriter = null;
+        if (plan.TextProp is not null)
+        {
+            textWriter = TryCompileStructTextWriter<TStruct>(plan);
+            if (textWriter is null) return;
+            plan.CompiledStructText = textWriter;
+        }
+
+        CompiledTypedBodyWriter<TStruct>? bodyWriter = null;
+        if (plan.Elements.Length > 0)
+        {
+            if (!CanCompileBodyElements(plan)) return;
+
+            for (int i = 0; i < plan.ChildPlans.Length; i++)
+            {
+                if (plan.ChildPlans[i] is { } cp && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
+                    TryEnsureCompiledWriter(cp);
+            }
+
+            var dm = new DynamicMethod(
+                "StxFastStructWrite_" + plan.Type.Name,
+                typeof(void),
+                [typeof(FastWritePlan), typeof(TStruct).MakeByRefType(), typeof(FastUtf8Buffer).MakeByRefType(), typeof(string), typeof(int), typeof(XmlSerializerOptions), typeof(bool), typeof(bool)],
+                typeof(ReflectionFastWrite).Module,
+                skipVisibility: true);
+
+            ILGenerator il = dm.GetILGenerator();
+            LocalBuilder literalsLocal = il.DeclareLocal(typeof(byte[][]));
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldfld, s_literalsField);
+            il.Emit(OpCodes.Stloc, literalsLocal);
+
+            EmitBodyElementsIL(il, plan, typedLocal: null, ownerIsByRefArg1: true, literalsLocal);
+
+            il.Emit(OpCodes.Ret);
+            bodyWriter = dm.CreateDelegate<CompiledTypedBodyWriter<TStruct>>();
+            plan.CompiledStructBody = bodyWriter;
+        }
+
+        plan.CompiledStructRoot = CreateTypedStructRootWriter(attrWriter, textWriter, bodyWriter);
+    }
+
+    private static CompiledTypedRootWriter<TStruct> CreateTypedStructRootWriter<TStruct>(
+        CompiledTypedAttrWriter<TStruct>? attrWriter,
+        CompiledTypedTextWriter<TStruct>? textWriter,
+        CompiledTypedBodyWriter<TStruct>? bodyWriter)
+    {
+        if (attrWriter is null && textWriter is null && bodyWriter is null)
+        {
+            return static (FastWritePlan p, in TStruct _, XmlSerializerOptions _, ref FastUtf8Buffer sb) =>
+            {
+                sb.WriteBytes(p.RootSelfCloseTag);
+                return true;
+            };
+        }
+
+        if (attrWriter is null && textWriter is null)
+        {
+            return (FastWritePlan p, in TStruct value, XmlSerializerOptions options, ref FastUtf8Buffer sb) =>
+            {
+                bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
+                bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
+                sb.WriteBytes(p.RootOpenTag);
+                int bodyStart = sb.Length;
+                bodyWriter!(p, in value, ref sb, p.BodyDefaultNamespace, 0, options, ignoreNull, ignoreDefault);
+                if (sb.Length > bodyStart) sb.WriteBytes(p.RootCloseTag);
+                else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
+                return true;
+            };
+        }
+
+        return (FastWritePlan p, in TStruct value, XmlSerializerOptions options, ref FastUtf8Buffer sb) =>
+        {
+            bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
+            bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
+            bool respectNullable = options.RespectNullableAnnotations;
+            var scope = new QNameWriteScope(p.ActiveRootPrefixes, options.XmlEdition);
+            int attrSynIdx = 0;
+
+            sb.WriteBytes(p.RootOpenPrefix);
+            if (p.RootHoistedNsPrefix.Length != 0) sb.WriteBytes(p.RootHoistedNsPrefix);
+            if (attrWriter is not null)
+            {
+                attrWriter(p, in value, ref sb, p.BodyDefaultNamespace, ignoreDefault, respectNullable, ref scope, ref attrSynIdx);
+                if (scope.DeclinedCollision) return false;
+            }
+            if (textWriter is not null)
+            {
+                if (textWriter(p, in value, p.RootNsSuffix, p.RootNsSuffix.Length != 0, p.BodyDefaultNamespace, ref sb, respectNullable, ref scope, ref attrSynIdx))
+                    sb.WriteBytes(p.RootCloseTag);
+                return true;
+            }
+            if (p.RootNsSuffix.Length != 0) sb.WriteBytes(p.RootNsSuffix);
+            if (bodyWriter is null)
+            {
+                sb.Write(" />"u8);
+                return true;
+            }
+            int tagEnd = sb.Length;
+            sb.WriteByte((byte)'>');
+            if (!scope.HasSyntheticBindings)
+                bodyWriter(p, in value, ref sb, p.BodyDefaultNamespace, 0, options, ignoreNull, ignoreDefault);
+            else
+                WriteBodyInterpreted(p, value!, ref sb, p.BodyDefaultNamespace, 0, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+            if (scope.DeclinedCollision) return false;
+            if (sb.Length > tagEnd + 1) sb.WriteBytes(p.RootCloseTag);
+            else { sb.Length = tagEnd; sb.Write(" />"u8); }
+            return true;
+        };
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledStructWriters.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledStructWriters.")]
+    private static CompiledTypedAttrWriter<TStruct>? TryCompileStructAttributesWriter<TStruct>(FastWritePlan plan)
+    {
+        FastWriteAttr[] attrs = plan.Attributes;
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            if (attrs[i].IgnoreMode != FastMemberIgnoreMode.AlwaysOmit &&
+                attrs[i].AutoProp?.GetMethod is null && attrs[i].ClrField is null)
+                return null;
+        }
+
+        var dm = new DynamicMethod(
+            "StxFastStructAttrs_" + plan.Type.Name,
+            typeof(void),
+            [
+                typeof(FastWritePlan),
+                typeof(TStruct).MakeByRefType(),
+                typeof(FastUtf8Buffer).MakeByRefType(),
+                typeof(string),
+                typeof(bool),
+                typeof(bool),
+                typeof(QNameWriteScope).MakeByRefType(),
+                typeof(int).MakeByRefType()
+            ],
+            typeof(ReflectionFastWrite).Module,
+            skipVisibility: true);
+
+        ILGenerator il = dm.GetILGenerator();
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            FastWriteAttr a = attrs[i];
+            if (a.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                continue;
+
+            bool needsBoxed = a.HasDefaultValue || a.DefaultValueTest is not null ||
+                ReflectionFastCommon.IsQualifiedNameScalar(a.Scalar) ||
+                (ReflectionFastCommon.IsReferenceScalar(a.Scalar) && a.Scalar != FastScalarKind.String);
+
+            if (needsBoxed)
+            {
+                il.Emit(OpCodes.Ldarg_0); // plan
+                il.Emit(OpCodes.Ldc_I4, i);
+                EmitLoadAttrMemberOnStruct(il, a);
+                if (a.PropertyType.IsValueType)
+                    il.Emit(OpCodes.Box, a.PropertyType);
+                il.Emit(OpCodes.Ldarg_2); // ref sb
+                il.Emit(OpCodes.Ldarg_3); // elemDefaultNs
+                il.Emit(OpCodes.Ldarg, 4); // ignoreDefault
+                il.Emit(OpCodes.Ldarg, 5); // respectNullable
+                il.Emit(OpCodes.Ldarg, 6); // ref scope
+                il.Emit(OpCodes.Ldarg, 7); // ref attrSynIdx
+                il.Emit(OpCodes.Call, s_writeStructBoxedAttr);
+            }
+            else if (a.Scalar == FastScalarKind.String)
+            {
+                il.Emit(OpCodes.Ldarg_0); // plan
+                il.Emit(OpCodes.Ldc_I4, i);
+                EmitLoadAttrMemberOnStruct(il, a);
+                il.Emit(OpCodes.Ldarg_2); // ref sb
+                il.Emit(OpCodes.Ldarg, 5); // respectNullable
+                il.Emit(OpCodes.Call, s_writeStructStringAttr);
+            }
+            else if (a.IsNullableValueType)
+            {
+                il.Emit(OpCodes.Ldarg_0); // plan
+                il.Emit(OpCodes.Ldc_I4, i);
+                EmitLoadAttrMemberOnStruct(il, a);
+                il.Emit(OpCodes.Ldarg_2); // ref sb
+                il.Emit(OpCodes.Ldarg, 5); // respectNullable
+                il.Emit(OpCodes.Call, s_writeStructNullableValueAttr.MakeGenericMethod(a.ActualType));
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldarg_0); // plan
+                il.Emit(OpCodes.Ldc_I4, i);
+                EmitLoadAttrMemberOnStruct(il, a);
+                il.Emit(OpCodes.Ldarg_2); // ref sb
+                il.Emit(OpCodes.Ldarg, 4); // ignoreDefault
+                il.Emit(OpCodes.Call, s_writeStructValueAttr.MakeGenericMethod(a.ActualType));
+            }
+        }
+
+        il.Emit(OpCodes.Ret);
+        return dm.CreateDelegate<CompiledTypedAttrWriter<TStruct>>();
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledStructWriters.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via TryEnsureCompiledStructWriters.")]
+    private static CompiledTypedTextWriter<TStruct>? TryCompileStructTextWriter<TStruct>(FastWritePlan plan)
+    {
+        FastWriteAttr tp = plan.TextProp!;
+        if (tp.IgnoreMode != FastMemberIgnoreMode.AlwaysOmit &&
+            tp.AutoProp?.GetMethod is null && tp.ClrField is null)
+            return null;
+
+        var dm = new DynamicMethod(
+            "StxFastStructText_" + plan.Type.Name,
+            typeof(bool),
+            [
+                typeof(FastWritePlan),
+                typeof(TStruct).MakeByRefType(),
+                typeof(byte[]),
+                typeof(bool),
+                typeof(string),
+                typeof(FastUtf8Buffer).MakeByRefType(),
+                typeof(bool),
+                typeof(QNameWriteScope).MakeByRefType(),
+                typeof(int).MakeByRefType()
+            ],
+            typeof(ReflectionFastWrite).Module,
+            skipVisibility: true);
+
+        ILGenerator il = dm.GetILGenerator();
+        if (tp.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldnull);
+            il.Emit(OpCodes.Ldarg_2); // nsSuffix
+            il.Emit(OpCodes.Ldarg_3); // includeNsSuffix
+            il.Emit(OpCodes.Ldarg, 4); // elemDefaultNs
+            il.Emit(OpCodes.Ldarg, 5); // ref sb
+            il.Emit(OpCodes.Ldarg, 6); // respectNullable
+            il.Emit(OpCodes.Ldarg, 7); // ref scope
+            il.Emit(OpCodes.Ldarg, 8); // ref attrSynIdx
+            il.Emit(OpCodes.Call, s_writeStructBoxedText);
+            il.Emit(OpCodes.Ret);
+            return dm.CreateDelegate<CompiledTypedTextWriter<TStruct>>();
+        }
+
+        if (tp.Scalar == FastScalarKind.String)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            EmitLoadAttrMemberOnStruct(il, tp);
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldarg_3);
+            il.Emit(OpCodes.Ldarg, 5);
+            il.Emit(OpCodes.Ldarg, 6);
+            il.Emit(OpCodes.Call, s_writeStructStringText);
+        }
+        else if (!ReflectionFastCommon.IsQualifiedNameScalar(tp.Scalar) && tp.PropertyType.IsValueType)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            EmitLoadAttrMemberOnStruct(il, tp);
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldarg_3);
+            il.Emit(OpCodes.Ldarg, 5);
+            if (tp.IsNullableValueType)
+            {
+                il.Emit(OpCodes.Ldarg, 6);
+                il.Emit(OpCodes.Call, s_writeStructNullableValueText.MakeGenericMethod(tp.ActualType));
+            }
+            else
+            {
+                il.Emit(OpCodes.Call, s_writeStructValueText.MakeGenericMethod(tp.ActualType));
+            }
+        }
+        else
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            EmitLoadAttrMemberOnStruct(il, tp);
+            if (tp.PropertyType.IsValueType)
+                il.Emit(OpCodes.Box, tp.PropertyType);
+            il.Emit(OpCodes.Ldarg_2);
+            il.Emit(OpCodes.Ldarg_3);
+            il.Emit(OpCodes.Ldarg, 4);
+            il.Emit(OpCodes.Ldarg, 5);
+            il.Emit(OpCodes.Ldarg, 6);
+            il.Emit(OpCodes.Ldarg, 7);
+            il.Emit(OpCodes.Ldarg, 8);
+            il.Emit(OpCodes.Call, s_writeStructBoxedText);
+        }
+
+        il.Emit(OpCodes.Ret);
+        return dm.CreateDelegate<CompiledTypedTextWriter<TStruct>>();
+    }
+
+    private static void EmitLoadAttrMemberOnStruct(ILGenerator il, FastWriteAttr a)
+    {
+        il.Emit(OpCodes.Ldarg_1); // in TStruct
+        if (a.ClrField is not null)
+            il.Emit(OpCodes.Ldfld, a.ClrField);
+        else
+            il.Emit(OpCodes.Call, a.AutoProp!.GetMethod!);
+    }
+
+    private static void WriteStructStringAttrHelper(FastWritePlan plan, int attrIndex, string? value, ref FastUtf8Buffer sb, bool respectNullable)
+    {
+        FastWriteAttr a = plan.Attributes[attrIndex];
+        if (value is null)
+        {
+            if (a.IsRequired)
+            {
+                if (respectNullable && !a.IsGetNullable)
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{a.Name}' does not allow a null getter result.");
+                ThrowHelper.ThrowXmlProcessingException($"Required attribute '{a.Name}' is null.");
+            }
+            return;
+        }
+        sb.WriteBytes(a.Prefix);
+        if (value.Length != 0)
+            FastXmlEscape.WriteValidatedAttribute(ref sb, value);
+        sb.WriteByte((byte)'"');
+    }
+
+    private static void WriteStructValueAttrHelper<TAttr>(FastWritePlan plan, int attrIndex, TAttr value, ref FastUtf8Buffer sb, bool optIgnoreDefault)
+        where TAttr : struct
+    {
+        FastWriteAttr a = plan.Attributes[attrIndex];
+        if (a.EffectiveIgnoreDefault(optIgnoreDefault) && IsDefaultUnboxedValue(value))
+            return;
+        sb.WriteBytes(a.Prefix);
+        WriteUnboxedAttributeOrTextValue(ref sb, value, isAttribute: true);
+        sb.WriteByte((byte)'"');
+    }
+
+    private static void WriteStructNullableValueAttrHelper<TAttr>(FastWritePlan plan, int attrIndex, TAttr? value, ref FastUtf8Buffer sb, bool respectNullable)
+        where TAttr : struct
+    {
+        FastWriteAttr a = plan.Attributes[attrIndex];
+        if (!value.HasValue)
+        {
+            if (a.IsRequired)
+            {
+                if (respectNullable && !a.IsGetNullable)
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{a.Name}' does not allow a null getter result.");
+                ThrowHelper.ThrowXmlProcessingException($"Required attribute '{a.Name}' is null.");
+            }
+            return;
+        }
+        sb.WriteBytes(a.Prefix);
+        WriteUnboxedAttributeOrTextValue(ref sb, value.Value, isAttribute: true);
+        sb.WriteByte((byte)'"');
+    }
+
+    private static void WriteStructBoxedAttrHelper(
+        FastWritePlan plan, int attrIndex, object? val, ref FastUtf8Buffer sb, string elemDefaultNs,
+        bool optIgnoreDefault, bool respectNullable, ref QNameWriteScope scope, ref int attrSynIdx)
+    {
+        FastWriteAttr a = plan.Attributes[attrIndex];
+        if (val is null)
+        {
+            if (a.IsRequired)
+            {
+                if (respectNullable && !a.IsGetNullable)
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{a.Name}' does not allow a null getter result.");
+                ThrowHelper.ThrowXmlProcessingException($"Required attribute '{a.Name}' is null.");
+            }
+            return;
+        }
+        if (a.EffectiveIgnoreDefault(optIgnoreDefault))
+        {
+            if (a.HasDefaultValue)
+            {
+                if (a.DefaultValueTest!(val)) return;
+            }
+            else if (!a.IsNullableValueType && a.PropertyType.IsValueType)
+            {
+                if (a.DefaultValueTest is not null ? a.DefaultValueTest(val) : IsDefaultScalar(a.Scalar, val))
+                    return;
+            }
+        }
+        if (ReflectionFastCommon.IsQualifiedNameScalar(a.Scalar))
+        {
+            UnpackQualifiedName(val, out string localName, out string ns, out bool isEmpty);
+            if (isEmpty)
+            {
+                sb.WriteBytes(a.Prefix);
+                sb.WriteByte((byte)'"');
+                return;
+            }
+            FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, scope.Edition);
+            string? pfx = scope.TryLookupPrefix(ns, elemDefaultNs);
+            if (pfx is null)
+            {
+                if (plan.HasNonEmptyChildElementNamespaces && plan.Elements.Length > 0)
+                {
+                    scope.DeclinedCollision = true;
+                    return;
+                }
+                pfx = scope.AllocateSyntheticPrefix(ref attrSynIdx);
+                sb.Write(" xmlns:"u8);
+                sb.WriteUtf8Name(pfx);
+                sb.Write("=\""u8);
+                FastXmlEscape.WriteAttribute(ref sb, ns);
+                sb.WriteByte((byte)'"');
+                scope.PushSyntheticBinding(pfx, ns);
+            }
+            sb.WriteBytes(a.Prefix);
+            if (pfx.Length != 0)
+            {
+                sb.WriteUtf8Name(pfx);
+                sb.WriteByte((byte)':');
+            }
+            sb.WriteUtf8Name(localName);
+            sb.WriteByte((byte)'"');
+            return;
+        }
+        sb.WriteBytes(a.Prefix);
+        WriteScalarValue(a.Scalar, val, ref sb, isAttribute: true);
+        sb.WriteByte((byte)'"');
+    }
+
+    private static bool WriteStructStringTextHelper(
+        FastWritePlan plan, string? value, byte[] nsSuffix, bool includeNsSuffix, ref FastUtf8Buffer sb, bool respectNullable)
+    {
+        FastWriteAttr tp = plan.TextProp!;
+        if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+        if (value is null)
+        {
+            if (respectNullable && !tp.IsGetNullable)
+                ThrowHelper.ThrowXmlProcessingException($"Member '{tp.Name}' does not allow a null getter result.");
+            XmlThrowHelper.ThrowNullTextMember(tp.Name);
+        }
+        sb.WriteByte((byte)'>');
+        if (value.Length != 0)
+            FastXmlEscape.WriteValidatedText(ref sb, value);
+        return true;
+    }
+
+    private static bool WriteStructValueTextHelper<TVal>(
+        FastWritePlan _, TVal value, byte[] nsSuffix, bool includeNsSuffix, ref FastUtf8Buffer sb)
+        where TVal : struct
+    {
+        if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+        sb.WriteByte((byte)'>');
+        WriteUnboxedAttributeOrTextValue(ref sb, value, isAttribute: false);
+        return true;
+    }
+
+    private static bool WriteStructNullableValueTextHelper<TVal>(
+        FastWritePlan plan, TVal? value, byte[] nsSuffix, bool includeNsSuffix, ref FastUtf8Buffer sb, bool respectNullable)
+        where TVal : struct
+    {
+        FastWriteAttr tp = plan.TextProp!;
+        if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+        if (!value.HasValue)
+        {
+            if (respectNullable && !tp.IsGetNullable)
+                ThrowHelper.ThrowXmlProcessingException($"Member '{tp.Name}' does not allow a null getter result.");
+            if (!tp.IsRequired)
+            {
+                sb.Write(" />"u8);
+                return false;
+            }
+            XmlThrowHelper.ThrowNullTextMember(tp.Name);
+        }
+        sb.WriteByte((byte)'>');
+        int bodyPos = sb.Length;
+        WriteUnboxedAttributeOrTextValue(ref sb, value.Value, isAttribute: false);
+        if (sb.Length == bodyPos)
+            ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+        return true;
+    }
+
+    private static bool WriteStructBoxedTextHelper(
+        FastWritePlan plan, object? val, byte[] nsSuffix, bool includeNsSuffix, string elemDefaultNs,
+        ref FastUtf8Buffer sb, bool respectNullable, ref QNameWriteScope scope, ref int attrSynIdx)
+    {
+        FastWriteAttr tp = plan.TextProp!;
+        if (tp.IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+        {
+            if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+            sb.Write(" />"u8);
+            return false;
+        }
+        if (ReflectionFastCommon.IsQualifiedNameScalar(tp.Scalar))
+        {
+            if (val is null)
+            {
+                if (respectNullable && !tp.IsGetNullable)
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{tp.Name}' does not allow a null getter result.");
+                XmlThrowHelper.ThrowNullTextMember(tp.Name);
+            }
+            UnpackQualifiedName(val, out string localName, out string ns, out bool isEmpty);
+            if (isEmpty)
+            {
+                if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+                sb.WriteByte((byte)'>');
+                return true;
+            }
+            FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, scope.Edition);
+            string? pfx = scope.TryLookupPrefix(ns, elemDefaultNs);
+            if (pfx is null)
+            {
+                pfx = scope.AllocateSyntheticPrefix(ref attrSynIdx);
+                sb.Write(" xmlns:"u8);
+                sb.WriteUtf8Name(pfx);
+                sb.Write("=\""u8);
+                FastXmlEscape.WriteAttribute(ref sb, ns);
+                sb.WriteByte((byte)'"');
+                scope.PushSyntheticBinding(pfx, ns);
+            }
+            if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+            sb.WriteByte((byte)'>');
+            if (pfx.Length != 0)
+            {
+                sb.WriteUtf8Name(pfx);
+                sb.WriteByte((byte)':');
+            }
+            sb.WriteUtf8Name(localName);
+            return true;
+        }
+        if (includeNsSuffix) sb.WriteBytes(nsSuffix);
+        if (val is null)
+        {
+            if (respectNullable && !tp.IsGetNullable)
+                ThrowHelper.ThrowXmlProcessingException($"Member '{tp.Name}' does not allow a null getter result.");
+            if (tp.IsNullableValueType && !tp.IsRequired)
+            {
+                sb.Write(" />"u8);
+                return false;
+            }
+            XmlThrowHelper.ThrowNullTextMember(tp.Name);
+        }
+        sb.WriteByte((byte)'>');
+        int bodyPos = sb.Length;
+        WriteScalarValue(tp.Scalar, val, ref sb);
+        if (sb.Length == bodyPos && tp.IsNullableValueType)
+            ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+        return true;
+    }
+
+    private static void WriteNestedStructElementHelper<TChild>(
+        ref FastUtf8Buffer sb, in TChild value, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TChild : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+        EnsureCompiledStructWritersForChild<TChild>(childPlan);
+        WriteNestedStructElementCore(
+            ref sb, in value, childPlan,
+            sameNs ? p.OpenTag : p.OpenWithNsTag,
+            p.OpenPrefix, p.NsDecl, p.CloseTag,
+            sameNs ? p.EmptyTag : p.EmptyWithNsTag,
+            sameNs, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedNullableStructElementHelper<TChild>(
+        ref FastUtf8Buffer sb, in TChild? value, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TChild : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (!value.HasValue)
+        {
+            switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+            {
+                case NullWriteAction.Omit:
+                    return;
+                case NullWriteAction.ThrowNullable:
+                    ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                    return;
+                case NullWriteAction.ThrowValueNull:
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                    return;
+                default:
+                    sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+                    return;
+            }
+        }
+        TChild inner = value.GetValueOrDefault();
+        string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+        EnsureCompiledStructWritersForChild<TChild>(childPlan);
+        WriteNestedStructElementCore(
+            ref sb, in inner, childPlan,
+            sameNs ? p.OpenTag : p.OpenWithNsTag,
+            p.OpenPrefix, p.NsDecl, p.CloseTag,
+            sameNs ? p.EmptyTag : p.EmptyWithNsTag,
+            sameNs, childDefaultNs, depth + 1, options, ignoreNull, ignoreDefault);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteNestedStructElementCore<TChild>(
+        ref FastUtf8Buffer sb, in TChild value, FastWritePlan childPlan,
+        byte[] openTag, byte[] openPrefix, byte[] nsDecl, byte[] closeTag, byte[] emptyTag,
+        bool sameNs, string childDefaultNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TChild : struct
+    {
+        if (!childPlan.HasAttributes && childPlan.TextProp is null && childPlan.Elements.Length == 0)
+        {
+            sb.WriteBytes(emptyTag);
+            return;
+        }
+
+        CompiledTypedBodyWriter<TChild>? bodyWriter = (CompiledTypedBodyWriter<TChild>?)childPlan.CompiledStructBody;
+        bool useCompiledBody = bodyWriter is not null && string.Equals(childDefaultNs, childPlan.BodyDefaultNamespace, StringComparison.Ordinal);
+
+        if (!childPlan.HasAttributes && childPlan.TextProp is null && useCompiledBody)
+        {
+            sb.WriteBytes(openTag);
+            int bodyStart = sb.Length;
+            bodyWriter!(childPlan, in value, ref sb, childDefaultNs, depth, options, ignoreNull, ignoreDefault);
+            if (sb.Length > bodyStart) sb.WriteBytes(closeTag);
+            else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
+            return;
+        }
+
+        WriteNestedStructElementSlow(
+            ref sb, in value, childPlan, bodyWriter, useCompiledBody,
+            openTag, openPrefix, nsDecl, closeTag, sameNs, childDefaultNs, depth, options, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedStructElementSlow<TChild>(
+        ref FastUtf8Buffer sb, in TChild value, FastWritePlan childPlan,
+        CompiledTypedBodyWriter<TChild>? bodyWriter, bool useCompiledBody,
+        byte[] openTag, byte[] openPrefix, byte[] nsDecl, byte[] closeTag,
+        bool sameNs, string childDefaultNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TChild : struct
+    {
+        bool respectNullable = options.RespectNullableAnnotations;
+        if (childPlan.HasAttributes)
+        {
+            var childScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            int attrSynIdx = 0;
+            sb.WriteBytes(openPrefix);
+            CompiledTypedAttrWriter<TChild>? attrWriter = (CompiledTypedAttrWriter<TChild>?)childPlan.CompiledStructAttrs;
+            object? boxed = null;
+            if (attrWriter is not null)
+                attrWriter(childPlan, in value, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref childScope, ref attrSynIdx);
+            else
+                WriteAttributes(childPlan, boxed = value, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref childScope, ref attrSynIdx);
+            if (childScope.DeclinedCollision) return;
+            if (childPlan.TextProp is { } childTp)
+            {
+                CompiledTypedTextWriter<TChild>? textWriter = (CompiledTypedTextWriter<TChild>?)childPlan.CompiledStructText;
+                if (textWriter is not null)
+                {
+                    if (textWriter(childPlan, in value, nsDecl, !sameNs, childDefaultNs, ref sb, respectNullable, ref childScope, ref attrSynIdx))
+                        sb.WriteBytes(closeTag);
+                    return;
+                }
+                boxed ??= value;
+                if (ReflectionFastCommon.IsQualifiedNameScalar(childTp.Scalar))
+                {
+                    if (WriteQualifiedNameTextPropOrSelfClose(childTp, boxed, nsDecl, !sameNs, childDefaultNs, ref sb, respectNullable, ref childScope, ref attrSynIdx))
+                        sb.WriteBytes(closeTag);
+                    return;
+                }
+                if (!sameNs) sb.WriteBytes(nsDecl);
+                if (WriteTextPropOrSelfClose(childTp, boxed, ref sb, respectNullable))
+                    sb.WriteBytes(closeTag);
+                return;
+            }
+            if (!sameNs) sb.WriteBytes(nsDecl);
+            if (childPlan.Elements.Length == 0)
+            {
+                sb.Write(" />"u8);
+                return;
+            }
+            int tagEnd = sb.Length;
+            sb.WriteByte((byte)'>');
+            if (useCompiledBody && !childScope.HasSyntheticBindings)
+                bodyWriter!(childPlan, in value, ref sb, childDefaultNs, depth, options, ignoreNull, ignoreDefault);
+            else
+                WriteBodyInterpreted(childPlan, boxed ?? value, ref sb, childDefaultNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref childScope);
+            if (sb.Length > tagEnd + 1) sb.WriteBytes(closeTag);
+            else { sb.Length = tagEnd; sb.Write(" />"u8); }
+            return;
+        }
+
+        if (childPlan.TextProp is { } childTpNoAttr)
+        {
+            sb.WriteBytes(openPrefix);
+            CompiledTypedTextWriter<TChild>? textWriter = (CompiledTypedTextWriter<TChild>?)childPlan.CompiledStructText;
+            var childScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            int attrSynIdx = 0;
+            if (textWriter is not null)
+            {
+                if (textWriter(childPlan, in value, nsDecl, !sameNs, childDefaultNs, ref sb, respectNullable, ref childScope, ref attrSynIdx))
+                    sb.WriteBytes(closeTag);
+                return;
+            }
+            object boxedText = value;
+            if (ReflectionFastCommon.IsQualifiedNameScalar(childTpNoAttr.Scalar))
+            {
+                if (WriteQualifiedNameTextPropOrSelfClose(childTpNoAttr, boxedText, nsDecl, !sameNs, childDefaultNs, ref sb, respectNullable, ref childScope, ref attrSynIdx))
+                    sb.WriteBytes(closeTag);
+                return;
+            }
+            if (!sameNs) sb.WriteBytes(nsDecl);
+            if (WriteTextPropOrSelfClose(childTpNoAttr, boxedText, ref sb, respectNullable))
+                sb.WriteBytes(closeTag);
+            return;
+        }
+
+        sb.WriteBytes(openTag);
+        int fallbackBodyStart = sb.Length;
+        var fallbackScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        WriteBodyInterpreted(childPlan, value, ref sb, childDefaultNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref fallbackScope);
+        if (sb.Length > fallbackBodyStart) sb.WriteBytes(closeTag);
+        else { sb.Length = fallbackBodyStart - 1; sb.Write(" />"u8); }
+    }
+
+    private static void WriteNestedStructArrayElementHelper<TItem>(ref FastUtf8Buffer sb, TItem[]? array, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (array is null)
+        {
+            HandleNullCollectionWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (array.Length == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteNestedStructItemsSpan(ref sb, array.AsSpan(), p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedStructListElementHelper<TItem>(ref FastUtf8Buffer sb, List<TItem>? list, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (list is null)
+        {
+            HandleNullCollectionWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (p.IsDerivedList(list))
+        {
+            var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            WriteCollectionProperty(p, list, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref scope);
+            return;
+        }
+        int count = list.Count;
+        if (count == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        EnsureCompiledStructWritersForChild<TItem>(childPlan);
+        if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+        for (int i = 0; i < count; i++)
+        {
+            TItem item = list[i];
+            WriteNestedStructElementCore(ref sb, in item, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+        }
+        if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
+    private static void WriteNestedStructImmutableArrayElementHelper<TItem>(ref FastUtf8Buffer sb, ImmutableArray<TItem> imm, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteNestedStructItemsSpan(ref sb, imm.AsSpan(), p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedStructSequenceElementHelper<TItem>(ref FastUtf8Buffer sb, IEnumerable<TItem>? seq, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        if (seq is TItem[] arr) { WriteNestedStructArrayElementHelper(ref sb, arr, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is List<TItem> list && list.GetType() == typeof(List<TItem>)) { WriteNestedStructListElementHelper(ref sb, list, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is ImmutableArray<TItem> imm) { WriteNestedStructImmutableArrayElementHelper(ref sb, imm, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is FrozenSet<TItem> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteNestedStructImmutableArrayElementHelper(ref sb, fs.Items, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            HandleNullCollectionWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (seq is HashSet<TItem> hs && hs.GetType() == typeof(HashSet<TItem>))
+        {
+            if (hs.Count == 0)
+            {
+                if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                return;
+            }
+            EnsureCompiledStructWritersForChild<TItem>(childPlan);
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+            bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+            byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+            byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+            string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+            int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+            foreach (TItem item in hs)
+                WriteNestedStructElementCore(ref sb, in item, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        var nestedSeqScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        WriteCollectionProperty(p, seq, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref nestedSeqScope);
+    }
+
+    private static void WriteNestedStructItemsSpan<TItem>(ref FastUtf8Buffer sb, ReadOnlySpan<TItem> span, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, bool sameNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        EnsureCompiledStructWritersForChild<TItem>(childPlan);
+        if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+        for (int i = 0; i < span.Length; i++)
+            WriteNestedStructElementCore(ref sb, in span[i], childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+        if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
+    private static void WriteNestedNullableStructArrayElementHelper<TItem>(ref FastUtf8Buffer sb, TItem?[]? array, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (array is null)
+        {
+            HandleNullCollectionWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (array.Length == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteNestedNullableStructItemsSpan(ref sb, array.AsSpan(), p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedNullableStructListElementHelper<TItem>(ref FastUtf8Buffer sb, List<TItem?>? list, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (list is null)
+        {
+            HandleNullCollectionWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (p.IsDerivedList(list))
+        {
+            var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+            WriteCollectionProperty(p, list, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref scope);
+            return;
+        }
+        int count = list.Count;
+        if (count == 0)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        EnsureCompiledStructWritersForChild<TItem>(childPlan);
+        if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+        byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+        for (int i = 0; i < count; i++)
+        {
+            TItem? item = list[i];
+            if (!item.HasValue)
+            {
+                sb.WriteBytes(itemNil);
+            }
+            else
+            {
+                TItem inner = item.GetValueOrDefault();
+                WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+            }
+        }
+        if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
+    private static void WriteNestedNullableStructImmutableArrayElementHelper<TItem>(ref FastUtf8Buffer sb, ImmutableArray<TItem?> imm, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (imm.IsDefault)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            _ = ((System.Collections.IEnumerable)imm).GetEnumerator();
+            return;
+        }
+        if (imm.IsEmpty)
+        {
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            return;
+        }
+        WriteNestedNullableStructItemsSpan(ref sb, imm.AsSpan(), p, childPlan, parentNs, sameNs, depth, options, ignoreNull, ignoreDefault);
+    }
+
+    private static void WriteNestedNullableStructSequenceElementHelper<TItem>(ref FastUtf8Buffer sb, IEnumerable<TItem?>? seq, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        if (seq is TItem?[] arr) { WriteNestedNullableStructArrayElementHelper(ref sb, arr, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is List<TItem?> list && list.GetType() == typeof(List<TItem?>)) { WriteNestedNullableStructListElementHelper(ref sb, list, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is ImmutableArray<TItem?> imm) { WriteNestedNullableStructImmutableArrayElementHelper(ref sb, imm, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is FrozenSet<TItem?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteNestedNullableStructImmutableArrayElementHelper(ref sb, fs.Items, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+        if (seq is null)
+        {
+            HandleNullCollectionWrite(ref sb, p, sameNs, options, ignoreNull, ignoreDefault);
+            return;
+        }
+        if (seq is HashSet<TItem?> hs && hs.GetType() == typeof(HashSet<TItem?>))
+        {
+            if (hs.Count == 0)
+            {
+                if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                return;
+            }
+            EnsureCompiledStructWritersForChild<TItem>(childPlan);
+            if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+            string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+            bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+            byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+            byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+            byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
+            string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+            int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+            foreach (TItem? item in hs)
+            {
+                if (!item.HasValue) sb.WriteBytes(itemNil);
+                else
+                {
+                    TItem inner = item.GetValueOrDefault();
+                    WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+                }
+            }
+            if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+            return;
+        }
+        var nestedSeqScope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        WriteCollectionProperty(p, seq, ref sb, parentNs, depth, options, false, ignoreNull, ignoreDefault, ref nestedSeqScope);
+    }
+
+    private static void WriteNestedNullableStructItemsSpan<TItem>(ref FastUtf8Buffer sb, ReadOnlySpan<TItem?> span, FastWriteProp p,
+        FastWritePlan childPlan, string parentNs, bool sameNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct
+    {
+        EnsureCompiledStructWritersForChild<TItem>(childPlan);
+        if (!p.IsUnwrapped) sb.WriteBytes(sameNs ? p.OpenTag : p.OpenWithNsTag);
+        string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
+        byte[] itemOpen = itemSameNs ? p.ItemOpenTag : p.ItemOpenWithNsTag;
+        byte[] itemEmpty = itemSameNs ? p.ItemEmptyTag : p.ItemEmptyWithNsTag;
+        byte[] itemNil = itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag;
+        string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+        for (int i = 0; i < span.Length; i++)
+        {
+            TItem? item = span[i];
+            if (!item.HasValue)
+            {
+                sb.WriteBytes(itemNil);
+            }
+            else
+            {
+                TItem inner = item.GetValueOrDefault();
+                WriteNestedStructElementCore(ref sb, in inner, childPlan, itemOpen, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag, itemEmpty, itemSameNs, itemDefaultNs, itemDepth, options, ignoreNull, ignoreDefault);
+            }
+        }
+        if (!p.IsUnwrapped) sb.WriteBytes(p.CloseTag);
+    }
+
+    private static void HandleNullCollectionWrite(
+        ref FastUtf8Buffer sb, FastWriteProp p, bool sameNs, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+    {
+        switch (p.EvaluateNullAction(options, ignoreNull, ignoreDefault))
+        {
+            case NullWriteAction.Omit:
+                return;
+            case NullWriteAction.ThrowNullable:
+                ThrowHelper.ThrowXmlProcessingException($"Member '{p.Name}' does not allow a null getter result.");
+                return;
+            case NullWriteAction.ThrowValueNull:
+                ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
+                return;
+            default:
+                sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
+                return;
+        }
     }
 }

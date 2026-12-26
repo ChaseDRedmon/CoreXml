@@ -405,9 +405,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
-            if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
-                return false;
-            if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+            if (p.MemberType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (r.RespectNullableAnnotations && !p.IsSetNullable)
                 return false;
@@ -697,9 +695,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
-            if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
-                return false;
-            if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+            if (p.MemberType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (r.RespectNullableAnnotations && !p.IsSetNullable)
                 return false;
@@ -757,7 +753,11 @@ internal static partial class ReflectionFastRead
     {
         child = null;
         if (r.HasAttributes && r.IsNilElement())
+        {
+            if (p.ItemType.IsValueType && !p.IsNullableValueType)
+                return false;
             return !r.StructuralError && !r.HasDisallowedRoutineElementAttributes() && r.TryConsumeNilElementBody();
+        }
         return !r.StructuralError && ReadPendingObject(p.ChildPlan!, ref r, out child);
     }
 
@@ -783,7 +783,8 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
+                if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
+                    r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody())
                 {
                     items = null;
                     return false;
@@ -1063,8 +1064,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
-            if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList &&
-                !p.IsNullableValueType && !ReflectionFastCommon.IsReferenceScalar(p.Scalar))
+            if (p.ItemType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             item = null;
@@ -1098,9 +1098,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError || r.HasDisallowedRoutineElementAttributes()) return false;
-            if (p.Kind == FastPropKind.ScalarElement && !ReflectionFastCommon.IsReferenceScalar(p.Scalar) && !p.IsNullableValueType)
-                return false;
-            if (p.CollectionKind == FastCollectionKind.ImmutableArray)
+            if (p.MemberType.IsValueType && !p.IsNullableValueType)
                 return false;
             if (r.RespectNullableAnnotations && !p.IsSetNullable)
                 return false;
@@ -1172,7 +1170,8 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
+                if ((p.ItemType.IsValueType && !p.IsNullableValueType) ||
+                    r.StructuralError || r.HasDisallowedRoutineElementAttributes() || !r.TryConsumeNilElementBody()) return false;
                 AddToCollectionBuilder(shape, builder, null);
                 continue;
             }

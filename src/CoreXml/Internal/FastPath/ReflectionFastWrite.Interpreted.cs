@@ -166,7 +166,7 @@ internal static partial class ReflectionFastWrite
 
         if (p.Kind == FastPropKind.NestedElement)
         {
-            if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault))
+            if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault))
                 return false;
             FastWritePlan child = p.ChildPlan!;
             if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))

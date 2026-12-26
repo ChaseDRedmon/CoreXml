@@ -30,6 +30,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal readonly bool HasImmutableArray;
+        internal readonly bool HasNonNullableStructProperty;
         internal readonly bool HasDictionaries;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
@@ -57,7 +58,8 @@ internal static partial class ReflectionFastWrite
             FastWriteProp prop,
             RootCollectionCompactWriter? compactCollectionWriter,
             PrefixBindingTable? rootPrefixes = null,
-            bool hasDictionaries = false)
+            bool hasDictionaries = false,
+            bool hasNonNullableStructProperty = false)
         {
             IsScalar = isScalar;
             ValidForFourthEdition = valid4e;
@@ -68,6 +70,7 @@ internal static partial class ReflectionFastWrite
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
             HasImmutableArray = hasImmutableArray;
+            HasNonNullableStructProperty = hasNonNullableStructProperty;
             HasDictionaries = hasDictionaries;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
@@ -515,7 +518,7 @@ internal static partial class ReflectionFastWrite
             return false;
         if (options.ReferenceHandler is not null && resolvedCol.HasIsReference)
             return false;
-        if (resolvedCol.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
+        if ((resolvedCol.HasImmutableArray || resolvedCol.HasNonNullableStructProperty) && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
             return false;
         if (options.MaxDepth < resolvedCol.RequiredMaxDepth)
             return false;
@@ -679,10 +682,10 @@ internal static partial class ReflectionFastWrite
         bool allowNested = rootInfo is null
             ? ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true)
             : options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(elemType, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
             return null;
 
-        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
+        XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
         if (childInfo is null)
         {
             cacheable = false;
@@ -695,14 +698,14 @@ internal static partial class ReflectionFastWrite
         if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
 
-        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
+        if (RuntimeFeature.IsDynamicCodeSupported && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
             TryEnsureCompiledWriter(cp);
 
         valid4e &= cp.ValidForFourthEdition;
         var nestedProp = new FastWriteProp(
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
             FastScalarKind.None,
-            isNullable: false,
+            isNullable: nullableItem,
             static o => o,
             autoProp: null,
             clrField: null,
@@ -719,7 +722,7 @@ internal static partial class ReflectionFastWrite
             itemType: elemType);
 
         RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported
-            ? BindNestedRootCollectionWriter(colKind, elemType)
+            ? BindNestedRootCollectionWriter(colKind, actualItem, nullableItem)
             : null;
 
         return new FastRootWriteEntry(
@@ -736,7 +739,8 @@ internal static partial class ReflectionFastWrite
             allAutoProperties: cp.AllAutoProperties && !cp.HasRequiredAttributes && !cp.HasLeafConverters,
             prop: nestedProp,
             compactCollectionWriter: nestedCompact,
-            hasDictionaries: cp.HasDictionaries);
+            hasDictionaries: cp.HasDictionaries,
+            hasNonNullableStructProperty: cp.HasNonNullableStructProperty);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection writer.")]
@@ -829,18 +833,41 @@ internal static partial class ReflectionFastWrite
     }
 
     [RequiresDynamicCode("Binds closed generic root nested collection writer.")]
-    private static RootCollectionCompactWriter BindNestedRootCollectionWriter(FastCollectionKind colKind, Type elemType)
+    [UnconditionalSuppressMessage("Trimming", "IL2071", Justification = "actualItem is verified as a value type before closing struct-constrained root writers.")]
+    private static RootCollectionCompactWriter BindNestedRootCollectionWriter(FastCollectionKind colKind, Type actualItem, bool nullableItem)
     {
-        string methodName = colKind switch
+        string methodName;
+        if (actualItem.IsValueType)
         {
-            FastCollectionKind.Array => nameof(WriteRootNestedArray),
-            FastCollectionKind.ExactList => nameof(WriteRootNestedList),
-            FastCollectionKind.ImmutableArray => nameof(WriteRootNestedImmutableArray),
-            _ => nameof(WriteRootNestedSequence),
-        };
+            methodName = nullableItem
+                ? colKind switch
+                {
+                    FastCollectionKind.Array => nameof(WriteRootNestedNullableStructArray),
+                    FastCollectionKind.ExactList => nameof(WriteRootNestedNullableStructList),
+                    FastCollectionKind.ImmutableArray => nameof(WriteRootNestedNullableStructImmutableArray),
+                    _ => nameof(WriteRootNestedNullableStructSequence),
+                }
+                : colKind switch
+                {
+                    FastCollectionKind.Array => nameof(WriteRootNestedStructArray),
+                    FastCollectionKind.ExactList => nameof(WriteRootNestedStructList),
+                    FastCollectionKind.ImmutableArray => nameof(WriteRootNestedStructImmutableArray),
+                    _ => nameof(WriteRootNestedStructSequence),
+                };
+        }
+        else
+        {
+            methodName = colKind switch
+            {
+                FastCollectionKind.Array => nameof(WriteRootNestedArray),
+                FastCollectionKind.ExactList => nameof(WriteRootNestedList),
+                FastCollectionKind.ImmutableArray => nameof(WriteRootNestedImmutableArray),
+                _ => nameof(WriteRootNestedSequence),
+            };
+        }
         return typeof(ReflectionFastWrite)
             .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
-            .MakeGenericMethod(elemType)
+            .MakeGenericMethod(actualItem)
             .CreateDelegate<RootCollectionCompactWriter>();
     }
 
@@ -907,4 +934,36 @@ internal static partial class ReflectionFastWrite
     private static void WriteRootNestedSequence<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where TItem : class =>
         WriteNestedSequenceElementHelper(ref sb, (IEnumerable<TItem?>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedStructArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedStructArrayElementHelper(ref sb, (TItem[])v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedStructList<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedStructListElementHelper(ref sb, (List<TItem>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedStructImmutableArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedStructImmutableArrayElementHelper(ref sb, (ImmutableArray<TItem>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedStructSequence<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedStructSequenceElementHelper(ref sb, (IEnumerable<TItem>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedNullableStructArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedNullableStructArrayElementHelper(ref sb, (TItem?[])v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedNullableStructList<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedNullableStructListElementHelper(ref sb, (List<TItem?>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedNullableStructImmutableArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedNullableStructImmutableArrayElementHelper(ref sb, (ImmutableArray<TItem?>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
+
+    private static void WriteRootNestedNullableStructSequence<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where TItem : struct =>
+        WriteNestedNullableStructSequenceElementHelper(ref sb, (IEnumerable<TItem?>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
 }

@@ -44,6 +44,17 @@ internal static partial class ReflectionFastWrite
             return true;
         if (options.WriteIndented)
             return false;
+        if (value is null)
+        {
+            if (Nullable.GetUnderlyingType(type) is { } underlying &&
+                ReflectionFastCommon.IsSupportedStructTypeCached(underlying) &&
+                TryGetEligibleStructPlan(underlying, type, options, rootInfo, out FastWritePlan? nilPlan))
+            {
+                CoreXmlFastHelper.WriteNilElement(writer, nilPlan!.RootName, nilPlan.RootNamespace);
+                return true;
+            }
+            return false;
+        }
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan))
             return false;
 
@@ -251,7 +262,7 @@ internal static partial class ReflectionFastWrite
 
             if (p.Kind == FastPropKind.NestedElement)
             {
-                if (p.HasDefaultValue && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
+                if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault)) continue;
                 FastWritePlan child = p.ChildPlan!;
                 if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
@@ -545,7 +556,7 @@ internal static partial class ReflectionFastWrite
         if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
             return plan.CompiledCoreWriter;
 
-        if (plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset || plan.HasDefaultValues || plan.HasLeafConverters || plan.HasDictionaries) return null;
+        if (plan.Type.IsValueType || plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset || plan.HasDefaultValues || plan.HasLeafConverters || plan.HasDictionaries) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
         for (int i = 0; i < plan.Attributes.Length; i++)
@@ -579,10 +590,15 @@ internal static partial class ReflectionFastWrite
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
             {
-                if (p.CollectionKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList))
+                if (p.CollectionKind is not (FastCollectionKind.Array or FastCollectionKind.ExactList) || p.ItemType.IsValueType)
                     return null;
             }
-            else if (p.Kind != FastPropKind.NestedElement)
+            else if (p.Kind == FastPropKind.NestedElement)
+            {
+                if (p.MemberType.IsValueType)
+                    return null;
+            }
+            else
             {
                 return null;
             }

@@ -386,10 +386,33 @@ internal static class ReflectionFastCommon
         (options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext ||
          (allowDataContractResolver && options.TypeInfoResolver is DataContractXmlTypeInfoResolver));
 
+    private static readonly object s_boxTrue = true;
+    private static readonly object s_boxFalse = false;
+    private static readonly ConditionalWeakTable<Type, object> s_supportedStructCache = new();
+
+    internal static bool IsSupportedStructTypeCached(Type type)
+    {
+        if (!type.IsValueType || type.IsPrimitive || type.IsEnum)
+            return false;
+        if (s_supportedStructCache.TryGetValue(type, out object? cached))
+            return ReferenceEquals(cached, s_boxTrue);
+        bool supported = XmlTypeInfo.IsSupportedStructType(type);
+        s_supportedStructCache.AddOrUpdate(type, supported ? s_boxTrue : s_boxFalse);
+        return supported;
+    }
+
+    internal static class TypedStructInfo<T>
+    {
+        internal static readonly Type? NullableUnderlying = Nullable.GetUnderlyingType(typeof(T));
+        internal static readonly Type ActualType = NullableUnderlying ?? typeof(T);
+        internal static readonly bool IsNullable = NullableUnderlying is not null;
+        internal static readonly bool IsSupportedStruct = IsSupportedStructTypeCached(ActualType);
+    }
+
     [RequiresUnreferencedCode("Checking async enumerable collection shapes may inspect generic interfaces.")]
     [RequiresDynamicCode("Checking collection shapes may construct generic types at runtime.")]
     internal static bool IsEligibleFastObjectType(Type type, XmlSerializerOptions options) =>
-        type.IsClass &&
+        (type.IsClass || IsSupportedStructTypeCached(type)) &&
         type != typeof(object) &&
         !type.IsAbstract &&
         !Scalar.IsSupported(type) &&
@@ -399,11 +422,26 @@ internal static class ReflectionFastCommon
     [RequiresUnreferencedCode("Checking nested child types may inspect generic interfaces.")]
     [RequiresDynamicCode("Checking nested child types may construct generic types at runtime.")]
     internal static bool IsEligibleNestedObjectType(Type type, XmlSerializerOptions options) =>
-        type.IsClass &&
+        (type.IsClass || IsSupportedStructTypeCached(type)) &&
         type != typeof(object) &&
         !type.IsAbstract &&
         !typeof(IEnumerable).IsAssignableFrom(type) &&
         !options.GetCollection(type).IsAsyncEnumerable;
+
+    internal static bool IsGenericValueTupleType(Type type)
+    {
+        if (!type.IsValueType || !type.IsGenericType)
+            return false;
+        Type def = type.GetGenericTypeDefinition();
+        return def == typeof(ValueTuple<>)
+            || def == typeof(ValueTuple<,>)
+            || def == typeof(ValueTuple<,,>)
+            || def == typeof(ValueTuple<,,,>)
+            || def == typeof(ValueTuple<,,,,>)
+            || def == typeof(ValueTuple<,,,,,>)
+            || def == typeof(ValueTuple<,,,,,,>)
+            || def == typeof(ValueTuple<,,,,,,,>);
+    }
 
     internal static bool IsEligibleFastTypeInfoCore(
         XmlTypeInfo info,
@@ -484,7 +522,7 @@ internal static class ReflectionFastCommon
         int extraDepth = 0)
     {
         if (plan.HasNestedChildren && !allowNested) return false;
-        if (plan.HasImmutableArray && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault) return false;
+        if ((plan.HasImmutableArray || plan.HasNonNullableStructProperty) && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault) return false;
         if (plan.HasDateTimeOffset && plan.UseDataContractDateTimeOffset != hasDataContractDateTimeOffsetConverter) return false;
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.ReferenceHandler is not null && plan.HasIsReference) return false;
