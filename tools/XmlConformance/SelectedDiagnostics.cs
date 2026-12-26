@@ -64,8 +64,11 @@ internal static class SelectedDiagnostics
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Utf8SequenceObservation? Utf8Sequence = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicCandidateResult? PublicCandidate = null);
 
-    internal static int Run(string[] args)
+    internal static int Run(string[] args) => Run(args, Console.Error);
+
+    internal static int Run(string[] args, TextWriter errorOutput)
     {
+        ArgumentNullException.ThrowIfNull(errorOutput);
         try
         {
             if (args.Length < 5) throw new ArgumentException(Usage);
@@ -235,7 +238,7 @@ internal static class SelectedDiagnostics
                             && string.Equals(s.Outcome, "normative-rejection-corroborated", StringComparison.Ordinal)).All(matches => matches))) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
-        { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
+        { errorOutput.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
     }
 
     private static PublicCandidateResult ObservePublicCandidate(byte[] bytes, DiagnosticCase oracle, bool transportParity)

@@ -16,6 +16,7 @@ public interface IRpcLayout
     string Document(string value);
 }
 
+[Collection(ConfiguredOperationsCollection.Name)]
 public sealed class SoapLayoutTests
 {
     [Fact]

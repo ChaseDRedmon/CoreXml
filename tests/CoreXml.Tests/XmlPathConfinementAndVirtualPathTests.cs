@@ -3,7 +3,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class XmlPathConfinementAndVirtualPathTests
 {
     [Theory]

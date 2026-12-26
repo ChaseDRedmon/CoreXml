@@ -7,7 +7,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection("Selected diagnostics console")]
 public sealed class SelectedDiagnosticsCanonicalOverlayTests
 {
     private const string ResourceName = "XmlConformance.overlays.w3c-20130923-paths.json";
@@ -94,15 +93,13 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
         string existingReport = Path.Combine(directory, "existing-report.json");
         byte[] sentinel = "existing report must stay untouched"u8.ToArray();
         Directory.CreateDirectory(directory);
-        TextWriter previous = Console.Error;
         try
         {
             File.WriteAllBytes(existingReport, sentinel);
             foreach (string report in new[] { absentReport, existingReport })
             {
                 using var error = new StringWriter();
-                Console.SetError(error);
-                Assert.Equal(2, SelectedDiagnostics.Run(["--diagnostics", manifest, report, .. options]));
+                Assert.Equal(2, SelectedDiagnostics.Run(["--diagnostics", manifest, report, .. options], error));
                 Assert.StartsWith("Selected diagnostics input/report error: --diagnostics <manifest>", error.ToString());
                 Assert.Contains("--canonical-overlay", error.ToString());
                 Assert.False(File.Exists(manifest));
@@ -112,7 +109,6 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
         }
         finally
         {
-            Console.SetError(previous);
             File.Delete(absentReport);
             File.Delete(existingReport);
             Directory.Delete(directory);
@@ -208,6 +204,3 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 }
-
-[CollectionDefinition("Selected diagnostics console", DisableParallelization = true)]
-public sealed class SelectedDiagnosticsConsoleCollection;

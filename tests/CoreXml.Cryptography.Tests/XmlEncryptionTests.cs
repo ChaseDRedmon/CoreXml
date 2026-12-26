@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Security.Cryptography;
@@ -855,21 +856,38 @@ sys.stdout.write(base64.b64encode(py_cont).decode("ascii") + "\n")
         return req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
     }
 
+    private static readonly ConcurrentDictionary<string, bool> s_cryptoModuleCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (string? Python, bool ExplicitEnv)> s_cryptoProbeCache = new(StringComparer.Ordinal);
+
     internal static string? TryProbePythonCryptography(out bool explicitEnv)
     {
-        string? env = Environment.GetEnvironmentVariable("STX_SIGNXML_PYTHON");
-        explicitEnv = !string.IsNullOrWhiteSpace(env);
-        string[] candidates = explicitEnv ? [env!] : ["/tmp/stx-p16-venv/bin/python", "python3"];
-
-        foreach (string candidate in candidates)
+        string configured = Environment.GetEnvironmentVariable("STX_SIGNXML_PYTHON") ?? string.Empty;
+        (string? python, bool isExplicit) = s_cryptoProbeCache.GetOrAdd(configured, static env =>
         {
-            if (candidate.Contains('/', StringComparison.Ordinal) && !File.Exists(candidate))
-                continue;
+            bool isExplicitEnv = !string.IsNullOrWhiteSpace(env);
+            string[] candidates = isExplicitEnv ? [env] : ["/tmp/stx-p16-venv/bin/python", "python3"];
+
+            foreach (string candidate in candidates)
+            {
+                if (candidate.Contains('/', StringComparison.Ordinal) && !File.Exists(candidate))
+                    continue;
+                if (HasCryptographyAndLxml(candidate))
+                    return (candidate, isExplicitEnv);
+            }
+            return (null, isExplicitEnv);
+        });
+        explicitEnv = isExplicit;
+        return python;
+    }
+
+    private static bool HasCryptographyAndLxml(string candidate) =>
+        s_cryptoModuleCache.GetOrAdd(candidate, static executable =>
+        {
             try
             {
                 var psi = new ProcessStartInfo
                 {
-                    FileName = candidate,
+                    FileName = executable,
                     RedirectStandardOutput = true,
                     RedirectStandardError = true,
                     UseShellExecute = false,
@@ -878,16 +896,20 @@ sys.stdout.write(base64.b64encode(py_cont).decode("ascii") + "\n")
                 psi.ArgumentList.Add("-c");
                 psi.ArgumentList.Add("import cryptography, lxml");
                 using Process? p = Process.Start(psi);
-                if (p is not null && p.WaitForExit(10_000) && p.ExitCode == 0)
-                    return candidate;
+                if (p is null)
+                    return false;
+                if (!p.WaitForExit(10_000))
+                {
+                    try { p.Kill(entireProcessTree: true); } catch { }
+                    return false;
+                }
+                return p.ExitCode == 0;
             }
             catch
             {
-                // Try next candidate
+                return false;
             }
-        }
-        return null;
-    }
+        });
 
     private sealed class XmlEncPythonInteropFactAttribute : FactAttribute
     {

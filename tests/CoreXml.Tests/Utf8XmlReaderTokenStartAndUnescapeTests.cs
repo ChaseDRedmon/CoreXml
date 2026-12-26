@@ -5,7 +5,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlReaderTokenStartAndUnescapeTests
 {
     private sealed class ByteSegment : ReadOnlySequenceSegment<byte>

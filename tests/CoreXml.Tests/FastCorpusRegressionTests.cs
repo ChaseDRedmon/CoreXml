@@ -12,7 +12,6 @@ namespace CoreXml.Tests;
 // Frozen outcome and coverage signatures from the independently qualified 9a98880 reports
 // (see docs/CONFORMANCE.md). This is the ordinary public nonvalidating reader regression,
 // not a replacement for the independent normative, transport, validity or canonical audits.
-[Collection("Selected diagnostics console")]
 public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
 {
     [CorpusFact, Trait("Category", "Corpus")]

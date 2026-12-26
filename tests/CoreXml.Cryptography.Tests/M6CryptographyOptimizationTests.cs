@@ -7,7 +7,6 @@ using Xunit;
 
 namespace CoreXml.Cryptography.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class M6CryptographyOptimizationTests
 {
     private static X509Certificate2 CreateSelfSignedRsaCert(string cn)

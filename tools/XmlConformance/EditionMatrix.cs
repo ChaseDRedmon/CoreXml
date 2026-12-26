@@ -43,8 +43,11 @@ internal static class EditionMatrix
         };
     }
 
-    internal static int Run(string[] args)
+    internal static int Run(string[] args) => Run(args, Console.Error);
+
+    internal static int Run(string[] args, TextWriter errorOutput)
     {
+        ArgumentNullException.ThrowIfNull(errorOutput);
         try
         {
             if (args.Length < 3 || args[1].StartsWith("--", StringComparison.Ordinal)
@@ -577,7 +580,7 @@ internal static class EditionMatrix
             return failed ? 1 : 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlProcessingException or XmlException or JsonException or InvalidDataException or UriFormatException)
-        { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
+        { errorOutput.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
     }
 
     // One row per bound historical case, never a Cartesian product of edition rows.

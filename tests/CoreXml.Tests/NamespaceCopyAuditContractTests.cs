@@ -11,7 +11,6 @@ using static CoreXml.Tests.ProductionDtdCorpusAudit;
 
 namespace CoreXml.Tests;
 
-[Collection("Selected diagnostics console")]
 public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
 {
     private const string CatalogHash = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e";
@@ -210,9 +209,8 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         var receipts = new List<object>();
         foreach (var arguments in args)
         {
-            using var error = new StringWriter(); var previous = Console.Error; int exit;
-            try { Console.SetError(error); exit = NamespaceCopy.Run(arguments); }
-            finally { Console.SetError(previous); }
+            using var error = new StringWriter();
+            int exit = NamespaceCopy.Run(arguments, error);
             string message = error.ToString(); receipts.Add(new { Arguments = arguments, ExitCode = exit, Message = message });
             Assert.Equal(2, exit); Assert.StartsWith("Usage: XmlConformance --namespace-copy", message, StringComparison.Ordinal);
             Assert.False(File.Exists(refused)); Assert.False(Directory.Exists(root));

@@ -10,7 +10,6 @@ using static CoreXml.Tests.ProductionTransportAudit;
 
 namespace CoreXml.Tests;
 
-[Collection("Selected diagnostics console")]
 public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
 {
     [CorpusFact, Trait("Category", "Corpus")]

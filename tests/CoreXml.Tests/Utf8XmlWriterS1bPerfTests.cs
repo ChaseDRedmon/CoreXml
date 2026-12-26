@@ -7,7 +7,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlWriterS1bPerfTests
 {
     private sealed class CountingBufferWriter : IBufferWriter<byte>

@@ -11,7 +11,6 @@ namespace CoreXml.Tests;
 
 // Catalog identities only, frozen from the independently qualified 9a98880
 // canonical OUTPUT batches. The original golden XML bytes remain in the pinned archive.
-[Collection("Selected diagnostics console")]
 public sealed class CorpusCanonicalTests(ITestOutputHelper output)
 {
     private static readonly string[] Cases =

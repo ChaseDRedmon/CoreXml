@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using CoreXml;
 using CoreXml.Cryptography;
 using Xunit;
@@ -321,6 +322,8 @@ public sealed class Utf8CanonicalizerTests
             ),
         ];
 
+        var prepared = new List<(string Name, byte[] StxBytes, byte[] StxDigest)>(cases.Length);
+        var batchOps = new List<object>(cases.Length);
         foreach ((string name, string xml, XmlCanonicalizationAlgorithm alg, string[]? prefixList, bool subtree) in cases)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
@@ -352,14 +355,22 @@ public sealed class Utf8CanonicalizerTests
 
             byte[] stxBytes = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, opts);
             byte[] stxDigest = Utf8Canonicalizer.ComputeDigest(utf8, XmlDigestAlgorithm.Sha256, opts);
+            prepared.Add((name, stxBytes, stxDigest));
+            batchOps.Add(new
+            {
+                xml = Convert.ToBase64String(utf8),
+                exclusive = alg != XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
+                withComments = alg == XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments,
+                prefixes = prefixList,
+                targetId = subtree ? "target1" : string.Empty,
+            });
+        }
 
-            byte[] lxmlBytes = RunLxmlC14n(
-                python,
-                utf8,
-                exclusive: alg != XmlCanonicalizationAlgorithm.InclusiveC14n10WithoutComments,
-                withComments: alg == XmlCanonicalizationAlgorithm.ExclusiveC14n10WithComments,
-                prefixList,
-                subtree ? "target1" : null);
+        byte[][] allLxmlBytes = RunLxmlC14nBatch(python, batchOps);
+        for (int i = 0; i < prepared.Count; i++)
+        {
+            (string name, byte[] stxBytes, byte[] stxDigest) = prepared[i];
+            byte[] lxmlBytes = allLxmlBytes[i];
 
             Assert.True(
                 stxBytes.AsSpan().SequenceEqual(lxmlBytes),
@@ -368,47 +379,35 @@ public sealed class Utf8CanonicalizerTests
         }
     }
 
-    private static byte[] RunLxmlC14n(
-        string python,
-        byte[] xmlBytes,
-        bool exclusive,
-        bool withComments,
-        string[]? prefixList,
-        string? targetId)
+    private static byte[][] RunLxmlC14nBatch(string python, List<object> operations)
     {
         const string script = """
-import base64, sys
+import base64, json, sys
 from lxml import etree
 
-raw = base64.b64decode(sys.stdin.readline().strip())
-exclusive = sys.stdin.readline().strip() == "1"
-with_comments = sys.stdin.readline().strip() == "1"
-prefixes_line = sys.stdin.readline().strip()
-target_id = sys.stdin.readline().strip()
-prefixes = prefixes_line.split(" ") if prefixes_line else None
-
 parser = etree.XMLParser(resolve_entities=False, no_network=True, remove_comments=False)
-root = etree.fromstring(raw, parser=parser)
-tree = root.getroottree()
+ops = json.load(sys.stdin)
+results = []
+for item in ops:
+    raw = base64.b64decode(item["xml"])
+    exclusive = bool(item["exclusive"])
+    with_comments = bool(item["withComments"])
+    prefixes = item["prefixes"] or None
+    target_id = item["targetId"]
+    root = etree.fromstring(raw, parser=parser)
+    tree = root.getroottree()
+    if target_id:
+        matches = root.xpath(f"//*[@Id='{target_id}']")
+        assert len(matches) == 1
+        canonical = etree.tostring(matches[0], method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
+    else:
+        canonical = etree.tostring(tree, method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
+    results.append(base64.b64encode(canonical).decode("ascii"))
 
-if target_id:
-    matches = root.xpath(f"//*[@Id='{target_id}']")
-    assert len(matches) == 1
-    target = matches[0]
-    canonical = etree.tostring(target, method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
-else:
-    canonical = etree.tostring(tree, method="c14n", exclusive=exclusive, with_comments=with_comments, inclusive_ns_prefixes=prefixes)
-
-sys.stdout.write(base64.b64encode(canonical).decode("ascii"))
+json.dump(results, sys.stdout)
 """;
 
-        string stdinText = string.Join('\n',
-            Convert.ToBase64String(xmlBytes),
-            exclusive ? "1" : "0",
-            withComments ? "1" : "0",
-            prefixList is null ? string.Empty : string.Join(' ', prefixList),
-            targetId ?? string.Empty) + "\n";
-
+        string stdinText = JsonSerializer.Serialize(operations);
         var psi = new ProcessStartInfo
         {
             FileName = python,
@@ -422,14 +421,23 @@ sys.stdout.write(base64.b64encode(canonical).decode("ascii"))
         psi.ArgumentList.Add(script);
 
         using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Python lxml oracle.");
+        Task<string> stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
         proc.StandardInput.Write(stdinText);
         proc.StandardInput.Close();
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
-        proc.WaitForExit(30_000);
+        if (!proc.WaitForExit(30_000))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            throw new TimeoutException("Python lxml oracle timed out after 30 seconds.");
+        }
+        string stdout = stdoutTask.GetAwaiter().GetResult();
+        string stderr = stderrTask.GetAwaiter().GetResult();
         if (proc.ExitCode != 0)
             throw new InvalidOperationException($"Python lxml oracle failed (exit {proc.ExitCode}): {stderr}");
-        return Convert.FromBase64String(stdout.Trim());
+        string[] encoded = JsonSerializer.Deserialize<string[]>(stdout)
+            ?? throw new InvalidOperationException("Python lxml oracle returned null JSON.");
+        Assert.Equal(operations.Count, encoded.Length);
+        return Array.ConvertAll(encoded, Convert.FromBase64String);
     }
 
     private static ReadOnlySequence<byte> BuildFragmentedSequence(byte[] data, int chunkSize)

@@ -8,7 +8,6 @@ using XmlConformance;
 
 namespace CoreXml.Tests;
 
-[Collection("Selected diagnostics console")]
 public sealed class CorpusRoundTripTests(ITestOutputHelper output)
 {
     [CorpusFact, Trait("Category", "Corpus")]
