@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -73,6 +74,10 @@ internal sealed class SourceWriter
     }
 
     public BlockScope Try() => Block("try");
+
+    public BlockScope Using(string header) => Block("using (" + header + ")");
+
+    public BlockScope DoWhile(string condition) => Block("do", " while (" + condition + ");");
 
     public BlockScope Catch(string? declaration = null) =>
         string.IsNullOrEmpty(declaration)
@@ -162,6 +167,16 @@ internal sealed class SourceWriter
         return this;
     }
 
+    public SourceWriter WriteLine([InterpolatedStringHandlerArgument("")] ref LineHandler handler)
+    {
+        _ = handler;
+        _sb.Append('\n');
+        return this;
+    }
+
+    public SourceWriter WriteIf(string condition, string statement) =>
+        WriteLine("if (" + condition + ") " + statement);
+
     public SourceWriter WriteSummary(string summary) =>
         WriteLine("/// <summary>" + summary + "</summary>");
 
@@ -204,9 +219,21 @@ internal sealed class SourceWriter
         return this;
     }
 
+    public SourceWriter WriteIndented([InterpolatedStringHandlerArgument("")] ref LineHandler handler)
+    {
+        _ = handler;
+        return this;
+    }
+
     public SourceWriter Append(string text)
     {
         _sb.Append(text);
+        return this;
+    }
+
+    public SourceWriter Append([InterpolatedStringHandlerArgument("")] ref InlineHandler handler)
+    {
+        _ = handler;
         return this;
     }
 
@@ -240,12 +267,93 @@ internal sealed class SourceWriter
         return this;
     }
 
+    public SourceWriter AppendLine([InterpolatedStringHandlerArgument("")] ref InlineHandler handler)
+    {
+        _ = handler;
+        _sb.Append('\n');
+        return this;
+    }
+
     public override string ToString() => _sb.ToString();
 
     private void WriteIndent()
     {
         if (_indentation > 0)
             _sb.Append(' ', _indentation * 4);
+    }
+
+    [InlineArray(64)]
+    private struct CharBuffer64
+    {
+        private char _element0;
+    }
+
+    private void AppendFormattedValue<T>(T value)
+    {
+        if (value is null)
+            return;
+        if (value is ISpanFormattable spanFormattable)
+        {
+            CharBuffer64 storage = default;
+            Span<char> stackBuf = storage;
+            if (spanFormattable.TryFormat(stackBuf, out int written, default, CultureInfo.InvariantCulture))
+            {
+                _sb.Append(stackBuf[..written]);
+                return;
+            }
+        }
+        if (value is IFormattable formattable)
+        {
+            _sb.Append(formattable.ToString(null, CultureInfo.InvariantCulture));
+            return;
+        }
+        _sb.Append(value.ToString());
+    }
+
+    [InterpolatedStringHandler]
+    internal readonly ref struct LineHandler
+    {
+        private readonly SourceWriter _writer;
+
+        public LineHandler(int literalLength, int formattedCount, SourceWriter writer)
+        {
+            _writer = writer;
+            if (literalLength > 0 || formattedCount > 0)
+                writer.WriteIndent();
+        }
+
+        public void AppendLiteral(string value) => _writer._sb.Append(value);
+        public void AppendFormatted(string? value) { if (value is not null) _writer._sb.Append(value); }
+        public void AppendFormatted(ReadOnlySpan<char> value) => _writer._sb.Append(value);
+        public void AppendFormatted(char value) => _writer._sb.Append(value);
+        public void AppendFormatted(int value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted(long value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted(uint value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted(ulong value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted<T>(T value) => _writer.AppendFormattedValue(value);
+    }
+
+    [InterpolatedStringHandler]
+    internal readonly ref struct InlineHandler
+    {
+        private readonly SourceWriter _writer;
+
+        public InlineHandler(int literalLength, int formattedCount, SourceWriter writer)
+        {
+            _ = literalLength;
+            _ = formattedCount;
+            _writer = writer;
+        }
+
+        public void AppendLiteral(string value) => _writer._sb.Append(value);
+        public void AppendFormatted(string? value) { if (value is not null) _writer._sb.Append(value); }
+        public void AppendFormatted(ReadOnlySpan<char> value) => _writer._sb.Append(value);
+        public void AppendFormatted(char value) => _writer._sb.Append(value);
+        public void AppendFormatted(int value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted(long value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted(uint value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted(ulong value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        public void AppendFormatted<T>(T value) => _writer.AppendFormattedValue(value);
     }
 
     internal enum ScopeKind : byte
