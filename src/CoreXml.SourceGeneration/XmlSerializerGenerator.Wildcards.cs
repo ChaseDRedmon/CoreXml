@@ -182,7 +182,7 @@ public sealed partial class XmlSerializerGenerator
         return true;
     }
 
-    private static void AppendWildcardMembers(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol model)
+    private static void AppendWildcardMembers(SourceWriter w, IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
         string modelType = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         foreach (var property in ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers)
@@ -201,35 +201,30 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (elementAttrs.Count == 1 && elementAttrs[0].ConstructorArguments.Length == 0)
                 {
-                    b.Append(".WithAnyElements(static o => ").Append(member)
-                        .Append(", static (o,v) => ").Append(member).Append(" = v)");
+                    w.Append($".WithAnyElements(static o => {member}, static (o,v) => {member} = v)");
                 }
                 else if (elementAttrs.Count == 1)
                 {
                     string filterName = (string)elementAttrs[0].ConstructorArguments[0].Value!;
                     string filterNs = elementAttrs[0].ConstructorArguments.Length >= 2 && elementAttrs[0].ConstructorArguments[1].Value is string s ? s : string.Empty;
-                    b.Append(".WithAnyElements(").Append(Literal(filterName)).Append(", ").Append(Literal(filterNs))
-                        .Append(", static o => ").Append(member)
-                        .Append(", static (o,v) => ").Append(member).Append(" = v)");
+                    w.Append($".WithAnyElements({Literal(filterName)}, {Literal(filterNs)}, static o => {member}, static (o,v) => {member} = v)");
                 }
                 else
                 {
-                    b.Append(".WithAnyElements(new global::CoreXml.XmlExpandedName[] { ");
+                    w.Append(".WithAnyElements(new global::CoreXml.XmlExpandedName[] { ");
                     for (int i = 0; i < elementAttrs.Count; i++)
                     {
-                        if (i > 0) b.Append(", ");
+                        if (i > 0) w.Append(", ");
                         string filterName = (string)elementAttrs[i].ConstructorArguments[0].Value!;
                         string filterNs = elementAttrs[i].ConstructorArguments.Length >= 2 && elementAttrs[i].ConstructorArguments[1].Value is string s ? s : string.Empty;
-                        b.Append("new global::CoreXml.XmlExpandedName(").Append(Literal(filterName)).Append(", ").Append(Literal(filterNs)).Append(')');
+                        w.Append($"new global::CoreXml.XmlExpandedName({Literal(filterName)}, {Literal(filterNs)})");
                     }
-                    b.Append(" }, static o => ").Append(member)
-                        .Append(", static (o,v) => ").Append(member).Append(" = v)");
+                    w.Append($" }}, static o => {member}, static (o,v) => {member} = v)");
                 }
             }
             else
             {
-                b.Append(".WithAnyAttributes(static o => ").Append(member)
-                    .Append(", static (o,v) => ").Append(member).Append(" = v)");
+                w.Append($".WithAnyAttributes(static o => {member}, static (o,v) => {member} = v)");
             }
         }
     }

@@ -391,7 +391,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitModelUnsafeAccessors(
-        StringBuilder b,
+        SourceWriter w,
         int modelIndex,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -410,7 +410,7 @@ public sealed partial class XmlSerializerGenerator
             IMethodSymbol? targetCtor = parameterized ?? GetDirectZeroOrOutConstructor(coreAssembly, model);
             if (targetCtor is not null && NeedsUnsafeConstructorAccessor(model, targetCtor, preserveInitOnly))
             {
-                EmitUnsafeConstructorDecl(b, modelIndex, model, targetCtor);
+                EmitUnsafeConstructorDecl(w, modelIndex, model, targetCtor);
             }
         }
 
@@ -421,67 +421,66 @@ public sealed partial class XmlSerializerGenerator
         {
             IPropertySymbol p = properties[pIdx];
             if (NeedsUnsafeGetter(p))
-                EmitUnsafePropertyGetterDecl(b, modelIndex, pIdx, p);
+                EmitUnsafePropertyGetterDecl(w, modelIndex, pIdx, p);
             bool bound = ConstructorBound(parameterized, p);
             bool isUnsafeInit = initializers.Contains(p, SymbolEqualityComparer.Default) && (useUnsafeCtor || NeedsUnsafeInitializerSetter(p));
             bool isUnsafeSlotSet = GetCreationHandling(coreAssembly, p) != 1 && HasWritableSetter(coreAssembly, p) &&
                 NeedsUnsafeSetterForPropertySlot(p, preserveInitOnly, bound);
             if (isUnsafeSlotSet || isUnsafeInit)
-                EmitUnsafePropertySetterDecl(b, modelIndex, pIdx, p);
+                EmitUnsafePropertySetterDecl(w, modelIndex, pIdx, p);
         }
 
         var allFields = AllMappedFields(coreAssembly, model).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray();
         for (int fIdx = 0; fIdx < allFields.Length; fIdx++)
         {
             if (IsExplicitlyIncludedField(coreAssembly, allFields[fIdx]) && NeedsUnsafeField(allFields[fIdx]))
-                EmitUnsafeFieldDecl(b, modelIndex, fIdx, allFields[fIdx]);
+                EmitUnsafeFieldDecl(w, modelIndex, fIdx, allFields[fIdx]);
         }
         var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
         if (extMembers.Length == 1)
-            EmitExtensionDataUnsafeAccessors(b, modelIndex, extMembers[0]);
+            EmitExtensionDataUnsafeAccessors(w, modelIndex, extMembers[0]);
         var nsMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers;
         if (nsMembers.Length == 1)
-            EmitNamespaceDeclarationsUnsafeAccessors(b, modelIndex, nsMembers[0]);
+            EmitNamespaceDeclarationsUnsafeAccessors(w, modelIndex, nsMembers[0]);
         var mixedMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers;
         if (mixedMembers.Length == 1)
-            EmitMixedContentUnsafeAccessors(b, modelIndex, mixedMembers[0]);
+            EmitMixedContentUnsafeAccessors(w, modelIndex, mixedMembers[0]);
     }
 
-    private static void EmitUnsafeConstructorDecl(StringBuilder b, int modelIndex, INamedTypeSymbol model, IMethodSymbol ctor)
+    private static void EmitUnsafeConstructorDecl(SourceWriter w, int modelIndex, INamedTypeSymbol model, IMethodSymbol ctor)
     {
         var typeFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
             SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
         string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Ctor");
         if (!model.IsGenericType)
         {
-            b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef).AppendLine(".Constructor)]");
-            b.Append("private static extern ").Append(FormatTypeNoTupleNames(model))
-                .Append(' ').Append(methodName).Append('(');
-            AppendUnsafeCtorParameterList(b, ctor, typeFormat, genericMap: null);
-            b.AppendLine(");");
+            w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Constructor)");
+            w.WriteIndented($"private static extern {FormatTypeNoTupleNames(model)} {methodName}(");
+            AppendUnsafeCtorParameterList(w, ctor, typeFormat, genericMap: null);
+            w.AppendLine(");");
         }
         else
         {
             var (tpList, openDeclaring, constraints, genericMap) = BuildGenericUnsafeSignature(model);
-            b.Append("private static class ").Append(methodName).Append('<').Append(tpList).Append('>').Append(constraints).AppendLine();
-            b.AppendLine("{");
-            b.Append("    [").Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef).AppendLine(".Constructor)]");
-            b.Append("    public static extern ").Append(openDeclaring).Append(" Invoke(");
-            AppendUnsafeCtorParameterList(b, ctor.OriginalDefinition, typeFormat, genericMap);
-            b.AppendLine(");");
-            b.AppendLine("}");
+            using (w.TypeDeclaration($"private static class {methodName}<{tpList}>{constraints}"))
+            {
+                w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Constructor)");
+                w.WriteIndented($"public static extern {openDeclaring} Invoke(");
+                AppendUnsafeCtorParameterList(w, ctor.OriginalDefinition, typeFormat, genericMap);
+                w.AppendLine(");");
+            }
         }
     }
 
     private static void AppendUnsafeCtorParameterList(
-        StringBuilder b,
+        SourceWriter w,
         IMethodSymbol ctor,
         SymbolDisplayFormat format,
         Dictionary<ITypeParameterSymbol, string>? genericMap)
     {
         for (int i = 0; i < ctor.Parameters.Length; i++)
         {
-            if (i > 0) b.Append(", ");
+            if (i > 0) w.Append(", ");
             IParameterSymbol p = ctor.Parameters[i];
             string modifier = p.RefKind switch
             {
@@ -490,13 +489,11 @@ public sealed partial class XmlSerializerGenerator
                 RefKind.In or RefKind.RefReadOnlyParameter => "in ",
                 _ => ""
             };
-            b.Append(modifier)
-                .Append(FormatTypeWithGenericMap(p.Type, format, genericMap))
-                .Append(" __p").Append(i);
+            w.Append($"{modifier}{FormatTypeWithGenericMap(p.Type, format, genericMap)} __p{i}");
         }
     }
 
-    private static void EmitUnsafePropertyGetterDecl(StringBuilder b, int modelIndex, int propIndex, IPropertySymbol property)
+    private static void EmitUnsafePropertyGetterDecl(SourceWriter w, int modelIndex, int propIndex, IPropertySymbol property)
     {
         var typeFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
             SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -504,29 +501,24 @@ public sealed partial class XmlSerializerGenerator
         string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Get{propIndex}");
         if (!declaring.IsGenericType)
         {
-            b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef)
-                .Append(".Method, Name = ").Append(Literal(property.GetMethod!.MetadataName)).AppendLine(")]");
+            w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Method, Name = {Literal(property.GetMethod!.MetadataName)})");
             string targetMod = declaring.IsValueType ? "ref " : "";
-            b.Append("private static extern ").Append(FormatTypeNoTupleNames(property.Type, includeNullable: true))
-                .Append(' ').Append(methodName).Append('(').Append(targetMod)
-                .Append(FormatTypeNoTupleNames(declaring)).AppendLine(" __target);");
+            w.WriteLine($"private static extern {FormatTypeNoTupleNames(property.Type, includeNullable: true)} {methodName}({targetMod}{FormatTypeNoTupleNames(declaring)} __target);");
         }
         else
         {
             var (tpList, openDeclaring, constraints, genericMap) = BuildGenericUnsafeSignature(declaring);
             string targetMod = declaring.IsValueType ? "ref " : "";
             IPropertySymbol origProp = property.OriginalDefinition;
-            b.Append("private static class ").Append(methodName).Append('<').Append(tpList).Append('>').Append(constraints).AppendLine();
-            b.AppendLine("{");
-            b.Append("    [").Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef)
-                .Append(".Method, Name = ").Append(Literal(property.GetMethod!.MetadataName)).AppendLine(")]");
-            b.Append("    public static extern ").Append(FormatTypeWithGenericMap(origProp.Type, typeFormat, genericMap))
-                .Append(" Invoke(").Append(targetMod).Append(openDeclaring).AppendLine(" __target);");
-            b.AppendLine("}");
+            using (w.TypeDeclaration($"private static class {methodName}<{tpList}>{constraints}"))
+            {
+                w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Method, Name = {Literal(property.GetMethod!.MetadataName)})");
+                w.WriteLine($"public static extern {FormatTypeWithGenericMap(origProp.Type, typeFormat, genericMap)} Invoke({targetMod}{openDeclaring} __target);");
+            }
         }
     }
 
-    private static void EmitUnsafePropertySetterDecl(StringBuilder b, int modelIndex, int propIndex, IPropertySymbol property)
+    private static void EmitUnsafePropertySetterDecl(SourceWriter w, int modelIndex, int propIndex, IPropertySymbol property)
     {
         var typeFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
             SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -534,29 +526,24 @@ public sealed partial class XmlSerializerGenerator
         string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Set{propIndex}");
         if (!declaring.IsGenericType)
         {
-            b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef)
-                .Append(".Method, Name = ").Append(Literal(property.SetMethod!.MetadataName)).AppendLine(")]");
+            w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Method, Name = {Literal(property.SetMethod!.MetadataName)})");
             string targetMod = declaring.IsValueType ? "ref " : "";
-            b.Append("private static extern void ").Append(methodName).Append('(').Append(targetMod)
-                .Append(FormatTypeNoTupleNames(declaring)).Append(" __target, ")
-                .Append(FormatTypeNoTupleNames(property.Type, includeNullable: true)).AppendLine(" __value);");
+            w.WriteLine($"private static extern void {methodName}({targetMod}{FormatTypeNoTupleNames(declaring)} __target, {FormatTypeNoTupleNames(property.Type, includeNullable: true)} __value);");
         }
         else
         {
             var (tpList, openDeclaring, constraints, genericMap) = BuildGenericUnsafeSignature(declaring);
             string targetMod = declaring.IsValueType ? "ref " : "";
             IPropertySymbol origProp = property.OriginalDefinition;
-            b.Append("private static class ").Append(methodName).Append('<').Append(tpList).Append('>').Append(constraints).AppendLine();
-            b.AppendLine("{");
-            b.Append("    [").Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef)
-                .Append(".Method, Name = ").Append(Literal(property.SetMethod!.MetadataName)).AppendLine(")]");
-            b.Append("    public static extern void Invoke(").Append(targetMod).Append(openDeclaring).Append(" __target, ")
-                .Append(FormatTypeWithGenericMap(origProp.Type, typeFormat, genericMap)).AppendLine(" __value);");
-            b.AppendLine("}");
+            using (w.TypeDeclaration($"private static class {methodName}<{tpList}>{constraints}"))
+            {
+                w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Method, Name = {Literal(property.SetMethod!.MetadataName)})");
+                w.WriteLine($"public static extern void Invoke({targetMod}{openDeclaring} __target, {FormatTypeWithGenericMap(origProp.Type, typeFormat, genericMap)} __value);");
+            }
         }
     }
 
-    private static void EmitUnsafeFieldDecl(StringBuilder b, int modelIndex, int fieldIndex, IFieldSymbol field)
+    private static void EmitUnsafeFieldDecl(SourceWriter w, int modelIndex, int fieldIndex, IFieldSymbol field)
     {
         var typeFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
             SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -564,25 +551,20 @@ public sealed partial class XmlSerializerGenerator
         string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Field{fieldIndex}");
         if (!declaring.IsGenericType)
         {
-            b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef)
-                .Append(".Field, Name = ").Append(Literal(field.Name)).AppendLine(")]");
+            w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Field, Name = {Literal(field.Name)})");
             string targetMod = declaring.IsValueType ? "ref " : "";
-            b.Append("private static extern ref ").Append(FormatTypeNoTupleNames(field.Type, includeNullable: true))
-                .Append(' ').Append(methodName).Append('(').Append(targetMod)
-                .Append(FormatTypeNoTupleNames(declaring)).AppendLine(" __target);");
+            w.WriteLine($"private static extern ref {FormatTypeNoTupleNames(field.Type, includeNullable: true)} {methodName}({targetMod}{FormatTypeNoTupleNames(declaring)} __target);");
         }
         else
         {
             var (tpList, openDeclaring, constraints, genericMap) = BuildGenericUnsafeSignature(declaring);
             string targetMod = declaring.IsValueType ? "ref " : "";
             IFieldSymbol origField = field.OriginalDefinition;
-            b.Append("private static class ").Append(methodName).Append('<').Append(tpList).Append('>').Append(constraints).AppendLine();
-            b.AppendLine("{");
-            b.Append("    [").Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef)
-                .Append(".Field, Name = ").Append(Literal(field.Name)).AppendLine(")]");
-            b.Append("    public static extern ref ").Append(FormatTypeWithGenericMap(origField.Type, typeFormat, genericMap))
-                .Append(" Invoke(").Append(targetMod).Append(openDeclaring).AppendLine(" __target);");
-            b.AppendLine("}");
+            using (w.TypeDeclaration($"private static class {methodName}<{tpList}>{constraints}"))
+            {
+                w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Field, Name = {Literal(field.Name)})");
+                w.WriteLine($"public static extern ref {FormatTypeWithGenericMap(origField.Type, typeFormat, genericMap)} Invoke({targetMod}{openDeclaring} __target);");
+            }
         }
     }
 
@@ -702,7 +684,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitZeroOrOutOnlyFactoryExpression(
-        StringBuilder b,
+        SourceWriter w,
         int modelIndex,
         INamedTypeSymbol model,
         IMethodSymbol ctor,
@@ -710,20 +692,20 @@ public sealed partial class XmlSerializerGenerator
     {
         if (model.TypeKind == TypeKind.Struct && ctor.IsImplicitlyDeclared && ctor.Parameters.Length == 0)
         {
-            b.Append("static () => default(").Append(FormatTypeNoTupleNames(model)).Append(')');
+            w.Append($"static () => default({FormatTypeNoTupleNames(model)})");
             return;
         }
         string outArgs = ctor.Parameters.Length == 0
             ? ""
             : string.Join(", ", ctor.Parameters.Select(p => "out " + FormatTypeNoTupleNames(p.Type, includeNullable: true) + " _"));
         if (useUnsafeCtor)
-            b.Append("static () => ").Append(FormatUnsafeCtorCallName(modelIndex, model)).Append('(').Append(outArgs).Append(')');
+            w.Append($"static () => {FormatUnsafeCtorCallName(modelIndex, model)}({outArgs})");
         else
-            b.Append("static () => new ").Append(FormatTypeNoTupleNames(model)).Append('(').Append(outArgs).Append(')');
+            w.Append($"static () => new {FormatTypeNoTupleNames(model)}({outArgs})");
     }
 
     private static void EmitParameterizedCreatorLambda(
-        StringBuilder b,
+        SourceWriter w,
         int modelIndex,
         INamedTypeSymbol model,
         IMethodSymbol constructor,
@@ -740,20 +722,21 @@ public sealed partial class XmlSerializerGenerator
 
         if (!hasByRef && !useUnsafeCtor && !hasUnsafeInit)
         {
-            b.Append("static __args => new ").Append(full).Append('(')
-                .AppendJoin(", ", inputParams.Select((p, index) =>
-                    string.Create(CultureInfo.InvariantCulture, $"({FormatTypeForNonNullableGenericOwner(origInputParams[index].Type, p.Type, model)})__args[{index}]!")))
-                .Append(')');
+            w.Append($"static __args => new {full}(");
+            w.Append(string.Join(", ", inputParams.Select((p, index) =>
+                string.Create(CultureInfo.InvariantCulture, $"({FormatTypeForNonNullableGenericOwner(origInputParams[index].Type, p.Type, model)})__args[{index}]!"))));
+            w.Append(')');
             if (initializers.Length != 0)
             {
-                b.Append(" { ").AppendJoin(", ", initializers.Select((p, index) =>
-                    string.Create(CultureInfo.InvariantCulture, $"{Escape(p.Name)} = ({FormatTypeForNonNullableGenericOwner(p.OriginalDefinition.Type, p.Type, p.ContainingType)})__args[{inputParams.Length + index}]!")))
-                    .Append(" }");
+                w.Append(" { ");
+                w.Append(string.Join(", ", initializers.Select((p, index) =>
+                    string.Create(CultureInfo.InvariantCulture, $"{Escape(p.Name)} = ({FormatTypeForNonNullableGenericOwner(p.OriginalDefinition.Type, p.Type, p.ContainingType)})__args[{inputParams.Length + index}]!"))));
+                w.Append(" }");
             }
             return;
         }
 
-        b.Append("static __args => { ");
+        w.Append("static __args => { ");
         int argSlot = 0;
         var callArgs = new List<string>(constructor.Parameters.Length);
         for (int i = 0; i < constructor.Parameters.Length; i++)
@@ -769,7 +752,7 @@ public sealed partial class XmlSerializerGenerator
             if (IsByRefParameter(p))
             {
                 string local = string.Create(CultureInfo.InvariantCulture, $"__p{i}");
-                b.Append("var ").Append(local).Append(" = (").Append(typeText).Append(")__args[").Append(argSlot).Append("]!; ");
+                w.Append($"var {local} = ({typeText})__args[{argSlot}]!; ");
                 string mod = p.RefKind == RefKind.Ref ? "ref " : "in ";
                 callArgs.Add(mod + local);
             }
@@ -780,27 +763,26 @@ public sealed partial class XmlSerializerGenerator
             argSlot++;
         }
 
-        b.Append("var __obj = ");
+        w.Append("var __obj = ");
         if (useUnsafeCtor)
-            b.Append(FormatUnsafeCtorCallName(modelIndex, model));
+            w.Append(FormatUnsafeCtorCallName(modelIndex, model));
         else
-            b.Append("new ").Append(full);
-        b.Append('(').AppendJoin(", ", callArgs).Append(')');
+            w.Append($"new {full}");
+        w.Append($"({string.Join(", ", callArgs)})");
 
         var publicInits = initializers.Where(p => !NeedsUnsafeInitializerSetter(p)).ToArray();
         if (!useUnsafeCtor && publicInits.Length != 0)
         {
-            b.Append(" { ");
+            w.Append(" { ");
             for (int k = 0; k < publicInits.Length; k++)
             {
-                if (k > 0) b.Append(", ");
+                if (k > 0) w.Append(", ");
                 int initIdx = Array.IndexOf(initializers, publicInits[k]);
-                b.Append(Escape(publicInits[k].Name)).Append(" = (").Append(FormatTypeForNonNullableGenericOwner(publicInits[k].OriginalDefinition.Type, publicInits[k].Type, publicInits[k].ContainingType))
-                    .Append(")__args[").Append(inputParams.Length + initIdx).Append("]!");
+                w.Append($"{Escape(publicInits[k].Name)} = ({FormatTypeForNonNullableGenericOwner(publicInits[k].OriginalDefinition.Type, publicInits[k].Type, publicInits[k].ContainingType)})__args[{inputParams.Length + initIdx}]!");
             }
-            b.Append(" }");
+            w.Append(" }");
         }
-        b.Append("; ");
+        w.Append("; ");
 
         for (int initIdx = 0; initIdx < initializers.Length; initIdx++)
         {
@@ -812,10 +794,9 @@ public sealed partial class XmlSerializerGenerator
             if (NeedsUnsafeInitializerSetter(initProp) || useUnsafeCtor)
             {
                 string targetArg = initProp.ContainingType.IsValueType ? "ref __obj" : "__obj";
-                b.Append(FormatUnsafeAccessorCallTarget(modelIndex, "Set", pSlot, initProp.ContainingType))
-                    .Append('(').Append(targetArg).Append(", ").Append(castVal).Append("); ");
+                w.Append($"{FormatUnsafeAccessorCallTarget(modelIndex, "Set", pSlot, initProp.ContainingType)}({targetArg}, {castVal}); ");
             }
         }
-        b.Append("return __obj; }");
+        w.Append("return __obj; }");
     }
 }

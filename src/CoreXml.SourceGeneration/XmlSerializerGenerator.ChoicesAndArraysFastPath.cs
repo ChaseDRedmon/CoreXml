@@ -1971,14 +1971,12 @@ public sealed partial class XmlSerializerGenerator
         {
             string cv = "__pch" + id;
             bool canBeNull = member.Type.IsReferenceType || IsNullableValueType(member.Type);
-            if (canBeNull)
-                w.WriteLine($"if ({expr} is {{ }} {cv}) {{");
-            else
-                w.WriteLine($"{{ var {cv} = {expr};");
-            w.Indent();
-            EmitChoiceValuePipeDispatch(w, coreAssembly, module, cp, cv, UnwrapNullable(coreAssembly, member.Type), writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
-            w.Unindent();
-            w.WriteLine("}");
+            using (canBeNull ? w.If($"{expr} is {{ }} {cv}") : w.Block())
+            {
+                if (!canBeNull)
+                    w.WriteLine($"var {cv} = {expr};");
+                EmitChoiceValuePipeDispatch(w, coreAssembly, module, cp, cv, UnwrapNullable(coreAssembly, member.Type), writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
+            }
             return;
         }
         bool anyNullableBranch = false;
@@ -1990,18 +1988,16 @@ public sealed partial class XmlSerializerGenerator
         ITypeSymbol colElemType = TryGetChoiceCollectionItemType(module, member.Type, out var ciType) && ciType is not null
             ? UnwrapNullable(coreAssembly, ciType)
             : member.Type;
-        w.WriteLine($"if ({expr} is {{ }} {colVar}) {{");
-        w.Indent();
-        w.WriteLine($"int {colVar}n = 0;");
-        w.WriteLine($"foreach (var {itVar} in {colVar}) {{");
-        w.Indent();
-        w.WriteLine($"if (++{colVar}n > 32 || (__rem -= 32) <= 0) return false;");
-        w.WriteLine($"if ({itVar} is null) {{ {(allowNullInPipe ? "continue;" : "return false;")} }}");
-        EmitChoiceValuePipeDispatch(w, coreAssembly, module, cp, itVar, colElemType, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
-        w.Unindent();
-        w.WriteLine("}");
-        w.Unindent();
-        w.WriteLine("}");
+        using (w.If($"{expr} is {{ }} {colVar}"))
+        {
+            w.WriteLine($"int {colVar}n = 0;");
+            using (w.ForEach($"var {itVar} in {colVar}"))
+            {
+                w.WriteLine($"if (++{colVar}n > 32 || (__rem -= 32) <= 0) return false;");
+                w.WriteLine($"if ({itVar} is null) {{ {(allowNullInPipe ? "continue;" : "return false;")} }}");
+                EmitChoiceValuePipeDispatch(w, coreAssembly, module, cp, itVar, colElemType, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
+            }
+        }
     }
 
     private static void EmitChoiceValuePipeDispatch(
@@ -2030,12 +2026,12 @@ public sealed partial class XmlSerializerGenerator
             string assignExpr = SymbolEqualityComparer.Default.Equals(valUnwrappedType, actualBr)
                 ? valVar
                 : $"({actualFull})(global::System.Object){valVar}";
-            w.WriteLine($"{(first ? "if" : "else if")} ({rtVar} == typeof({actualFull})) {{ var {bv} = {assignExpr};");
-            first = false;
-            w.Indent();
-            EmitPolyPipeMemberCheck(w, coreAssembly, module, actualBr, bv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
-            w.Unindent();
-            w.WriteLine("}");
+            using (first ? w.If($"{rtVar} == typeof({actualFull})") : w.ElseIf($"{rtVar} == typeof({actualFull})"))
+            {
+                w.WriteLine($"var {bv} = {assignExpr};");
+                first = false;
+                EmitPolyPipeMemberCheck(w, coreAssembly, module, actualBr, bv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
+            }
         }
         w.WriteLine("else return false;");
     }
@@ -2061,84 +2057,98 @@ public sealed partial class XmlSerializerGenerator
         string id = (idx++).ToString(CultureInfo.InvariantCulture);
         string cv = "__pac" + id;
         string iv = "__pai" + id;
-        if (colKind == FastCollectionKind.ImmutableArray)
+        bool openAsBlock = colKind == FastCollectionKind.ImmutableArray && !IsNullableValueType(colType);
+        using (openAsBlock ? w.Block() : w.If($"{expr} is {{ }} {cv}"))
         {
-            if (IsNullableValueType(colType))
-                w.WriteLine($"if ({expr} is {{ }} {cv}) {{ if ({cv}.IsDefault || {cv}.Length > 32) return false; foreach (var {iv} in {cv}) {{");
+            if (colKind == FastCollectionKind.ImmutableArray)
+            {
+                if (!IsNullableValueType(colType))
+                    w.WriteLine($"var {cv} = {expr};");
+                w.WriteIf($"{cv}.IsDefault || {cv}.Length > 32", "return false;");
+            }
+            else if (colKind == FastCollectionKind.Array)
+            {
+                w.WriteIf($"{cv}.Length > 32", "return false;");
+            }
+            else if (colKind is FastCollectionKind.ExactList or FastCollectionKind.ObjectModelCollection or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet)
+            {
+                w.WriteIf($"{cv}.Count > 32", "return false;");
+            }
             else
-                w.WriteLine($"{{ var {cv} = {expr}; if ({cv}.IsDefault || {cv}.Length > 32) return false; foreach (var {iv} in {cv}) {{");
-        }
-        else if (colKind == FastCollectionKind.Array)
-            w.WriteLine($"if ({expr} is {{ }} {cv}) {{ if ({cv}.Length > 32) return false; foreach (var {iv} in {cv}) {{");
-        else if (colKind is FastCollectionKind.ExactList or FastCollectionKind.ObjectModelCollection or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet)
-            w.WriteLine($"if ({expr} is {{ }} {cv}) {{ if ({cv}.Count > 32) return false; foreach (var {iv} in {cv}) {{");
-        else
-            w.WriteLine($"if ({expr} is {{ }} {cv}) {{ int {cv}n = 0; foreach (var {iv} in {cv}) {{ if (++{cv}n > 32) return false;");
-
-        w.Indent();
-        w.WriteLine("if ((__rem -= 32) <= 0) return false;");
-        bool hasTyped = false;
-        var levelRules = new List<GeneratedArrayItemRule>();
-        GeneratedArrayItemRule? defaultRule = null;
-        for (int i = 0; i < rules.Length; i++)
-        {
-            if (rules[i].NestingLevel != nestingLevel) continue;
-            levelRules.Add(rules[i]);
-            if (rules[i].ItemType is not null) hasTyped = true;
-            else defaultRule = rules[i];
-        }
-
-        if (hasTyped)
-        {
-            string rtVar = "__part" + (idx++).ToString(CultureInfo.InvariantCulture);
-            if (declaredItemType.IsReferenceType || IsNullableValueType(declaredItemType))
-                w.WriteLine($"if ({iv} is null) continue;");
-            w.WriteLine($"var {rtVar} = ((global::System.Object){iv}).GetType();");
-            bool first = true;
-            for (int ri = 0; ri < levelRules.Count; ri++)
             {
-                var r = levelRules[ri];
-                if (r.ItemType is null) continue;
-                ITypeSymbol actualT = UnwrapNullable(coreAssembly, r.ItemType);
-                string actualFull = FormatTypeNoTupleNames(actualT);
-                string bv = "__pab" + (idx++).ToString(CultureInfo.InvariantCulture);
-                w.WriteLine($"{(first ? "if" : "else if")} ({rtVar} == typeof({actualFull})) {{ var {bv} = ({actualFull}){iv};");
-                first = false;
-                w.Indent();
-                if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) && TryClassifyFastCollection(coreAssembly, module, actualT, out _, out _))
-                    EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, actualT, rules, nestingLevel + 1, bv, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
-                else
-                    EmitPolyPipeMemberCheck(w, coreAssembly, module, actualT, bv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
-                w.Unindent();
-                w.WriteLine("}");
+                w.WriteLine($"int {cv}n = 0;");
             }
-            if (defaultRule is not null)
-            {
-                ITypeSymbol actualDecl = UnwrapNullable(coreAssembly, declaredItemType);
-                string declFull = FormatTypeNoTupleNames(actualDecl);
-                string bv = "__pabd" + (idx++).ToString(CultureInfo.InvariantCulture);
-                w.WriteLine($"{(first ? "if" : "else if")} ({rtVar} == typeof({declFull})) {{ var {bv} = ({declFull}){iv};");
-                first = false;
-                w.Indent();
-                if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) && TryClassifyFastCollection(coreAssembly, module, actualDecl, out _, out _))
-                    EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, actualDecl, rules, nestingLevel + 1, bv, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
-                else
-                    EmitPolyPipeMemberCheck(w, coreAssembly, module, actualDecl, bv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
-                w.Unindent();
-                w.WriteLine("}");
-            }
-            w.WriteLine("else return false;");
-        }
-        else if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) && TryClassifyFastCollection(coreAssembly, module, declaredItemType, out _, out _))
-        {
-            EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, declaredItemType, rules, nestingLevel + 1, iv, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
-        }
-        else
-        {
-            EmitPolyPipeMemberCheck(w, coreAssembly, module, declaredItemType, iv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
-        }
 
-        w.Unindent();
-        w.WriteLine("} }");
+            using (w.ForEach($"var {iv} in {cv}"))
+            {
+                if (colKind != FastCollectionKind.ImmutableArray &&
+                    colKind != FastCollectionKind.Array &&
+                    colKind is not (FastCollectionKind.ExactList or FastCollectionKind.ObjectModelCollection or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet))
+                {
+                    w.WriteIf($"++{cv}n > 32", "return false;");
+                }
+                w.WriteLine("if ((__rem -= 32) <= 0) return false;");
+                bool hasTyped = false;
+                var levelRules = new List<GeneratedArrayItemRule>();
+                GeneratedArrayItemRule? defaultRule = null;
+                for (int i = 0; i < rules.Length; i++)
+                {
+                    if (rules[i].NestingLevel != nestingLevel) continue;
+                    levelRules.Add(rules[i]);
+                    if (rules[i].ItemType is not null) hasTyped = true;
+                    else defaultRule = rules[i];
+                }
+
+                if (hasTyped)
+                {
+                    string rtVar = "__part" + (idx++).ToString(CultureInfo.InvariantCulture);
+                    if (declaredItemType.IsReferenceType || IsNullableValueType(declaredItemType))
+                        w.WriteLine($"if ({iv} is null) continue;");
+                    w.WriteLine($"var {rtVar} = ((global::System.Object){iv}).GetType();");
+                    bool first = true;
+                    for (int ri = 0; ri < levelRules.Count; ri++)
+                    {
+                        var r = levelRules[ri];
+                        if (r.ItemType is null) continue;
+                        ITypeSymbol actualT = UnwrapNullable(coreAssembly, r.ItemType);
+                        string actualFull = FormatTypeNoTupleNames(actualT);
+                        string bv = "__pab" + (idx++).ToString(CultureInfo.InvariantCulture);
+                        using (first ? w.If($"{rtVar} == typeof({actualFull})") : w.ElseIf($"{rtVar} == typeof({actualFull})"))
+                        {
+                            w.WriteLine($"var {bv} = ({actualFull}){iv};");
+                            first = false;
+                            if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) && TryClassifyFastCollection(coreAssembly, module, actualT, out _, out _))
+                                EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, actualT, rules, nestingLevel + 1, bv, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
+                            else
+                                EmitPolyPipeMemberCheck(w, coreAssembly, module, actualT, bv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
+                        }
+                    }
+                    if (defaultRule is not null)
+                    {
+                        ITypeSymbol actualDecl = UnwrapNullable(coreAssembly, declaredItemType);
+                        string declFull = FormatTypeNoTupleNames(actualDecl);
+                        string bv = "__pabd" + (idx++).ToString(CultureInfo.InvariantCulture);
+                        using (first ? w.If($"{rtVar} == typeof({declFull})") : w.ElseIf($"{rtVar} == typeof({declFull})"))
+                        {
+                            w.WriteLine($"var {bv} = ({declFull}){iv};");
+                            first = false;
+                            if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) && TryClassifyFastCollection(coreAssembly, module, actualDecl, out _, out _))
+                                EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, actualDecl, rules, nestingLevel + 1, bv, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
+                            else
+                                EmitPolyPipeMemberCheck(w, coreAssembly, module, actualDecl, bv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
+                        }
+                    }
+                    w.WriteLine("else return false;");
+                }
+                else if (HasAnyRuleAtOrAboveLevel(rules, nestingLevel + 1) && TryClassifyFastCollection(coreAssembly, module, declaredItemType, out _, out _))
+                {
+                    EmitComplexArrayPipeMemberCheck(w, coreAssembly, module, declaredItemType, rules, nestingLevel + 1, iv, writeSet, activePolyWritePlans, activeUnionWritePlans, ref idx);
+                }
+                else
+                {
+                    EmitPolyPipeMemberCheck(w, coreAssembly, module, declaredItemType, iv, writeSet, activePolyWritePlans, ref idx, activeUnionWritePlans);
+                }
+            }
+        }
     }
 }

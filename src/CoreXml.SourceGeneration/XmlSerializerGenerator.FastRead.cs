@@ -1585,11 +1585,6 @@ public sealed partial class XmlSerializerGenerator
         return result;
     }
 
-    private static void EmitPendingClass(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
-        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers, HashSet<INamedTypeSymbol> nullableStructColItems, DictReadPlanTable dictReadPlans, bool canPendingBuffer,
-        bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null) =>
-        EmitPendingClass(new SourceWriter(b), model, coreAssembly, module, readModels, structModels, hasBuffers, nullableStructColItems, dictReadPlans, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, arrayItemReadPlans);
-
     private static void EmitPendingClass(SourceWriter w, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers, HashSet<INamedTypeSymbol> nullableStructColItems, DictReadPlanTable dictReadPlans, bool canPendingBuffer,
         bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null)
@@ -1773,11 +1768,6 @@ public sealed partial class XmlSerializerGenerator
         }
         return FormatTypeNoTupleNames(valType, includeNullable: true);
     }
-
-    private static void EmitReadMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
-        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers,
-        HashSet<INamedTypeSymbol> nsModels, DictReadPlanTable dictReadPlans, bool supportsUtf8Literals, bool canSkipElement, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer, bool canResolveTag, bool canCaseInsensitiveFastRead, bool canUsePropItem, bool emitReqCtor, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
-        EmitReadMethod(new SourceWriter(b), model, coreAssembly, module, readModels, structModels, hasBuffers, nsModels, dictReadPlans, supportsUtf8Literals, canSkipElement, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, canUsePropItem, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
 
     private static void EmitReadMethod(SourceWriter w, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers,
@@ -2119,12 +2109,6 @@ public sealed partial class XmlSerializerGenerator
             return "(" + targetFull + ")(" + defPlan.AssignExpr + ")";
         return defPlan.AssignExpr;
     }
-
-    private static void EmitMaterialize(StringBuilder b, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
-        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
-        HashSet<INamedTypeSymbol> leafConvModels, HashSet<INamedTypeSymbol> defaultValModels, LeafConverterRegistry leafConverters, DictReadPlanTable dictReadPlans,
-        bool canPendingBuffer, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType, Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null, ArrayItemPlanTable? arrayItemReadPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
-        EmitMaterialize(new SourceWriter(b), model, modelIndex, coreAssembly, module, readModels, structModels, leafConvModels, defaultValModels, leafConverters, dictReadPlans, canPendingBuffer, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, arrayItemReadPlans, activeUnionReadPlans);
 
     private static void EmitMaterialize(SourceWriter w, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
@@ -3694,31 +3678,6 @@ public sealed partial class XmlSerializerGenerator
     };
 
     private static void EmitFastReadRootEntryDispatch(
-        StringBuilder b,
-        IAssemblySymbol coreAssembly,
-        IModuleSymbol module,
-        ITypeSymbol rootType,
-        List<INamedTypeSymbol> readModels,
-        HashSet<INamedTypeSymbol> structModels,
-        HashSet<INamedTypeSymbol> hasBuffers,
-        HashSet<INamedTypeSymbol> ciCollisionModels,
-        HashSet<INamedTypeSymbol> xmlLangModels,
-        HashSet<INamedTypeSymbol> leafConvModels,
-        DictReadPlanTable dictReadPlans,
-        bool supportsUtf8Literals,
-        bool canConsumeNilBody,
-        bool canFastScalars,
-        bool canPendingBuffer,
-        bool canResolveTag,
-        bool emitReqCtor,
-        bool contextPreserveInitOnly,
-        INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
-        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
-        EmitFastReadRootEntryDispatch(new SourceWriter(b), coreAssembly, module, rootType, readModels, structModels, hasBuffers, ciCollisionModels, xmlLangModels, leafConvModels, dictReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, polyAttrConflicts, activeUnionReadPlans);
-
-    private static void EmitFastReadRootEntryDispatch(
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -4295,26 +4254,6 @@ public sealed partial class XmlSerializerGenerator
             }
             return table;
         }
-
-        public void EmitHelpers(
-            StringBuilder b,
-            IAssemblySymbol coreAssembly,
-            IModuleSymbol module,
-            List<INamedTypeSymbol> readModels,
-            HashSet<INamedTypeSymbol> structModels,
-            HashSet<INamedTypeSymbol> hasBuffers,
-            HashSet<INamedTypeSymbol> leafConvModels,
-            bool supportsUtf8Literals,
-            bool canConsumeNilBody,
-            bool canFastScalars,
-            bool canPendingBuffer,
-            bool canResolveTag,
-            bool emitReqCtor,
-            bool contextPreserveInitOnly,
-            INamedTypeSymbol? contextType,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyReadPlans = null,
-            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionReadPlans = null) =>
-            EmitHelpers(new SourceWriter(b), coreAssembly, module, readModels, structModels, hasBuffers, leafConvModels, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, emitReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, activeUnionReadPlans);
 
         public void EmitHelpers(
             SourceWriter w,

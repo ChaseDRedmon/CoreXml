@@ -609,7 +609,7 @@ public sealed partial class XmlSerializerGenerator
                     if (collections[plan.Type].Count > 0)
                     {
                         w.WriteAttribute($"global::System.Diagnostics.CodeAnalysis.DynamicDependency({Literal($"__xmlInfo{iStr}Collections")})");
-                        EmitCollectionDynamicDependencies(w.Builder, collections[plan.Type]);
+                        EmitCollectionDynamicDependencies(w, collections[plan.Type]);
                     }
 
                     w.WriteLine($"private static readonly global::System.Lazy<{infoType}> __xmlInfo{i}Base = new(__xmlInfo{i}CreateBase);");
@@ -677,7 +677,7 @@ public sealed partial class XmlSerializerGenerator
                     if (collections[plan.Type].Count > 0)
                     {
                         using (w.Method($"private static void __xmlInfo{iStr}Collections()"))
-                            EmitCollectionRootingBody(w.Builder, collections[plan.Type]);
+                            EmitCollectionRootingBody(w, collections[plan.Type]);
                     }
                 }
 
