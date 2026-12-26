@@ -232,10 +232,19 @@ public sealed class SourceGenXmlArrayItemFastPathTests
         Assert.Throws<XmlProcessingException>(() => S.Serialize(fifth, fourthCtx));
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<FastFifthEditionArrayItemModel>(fifthBytes, fourthCtx));
 
-        // UseCollectionPropertyNameAsItemName declines fast path cleanly
+        // UseCollectionPropertyNameAsItemName engages fast path with exact reflection parity
+        var interopOpts = new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true };
         var interopCtx = new FastArrayItemContext(new XmlSerializerOptions { UseCollectionPropertyNameAsItemName = true });
-        Assert.False(interopCtx.TrySerialize(typeof(FastArrayItemOrder), CreateOrder(), new ArrayBufferWriter<byte>()));
-        Assert.False(interopCtx.TryDeserialize(typeof(FastArrayItemOrder), S.SerializeToUtf8Bytes(CreateOrder()), out _));
+        var interopOrder = CreateOrder();
+        byte[] expectedInteropBytes = S.SerializeToUtf8Bytes(interopOrder, interopOpts);
+        var interopWriter = new ArrayBufferWriter<byte>();
+        Assert.True(interopCtx.TrySerialize(typeof(FastArrayItemOrder), interopOrder, interopWriter));
+        Assert.Equal(expectedInteropBytes, interopWriter.WrittenSpan.ToArray());
+        Assert.True(interopCtx.TryDeserialize(typeof(FastArrayItemOrder), expectedInteropBytes, out object? interopDecoded));
+        var interopRoundTrip = Assert.IsType<FastArrayItemOrder>(interopDecoded);
+        Assert.Equal(interopOrder.OrderId, interopRoundTrip.OrderId);
+        Assert.Equal(interopOrder.Numbers, interopRoundTrip.Numbers);
+        Assert.Equal(interopOrder.OnlyNsStrings, interopRoundTrip.OnlyNsStrings);
 
         // Attribute-bearing item model, self-closing empty item, nil item, and ElementName=null reset
         var edgeModel = new FastArrayItemEdgeModel

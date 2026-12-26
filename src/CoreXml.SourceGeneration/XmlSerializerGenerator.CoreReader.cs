@@ -53,6 +53,7 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy = 0,
         INamedTypeSymbol? contextType = null)
     {
+        bool canCoreLeafBridge = CoreAssemblyCache.Get(coreAssembly).CanEmitCoreLeafConverterBridge;
         var eligible = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in readModels)
         {
@@ -72,6 +73,15 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (elem.IsIgnoredWhenReading)
                         continue;
+                    if (elem.IsLeafConverter)
+                    {
+                        if (!canCoreLeafBridge)
+                        {
+                            ok = false;
+                            break;
+                        }
+                        continue;
+                    }
                     var unwrapped = UnwrapNullable(coreAssembly, elem.Type);
                     ITypeSymbol? childType = null;
                     if (TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var itemType))
@@ -166,6 +176,8 @@ public sealed partial class XmlSerializerGenerator
         List<INamedTypeSymbol> readModels,
         List<ITypeSymbol> rootEntries,
         Dictionary<ITypeSymbol, int> requests,
+        LeafConverterRegistry leafConverters,
+        bool canUsePropItem,
         string editionCheck,
         string readInteropCheck,
         bool contextPreserveInitOnly,
@@ -178,6 +190,7 @@ public sealed partial class XmlSerializerGenerator
         if (coreReadModels.Count == 0 && coreReadRoots.Count == 0)
             return;
 
+        var ciCollisionModels = ComputeCaseInsensitiveCollisionModels(coreAssembly, module, coreReadModels, contextPreserveInitOnly, contextPropertyNamingPolicy);
         var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
         for (int mi = 0; mi < allModels.Count; mi++)
             modelIndexMap[allModels[mi]] = mi;
@@ -187,7 +200,7 @@ public sealed partial class XmlSerializerGenerator
         EmitCoreReaderSupportHelpers(b, coreAssembly, module, coreReadModels, coreReadRoots, contextPreserveInitOnly, contextPropertyNamingPolicy);
         foreach (var m in coreReadModels)
         {
-            EmitCoreReadModelMethod(b, coreAssembly, module, m, modelIndexMap[m], readSet, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+            EmitCoreReadModelMethod(b, coreAssembly, module, m, modelIndexMap[m], readSet, leafConverters, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
 
         var w = new SourceWriter(b);
@@ -202,8 +215,11 @@ public sealed partial class XmlSerializerGenerator
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(readInteropCheck).Append(coreReaderDiscriminatorGuard)
                 .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "")
-                .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
+                .AppendLine("Options.Converters.Count != 0 || Options.RespectRequiredConstructorParameters || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
             w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
+            w.WriteLine("bool __ignoreCase = Options.PropertyNameCaseInsensitive;");
+            w.WriteLine("bool __respectNullable = Options.RespectNullableAnnotations;");
+            w.WriteLine(canUsePropItem ? "bool __usePropItem = Options.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
 
             foreach (var m in coreReadModels)
             {
@@ -212,18 +228,20 @@ public sealed partial class XmlSerializerGenerator
                 var rootNs = GetRootNamespace(coreAssembly, m);
                 using (w.If($"type == typeof({full})"))
                 {
+                    if (ciCollisionModels.Contains(m))
+                        w.WriteLine("if (__ignoreCase) { value = null; return false; }");
                     w.WriteIndented("if (!string.Equals(reader.LocalName, ")
                         .AppendLiteral(rootName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, ")
                         .AppendLiteral(rootNs).AppendLine(", global::System.StringComparison.Ordinal)) { value = null; return false; }");
                     w.WriteLine("if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) { __ValidateScalarAttrsCore(reader, __disallowOpt); global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }");
-                    w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0, __disallowOpt);");
+                    w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem);");
                     w.WriteReturn("true");
                 }
             }
 
             foreach (var rootType in coreReadRoots)
             {
-                EmitCoreReadRootDispatch(b, coreAssembly, module, rootType, readSet, contextType);
+                EmitCoreReadRootDispatch(b, coreAssembly, module, rootType, readSet, ciCollisionModels, contextType);
             }
 
             w.WriteLine("value = null;");
@@ -260,7 +278,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 foreach (var elem in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
                 {
-                    if (!elem.IsIgnoredWhenReading && TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out _))
+                    if (!elem.IsIgnoredWhenReading && !elem.IsLeafConverter && TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out _))
                     {
                         needNilItemHelper = true;
                         break;
@@ -327,12 +345,19 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         ITypeSymbol rootType,
         HashSet<INamedTypeSymbol> readSet,
+        HashSet<INamedTypeSymbol> ciCollisionModels,
         INamedTypeSymbol? contextType)
     {
         string full = rootType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string rootName = GetRootScalarOrCollectionWireName(coreAssembly, rootType);
         bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
         b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
+        if (TryClassifyFastCollection(coreAssembly, module, rootType, out _, out var checkItemType) &&
+            UnwrapNullable(coreAssembly, checkItemType) is INamedTypeSymbol checkItemModel &&
+            ciCollisionModels.Contains(checkItemModel))
+        {
+            b.AppendLine("if (__ignoreCase) { value = null; return false; }");
+        }
         b.Append("if (!string.Equals(reader.LocalName, ").Append(Literal(rootName))
             .AppendLine(", global::System.StringComparison.Ordinal) || reader.NamespaceURI.Length != 0) { value = null; return false; }");
         b.AppendLine("if (global::CoreXml.Internal.CoreXmlFastHelper.IsNilElement(reader)) {");
@@ -410,6 +435,8 @@ public sealed partial class XmlSerializerGenerator
         INamedTypeSymbol m,
         int modelIndex,
         HashSet<INamedTypeSymbol> readSet,
+        LeafConverterRegistry leafConverters,
+        bool canUsePropItem,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
         INamedTypeSymbol? contextType)
@@ -420,8 +447,8 @@ public sealed partial class XmlSerializerGenerator
             ? ReadableProperties(coreAssembly, m).Where(p => GetKind(coreAssembly, p) is not null).ToArray()
             : [];
         int? modelUnmapped = GetModelUnmappedHandling(coreAssembly, m);
-        b.Append("private static ").Append(full).Append(" __ReadCore_").Append(FastMethodName(m))
-            .AppendLine("(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt) {");
+        b.Append("private ").Append(full).Append(" __ReadCore_").Append(FastMethodName(m))
+            .AppendLine("(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem) {");
         b.AppendLine("if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
         if (plan.UsesUnsafeConstructor)
             b.Append("var __res = ").Append(FormatUnsafeCtorCallName(modelIndex, m)).AppendLine("();");
@@ -437,7 +464,7 @@ public sealed partial class XmlSerializerGenerator
         int totalTracked = attrMembers.Length;
         for (int i = 0; i < elemMembers.Length; i++)
         {
-            if (!elemMembers[i].IsUnwrapped || elemMembers[i].IsRequired)
+            if (!elemMembers[i].IsUnwrapped || elemMembers[i].IsRequired || (elemMembers[i].HasDefaultValue && !elemMembers[i].IsIgnoredWhenReading))
                 totalTracked++;
         }
         int seenWords = (totalTracked + 63) / 64;
@@ -447,14 +474,15 @@ public sealed partial class XmlSerializerGenerator
         }
 
         var requiredChecks = new List<(string WordVar, string BitLit, string XmlName)>();
+        var defaultChecks = new List<(string WordVar, string BitLit, FastMember Member)>();
         for (int i = 0; i < attrMembers.Length; i++)
         {
+            string wordVar = "__seen" + (i / 64).ToString(CultureInfo.InvariantCulture);
+            string bitLit = "(1UL << " + (i % 64).ToString(CultureInfo.InvariantCulture) + ")";
             if (attrMembers[i].IsRequired)
-            {
-                string wordVar = "__seen" + (i / 64).ToString(CultureInfo.InvariantCulture);
-                string bitLit = "(1UL << " + (i % 64).ToString(CultureInfo.InvariantCulture) + ")";
                 requiredChecks.Add((wordVar, bitLit, attrMembers[i].XmlName));
-            }
+            if (attrMembers[i].HasDefaultValue && !attrMembers[i].IsIgnoredWhenReading)
+                defaultChecks.Add((wordVar, bitLit, attrMembers[i]));
         }
         var elemTrackIndex = new int[elemMembers.Length];
         int nextTrack = attrMembers.Length;
@@ -462,16 +490,17 @@ public sealed partial class XmlSerializerGenerator
         {
             bool isUnwrapped = elemMembers[i].IsUnwrapped;
             bool isRequired = elemMembers[i].IsRequired;
-            if (!isUnwrapped || isRequired)
+            bool hasDefault = elemMembers[i].HasDefaultValue && !elemMembers[i].IsIgnoredWhenReading;
+            if (!isUnwrapped || isRequired || hasDefault)
             {
                 int trackIdx = nextTrack++;
                 elemTrackIndex[i] = trackIdx;
+                string wordVar = "__seen" + (trackIdx / 64).ToString(CultureInfo.InvariantCulture);
+                string bitLit = "(1UL << " + (trackIdx % 64).ToString(CultureInfo.InvariantCulture) + ")";
                 if (isRequired)
-                {
-                    string wordVar = "__seen" + (trackIdx / 64).ToString(CultureInfo.InvariantCulture);
-                    string bitLit = "(1UL << " + (trackIdx % 64).ToString(CultureInfo.InvariantCulture) + ")";
                     requiredChecks.Add((wordVar, bitLit, elemMembers[i].XmlName));
-                }
+                if (hasDefault)
+                    defaultChecks.Add((wordVar, bitLit, elemMembers[i]));
             }
             else
             {
@@ -488,27 +517,51 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine("if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;");
             b.AppendLine("if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal)) continue;");
             bool hasLanguage = Array.Exists(attrMembers, static a => a.IsXmlLanguage);
+            b.AppendLine("int __ai = -1;");
             if (!hasLanguage) b.AppendLine("if (__ans.Length == 0) {");
+            b.AppendLine("if (!__ignoreCase) {");
             b.AppendLine("switch (r.LocalName) {");
             for (int i = 0; i < attrMembers.Length; i++)
             {
                 var attr = attrMembers[i];
-                string attrName = attr.XmlName;
-                int word = i / 64;
-                int bit = i % 64;
-                string wordVar = "__seen" + word.ToString(CultureInfo.InvariantCulture);
-                string bitLit = "(1UL << " + bit.ToString(CultureInfo.InvariantCulture) + ")";
-
-                b.Append("case ").Append(Literal(attrName));
+                b.Append("case ").Append(Literal(attr.XmlName));
                 if (hasLanguage)
                 {
-                    // A model may contain both lang and xml:lang.
                     if (attr.IsXmlLanguage)
                         b.Append(" when string.Equals(__ans, ").Append(Literal(ReservedXmlNamespace)).Append(", global::System.StringComparison.Ordinal)");
                     else
                         b.Append(" when __ans.Length == 0");
                 }
-                b.AppendLine(":");
+                b.Append(": __ai = ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine("; break;");
+            }
+            b.AppendLine("}");
+            b.AppendLine("} else {");
+            b.AppendLine("string __aln = r.LocalName;");
+            for (int i = 0; i < attrMembers.Length; i++)
+            {
+                var attr = attrMembers[i];
+                b.Append(i == 0 ? "if (" : "else if (");
+                b.Append("string.Equals(__aln, ").Append(Literal(attr.XmlName)).Append(", global::System.StringComparison.OrdinalIgnoreCase)");
+                if (hasLanguage)
+                {
+                    if (attr.IsXmlLanguage)
+                        b.Append(" && string.Equals(__ans, ").Append(Literal(ReservedXmlNamespace)).Append(", global::System.StringComparison.Ordinal)");
+                    else
+                        b.Append(" && __ans.Length == 0");
+                }
+                b.Append(") __ai = ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(";");
+            }
+            b.AppendLine("}");
+            if (!hasLanguage) b.AppendLine("}");
+            b.AppendLine("switch (__ai) {");
+            for (int i = 0; i < attrMembers.Length; i++)
+            {
+                var attr = attrMembers[i];
+                int word = i / 64;
+                int bit = i % 64;
+                string wordVar = "__seen" + word.ToString(CultureInfo.InvariantCulture);
+                string bitLit = "(1UL << " + bit.ToString(CultureInfo.InvariantCulture) + ")";
+                b.Append("case ").Append(i.ToString(CultureInfo.InvariantCulture)).AppendLine(":");
                 b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
                 b.Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
                 if (!attr.IsIgnoredWhenReading)
@@ -523,15 +576,6 @@ public sealed partial class XmlSerializerGenerator
             else if (modelUnmapped is null)
                 b.AppendLine("default: if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\"); break;");
             b.AppendLine("}");
-            if (!hasLanguage)
-            {
-                if (modelUnmapped == 1)
-                    b.AppendLine("} else global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
-                else if (modelUnmapped is null)
-                    b.AppendLine("} else if (__disallowOpt) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
-                else
-                    b.AppendLine("}");
-            }
             b.AppendLine("} while (r.MoveToNextAttribute());");
             b.AppendLine("r.MoveToElement();");
             b.AppendLine("}");
@@ -588,7 +632,10 @@ public sealed partial class XmlSerializerGenerator
                 if (nullableVal)
                 {
                     b.Append("string __tx = ").Append(readStringExpr).AppendLine(";");
-                    b.Append("if (__tx.Length == 0) ").Append(assignPrefix).Append("null").AppendLine(assignSuffix);
+                    b.Append("if (__tx.Length == 0) { ");
+                    if (!tm.IsSetNullable)
+                        b.Append("if (__respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, ").Append(Literal($"Member '{tm.XmlName}' does not allow a null input.")).Append("); ");
+                    b.Append(assignPrefix).Append("null!").Append(assignSuffix).AppendLine(" }");
                     b.Append("else ").Append(assignPrefix);
                     EmitCoreParseScalarExpr(b, coreAssembly, tt, "__tx");
                     b.AppendLine(assignSuffix);
@@ -601,6 +648,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
             EmitCoreReadRequiredChecks(b, requiredChecks);
+            EmitCoreReadApplyDefaults(b, coreAssembly, m, modelIndex, plan, metaProps, defaultChecks);
             b.AppendLine("return __res;");
             b.AppendLine("}");
             return;
@@ -609,7 +657,7 @@ public sealed partial class XmlSerializerGenerator
         // 3. Elements
         b.AppendLine("bool __empty = r.IsEmptyElement;");
         b.AppendLine("r.ReadStartElement();");
-        if (requiredChecks.Count == 0)
+        if (requiredChecks.Count == 0 && defaultChecks.Count == 0)
         {
             b.AppendLine("if (__empty) return __res;");
         }
@@ -617,6 +665,7 @@ public sealed partial class XmlSerializerGenerator
         {
             b.AppendLine("if (__empty) {");
             EmitCoreReadRequiredChecks(b, requiredChecks);
+            EmitCoreReadApplyDefaults(b, coreAssembly, m, modelIndex, plan, metaProps, defaultChecks);
             b.AppendLine("return __res;");
             b.AppendLine("}");
         }
@@ -637,6 +686,9 @@ public sealed partial class XmlSerializerGenerator
             ? "global::CoreXml.Internal.CoreXmlFastHelper.SkipBounded(r, __depth + 1, 64);"
             : "r.Skip();";
 
+        if (elemMembers.Length > 0)
+            b.AppendLine("var __cmp = __ignoreCase ? global::System.StringComparison.OrdinalIgnoreCase : global::System.StringComparison.Ordinal;");
+
         b.AppendLine("while (r.NodeType != global::CoreXml.CoreXmlNodeType.EndElement) {");
         b.AppendLine("if (r.EOF || r.NodeType == global::CoreXml.CoreXmlNodeType.None) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
         b.AppendLine("if (r.NodeType == global::CoreXml.CoreXmlNodeType.Element) {");
@@ -653,7 +705,7 @@ public sealed partial class XmlSerializerGenerator
 
             b.Append(firstBranch ? "if (" : "else if (");
             firstBranch = false;
-            b.Append("string.Equals(__ln, ").Append(Literal(elemName)).Append(", global::System.StringComparison.Ordinal) && string.Equals(__ns, ")
+            b.Append("string.Equals(__ln, ").Append(Literal(elemName)).Append(", __cmp) && string.Equals(__ns, ")
                 .Append(Literal(elemNs)).AppendLine(", global::System.StringComparison.Ordinal)) {");
 
             if (elem.IsUnwrapped)
@@ -699,7 +751,7 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     var (assignPrefix, assignSuffix) = FormatCoreAssignWrap(m, elem, modelIndex, plan, metaProps);
-                    EmitCoreReadElementProperty(b, coreAssembly, module, elem, assignPrefix, assignSuffix, readSet, suffix, contextType);
+                    EmitCoreReadElementProperty(b, coreAssembly, module, elem, assignPrefix, assignSuffix, readSet, leafConverters, canUsePropItem, suffix, contextType);
                 }
             }
 
@@ -739,7 +791,28 @@ public sealed partial class XmlSerializerGenerator
         }
 
         EmitCoreReadRequiredChecks(b, requiredChecks);
+        EmitCoreReadApplyDefaults(b, coreAssembly, m, modelIndex, plan, metaProps, defaultChecks);
         b.AppendLine("return __res;");
+        b.AppendLine("}");
+    }
+
+    private static void EmitCoreReadApplyDefaults(
+        StringBuilder b,
+        IAssemblySymbol coreAssembly,
+        INamedTypeSymbol m,
+        int modelIndex,
+        FastReadConstructionPlan plan,
+        IPropertySymbol[] metaProps,
+        List<(string WordVar, string BitLit, FastMember Member)> defaultChecks)
+    {
+        if (defaultChecks.Count == 0) return;
+        b.AppendLine("if (Options.ApplyDefaultValuesOnRead) {");
+        foreach (var (wordVar, bitLit, member) in defaultChecks)
+        {
+            var (assignPrefix, assignSuffix) = FormatCoreAssignWrap(m, member, modelIndex, plan, metaProps);
+            b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).Append(") == 0) ")
+                .Append(assignPrefix).Append(FormatFastDefaultAssignExpr(coreAssembly, member.Type, member.DefaultValue)).AppendLine(assignSuffix);
+        }
         b.AppendLine("}");
     }
 
@@ -894,6 +967,8 @@ public sealed partial class XmlSerializerGenerator
         string assignPrefix,
         string assignSuffix,
         HashSet<INamedTypeSymbol> readSet,
+        LeafConverterRegistry leafConverters,
+        bool canUsePropItem,
         string suffix,
         INamedTypeSymbol? contextType)
     {
@@ -907,7 +982,9 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine("global::CoreXml.Internal.CoreXmlFastHelper.ConsumeNilElement(r);");
         if (canBeNull)
         {
-            b.Append(assignPrefix).Append(nullableVal ? "null" : "null!").AppendLine(assignSuffix);
+            if (!member.IsSetNullable)
+                b.Append("if (__respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, ").Append(Literal($"Member '{member.XmlName}' does not allow a null input.")).AppendLine(");");
+            b.Append(assignPrefix).Append("null!").AppendLine(assignSuffix);
         }
         else
         {
@@ -915,6 +992,47 @@ public sealed partial class XmlSerializerGenerator
             b.Append("global::CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(r, typeof(").Append(typeFull).AppendLine("));");
         }
         b.AppendLine("} else {");
+
+        // Leaf [XmlConverter] element
+        if (member.IsLeafConverter && leafConverters.TryGetForMember(member.Symbol, type, out var lcEntry) && lcEntry is not null)
+        {
+            string fullType = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            string unwrappedFull = unwrapped.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (!lcEntry.Meta.IsFactory)
+            {
+                string localType = canBeNull
+                    ? (nullableVal ? fullType : fullType + "?")
+                    : fullType;
+                b.Append(localType).Append(" __lc").Append(suffix)
+                    .Append(" = global::CoreXml.Internal.FastConverterBridge.ReadCoreLeafWithConverter(r, ")
+                    .Append(lcEntry.AccessExpr).AppendLine(", __depth + 1, Options);");
+                if (canBeNull && !member.IsSetNullable)
+                    b.Append("if (__lc").Append(suffix).Append(" is null && __respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, ").Append(Literal($"Member '{member.XmlName}' does not allow a null input.")).AppendLine(");");
+                b.Append(assignPrefix).Append("__lc").Append(suffix).Append(canBeNull ? "!" : "").AppendLine(assignSuffix);
+            }
+            else
+            {
+                b.Append("object? __lc").Append(suffix)
+                    .Append(" = global::CoreXml.Internal.FastConverterBridge.ReadCoreLeafWithConverter(r, ")
+                    .Append(lcEntry.AccessExpr).AppendLine(", __depth + 1, Options);");
+                if (canBeNull)
+                {
+                    if (!member.IsSetNullable)
+                        b.Append("if (__lc").Append(suffix).Append(" is null && __respectNullable) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, ").Append(Literal($"Member '{member.XmlName}' does not allow a null input.")).AppendLine(");");
+                    if (nullableVal)
+                        b.Append(assignPrefix).Append("(__lc").Append(suffix).Append(" is null ? default(").Append(fullType).Append(") : (").Append(unwrappedFull).Append(")__lc").Append(suffix).Append(')').AppendLine(assignSuffix);
+                    else
+                        b.Append(assignPrefix).Append('(').Append(fullType).Append(")__lc").Append(suffix).Append('!').AppendLine(assignSuffix);
+                }
+                else
+                {
+                    b.Append("if (__lc").Append(suffix).Append(" is null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(r, typeof(").Append(fullType).AppendLine("));");
+                    b.Append(assignPrefix).Append('(').Append(fullType).Append(")__lc").Append(suffix).AppendLine(assignSuffix);
+                }
+            }
+            b.AppendLine("}");
+            return;
+        }
 
         // Scalar element
         if (unwrapped.SpecialType == SpecialType.System_String)
@@ -936,13 +1054,21 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (unwrapped is INamedTypeSymbol namedModel && readSet.Contains(namedModel))
         {
-            b.Append(assignPrefix).Append("__ReadCore_").Append(FastMethodName(namedModel)).Append("(r, __depth + 1, __disallowOpt)").AppendLine(assignSuffix);
+            b.Append(assignPrefix).Append("__ReadCore_").Append(FastMethodName(namedModel)).Append("(r, __depth + 1, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem)").AppendLine(assignSuffix);
         }
         else if (TryClassifyFastCollection(coreAssembly, module, type, out var colKind, out var itemType))
         {
             // Wrapped collection
-            string itemName = Literal(member.ArrayItemElementName ?? "Item");
-            string itemNs = Literal(member.ArrayItemNamespace ?? string.Empty);
+            string itemName = member.ArrayItemElementName is { } explicitItemName
+                ? Literal(explicitItemName)
+                : (canUsePropItem && !string.Equals(member.XmlName, "Item", StringComparison.Ordinal)
+                    ? "(__usePropItem ? " + Literal(member.XmlName) + " : \"Item\")"
+                    : "\"Item\"");
+            string itemNs = member.ArrayItemNamespace is { } explicitItemNs
+                ? Literal(explicitItemNs)
+                : (canUsePropItem && member.Namespace.Length != 0
+                    ? "(__usePropItem ? " + Literal(member.Namespace) + " : string.Empty)"
+                    : "string.Empty");
             var itemFull = itemType.ToDisplayString(s_fullyQualifiedNullableFormat);
             var itemUnwrapped = UnwrapNullable(coreAssembly, itemType);
             bool itemIsModel = itemUnwrapped is INamedTypeSymbol itemModel && itemModel.TypeKind == TypeKind.Class && readSet.Contains(itemModel);
@@ -1023,7 +1149,7 @@ public sealed partial class XmlSerializerGenerator
         }
         else if (unwrapped is INamedTypeSymbol namedModel && readSet.Contains(namedModel))
         {
-            b.Append("__ReadCore_").Append(FastMethodName(namedModel)).Append('(').Append(readerVar).Append(", ").Append(depthExpr).Append(", __disallowOpt)");
+            b.Append("__ReadCore_").Append(FastMethodName(namedModel)).Append('(').Append(readerVar).Append(", ").Append(depthExpr).Append(", __disallowOpt, __ignoreCase, __respectNullable, __usePropItem)");
         }
     }
 

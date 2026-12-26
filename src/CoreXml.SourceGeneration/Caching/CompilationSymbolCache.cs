@@ -475,6 +475,76 @@ internal sealed class CoreAssemblyCache
             return hasWrite && hasRead;
         });
 
+    public bool CanEmitLeafConverterBridge =>
+        GetCapability("CanEmitLeafConverterBridge", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastConverterBridge") is not INamedTypeSymbol bridgeType) return false;
+            if (cache.GetType("CoreXml.Internal.FastXmlReader") is not INamedTypeSymbol readerType) return false;
+
+            bool hasWriteLeaf = bridgeType.GetMembers("WriteLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 9 && m.Parameters[0].RefKind == RefKind.Ref);
+            bool hasTryWriteLeaf = bridgeType.GetMembers("TryWriteLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 16 && m.Parameters[0].RefKind == RefKind.Ref);
+            bool hasReadLeaf = bridgeType.GetMembers("ReadLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 6);
+            bool hasCapture = readerType.GetMembers("TryCaptureCurrentElementSlice").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 4 &&
+                m.Parameters[0].RefKind == RefKind.Out &&
+                m.Parameters[1].RefKind == RefKind.Out &&
+                m.Parameters[2].RefKind == RefKind.Out &&
+                m.Parameters[3].RefKind == RefKind.Out);
+            bool hasGetSlice = readerType.GetMembers("GetSlice").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2);
+            return hasWriteLeaf && hasTryWriteLeaf && hasReadLeaf && hasCapture && hasGetSlice;
+        });
+
+    public bool CanEmitCoreLeafConverterBridge =>
+        GetCapability("CanEmitCoreLeafConverterBridge", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastConverterBridge") is not INamedTypeSymbol bridgeType) return false;
+            bool hasWriteGeneric = bridgeType.GetMembers("WriteCoreLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 1 && m.Parameters.Length == 5);
+            bool hasWriteNonGeneric = bridgeType.GetMembers("WriteCoreLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 0 && m.Parameters.Length == 5);
+            bool hasReadGeneric = bridgeType.GetMembers("ReadCoreLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 1 && m.Parameters.Length == 4);
+            bool hasReadNonGeneric = bridgeType.GetMembers("ReadCoreLeafWithConverter").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 0 && m.Parameters.Length == 4);
+            return hasWriteGeneric && hasWriteNonGeneric && hasReadGeneric && hasReadNonGeneric;
+        });
+
+    public bool CanEmitCaseInsensitiveFastRead =>
+        GetCapability("CanEmitCaseInsensitiveFastRead", static asm =>
+        {
+            var reader = Get(asm).GetType("CoreXml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            bool hasReadAttrIc = readerType.GetMembers("ReadAttributeIgnoreCase").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 1 && m.Parameters[0].Type.SpecialType == SpecialType.System_String);
+            bool hasIsNameSpanIc = readerType.GetMembers("IsNameIgnoreCase").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[1].Type is INamedTypeSymbol span &&
+                BindingCache.HasMetadataName(span.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+            bool hasIsNameStringIc = readerType.GetMembers("IsNameIgnoreCase").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+            return hasReadAttrIc && hasIsNameSpanIc && hasIsNameStringIc;
+        });
+
     public bool IsByteMemoryDefinition(INamedTypeSymbol originalDefinition)
     {
         if (originalDefinition.ContainingType is not null ||

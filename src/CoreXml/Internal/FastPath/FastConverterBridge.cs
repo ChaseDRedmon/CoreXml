@@ -199,6 +199,169 @@ public static class FastConverterBridge
     }
 
     /// <summary>
+    /// Invokes a typed leaf <see cref="XmlConverter{T}"/> directly on a caller-owned <see cref="CoreXmlWriter"/>,
+    /// enforcing <see cref="XmlSerializerOptions.MaxDepth"/>, converter write context depth, minimum element depth,
+    /// and balanced element/attribute write state.
+    /// </summary>
+    public static void WriteCoreLeafWithConverter<T>(
+        CoreXmlWriter writer,
+        XmlConverter<T> converter,
+        T value,
+        int depth,
+        XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(converter);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
+
+        WriteCoreLeafWithConverterCore(writer, converter, value, depth, options);
+    }
+
+    /// <summary>
+    /// Invokes a leaf <see cref="XmlConverter"/> (such as one produced by an <see cref="XmlConverterFactory"/>)
+    /// directly on a caller-owned <see cref="CoreXmlWriter"/>, enforcing <see cref="XmlSerializerOptions.MaxDepth"/>,
+    /// converter write context depth, minimum element depth, and balanced element/attribute write state.
+    /// </summary>
+    public static void WriteCoreLeafWithConverter(
+        CoreXmlWriter writer,
+        XmlConverter converter,
+        object value,
+        int depth,
+        XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(converter);
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(options);
+
+        WriteCoreLeafWithConverterCore(writer, converter, value, depth, options);
+    }
+
+    private static void WriteCoreLeafWithConverterCore(
+        CoreXmlWriter writer,
+        XmlConverter converter,
+        object value,
+        int depth,
+        XmlSerializerOptions options)
+    {
+        if (!options.IsReadOnly)
+            options.MakeReadOnly();
+
+        int prevDepth = XmlSerializer.GetCurrentConverterWriteDepth();
+        int effectiveDepth = prevDepth > 0 ? prevDepth + 1 + depth : depth;
+        if (effectiveDepth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+
+        if (writer is CoreUtf8XmlWriter utf8Writer)
+        {
+            int leafDepth = utf8Writer.Depth;
+            int prevMin = utf8Writer.MinElementDepth;
+            utf8Writer.MinElementDepth = leafDepth;
+            try
+            {
+                XmlSerializer.WriteWithConverterContext(converter, writer, value, options, effectiveDepth);
+            }
+            finally
+            {
+                utf8Writer.MinElementDepth = prevMin;
+            }
+            if (writer.WriteState is not (CoreXmlWriteState.Element or CoreXmlWriteState.Content) || utf8Writer.Depth != leafDepth)
+                ThrowHelper.ThrowInvalidOperationException("Converter left unbalanced XML elements or an open attribute.");
+        }
+        else
+        {
+            XmlSerializer.WriteWithConverterContext(converter, writer, value, options, effectiveDepth);
+            if (writer.WriteState is not (CoreXmlWriteState.Element or CoreXmlWriteState.Content))
+                ThrowHelper.ThrowInvalidOperationException("Converter left unbalanced XML elements or an open attribute.");
+        }
+    }
+
+    /// <summary>
+    /// Reads a single leaf element from a caller-owned <see cref="CoreXmlReader"/> using a typed
+    /// <see cref="XmlConverter{T}"/>, enforcing <see cref="XmlSerializerOptions.MaxDepth"/> via a bounded
+    /// <see cref="CoreXmlSubtreeReader"/> and validating reader failure/closed state and complete element consumption.
+    /// </summary>
+    public static T? ReadCoreLeafWithConverter<T>(
+        CoreXmlReader reader,
+        XmlConverter<T> converter,
+        int currentDepth,
+        XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(converter);
+        ArgumentNullException.ThrowIfNull(options);
+
+        ValidateCoreReaderDepthAndState(reader, currentDepth, options, out int remainingDepth);
+        T? result;
+        using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
+        {
+            subtree.Read();
+            result = converter.Read(subtree, options);
+            ValidateCoreReaderState(reader);
+            if (!subtree.EOF)
+                CoreXmlFastHelper.ThrowError(subtree, "Converter must consume exactly one complete element.");
+        }
+        ValidateCoreReaderState(reader);
+        reader.Read();
+        ValidateCoreReaderState(reader);
+        return result;
+    }
+
+    /// <summary>
+    /// Reads a single leaf element from a caller-owned <see cref="CoreXmlReader"/> using a non-generic
+    /// <see cref="XmlConverter"/> (such as one produced by an <see cref="XmlConverterFactory"/>),
+    /// enforcing <see cref="XmlSerializerOptions.MaxDepth"/> via a bounded <see cref="CoreXmlSubtreeReader"/>
+    /// and validating reader failure/closed state and complete element consumption.
+    /// </summary>
+    public static object? ReadCoreLeafWithConverter(
+        CoreXmlReader reader,
+        XmlConverter converter,
+        int currentDepth,
+        XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(converter);
+        ArgumentNullException.ThrowIfNull(options);
+
+        ValidateCoreReaderDepthAndState(reader, currentDepth, options, out int remainingDepth);
+        object? result;
+        using (var subtree = new CoreXmlSubtreeReader(reader, remainingDepth))
+        {
+            subtree.Read();
+            result = converter.ReadCore(subtree, options);
+            ValidateCoreReaderState(reader);
+            if (!subtree.EOF)
+                CoreXmlFastHelper.ThrowError(subtree, "Converter must consume exactly one complete element.");
+        }
+        ValidateCoreReaderState(reader);
+        reader.Read();
+        ValidateCoreReaderState(reader);
+        return result;
+    }
+
+    private static void ValidateCoreReaderDepthAndState(CoreXmlReader reader, int currentDepth, XmlSerializerOptions options, out int remainingDepth)
+    {
+        if (!options.IsReadOnly)
+            options.MakeReadOnly();
+        ValidateCoreReaderState(reader);
+        if (currentDepth >= options.MaxDepth)
+            XmlSerializer.ThrowDepthExceeded(reader, options.MaxDepth);
+        remainingDepth = options.MaxDepth - currentDepth;
+        if (remainingDepth <= 0)
+            XmlSerializer.ThrowDepthExceeded(reader, options.MaxDepth);
+    }
+
+    private static void ValidateCoreReaderState(CoreXmlReader reader)
+    {
+        XmlSerializer.ThrowIfReaderFailed(reader);
+        if (reader.ReadState == CoreXmlReadState.Error)
+            CoreXmlFastHelper.ThrowError(reader, "The XML reader is in an error state.");
+        if (reader.ReadState == CoreXmlReadState.Closed)
+            ThrowHelper.ThrowInvalidOperationException("The XML reader is closed.");
+    }
+
+    /// <summary>
     /// Reads a single captured leaf XML element slice via <paramref name="converter"/> using a bounded
     /// <see cref="XmlByteReader"/> and <see cref="CoreXmlSubtreeReader"/> preserving inherited ancestor namespaces
     /// and remaining <see cref="XmlSerializerOptions.MaxDepth"/>.
