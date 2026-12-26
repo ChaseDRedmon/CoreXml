@@ -1611,7 +1611,7 @@ public sealed partial class XmlSerializerGenerator
         var textMember = GetTextMember(coreAssembly, model);
         var elemMembersForChoice = textMember is null ? GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy) : [];
         if (elemMembersForChoice.Length > 0)
-            EmitChoicePendingItemStructs(b, model, elemMembersForChoice, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
+            EmitChoicePendingItemStructs(new SourceWriter(b), model, elemMembersForChoice, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
         b.Append(isStruct ? "private struct " : "private sealed class ").Append(pending).Append(" {");
         b.AppendLine();
         if (nullableStructColItems.Contains(model))
@@ -1652,7 +1652,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (elem.IsChoice)
                 {
-                    EmitChoicePendingFields(b, model, elem, i, isStruct, coreAssembly, module, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
+                    EmitChoicePendingFields(new SourceWriter(b), model, elem, i, isStruct, coreAssembly, module, readModels, structModels, canPendingBuffer, contextType, activePolyReadPlans);
                     continue;
                 }
                 if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
@@ -1724,7 +1724,7 @@ public sealed partial class XmlSerializerGenerator
                     if (elem.IsIgnoredWhenReading || elem.IsLeafConverter) continue;
                     if (elem.IsChoice)
                     {
-                        EmitChoiceDisposeCode(b, elem, i, coreAssembly, module, readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
+                        EmitChoiceDisposeCode(new SourceWriter(b), elem, i, coreAssembly, module, readSet, structModels, hasBuffers, dictReadPlans, canPendingBuffer);
                         continue;
                     }
                     if (elem.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, elem.Symbol, out var arrLevel) && arrLevel is not null)
@@ -2087,7 +2087,7 @@ public sealed partial class XmlSerializerGenerator
                 bool elemMatSeq = recordMatSeq && IsNonScalarOrLeafConverterFastElement(coreAssembly, module, elemMembers[i], readSet, dictReadPlans, contextType);
                 if (elemMembers[i].IsChoice)
                 {
-                    EmitChoiceReadMember(b, model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
+                    EmitChoiceReadMember(new SourceWriter(b), model, elemMembers[i], i, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), packedOrd, elemMatSeq, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans!, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, emitReqCtor, contextPreserveInitOnly, contextType, failStmt);
                 }
                 else
                 {
@@ -2775,7 +2775,7 @@ public sealed partial class XmlSerializerGenerator
         if (member.IsChoice)
         {
             b.AppendLine();
-            EmitChoiceMaterializeMember(b, model, modelIndex, member, i, assignPrefix, assignSuffix, coreAssembly, module, readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
+            EmitChoiceMaterializeMember(new SourceWriter(b), model, modelIndex, member, i, assignPrefix, assignSuffix, coreAssembly, module, readModels, structModels, leafConvModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
             return;
         }
         if (member.HasComplexArrayRules && arrayItemReadPlans is not null && arrayItemReadPlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
@@ -4125,7 +4125,7 @@ public sealed partial class XmlSerializerGenerator
         bool canBeNull = rootType.IsReferenceType || IsNullableValueType(rootType);
         b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
         if (polyAttrConflicts is { Count: > 0 })
-            EmitPolyAttrConflictCheck(b, CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), "{ value = null; return false; }");
+            EmitPolyAttrConflictCheck(new SourceWriter(b), CollectRootEntryPolyAttrConflicts(coreAssembly, module, rootType, polyAttrConflicts), "{ value = null; return false; }");
         var rootLeaves = new List<ITypeSymbol>(1);
         CollectNestedFastLeafTypes(coreAssembly, module, rootType, rootLeaves);
         for (int li = 0; li < rootLeaves.Count; li++)

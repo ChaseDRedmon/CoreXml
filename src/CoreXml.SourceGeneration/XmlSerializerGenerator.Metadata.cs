@@ -244,22 +244,22 @@ public sealed partial class XmlSerializerGenerator
             EmitFastReadCollectionHelpers(b, coreAssembly, module, readModels, fastReadRoots, rootEntries, rootRequests, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyReadPlans, activeUnionReadPlans);
             if (hasPolyOrUnionRead)
             {
-                EmitPolyReadSupportHelpers(b, supportsUtf8Literals);
-                EmitPolyAttrNameTables(b, coreAssembly, module, readModels, activePolyReadPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionReadPlans);
+                EmitPolyReadSupportHelpers(new SourceWriter(b), supportsUtf8Literals);
+                EmitPolyAttrNameTables(new SourceWriter(b), coreAssembly, module, readModels, activePolyReadPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, activeUnionReadPlans);
             }
             bool anyReqCtor = readModels.Exists(m => !IsAbstractOrInterface(m) && !activeUnionReadPlans.ContainsKey(m) && HasRequiredCtorParameter(coreAssembly, module, m, contextPreserveInitOnly));
             string reqCtorArg = anyReqCtor ? ", __respectReqCtor" : "";
             if (arrayItemReadPlans.Levels.Count > 0)
             {
-                EmitArrayItemFastReadHelpers(b, arrayItemReadPlans, coreAssembly, module, readModels, structModels, hasBuffers, leafConvReadModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, anyReqCtor, contextPreserveInitOnly, contextType);
+                EmitArrayItemFastReadHelpers(new SourceWriter(b), arrayItemReadPlans, coreAssembly, module, readModels, structModels, hasBuffers, leafConvReadModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, anyReqCtor, contextPreserveInitOnly, contextType);
             }
             foreach (var m in readModels)
             {
                 if (activeUnionReadPlans.TryGetValue(m, out var up))
                 {
-                    EmitUnionPendingType(b, m, up, coreAssembly, module, readModels, structModels, hasBuffers, nullableStructColItems, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
-                    EmitUnionReadMethod(b, m, up, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, anyReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
-                    EmitUnionMaterializeMethod(b, m, up, coreAssembly, module, readModels, structModels, leafConvReadModels, defaultValReadModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
+                    EmitUnionPendingType(new SourceWriter(b), m, up, coreAssembly, module, readModels, structModels, hasBuffers, nullableStructColItems, dictReadPlans, canPendingBuffer, contextType, activePolyReadPlans);
+                    EmitUnionReadMethod(new SourceWriter(b), m, up, coreAssembly, module, readModels, structModels, hasBuffers, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, canCaseInsensitiveFastRead, anyReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitUnionMaterializeMethod(new SourceWriter(b), m, up, coreAssembly, module, readModels, structModels, leafConvReadModels, defaultValReadModels, dictReadPlans, activePolyReadPlans, activeUnionReadPlans, canPendingBuffer, contextType);
                     continue;
                 }
                 if (!IsAbstractOrInterface(m))
@@ -270,9 +270,9 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (activePolyReadPlans.TryGetValue(m, out var pp))
                 {
-                    EmitPolyPendingClass(b, m, pp, structModels, hasBuffers);
-                    EmitPolyReadMethod(b, m, pp, coreAssembly, module, structModels, hasBuffers, anyReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy);
-                    EmitPolyMaterializeMethod(b, m, pp, structModels, leafConvReadModels, defaultValReadModels);
+                    EmitPolyPendingClass(new SourceWriter(b), m, pp, structModels, hasBuffers);
+                    EmitPolyReadMethod(new SourceWriter(b), m, pp, coreAssembly, module, structModels, hasBuffers, anyReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                    EmitPolyMaterializeMethod(new SourceWriter(b), m, pp, structModels, leafConvReadModels, defaultValReadModels);
                 }
             }
             dictReadPlans.EmitHelpers(b, coreAssembly, module, readModels, structModels, hasBuffers, leafConvReadModels, supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag, anyReqCtor, contextPreserveInitOnly, contextType, activePolyReadPlans, activeUnionReadPlans);
@@ -288,7 +288,7 @@ public sealed partial class XmlSerializerGenerator
                 if (ciCollisionModels.Contains(m) || xmlLangModels.Contains(m))
                     b.Append("if (__ignoreCase) ").AppendLine(failReturnStmt);
                 if (readPolyAttrConflicts.TryGetValue(m, out var confAttrs))
-                    EmitPolyAttrConflictCheck(b, confAttrs, failReturnStmt);
+                    EmitPolyAttrConflictCheck(new SourceWriter(b), confAttrs, failReturnStmt);
                 if (activeUnionReadPlans.TryGetValue(m, out var rootUnionPlan))
                 {
                     b.AppendLine("var r = new global::CoreXml.Internal.FastXmlReader(xml);");
@@ -678,24 +678,24 @@ public sealed partial class XmlSerializerGenerator
             if (qNameScopeModels.Count > 0)
             {
                 if (hasPolyOrUnionWrite || choiceOrArrayColModels.Count > 0)
-                    EmitPolyWriteScopeHelpers(b, supportsUtf8Literals);
+                    EmitPolyWriteScopeHelpers(new SourceWriter(b), supportsUtf8Literals);
                 else
                     EmitQNameWriteScopeHelpers(b, supportsUtf8Literals);
             }
             if (hasUnionWrite)
             {
                 bool hasIUnionStruct = activeUnionWritePlans.Values.Any(static p => p.ImplementsIUnion && !p.HasPublicValueProperty && p.UnionType.TypeKind == TypeKind.Struct);
-                EmitUnionWriteSupportHelpers(b, hasIUnionStruct, supportsUtf8Literals);
+                EmitUnionWriteSupportHelpers(new SourceWriter(b), hasIUnionStruct, supportsUtf8Literals);
             }
             if (arrayItemWritePlans.Levels.Count > 0)
             {
-                EmitArrayItemFastWriteHelpers(b, arrayItemWritePlans, coreAssembly, module, writeModelSetAfterFilter, nsModels, qNameScopeModels, dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitArrayItemFastWriteHelpers(new SourceWriter(b), arrayItemWritePlans, coreAssembly, module, writeModelSetAfterFilter, nsModels, qNameScopeModels, dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
             }
             foreach (var m in writeModels)
             {
                 if (activeUnionWritePlans.TryGetValue(m, out var up))
                 {
-                    EmitUnionWriteMethod(b, m, up, coreAssembly, module, writeModelSetAfterFilter, nsModels, qNameScopeModels, dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitUnionWriteMethod(new SourceWriter(b), m, up, coreAssembly, module, writeModelSetAfterFilter, nsModels, qNameScopeModels, dictWritePlans, activePolyWritePlans, activeUnionWritePlans, cyclicWriteModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                     continue;
                 }
                 if (!IsAbstractOrInterface(m))
@@ -705,7 +705,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 if (activePolyWritePlans.TryGetValue(m, out var pp))
                 {
-                    EmitPolyWriteMethod(b, m, pp, coreAssembly, module, nsModels, qNameScopeModels, cyclicWriteModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                    EmitPolyWriteMethod(new SourceWriter(b), m, pp, coreAssembly, module, nsModels, qNameScopeModels, cyclicWriteModels, supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy);
                 }
             }
             dictWritePlans.EmitHelpers(b, coreAssembly, module, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
@@ -841,7 +841,7 @@ public sealed partial class XmlSerializerGenerator
                     if (unionCiCollisionWriteModels.Contains(m))
                         b.AppendLine("if (Options.PropertyNameCaseInsensitive) return false;");
                     if (writePolyAttrConflicts.TryGetValue(m, out var wStructConf))
-                        EmitPolyAttrConflictCheck(b, wStructConf, "return false;");
+                        EmitPolyAttrConflictCheck(new SourceWriter(b), wStructConf, "return false;");
                     b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
                     b.AppendLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
                     if (modelsWithNonNullableImmutableArray.Contains(m))
@@ -859,7 +859,7 @@ public sealed partial class XmlSerializerGenerator
                         if (unionCiCollisionWriteModels.Contains(m))
                             b.AppendLine("if (Options.PropertyNameCaseInsensitive) return false;");
                         if (writePolyAttrConflicts.TryGetValue(m, out var wStructNullConf))
-                            EmitPolyAttrConflictCheck(b, wStructNullConf, "return false;");
+                            EmitPolyAttrConflictCheck(new SourceWriter(b), wStructNullConf, "return false;");
                         b.Append("if (!__nv.HasValue) { sb.Write(").Append(Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + rootNsSuffix + " />", supportsUtf8Literals)).AppendLine("); return true; }");
                         b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
                         b.AppendLine("bool __ignoreDefault = (int)Options.DefaultIgnoreCondition == 2;");
@@ -898,7 +898,7 @@ public sealed partial class XmlSerializerGenerator
                     if (unionCiCollisionWriteModels.Contains(m))
                         b.Append("if (Options.PropertyNameCaseInsensitive) ").AppendLine(writeFailRet);
                     if (writePolyAttrConflicts.TryGetValue(m, out var wConfS))
-                        EmitPolyAttrConflictCheck(b, wConfS, writeFailRet);
+                        EmitPolyAttrConflictCheck(new SourceWriter(b), wConfS, writeFailRet);
                     if (modelsWithNonNullableImmutableArray.Contains(m))
                         b.AppendLine(emitStreamingOverloads ? "if (__ignoreDefault) return false;" : "if (__ignoreDefault) { bytes = null; return false; }");
                     if (emitStreamingOverloads)
@@ -928,7 +928,7 @@ public sealed partial class XmlSerializerGenerator
                         if (unionCiCollisionWriteModels.Contains(m))
                             b.Append("if (Options.PropertyNameCaseInsensitive) ").AppendLine(writeFailRet);
                         if (writePolyAttrConflicts.TryGetValue(m, out var wConfSn))
-                            EmitPolyAttrConflictCheck(b, wConfSn, writeFailRet);
+                            EmitPolyAttrConflictCheck(new SourceWriter(b), wConfSn, writeFailRet);
                         if (emitStreamingOverloads)
                         {
                             b.Append("if (value is null) { sb.Write(").Append(Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + rootNsSuffix + " />", supportsUtf8Literals)).AppendLine("); return true; }");
@@ -968,7 +968,7 @@ public sealed partial class XmlSerializerGenerator
                     if (unionCiCollisionWriteModels.Contains(m))
                         b.Append("if (Options.PropertyNameCaseInsensitive) ").AppendLine(writeFailRet);
                     if (writePolyAttrConflicts.TryGetValue(m, out var wConfU))
-                        EmitPolyAttrConflictCheck(b, wConfU, writeFailRet);
+                        EmitPolyAttrConflictCheck(new SourceWriter(b), wConfU, writeFailRet);
                     if (modelsWithNonNullableImmutableArray.Contains(m))
                         b.Append("if (__ignoreDefault) ").AppendLine(writeFailRet);
                     if (emitStreamingOverloads)
@@ -1004,14 +1004,14 @@ public sealed partial class XmlSerializerGenerator
                     if (unionCiCollisionWriteModels.Contains(m))
                         b.Append("if (Options.PropertyNameCaseInsensitive) ").AppendLine(writeFailRet);
                     if (writePolyAttrConflicts.TryGetValue(m, out var wConfP))
-                        EmitPolyAttrConflictCheck(b, wConfP, writeFailRet);
+                        EmitPolyAttrConflictCheck(new SourceWriter(b), wConfP, writeFailRet);
                     if (modelsWithNonNullableImmutableArray.Contains(m))
                         b.Append("if (__ignoreDefault) ").AppendLine(writeFailRet);
                     if (emitStreamingOverloads)
                     {
                         b.Append("if (value is null) { sb.Write(").Append(Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + rootNsSuffix + " />", supportsUtf8Literals)).AppendLine("); return true; }");
                         b.Append("if (value is not ").Append(full).AppendLine(" __v) return false;");
-                        EmitPolyWriteAllowlistCheck(b, m, rootPolyPlan, "__v", "return false;");
+                        EmitPolyWriteAllowlistCheck(new SourceWriter(b), m, rootPolyPlan, "__v", "return false;");
                         b.AppendLine("var __qScope = new __QNameScope(Options.XmlEdition);");
                         b.Append("__WritePoly_").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(Utf8BytesExpr(rootName, supportsUtf8Literals)).Append(", ")
                             .Append(rootNs.Length == 0 ? "null" : Literal(rootNs)).AppendLine(", null, true, 0, __ignoreNull, __ignoreDefault, ref __qScope);");
@@ -1025,7 +1025,7 @@ public sealed partial class XmlSerializerGenerator
                         b.AppendLine("try {");
                         b.Append("if (value is null) { sb.Write(").Append(Utf8BytesExpr("<" + rootName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + rootNsSuffix + " />", supportsUtf8Literals)).AppendLine("); bytes = sb.ToArray(); return true; }");
                         b.Append("if (value is not ").Append(full).AppendLine(" __v) { bytes = null; return false; }");
-                        EmitPolyWriteAllowlistCheck(b, m, rootPolyPlan, "__v", "{ bytes = null; return false; }");
+                        EmitPolyWriteAllowlistCheck(new SourceWriter(b), m, rootPolyPlan, "__v", "{ bytes = null; return false; }");
                         b.AppendLine("var __qScope = new __QNameScope(Options.XmlEdition);");
                         b.Append("__WritePoly_").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(Utf8BytesExpr(rootName, supportsUtf8Literals)).Append(", ")
                             .Append(rootNs.Length == 0 ? "null" : Literal(rootNs)).AppendLine(", null, true, 0, __ignoreNull, __ignoreDefault, ref __qScope);");
@@ -1044,7 +1044,7 @@ public sealed partial class XmlSerializerGenerator
                 if (unionCiCollisionWriteModels.Contains(m))
                     b.Append("if (Options.PropertyNameCaseInsensitive) ").AppendLine(writeFailRet);
                 if (writePolyAttrConflicts.TryGetValue(m, out var wConfC))
-                    EmitPolyAttrConflictCheck(b, wConfC, writeFailRet);
+                    EmitPolyAttrConflictCheck(new SourceWriter(b), wConfC, writeFailRet);
                 if (modelsWithNonNullableImmutableArray.Contains(m))
                 {
                     b.AppendLine(emitStreamingOverloads ? "if (__ignoreDefault) return false;" : "if (__ignoreDefault) { bytes = null; return false; }");

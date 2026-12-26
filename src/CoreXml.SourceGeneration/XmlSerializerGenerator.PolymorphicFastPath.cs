@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 
 namespace CoreXml.SourceGeneration;
@@ -514,20 +513,21 @@ public sealed partial class XmlSerializerGenerator
         return arr;
     }
 
-    private static void EmitPolyAttrConflictCheck(StringBuilder b, string[]? conflictAttrNames, string failStmt, string indent = "")
+    private static void EmitPolyAttrConflictCheck(SourceWriter w, string[]? conflictAttrNames, string failStmt)
     {
         if (conflictAttrNames is null || conflictAttrNames.Length == 0)
             return;
-        b.Append(indent).AppendLine("if (Options.TypeDiscriminatorAttribute is { Namespace.Length: 0 } __da) {");
-        b.Append(indent).AppendLine("    var __dcmp = Options.PropertyNameCaseInsensitive ? global::System.StringComparison.OrdinalIgnoreCase : global::System.StringComparison.Ordinal;");
-        b.Append(indent).Append("    if (");
-        for (int i = 0; i < conflictAttrNames.Length; i++)
+        using (w.If("Options.TypeDiscriminatorAttribute is { Namespace.Length: 0 } __da"))
         {
-            if (i > 0) b.Append(" || ");
-            b.Append("string.Equals(__da.Name, ").Append(Literal(conflictAttrNames[i])).Append(", __dcmp)");
+            w.WriteLine("var __dcmp = Options.PropertyNameCaseInsensitive ? global::System.StringComparison.OrdinalIgnoreCase : global::System.StringComparison.Ordinal;");
+            w.WriteIndented("if (");
+            for (int i = 0; i < conflictAttrNames.Length; i++)
+            {
+                if (i > 0) w.Append(" || ");
+                w.Append($"string.Equals(__da.Name, {Literal(conflictAttrNames[i])}, __dcmp)");
+            }
+            w.AppendLine($") {failStmt}");
         }
-        b.Append(") ").AppendLine(failStmt);
-        b.Append(indent).AppendLine("}");
     }
 
     private static bool RootContainsCyclicModel(
@@ -568,7 +568,7 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static void EmitPolyWriteScopeHelpers(StringBuilder b, bool supportsUtf8Literals)
+    private static void EmitPolyWriteScopeHelpers(SourceWriter w, bool supportsUtf8Literals)
     {
         string xmlnsPfx = Utf8BytesExpr(" xmlns:", supportsUtf8Literals);
         string eqQuote = Utf8BytesExpr("=\"", supportsUtf8Literals);
@@ -578,185 +578,222 @@ public sealed partial class XmlSerializerGenerator
         string xmlnsDefaultPfx = Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals);
         string selfClose = Utf8BytesExpr(" />", supportsUtf8Literals);
 
-        b.AppendLine("private struct __QNameScope {");
-        b.AppendLine("    public readonly global::CoreXml.Xml10Edition Edition;");
-        b.AppendLine("    private global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<string, string>>? _syn;");
-        b.AppendLine("    public bool XsiInScope;");
-        b.AppendLine("    public int HistoryCount;");
-        b.AppendLine("    public bool DeclinedCollision;");
-        b.AppendLine("    private global::System.Collections.Generic.List<object>? _activeCycles;");
-        b.AppendLine("    public __QNameScope(global::CoreXml.Xml10Edition edition) { Edition = edition; _syn = null; XsiInScope = false; HistoryCount = 1; DeclinedCollision = false; _activeCycles = null; }");
-        b.AppendLine("    public readonly bool HasSyntheticBindings => _syn is { Count: > 0 };");
-        b.AppendLine("    public readonly int Count => _syn?.Count ?? 0;");
-        b.AppendLine("    public readonly void Restore(int saved) { if (_syn is not null && _syn.Count > saved) _syn.RemoveRange(saved, _syn.Count - saved); }");
-        b.AppendLine("    public void PushCycle(object inst) {");
-        b.AppendLine("        if (_activeCycles is { } list) {");
-        b.AppendLine("            for (int i = 0; i < list.Count; i++) if (object.ReferenceEquals(list[i], inst)) throw new global::CoreXml.XmlProcessingException(\"A reference cycle was detected.\");");
-        b.AppendLine("        }");
-        b.AppendLine("        (_activeCycles ??= new()).Add(inst);");
-        b.AppendLine("    }");
-        b.AppendLine("    public readonly void PopCycle() { if (_activeCycles is { Count: > 0 } list) list.RemoveAt(list.Count - 1); }");
-        b.AppendLine("    public readonly string? TryLookup(string ns, string defaultNs) {");
-        b.AppendLine("        if (ns.Length == 0) return string.Empty;");
-        b.AppendLine("        if (string.Equals(ns, \"http://www.w3.org/XML/1998/namespace\", global::System.StringComparison.Ordinal)) return \"xml\";");
-        b.AppendLine("        if (_syn is { Count: > 0 } s) {");
-        b.AppendLine("            for (int i = s.Count - 1; i >= 0; i--) {");
-        b.AppendLine("                if (string.Equals(s[i].Value, ns, global::System.StringComparison.Ordinal)) {");
-        b.AppendLine("                    string cand = s[i].Key; bool shadowed = false;");
-        b.AppendLine("                    for (int j = s.Count - 1; j > i; j--) if (string.Equals(s[j].Key, cand, global::System.StringComparison.Ordinal)) { shadowed = true; break; }");
-        b.AppendLine("                    if (!shadowed) return cand;");
-        b.AppendLine("                }");
-        b.AppendLine("            }");
-        b.AppendLine("        }");
-        b.AppendLine("        return defaultNs.Length != 0 && string.Equals(ns, defaultNs, global::System.StringComparison.Ordinal) ? string.Empty : null;");
-        b.AppendLine("    }");
-        b.AppendLine("    public readonly string? TryLookupNonEmpty(string ns) {");
-        b.AppendLine("        if (ns.Length == 0) return null;");
-        b.AppendLine("        if (string.Equals(ns, \"http://www.w3.org/XML/1998/namespace\", global::System.StringComparison.Ordinal)) return \"xml\";");
-        b.AppendLine("        if (_syn is { Count: > 0 } s) {");
-        b.AppendLine("            for (int i = s.Count - 1; i >= 0; i--) {");
-        b.AppendLine("                if (s[i].Key.Length != 0 && string.Equals(s[i].Value, ns, global::System.StringComparison.Ordinal)) {");
-        b.AppendLine("                    string cand = s[i].Key; bool shadowed = false;");
-        b.AppendLine("                    for (int j = s.Count - 1; j > i; j--) if (string.Equals(s[j].Key, cand, global::System.StringComparison.Ordinal)) { shadowed = true; break; }");
-        b.AppendLine("                    if (!shadowed) return cand;");
-        b.AppendLine("                }");
-        b.AppendLine("            }");
-        b.AppendLine("        }");
-        b.AppendLine("        return null;");
-        b.AppendLine("    }");
-        b.AppendLine("    public readonly bool IsPrefixBound(string cand) {");
-        b.AppendLine("        if (_syn is { Count: > 0 } s) {");
-        b.AppendLine("            for (int i = s.Count - 1; i >= 0; i--) if (string.Equals(s[i].Key, cand, global::System.StringComparison.Ordinal)) return true;");
-        b.AppendLine("        }");
-        b.AppendLine("        return false;");
-        b.AppendLine("    }");
-        b.AppendLine("    public readonly string Alloc(ref int idx) {");
-        b.AppendLine("        while (true) {");
-        b.AppendLine("            idx = checked(idx + 1);");
-        b.AppendLine("            string cand = \"q\" + idx.ToString(global::System.Globalization.CultureInfo.InvariantCulture);");
-        b.AppendLine("            if (!IsPrefixBound(cand)) return cand;");
-        b.AppendLine("        }");
-        b.AppendLine("    }");
-        b.AppendLine("    public readonly string AllocNative() {");
-        b.AppendLine("        string stem = \"p\" + HistoryCount.ToString(global::System.Globalization.CultureInfo.InvariantCulture);");
-        b.AppendLine("        string cand = stem;");
-        b.AppendLine("        int suffix = 0;");
-        b.AppendLine("        while (IsPrefixBound(cand)) { cand = stem + suffix.ToString(global::System.Globalization.CultureInfo.InvariantCulture); suffix = checked(suffix + 1); }");
-        b.AppendLine("        return cand;");
-        b.AppendLine("    }");
-        b.AppendLine("    public void Push(string pfx, string ns) { (_syn ??= new()).Add(new(pfx, ns)); HistoryCount++; }");
-        b.AppendLine("}");
+        using (w.TypeDeclaration("private struct __QNameScope"))
+        {
+            w.WriteLine("public readonly global::CoreXml.Xml10Edition Edition;");
+            w.WriteLine("private global::System.Collections.Generic.List<global::System.Collections.Generic.KeyValuePair<string, string>>? _syn;");
+            w.WriteLine("public bool XsiInScope;");
+            w.WriteLine("public int HistoryCount;");
+            w.WriteLine("public bool DeclinedCollision;");
+            w.WriteLine("private global::System.Collections.Generic.List<object>? _activeCycles;");
+            w.WriteLine("public __QNameScope(global::CoreXml.Xml10Edition edition) { Edition = edition; _syn = null; XsiInScope = false; HistoryCount = 1; DeclinedCollision = false; _activeCycles = null; }");
+            w.WriteLine("public readonly bool HasSyntheticBindings => _syn is { Count: > 0 };");
+            w.WriteLine("public readonly int Count => _syn?.Count ?? 0;");
+            w.WriteLine("public readonly void Restore(int saved) { if (_syn is not null && _syn.Count > saved) _syn.RemoveRange(saved, _syn.Count - saved); }");
+            using (w.Method("public void PushCycle(object inst)"))
+            {
+                using (w.If("_activeCycles is { } list"))
+                {
+                    w.WriteLine("for (int i = 0; i < list.Count; i++) if (object.ReferenceEquals(list[i], inst)) throw new global::CoreXml.XmlProcessingException(\"A reference cycle was detected.\");");
+                }
+                w.WriteLine("(_activeCycles ??= new()).Add(inst);");
+            }
+            w.WriteLine("public readonly void PopCycle() { if (_activeCycles is { Count: > 0 } list) list.RemoveAt(list.Count - 1); }");
+            using (w.Method("public readonly string? TryLookup(string ns, string defaultNs)"))
+            {
+                w.WriteLine("if (ns.Length == 0) return string.Empty;");
+                w.WriteLine("if (string.Equals(ns, \"http://www.w3.org/XML/1998/namespace\", global::System.StringComparison.Ordinal)) return \"xml\";");
+                using (w.If("_syn is { Count: > 0 } s"))
+                {
+                    using (w.For("int i = s.Count - 1; i >= 0; i--"))
+                    {
+                        using (w.If("string.Equals(s[i].Value, ns, global::System.StringComparison.Ordinal)"))
+                        {
+                            w.WriteLine("string cand = s[i].Key; bool shadowed = false;");
+                            w.WriteLine("for (int j = s.Count - 1; j > i; j--) if (string.Equals(s[j].Key, cand, global::System.StringComparison.Ordinal)) { shadowed = true; break; }");
+                            w.WriteLine("if (!shadowed) return cand;");
+                        }
+                    }
+                }
+                w.WriteReturn("defaultNs.Length != 0 && string.Equals(ns, defaultNs, global::System.StringComparison.Ordinal) ? string.Empty : null");
+            }
+            using (w.Method("public readonly string? TryLookupNonEmpty(string ns)"))
+            {
+                w.WriteLine("if (ns.Length == 0) return null;");
+                w.WriteLine("if (string.Equals(ns, \"http://www.w3.org/XML/1998/namespace\", global::System.StringComparison.Ordinal)) return \"xml\";");
+                using (w.If("_syn is { Count: > 0 } s"))
+                {
+                    using (w.For("int i = s.Count - 1; i >= 0; i--"))
+                    {
+                        using (w.If("s[i].Key.Length != 0 && string.Equals(s[i].Value, ns, global::System.StringComparison.Ordinal)"))
+                        {
+                            w.WriteLine("string cand = s[i].Key; bool shadowed = false;");
+                            w.WriteLine("for (int j = s.Count - 1; j > i; j--) if (string.Equals(s[j].Key, cand, global::System.StringComparison.Ordinal)) { shadowed = true; break; }");
+                            w.WriteLine("if (!shadowed) return cand;");
+                        }
+                    }
+                }
+                w.WriteReturn("null");
+            }
+            using (w.Method("public readonly bool IsPrefixBound(string cand)"))
+            {
+                using (w.If("_syn is { Count: > 0 } s"))
+                {
+                    w.WriteLine("for (int i = s.Count - 1; i >= 0; i--) if (string.Equals(s[i].Key, cand, global::System.StringComparison.Ordinal)) return true;");
+                }
+                w.WriteReturn("false");
+            }
+            using (w.Method("public readonly string Alloc(ref int idx)"))
+            {
+                using (w.While("true"))
+                {
+                    w.WriteLine("idx = checked(idx + 1);");
+                    w.WriteLine("string cand = \"q\" + idx.ToString(global::System.Globalization.CultureInfo.InvariantCulture);");
+                    w.WriteLine("if (!IsPrefixBound(cand)) return cand;");
+                }
+            }
+            using (w.Method("public readonly string AllocNative()"))
+            {
+                w.WriteLine("string stem = \"p\" + HistoryCount.ToString(global::System.Globalization.CultureInfo.InvariantCulture);");
+                w.WriteLine("string cand = stem;");
+                w.WriteLine("int suffix = 0;");
+                w.WriteLine("while (IsPrefixBound(cand)) { cand = stem + suffix.ToString(global::System.Globalization.CultureInfo.InvariantCulture); suffix = checked(suffix + 1); }");
+                w.WriteReturn("cand");
+            }
+            w.WriteLine("public void Push(string pfx, string ns) { (_syn ??= new()).Add(new(pfx, ns)); HistoryCount++; }");
+        }
 
-        b.AppendLine("private static void __WriteNilScoped(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nameUtf8, string? childNs, string? parentNs, in __QNameScope scope) {");
-        b.AppendLine("    string? __dp = !string.IsNullOrEmpty(childNs) && scope.HasSyntheticBindings ? scope.TryLookupNonEmpty(childNs!) : null;");
-        b.AppendLine("    sb.WriteByte((byte)'<');");
-        b.AppendLine("    if (__dp is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dp); sb.WriteByte((byte)':'); }");
-        b.AppendLine("    sb.Write(nameUtf8);");
-        b.Append("    sb.Write(").Append(xsiNil).AppendLine(");");
-        b.Append("    if (!scope.XsiInScope) sb.Write(").Append(xmlnsXsi).AppendLine(");");
-        b.Append("    if (__dp is null && !string.Equals(childNs ?? string.Empty, parentNs ?? string.Empty, global::System.StringComparison.Ordinal)) { sb.Write(")
-            .Append(xmlnsDefaultPfx).AppendLine("); if (!string.IsNullOrEmpty(childNs)) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, childNs!); sb.WriteByte((byte)'\"'); }");
-        b.Append("    sb.Write(").Append(selfClose).AppendLine(");");
-        b.AppendLine("}");
+        using (w.Method("private static void __WriteNilScoped(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nameUtf8, string? childNs, string? parentNs, in __QNameScope scope)"))
+        {
+            w.WriteLine("string? __dp = !string.IsNullOrEmpty(childNs) && scope.HasSyntheticBindings ? scope.TryLookupNonEmpty(childNs!) : null;");
+            w.WriteLine("sb.WriteByte((byte)'<');");
+            w.WriteLine("if (__dp is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dp); sb.WriteByte((byte)':'); }");
+            w.WriteLine("sb.Write(nameUtf8);");
+            w.WriteLine($"sb.Write({xsiNil});");
+            w.WriteLine($"if (!scope.XsiInScope) sb.Write({xmlnsXsi});");
+            w.WriteLine($"if (__dp is null && !string.Equals(childNs ?? string.Empty, parentNs ?? string.Empty, global::System.StringComparison.Ordinal)) {{ sb.Write({xmlnsDefaultPfx}); if (!string.IsNullOrEmpty(childNs)) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, childNs!); sb.WriteByte((byte)'\"'); }}");
+            w.WriteLine($"sb.Write({selfClose});");
+        }
 
-        b.AppendLine("private static void __WritePolyDiscAttrs(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::CoreXml.XmlSerializerOptions options, global::System.ReadOnlySpan<byte> tokenUtf8, string derivedNs, global::System.ReadOnlySpan<byte> derivedNsEscUtf8, string elemNs, string elemDefaultNs, ref __QNameScope scope, out bool emitDeferredXsi, out string? deferredDiscPfx, out string? deferredDiscNs) {");
-        b.AppendLine("    emitDeferredXsi = false; deferredDiscPfx = null; deferredDiscNs = null;");
-        b.AppendLine("    if (options.UseXsiTypeDiscriminator) {");
-        b.AppendLine("        string? __valPfx = null;");
-        b.AppendLine("        if (derivedNs.Length != 0) {");
-        b.AppendLine("            string? __ex = scope.TryLookup(derivedNs, elemDefaultNs);");
-        b.AppendLine("            if (__ex is not null) { if (__ex.Length != 0) __valPfx = __ex; }");
-        b.AppendLine("            else if (!string.Equals(derivedNs, elemNs, global::System.StringComparison.Ordinal)) {");
-        b.Append("                sb.Write(").Append(Utf8BytesExpr(" xmlns:d2p1=\"", supportsUtf8Literals)).AppendLine(");");
-        b.AppendLine("                sb.Write(derivedNsEscUtf8); sb.WriteByte((byte)'\"');");
-        b.AppendLine("                scope.Push(\"d2p1\", derivedNs);");
-        b.AppendLine("                __valPfx = \"d2p1\";");
-        b.AppendLine("            }");
-        b.AppendLine("        }");
-        b.Append("        sb.Write(").Append(xsiTypePfx).AppendLine(");");
-        b.AppendLine("        if (__valPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __valPfx); sb.WriteByte((byte)':'); }");
-        b.AppendLine("        sb.Write(tokenUtf8); sb.WriteByte((byte)'\"');");
-        b.AppendLine("        if (!scope.XsiInScope) { emitDeferredXsi = true; scope.XsiInScope = true; scope.HistoryCount++; }");
-        b.AppendLine("        return;");
-        b.AppendLine("    }");
-        b.AppendLine("    var __da = options.TypeDiscriminatorAttribute;");
-        b.AppendLine("    string __discLocal = __da is not null ? __da.Name : \"type\";");
-        b.Append("    string __discNs = __da is not null ? __da.Namespace : ").Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine(";");
-        b.AppendLine("    if (__discNs.Length == 0) {");
-        b.Append("        sb.WriteByte((byte)' '); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __discLocal); sb.Write(").Append(eqQuote).AppendLine("); sb.Write(tokenUtf8); sb.WriteByte((byte)'\"');");
-        b.AppendLine("        return;");
-        b.AppendLine("    }");
-        b.AppendLine("    string? __discPfx = scope.TryLookupNonEmpty(__discNs);");
-        b.AppendLine("    if (__discPfx is null) { __discPfx = scope.AllocNative(); scope.Push(__discPfx, __discNs); deferredDiscPfx = __discPfx; deferredDiscNs = __discNs; }");
-        b.Append("    sb.WriteByte((byte)' '); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __discPfx); sb.WriteByte((byte)':'); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __discLocal); sb.Write(").Append(eqQuote).AppendLine("); sb.Write(tokenUtf8); sb.WriteByte((byte)'\"');");
-        b.AppendLine("}");
+        using (w.Method("private static void __WritePolyDiscAttrs(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::CoreXml.XmlSerializerOptions options, global::System.ReadOnlySpan<byte> tokenUtf8, string derivedNs, global::System.ReadOnlySpan<byte> derivedNsEscUtf8, string elemNs, string elemDefaultNs, ref __QNameScope scope, out bool emitDeferredXsi, out string? deferredDiscPfx, out string? deferredDiscNs)"))
+        {
+            w.WriteLine("emitDeferredXsi = false; deferredDiscPfx = null; deferredDiscNs = null;");
+            using (w.If("options.UseXsiTypeDiscriminator"))
+            {
+                w.WriteLine("string? __valPfx = null;");
+                using (w.If("derivedNs.Length != 0"))
+                {
+                    w.WriteLine("string? __ex = scope.TryLookup(derivedNs, elemDefaultNs);");
+                    w.WriteLine("if (__ex is not null) { if (__ex.Length != 0) __valPfx = __ex; }");
+                    using (w.ElseIf("!string.Equals(derivedNs, elemNs, global::System.StringComparison.Ordinal)"))
+                    {
+                        w.WriteLine($"sb.Write({Utf8BytesExpr(" xmlns:d2p1=\"", supportsUtf8Literals)});");
+                        w.WriteLine("sb.Write(derivedNsEscUtf8); sb.WriteByte((byte)'\"');");
+                        w.WriteLine("scope.Push(\"d2p1\", derivedNs);");
+                        w.WriteLine("__valPfx = \"d2p1\";");
+                    }
+                }
+                w.WriteLine($"sb.Write({xsiTypePfx});");
+                w.WriteLine("if (__valPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __valPfx); sb.WriteByte((byte)':'); }");
+                w.WriteLine("sb.Write(tokenUtf8); sb.WriteByte((byte)'\"');");
+                w.WriteLine("if (!scope.XsiInScope) { emitDeferredXsi = true; scope.XsiInScope = true; scope.HistoryCount++; }");
+                w.WriteReturn();
+            }
+            w.WriteLine("var __da = options.TypeDiscriminatorAttribute;");
+            w.WriteLine("string __discLocal = __da is not null ? __da.Name : \"type\";");
+            w.WriteLine($"string __discNs = __da is not null ? __da.Namespace : {Literal(DefaultPolyDiscriminatorNamespace)};");
+            using (w.If("__discNs.Length == 0"))
+            {
+                w.WriteLine($"sb.WriteByte((byte)' '); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __discLocal); sb.Write({eqQuote}); sb.Write(tokenUtf8); sb.WriteByte((byte)'\"');");
+                w.WriteReturn();
+            }
+            w.WriteLine("string? __discPfx = scope.TryLookupNonEmpty(__discNs);");
+            w.WriteLine("if (__discPfx is null) { __discPfx = scope.AllocNative(); scope.Push(__discPfx, __discNs); deferredDiscPfx = __discPfx; deferredDiscNs = __discNs; }");
+            w.WriteLine($"sb.WriteByte((byte)' '); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __discPfx); sb.WriteByte((byte)':'); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __discLocal); sb.Write({eqQuote}); sb.Write(tokenUtf8); sb.WriteByte((byte)'\"');");
+        }
 
-        b.AppendLine("private static void __WriteDeferredPolyDecls(ref global::CoreXml.Internal.FastUtf8Buffer sb, bool emitDeferredXsi, string? deferredDiscPfx, string? deferredDiscNs, global::System.ReadOnlySpan<byte> nsDecl, bool includeNsDecl) {");
-        b.Append("    if (emitDeferredXsi) sb.Write(").Append(xmlnsXsi).AppendLine(");");
-        b.AppendLine("    if (deferredDiscPfx is not null) {");
-        b.Append("        sb.Write(").Append(xmlnsPfx).Append("); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, deferredDiscPfx); sb.Write(").Append(eqQuote).AppendLine("); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, deferredDiscNs!); sb.WriteByte((byte)'\"');");
-        b.AppendLine("    }");
-        b.AppendLine("    if (includeNsDecl && !nsDecl.IsEmpty) sb.Write(nsDecl);");
-        b.AppendLine("}");
+        using (w.Method("private static void __WriteDeferredPolyDecls(ref global::CoreXml.Internal.FastUtf8Buffer sb, bool emitDeferredXsi, string? deferredDiscPfx, string? deferredDiscNs, global::System.ReadOnlySpan<byte> nsDecl, bool includeNsDecl)"))
+        {
+            w.WriteLine($"if (emitDeferredXsi) sb.Write({xmlnsXsi});");
+            using (w.If("deferredDiscPfx is not null"))
+            {
+                w.WriteLine($"sb.Write({xmlnsPfx}); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, deferredDiscPfx); sb.Write({eqQuote}); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, deferredDiscNs!); sb.WriteByte((byte)'\"');");
+            }
+            w.WriteLine("if (includeNsDecl && !nsDecl.IsEmpty) sb.Write(nsDecl);");
+        }
 
-        b.AppendLine("private static void __ValidateQNameWrite(string localName, string ns, global::CoreXml.Xml10Edition edition) {");
-        b.AppendLine("    if (localName.Length == 0) throw new global::System.ArgumentException(\"A qualified name with a non-empty namespace must have a non-empty local name.\", \"localName\");");
-        b.AppendLine("    if (!global::CoreXml.XmlName.IsValidNCName(localName, edition)) throw new global::System.ArgumentException(\"'\" + localName + \"' is not a valid XML NCName.\", \"localName\");");
-        b.AppendLine("    if (string.Equals(ns, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) throw new global::System.ArgumentException(\"The reserved xmlns namespace URI cannot qualify an XML qualified name.\", \"ns\");");
-        b.AppendLine("    for (int __i = 0; __i < ns.Length; __i++) {");
-        b.AppendLine("        char __c = ns[__i];");
-        b.AppendLine("        if (char.IsHighSurrogate(__c)) {");
-        b.AppendLine("            if (__i + 1 >= ns.Length || !char.IsLowSurrogate(ns[++__i]))");
-        b.AppendLine("                throw new global::System.ArgumentException(\"Namespace URI contains an unpaired surrogate character.\", \"ns\");");
-        b.AppendLine("        } else if (char.IsLowSurrogate(__c) || (__c < 0x20 && __c is not ('\\t' or '\\n' or '\\r')) || __c is '\\uFFFE' or '\\uFFFF') {");
-        b.AppendLine("            throw new global::System.ArgumentException(\"Namespace URI contains an invalid XML character.\", \"ns\");");
-        b.AppendLine("        }");
-        b.AppendLine("    }");
-        b.AppendLine("}");
-        b.AppendLine("private static void __WriteQNameAttrInScope(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> attrPrefix, string localName, string ns, bool isEmpty, string elemDefaultNs, ref __QNameScope scope, ref int synIdx) {");
-        b.AppendLine("    if (isEmpty) { sb.Write(attrPrefix); sb.WriteByte((byte)'\"'); return; }");
-        b.AppendLine("    __ValidateQNameWrite(localName, ns, scope.Edition);");
-        b.AppendLine("    string? __pfx = scope.TryLookup(ns, elemDefaultNs);");
-        b.AppendLine("    if (__pfx is null) {");
-        b.AppendLine("        __pfx = scope.Alloc(ref synIdx);");
-        b.Append("        sb.Write(").Append(xmlnsPfx).Append("); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.Write(").Append(eqQuote).AppendLine("); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ns); sb.WriteByte((byte)'\"');");
-        b.AppendLine("        scope.Push(__pfx, ns);");
-        b.AppendLine("    }");
-        b.AppendLine("    sb.Write(attrPrefix);");
-        b.AppendLine("    if (__pfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.WriteByte((byte)':'); }");
-        b.AppendLine("    global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
-        b.AppendLine("    sb.WriteByte((byte)'\"');");
-        b.AppendLine("}");
-        b.AppendLine("private static void __WriteQNameElemInScope(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> openPrefix, global::System.ReadOnlySpan<byte> nsDecl, global::System.ReadOnlySpan<byte> closeTag, global::System.ReadOnlySpan<byte> emptyTag, string localName, string ns, bool isEmpty, string elemDefaultNs, in __QNameScope scope) {");
-        b.AppendLine("    if (isEmpty) { sb.Write(emptyTag); return; }");
-        b.AppendLine("    __ValidateQNameWrite(localName, ns, scope.Edition);");
-        b.AppendLine("    string? __pfx = scope.TryLookup(ns, elemDefaultNs);");
-        b.AppendLine("    string? __synPfx = null;");
-        b.AppendLine("    if (__pfx is null) { int __si = 0; __pfx = scope.Alloc(ref __si); __synPfx = __pfx; }");
-        b.AppendLine("    sb.Write(openPrefix);");
-        b.AppendLine("    if (__synPfx is not null) {");
-        b.Append("        sb.Write(").Append(xmlnsPfx).Append("); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __synPfx); sb.Write(").Append(eqQuote).AppendLine("); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ns); sb.WriteByte((byte)'\"');");
-        b.AppendLine("    }");
-        b.AppendLine("    if (!nsDecl.IsEmpty) sb.Write(nsDecl);");
-        b.AppendLine("    sb.WriteByte((byte)'>');");
-        b.AppendLine("    if (__pfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.WriteByte((byte)':'); }");
-        b.AppendLine("    global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
-        b.AppendLine("    sb.Write(closeTag);");
-        b.AppendLine("}");
-        b.AppendLine("private static void __WriteQNameTextInScope(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nsSuffix, string localName, string ns, bool isEmpty, string elemDefaultNs, ref __QNameScope scope, ref int synIdx) {");
-        b.AppendLine("    if (isEmpty) { if (!nsSuffix.IsEmpty) sb.Write(nsSuffix); sb.WriteByte((byte)'>'); return; }");
-        b.AppendLine("    __ValidateQNameWrite(localName, ns, scope.Edition);");
-        b.AppendLine("    string? __pfx = scope.TryLookup(ns, elemDefaultNs);");
-        b.AppendLine("    if (__pfx is null) {");
-        b.AppendLine("        __pfx = scope.Alloc(ref synIdx);");
-        b.Append("        sb.Write(").Append(xmlnsPfx).Append("); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.Write(").Append(eqQuote).AppendLine("); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ns); sb.WriteByte((byte)'\"');");
-        b.AppendLine("        scope.Push(__pfx, ns);");
-        b.AppendLine("    }");
-        b.AppendLine("    if (!nsSuffix.IsEmpty) sb.Write(nsSuffix);");
-        b.AppendLine("    sb.WriteByte((byte)'>');");
-        b.AppendLine("    if (__pfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.WriteByte((byte)':'); }");
-        b.AppendLine("    global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
-        b.AppendLine("}");
+        using (w.Method("private static void __ValidateQNameWrite(string localName, string ns, global::CoreXml.Xml10Edition edition)"))
+        {
+            w.WriteLine("if (localName.Length == 0) throw new global::System.ArgumentException(\"A qualified name with a non-empty namespace must have a non-empty local name.\", \"localName\");");
+            w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(localName, edition)) throw new global::System.ArgumentException(\"'\" + localName + \"' is not a valid XML NCName.\", \"localName\");");
+            w.WriteLine("if (string.Equals(ns, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) throw new global::System.ArgumentException(\"The reserved xmlns namespace URI cannot qualify an XML qualified name.\", \"ns\");");
+            using (w.For("int __i = 0; __i < ns.Length; __i++"))
+            {
+                w.WriteLine("char __c = ns[__i];");
+                using (w.If("char.IsHighSurrogate(__c)"))
+                {
+                    w.WriteLine("if (__i + 1 >= ns.Length || !char.IsLowSurrogate(ns[++__i]))");
+                    w.WriteLine("    throw new global::System.ArgumentException(\"Namespace URI contains an unpaired surrogate character.\", \"ns\");");
+                }
+                using (w.ElseIf("char.IsLowSurrogate(__c) || (__c < 0x20 && __c is not ('\\t' or '\\n' or '\\r')) || __c is '\\uFFFE' or '\\uFFFF'"))
+                {
+                    w.WriteLine("throw new global::System.ArgumentException(\"Namespace URI contains an invalid XML character.\", \"ns\");");
+                }
+            }
+        }
+
+        using (w.Method("private static void __WriteQNameAttrInScope(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> attrPrefix, string localName, string ns, bool isEmpty, string elemDefaultNs, ref __QNameScope scope, ref int synIdx)"))
+        {
+            w.WriteLine("if (isEmpty) { sb.Write(attrPrefix); sb.WriteByte((byte)'\"'); return; }");
+            w.WriteLine("__ValidateQNameWrite(localName, ns, scope.Edition);");
+            w.WriteLine("string? __pfx = scope.TryLookup(ns, elemDefaultNs);");
+            using (w.If("__pfx is null"))
+            {
+                w.WriteLine("__pfx = scope.Alloc(ref synIdx);");
+                w.WriteLine($"sb.Write({xmlnsPfx}); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.Write({eqQuote}); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ns); sb.WriteByte((byte)'\"');");
+                w.WriteLine("scope.Push(__pfx, ns);");
+            }
+            w.WriteLine("sb.Write(attrPrefix);");
+            w.WriteLine("if (__pfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.WriteByte((byte)':'); }");
+            w.WriteLine("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
+            w.WriteLine("sb.WriteByte((byte)'\"');");
+        }
+
+        using (w.Method("private static void __WriteQNameElemInScope(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> openPrefix, global::System.ReadOnlySpan<byte> nsDecl, global::System.ReadOnlySpan<byte> closeTag, global::System.ReadOnlySpan<byte> emptyTag, string localName, string ns, bool isEmpty, string elemDefaultNs, in __QNameScope scope)"))
+        {
+            w.WriteLine("if (isEmpty) { sb.Write(emptyTag); return; }");
+            w.WriteLine("__ValidateQNameWrite(localName, ns, scope.Edition);");
+            w.WriteLine("string? __pfx = scope.TryLookup(ns, elemDefaultNs);");
+            w.WriteLine("string? __synPfx = null;");
+            w.WriteLine("if (__pfx is null) { int __si = 0; __pfx = scope.Alloc(ref __si); __synPfx = __pfx; }");
+            w.WriteLine("sb.Write(openPrefix);");
+            using (w.If("__synPfx is not null"))
+            {
+                w.WriteLine($"sb.Write({xmlnsPfx}); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __synPfx); sb.Write({eqQuote}); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ns); sb.WriteByte((byte)'\"');");
+            }
+            w.WriteLine("if (!nsDecl.IsEmpty) sb.Write(nsDecl);");
+            w.WriteLine("sb.WriteByte((byte)'>');");
+            w.WriteLine("if (__pfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.WriteByte((byte)':'); }");
+            w.WriteLine("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
+            w.WriteLine("sb.Write(closeTag);");
+        }
+
+        using (w.Method("private static void __WriteQNameTextInScope(ref global::CoreXml.Internal.FastUtf8Buffer sb, global::System.ReadOnlySpan<byte> nsSuffix, string localName, string ns, bool isEmpty, string elemDefaultNs, ref __QNameScope scope, ref int synIdx)"))
+        {
+            w.WriteLine("if (isEmpty) { if (!nsSuffix.IsEmpty) sb.Write(nsSuffix); sb.WriteByte((byte)'>'); return; }");
+            w.WriteLine("__ValidateQNameWrite(localName, ns, scope.Edition);");
+            w.WriteLine("string? __pfx = scope.TryLookup(ns, elemDefaultNs);");
+            using (w.If("__pfx is null"))
+            {
+                w.WriteLine("__pfx = scope.Alloc(ref synIdx);");
+                w.WriteLine($"sb.Write({xmlnsPfx}); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.Write({eqQuote}); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ns); sb.WriteByte((byte)'\"');");
+                w.WriteLine("scope.Push(__pfx, ns);");
+            }
+            w.WriteLine("if (!nsSuffix.IsEmpty) sb.Write(nsSuffix);");
+            w.WriteLine("sb.WriteByte((byte)'>');");
+            w.WriteLine("if (__pfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __pfx); sb.WriteByte((byte)':'); }");
+            w.WriteLine("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
+        }
     }
 
     private static bool HasNonScalarWriteMembers(
@@ -786,32 +823,31 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPolyWriteAllowlistCheck(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         string valVar,
-        string failStmt,
-        string indent = "")
+        string failStmt)
     {
-        b.Append(indent).Append("var __rt = ((global::System.Object)").Append(valVar).AppendLine(").GetType();");
-        b.Append(indent).Append("if (");
+        w.WriteLine($"var __rt = ((global::System.Object){valVar}).GetType();");
+        w.WriteIndented("if (");
         bool first = true;
         if (!IsAbstractOrInterface(baseModel))
         {
-            b.Append("__rt != typeof(").Append(FormatTypeNoTupleNames(baseModel)).Append(')');
+            w.Append($"__rt != typeof({FormatTypeNoTupleNames(baseModel)})");
             first = false;
         }
         for (int i = 0; i < plan.DerivedEntries.Length; i++)
         {
-            if (!first) b.Append(" && ");
+            if (!first) w.Append(" && ");
             first = false;
-            b.Append("__rt != typeof(").Append(FormatTypeNoTupleNames(plan.DerivedEntries[i].DerivedType)).Append(')');
+            w.Append($"__rt != typeof({FormatTypeNoTupleNames(plan.DerivedEntries[i].DerivedType)})");
         }
-        b.Append(") ").AppendLine(failStmt);
+        w.AppendLine($") {failStmt}");
     }
 
     private static void EmitPolyWriteMethod(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
@@ -828,225 +864,240 @@ public sealed partial class XmlSerializerGenerator
         string baseSimple = FastMethodName(baseModel);
         bool hasConcreteBase = !IsAbstractOrInterface(baseModel);
 
-        b.Append("private void __WritePoly_").Append(baseSimple)
-            .Append("(ref global::CoreXml.Internal.FastUtf8Buffer sb, ").Append(baseFull)
-            .Append(" o, global::System.ReadOnlySpan<byte> __nameUtf8, string? __elemNs, string? __parentNs, bool __isRoot, int __depth, bool ignoreNull, bool ignoreDefault, ref __QNameScope __qScope) {");
-        b.AppendLine();
-        b.AppendLine("    if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
-        b.AppendLine("    var __rt = ((global::System.Object)o).GetType();");
-        b.AppendLine("    if (!__isRoot && !Options.UseXsiTypeDiscriminator && Options.TypeDiscriminatorAttribute is null) {");
-        if (hasConcreteBase)
-            b.Append("        if (__rt != typeof(").Append(baseFull).AppendLine(")) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-        else
-            b.AppendLine("        global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-        b.AppendLine("    }");
-        b.AppendLine("    int __savedSyn = __qScope.Count;");
-        b.AppendLine("    bool __savedXsi = __qScope.XsiInScope;");
-        b.AppendLine("    int __savedHist = __qScope.HistoryCount;");
-        b.AppendLine("    if (!__isRoot) __qScope.HistoryCount++;");
-        b.AppendLine("    try {");
-        b.AppendLine("        string __eNs = __elemNs ?? string.Empty;");
-        b.AppendLine("        string __pNs = __parentNs ?? string.Empty;");
-        b.AppendLine("        string? __dynPfx = !__isRoot && __eNs.Length != 0 && __qScope.HasSyntheticBindings ? __qScope.TryLookupNonEmpty(__eNs) : null;");
-        b.AppendLine("        bool __includeNsDecl = __dynPfx is null && (__isRoot ? __eNs.Length != 0 : !string.Equals(__eNs, __pNs, global::System.StringComparison.Ordinal));");
-        b.AppendLine("        string __elemDefaultNs = __dynPfx is not null ? __pNs : __eNs;");
-        b.AppendLine("        string? __nsDeclStr = __includeNsDecl ? __eNs : null;");
-
-        void EmitOpenTag()
+        using (w.Method($"private void __WritePoly_{baseSimple}(ref global::CoreXml.Internal.FastUtf8Buffer sb, {baseFull} o, global::System.ReadOnlySpan<byte> __nameUtf8, string? __elemNs, string? __parentNs, bool __isRoot, int __depth, bool ignoreNull, bool ignoreDefault, ref __QNameScope __qScope)"))
         {
-            b.AppendLine("            sb.WriteByte((byte)'<');");
-            b.AppendLine("            if (__dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dynPfx); sb.WriteByte((byte)':'); }");
-            b.AppendLine("            sb.Write(__nameUtf8);");
-        }
-
-        void EmitCloseTag()
-        {
-            b.Append("            sb.Write(").Append(Utf8BytesExpr("</", supportsUtf8Literals)).AppendLine(");");
-            b.AppendLine("            if (__dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dynPfx); sb.WriteByte((byte)':'); }");
-            b.AppendLine("            sb.Write(__nameUtf8); sb.WriteByte((byte)'>');");
-        }
-
-        void EmitWriteDecls(string emitXsiVar, string discPfxVar, string discNsVar)
-        {
-            b.Append("            if (").Append(emitXsiVar).Append(") sb.Write(").Append(Utf8BytesExpr(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)).AppendLine(");");
-            b.Append("            if (").Append(discPfxVar).Append(" is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns:", supportsUtf8Literals))
-                .Append("); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, ").Append(discPfxVar).Append("); sb.Write(")
-                .Append(Utf8BytesExpr("=\"", supportsUtf8Literals)).Append("); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, ")
-                .Append(discNsVar).AppendLine("!); sb.WriteByte((byte)'\"'); }");
-            b.Append("            if (__nsDeclStr is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals))
-                .AppendLine("); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }");
-        }
-
-        void EmitConcreteBranch(INamedTypeSymbol target, string? token, bool isFirst)
-        {
-            string targetFull = FormatTypeNoTupleNames(target);
-            string targetSimple = FastMethodName(target);
-            bool hasAttrs = HasAttributeProperties(coreAssembly, target);
-            bool hasQNameAttrs = HasQNameAttribute(coreAssembly, module, target, contextPreserveInitOnly, contextPropertyNamingPolicy);
-            var textFastMember = GetFastTextMember(coreAssembly, module, target, contextPreserveInitOnly, contextPropertyNamingPolicy);
-            var textProp = textFastMember?.Property;
-            bool hasQNameText = HasQNameTextMember(coreAssembly, module, target, contextPreserveInitOnly, contextPropertyNamingPolicy);
-            bool targetHasNs = nsModels.Contains(target);
-            bool targetInScope = qNameScopeModels.Contains(target);
-            string targetNsArg = targetHasNs ? ", (__elemDefaultNs.Length == 0 ? null : __elemDefaultNs)" : "";
-            string targetDepthArg = (supportIndentation || cyclicWriteModels.Contains(target)) ? ", __depth" : "";
-            string targetScopeArg = targetInScope ? ", ref __qScope" : "";
-
-            b.Append(isFirst ? "        if (" : "        else if (")
-                .Append("__rt == typeof(").Append(targetFull).AppendLine(")) {");
-            b.Append("            var __dv = (").Append(targetFull).AppendLine(")o;");
-            EmitOpenTag();
-
-            if (token is not null)
+            w.WriteLine("if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+            w.WriteLine("var __rt = ((global::System.Object)o).GetType();");
+            using (w.If("!__isRoot && !Options.UseXsiTypeDiscriminator && Options.TypeDiscriminatorAttribute is null"))
             {
-                string derivedNs = GetRootNamespace(coreAssembly, target);
-                string derivedNsEsc = EscapeXmlAttribute(derivedNs);
-                b.Append("            __WritePolyDiscAttrs(ref sb, Options, ")
-                    .Append(Utf8BytesExpr(token, supportsUtf8Literals)).Append(", ")
-                    .Append(Literal(derivedNs)).Append(", ")
-                    .Append(derivedNsEsc.Length == 0 ? "global::System.ReadOnlySpan<byte>.Empty" : Utf8BytesExpr(derivedNsEsc, supportsUtf8Literals))
-                    .AppendLine(", __eNs, __elemDefaultNs, ref __qScope, out bool __emXsi, out string? __dPfx, out string? __dNs);");
-            }
-
-            if (hasQNameAttrs || hasQNameText)
-                b.AppendLine("            int __qSyn = 0;");
-
-            if (hasAttrs)
-            {
-                if (hasQNameAttrs)
-                    b.Append("            AppendAttributes").Append(targetSimple).AppendLine("(ref sb, __dv, __elemDefaultNs, ignoreDefault, ref __qScope, ref __qSyn);");
+                if (hasConcreteBase)
+                    w.WriteLine($"if (__rt != typeof({baseFull})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
                 else
-                    b.Append("            AppendAttributes").Append(targetSimple).AppendLine("(ref sb, __dv, ignoreDefault);");
+                    w.WriteLine("global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
             }
+            w.WriteLine("int __savedSyn = __qScope.Count;");
+            w.WriteLine("bool __savedXsi = __qScope.XsiInScope;");
+            w.WriteLine("int __savedHist = __qScope.HistoryCount;");
+            w.WriteLine("if (!__isRoot) __qScope.HistoryCount++;");
+            using (w.Try())
+            {
+                w.WriteLine("string __eNs = __elemNs ?? string.Empty;");
+                w.WriteLine("string __pNs = __parentNs ?? string.Empty;");
+                w.WriteLine("string? __dynPfx = !__isRoot && __eNs.Length != 0 && __qScope.HasSyntheticBindings ? __qScope.TryLookupNonEmpty(__eNs) : null;");
+                w.WriteLine("bool __includeNsDecl = __dynPfx is null && (__isRoot ? __eNs.Length != 0 : !string.Equals(__eNs, __pNs, global::System.StringComparison.Ordinal));");
+                w.WriteLine("string __elemDefaultNs = __dynPfx is not null ? __pNs : __eNs;");
+                w.WriteLine("string? __nsDeclStr = __includeNsDecl ? __eNs : null;");
 
-            if (hasQNameText && textFastMember is { } qtm)
-            {
-                string propAccess = FormatFastMemberAccess(target, qtm, "__dv");
-                string nullThrow = !qtm.IsGetNullable
-                    ? "if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(" + Literal($"Member '{qtm.XmlName}' does not allow a null getter result.") + "); "
-                    : "";
-                b.Append("            var __qtx = ").Append(propAccess).Append("; if (__qtx is null) { ").Append(nullThrow)
-                    .Append("global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(qtm.XmlName)).AppendLine("); }");
-                b.AppendLine("            if (__qtx.IsEmpty) {");
-                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
-                else b.Append("                if (__nsDeclStr is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)).AppendLine("); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }");
-                b.AppendLine("                sb.WriteByte((byte)'>');");
-                b.AppendLine("            } else {");
-                b.AppendLine("                __ValidateQNameWrite(__qtx.Name, __qtx.Namespace, __qScope.Edition);");
-                b.AppendLine("                string? __qpfx = __qScope.TryLookup(__qtx.Namespace, __elemDefaultNs);");
-                b.AppendLine("                if (__qpfx is null) {");
-                b.AppendLine("                    __qpfx = __qScope.Alloc(ref __qSyn);");
-                b.Append("                    sb.Write(").Append(Utf8BytesExpr(" xmlns:", supportsUtf8Literals)).Append("); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __qpfx); sb.Write(").Append(Utf8BytesExpr("=\"", supportsUtf8Literals)).AppendLine("); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __qtx.Namespace); sb.WriteByte((byte)'\"');");
-                b.AppendLine("                    __qScope.Push(__qpfx, __qtx.Namespace);");
-                b.AppendLine("                }");
-                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
-                else b.Append("                if (__nsDeclStr is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)).AppendLine("); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }");
-                b.AppendLine("                sb.WriteByte((byte)'>');");
-                b.AppendLine("                if (__qpfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __qpfx); sb.WriteByte((byte)':'); }");
-                b.AppendLine("                global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __qtx.Name);");
-                b.AppendLine("            }");
-                EmitCloseTag();
-            }
-            else if (textFastMember is { } ntm && textProp is not null && IsNullableValueType(textProp.Type) && !ntm.IsRequired)
-            {
-                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
-                else b.Append("            if (__nsDeclStr is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)).AppendLine("); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }");
-                b.Append("            if (").Append(FormatFastPropertyAccess(target, textProp, "__dv")).AppendLine(" is not null) {");
-                b.AppendLine("                sb.WriteByte((byte)'>');");
-                b.Append("                Serialize").Append(targetSimple).Append("(ref sb, __dv").Append(targetDepthArg).Append(targetNsArg).Append(", ignoreNull, ignoreDefault").Append(targetScopeArg).AppendLine(");");
-                EmitCloseTag();
-                b.AppendLine("            } else {");
-                if (!ntm.IsGetNullable)
-                    b.Append("                if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(").Append(Literal($"Member '{ntm.XmlName}' does not allow a null getter result.")).AppendLine(");");
-                b.Append("                sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
-                b.AppendLine("            }");
-            }
-            else if (textProp is not null)
-            {
-                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
-                else b.Append("            if (__nsDeclStr is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)).AppendLine("); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }");
-                b.AppendLine("            sb.WriteByte((byte)'>');");
-                b.Append("            Serialize").Append(targetSimple).Append("(ref sb, __dv").Append(targetDepthArg).Append(targetNsArg).Append(", ignoreNull, ignoreDefault").Append(targetScopeArg).AppendLine(");");
-                EmitCloseTag();
-            }
-            else
-            {
-                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
-                else b.Append("            if (__nsDeclStr is not null) { sb.Write(").Append(Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)).AppendLine("); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }");
-                b.AppendLine("            int __tagEnd = sb.Length;");
-                b.AppendLine("            sb.WriteByte((byte)'>');");
-                b.Append("            Serialize").Append(targetSimple).Append("(ref sb, __dv").Append(targetDepthArg).Append(targetNsArg).Append(", ignoreNull, ignoreDefault").Append(targetScopeArg).AppendLine(");");
-                b.AppendLine("            if (__qScope.DeclinedCollision) return;");
-                b.AppendLine("            if (sb.Length > __tagEnd + 1) {");
-                EmitCloseTag();
-                b.AppendLine("            } else {");
-                b.Append("                sb.Length = __tagEnd; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).AppendLine(");");
-                b.AppendLine("            }");
-            }
-            b.AppendLine("        }");
-        }
+                void EmitOpenTag()
+                {
+                    w.WriteLine("sb.WriteByte((byte)'<');");
+                    w.WriteLine("if (__dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dynPfx); sb.WriteByte((byte)':'); }");
+                    w.WriteLine("sb.Write(__nameUtf8);");
+                }
 
-        bool firstBranch = true;
-        if (hasConcreteBase)
-        {
-            EmitConcreteBranch(baseModel, token: null, isFirst: true);
-            firstBranch = false;
+                void EmitCloseTag()
+                {
+                    w.WriteLine($"sb.Write({Utf8BytesExpr("</", supportsUtf8Literals)});");
+                    w.WriteLine("if (__dynPfx is not null) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __dynPfx); sb.WriteByte((byte)':'); }");
+                    w.WriteLine("sb.Write(__nameUtf8); sb.WriteByte((byte)'>');");
+                }
+
+                void EmitWriteDecls(string emitXsiVar, string discPfxVar, string discNsVar)
+                {
+                    w.WriteLine($"if ({emitXsiVar}) sb.Write({Utf8BytesExpr(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"", supportsUtf8Literals)});");
+                    w.WriteLine($"if ({discPfxVar} is not null) {{ sb.Write({Utf8BytesExpr(" xmlns:", supportsUtf8Literals)}); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, {discPfxVar}); sb.Write({Utf8BytesExpr("=\"", supportsUtf8Literals)}); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, {discNsVar}!); sb.WriteByte((byte)'\"'); }}");
+                    w.WriteLine($"if (__nsDeclStr is not null) {{ sb.Write({Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)}); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }}");
+                }
+
+                void EmitConcreteBranch(INamedTypeSymbol target, string? token, bool isFirst)
+                {
+                    string targetFull = FormatTypeNoTupleNames(target);
+                    string targetSimple = FastMethodName(target);
+                    bool hasAttrs = HasAttributeProperties(coreAssembly, target);
+                    bool hasQNameAttrs = HasQNameAttribute(coreAssembly, module, target, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                    var textFastMember = GetFastTextMember(coreAssembly, module, target, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                    var textProp = textFastMember?.Property;
+                    bool hasQNameText = HasQNameTextMember(coreAssembly, module, target, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                    bool targetHasNs = nsModels.Contains(target);
+                    bool targetInScope = qNameScopeModels.Contains(target);
+                    string targetNsArg = targetHasNs ? ", (__elemDefaultNs.Length == 0 ? null : __elemDefaultNs)" : "";
+                    string targetDepthArg = (supportIndentation || cyclicWriteModels.Contains(target)) ? ", __depth" : "";
+                    string targetScopeArg = targetInScope ? ", ref __qScope" : "";
+
+                    string cond = $"__rt == typeof({targetFull})";
+                    using (isFirst ? w.If(cond) : w.ElseIf(cond))
+                    {
+                        w.WriteLine($"var __dv = ({targetFull})o;");
+                        EmitOpenTag();
+
+                        if (token is not null)
+                        {
+                            string derivedNs = GetRootNamespace(coreAssembly, target);
+                            string derivedNsEsc = EscapeXmlAttribute(derivedNs);
+                            string derivedNsEscExpr = derivedNsEsc.Length == 0 ? "global::System.ReadOnlySpan<byte>.Empty" : Utf8BytesExpr(derivedNsEsc, supportsUtf8Literals);
+                            w.WriteLine($"__WritePolyDiscAttrs(ref sb, Options, {Utf8BytesExpr(token, supportsUtf8Literals)}, {Literal(derivedNs)}, {derivedNsEscExpr}, __eNs, __elemDefaultNs, ref __qScope, out bool __emXsi, out string? __dPfx, out string? __dNs);");
+                        }
+
+                        if (hasQNameAttrs || hasQNameText)
+                            w.WriteLine("int __qSyn = 0;");
+
+                        if (hasAttrs)
+                        {
+                            if (hasQNameAttrs)
+                                w.WriteLine($"AppendAttributes{targetSimple}(ref sb, __dv, __elemDefaultNs, ignoreDefault, ref __qScope, ref __qSyn);");
+                            else
+                                w.WriteLine($"AppendAttributes{targetSimple}(ref sb, __dv, ignoreDefault);");
+                        }
+
+                        if (hasQNameText && textFastMember is { } qtm)
+                        {
+                            string propAccess = FormatFastMemberAccess(target, qtm, "__dv");
+                            string nullThrow = !qtm.IsGetNullable
+                                ? "if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException(" + Literal($"Member '{qtm.XmlName}' does not allow a null getter result.") + "); "
+                                : "";
+                            w.WriteLine($"var __qtx = {propAccess}; if (__qtx is null) {{ {nullThrow}global::CoreXml.Internal.XmlThrowHelper.ThrowNullTextMember({Literal(qtm.XmlName)}); }}");
+                            using (w.If("__qtx.IsEmpty"))
+                            {
+                                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
+                                else w.WriteLine($"if (__nsDeclStr is not null) {{ sb.Write({Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)}); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }}");
+                                w.WriteLine("sb.WriteByte((byte)'>');");
+                            }
+                            using (w.Else())
+                            {
+                                w.WriteLine("__ValidateQNameWrite(__qtx.Name, __qtx.Namespace, __qScope.Edition);");
+                                w.WriteLine("string? __qpfx = __qScope.TryLookup(__qtx.Namespace, __elemDefaultNs);");
+                                using (w.If("__qpfx is null"))
+                                {
+                                    w.WriteLine("__qpfx = __qScope.Alloc(ref __qSyn);");
+                                    w.WriteLine($"sb.Write({Utf8BytesExpr(" xmlns:", supportsUtf8Literals)}); global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __qpfx); sb.Write({Utf8BytesExpr("=\"", supportsUtf8Literals)}); global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __qtx.Namespace); sb.WriteByte((byte)'\"');");
+                                    w.WriteLine("__qScope.Push(__qpfx, __qtx.Namespace);");
+                                }
+                                if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
+                                else w.WriteLine($"if (__nsDeclStr is not null) {{ sb.Write({Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)}); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }}");
+                                w.WriteLine("sb.WriteByte((byte)'>');");
+                                w.WriteLine("if (__qpfx.Length != 0) { global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __qpfx); sb.WriteByte((byte)':'); }");
+                                w.WriteLine("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, __qtx.Name);");
+                            }
+                            EmitCloseTag();
+                        }
+                        else if (textFastMember is { } ntm && textProp is not null && IsNullableValueType(textProp.Type) && !ntm.IsRequired)
+                        {
+                            if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
+                            else w.WriteLine($"if (__nsDeclStr is not null) {{ sb.Write({Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)}); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }}");
+                            using (w.If($"{FormatFastPropertyAccess(target, textProp, "__dv")} is not null"))
+                            {
+                                w.WriteLine("sb.WriteByte((byte)'>');");
+                                w.WriteLine($"Serialize{targetSimple}(ref sb, __dv{targetDepthArg}{targetNsArg}, ignoreNull, ignoreDefault{targetScopeArg});");
+                                EmitCloseTag();
+                            }
+                            using (w.Else())
+                            {
+                                if (!ntm.IsGetNullable)
+                                    w.WriteLine($"if (Options.RespectNullableAnnotations) throw new global::CoreXml.XmlProcessingException({Literal($"Member '{ntm.XmlName}' does not allow a null getter result.")});");
+                                w.WriteLine($"sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)});");
+                            }
+                        }
+                        else if (textProp is not null)
+                        {
+                            if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
+                            else w.WriteLine($"if (__nsDeclStr is not null) {{ sb.Write({Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)}); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }}");
+                            w.WriteLine("sb.WriteByte((byte)'>');");
+                            w.WriteLine($"Serialize{targetSimple}(ref sb, __dv{targetDepthArg}{targetNsArg}, ignoreNull, ignoreDefault{targetScopeArg});");
+                            EmitCloseTag();
+                        }
+                        else
+                        {
+                            if (token is not null) EmitWriteDecls("__emXsi", "__dPfx", "__dNs");
+                            else w.WriteLine($"if (__nsDeclStr is not null) {{ sb.Write({Utf8BytesExpr(" xmlns=\"", supportsUtf8Literals)}); if (__nsDeclStr.Length != 0) global::CoreXml.Internal.FastXmlEscape.WriteAttribute(ref sb, __nsDeclStr); sb.WriteByte((byte)'\"'); }}");
+                            w.WriteLine("int __tagEnd = sb.Length;");
+                            w.WriteLine("sb.WriteByte((byte)'>');");
+                            w.WriteLine($"Serialize{targetSimple}(ref sb, __dv{targetDepthArg}{targetNsArg}, ignoreNull, ignoreDefault{targetScopeArg});");
+                            w.WriteLine("if (__qScope.DeclinedCollision) return;");
+                            using (w.If("sb.Length > __tagEnd + 1"))
+                            {
+                                EmitCloseTag();
+                            }
+                            using (w.Else())
+                            {
+                                w.WriteLine($"sb.Length = __tagEnd; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)});");
+                            }
+                        }
+                    }
+                }
+
+                bool firstBranch = true;
+                if (hasConcreteBase)
+                {
+                    EmitConcreteBranch(baseModel, token: null, isFirst: true);
+                    firstBranch = false;
+                }
+                for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                {
+                    EmitConcreteBranch(plan.DerivedEntries[i].DerivedType, plan.DerivedEntries[i].Token, isFirst: firstBranch);
+                    firstBranch = false;
+                }
+                using (w.Else())
+                {
+                    w.WriteLine("throw new global::System.NotSupportedException(__isRoot ? \"Runtime root type is not explicitly registered.\" : \"Runtime type is not explicitly registered.\");");
+                }
+            }
+            using (w.Finally())
+            {
+                w.WriteLine("__qScope.Restore(__savedSyn);");
+                w.WriteLine("__qScope.XsiInScope = __savedXsi;");
+                w.WriteLine("__qScope.HistoryCount = __savedHist;");
+            }
         }
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            EmitConcreteBranch(plan.DerivedEntries[i].DerivedType, plan.DerivedEntries[i].Token, isFirst: firstBranch);
-            firstBranch = false;
-        }
-        b.AppendLine("        else { throw new global::System.NotSupportedException(__isRoot ? \"Runtime root type is not explicitly registered.\" : \"Runtime type is not explicitly registered.\"); }");
-        b.AppendLine("    } finally {");
-        b.AppendLine("        __qScope.Restore(__savedSyn);");
-        b.AppendLine("        __qScope.XsiInScope = __savedXsi;");
-        b.AppendLine("        __qScope.HistoryCount = __savedHist;");
-        b.AppendLine("    }");
-        b.AppendLine("}");
     }
 
     // -------------------------------------------------------------------------
     // CoreXmlWriter Polymorphic Helpers & Dispatch
     // -------------------------------------------------------------------------
 
-    private static void EmitCoreWritePolyHelpers(StringBuilder b)
+    private static void EmitCoreWritePolyHelpers(SourceWriter w)
     {
-        b.AppendLine("private void __WriteCorePolyDisc(global::CoreXml.CoreXmlWriter w, string token, string derivedNs, string elemNs) {");
-        b.AppendLine("    if (Options.UseXsiTypeDiscriminator) {");
-        b.AppendLine("        if (derivedNs.Length != 0) {");
-        b.AppendLine("            string? __pfx = w.LookupPrefix(derivedNs);");
-        b.AppendLine("            if (__pfx is not null) {");
-        b.AppendLine("                w.WriteAttributeString(\"xsi\", \"type\", \"http://www.w3.org/2001/XMLSchema-instance\", __pfx.Length == 0 ? token : __pfx + \":\" + token);");
-        b.AppendLine("                return;");
-        b.AppendLine("            }");
-        b.AppendLine("            if (!string.Equals(derivedNs, elemNs, global::System.StringComparison.Ordinal)) {");
-        b.AppendLine("                w.WriteAttributeString(\"xmlns\", \"d2p1\", \"http://www.w3.org/2000/xmlns/\", derivedNs);");
-        b.AppendLine("                w.WriteAttributeString(\"xsi\", \"type\", \"http://www.w3.org/2001/XMLSchema-instance\", \"d2p1:\" + token);");
-        b.AppendLine("                return;");
-        b.AppendLine("            }");
-        b.AppendLine("        }");
-        b.AppendLine("        w.WriteAttributeString(\"xsi\", \"type\", \"http://www.w3.org/2001/XMLSchema-instance\", token);");
-        b.AppendLine("        return;");
-        b.AppendLine("    }");
-        b.AppendLine("    var __da = Options.TypeDiscriminatorAttribute;");
-        b.Append("    string __discLocal = __da is not null ? __da.Name : \"type\"; string __discNs = __da is not null ? __da.Namespace : ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine(";");
-        b.AppendLine("    w.WriteAttributeString(__discLocal, __discNs, token);");
-        b.AppendLine("}");
-        b.AppendLine("private static void __PushCoreCycle(ref global::System.Collections.Generic.List<object>? active, object inst) {");
-        b.AppendLine("    if (active is not null) {");
-        b.AppendLine("        for (int i = 0; i < active.Count; i++) if (object.ReferenceEquals(active[i], inst)) throw new global::CoreXml.XmlProcessingException(\"A reference cycle was detected.\");");
-        b.AppendLine("    }");
-        b.AppendLine("    (active ??= new()).Add(inst);");
-        b.AppendLine("}");
-        b.AppendLine("private static void __PopCoreCycle(global::System.Collections.Generic.List<object>? active) {");
-        b.AppendLine("    if (active is { Count: > 0 }) active.RemoveAt(active.Count - 1);");
-        b.AppendLine("}");
+        using (w.Method("private void __WriteCorePolyDisc(global::CoreXml.CoreXmlWriter w, string token, string derivedNs, string elemNs)"))
+        {
+            using (w.If("Options.UseXsiTypeDiscriminator"))
+            {
+                using (w.If("derivedNs.Length != 0"))
+                {
+                    w.WriteLine("string? __pfx = w.LookupPrefix(derivedNs);");
+                    using (w.If("__pfx is not null"))
+                    {
+                        w.WriteLine("w.WriteAttributeString(\"xsi\", \"type\", \"http://www.w3.org/2001/XMLSchema-instance\", __pfx.Length == 0 ? token : __pfx + \":\" + token);");
+                        w.WriteReturn();
+                    }
+                    using (w.If("!string.Equals(derivedNs, elemNs, global::System.StringComparison.Ordinal)"))
+                    {
+                        w.WriteLine("w.WriteAttributeString(\"xmlns\", \"d2p1\", \"http://www.w3.org/2000/xmlns/\", derivedNs);");
+                        w.WriteLine("w.WriteAttributeString(\"xsi\", \"type\", \"http://www.w3.org/2001/XMLSchema-instance\", \"d2p1:\" + token);");
+                        w.WriteReturn();
+                    }
+                }
+                w.WriteLine("w.WriteAttributeString(\"xsi\", \"type\", \"http://www.w3.org/2001/XMLSchema-instance\", token);");
+                w.WriteReturn();
+            }
+            w.WriteLine("var __da = Options.TypeDiscriminatorAttribute;");
+            w.WriteLine($"string __discLocal = __da is not null ? __da.Name : \"type\"; string __discNs = __da is not null ? __da.Namespace : {Literal(DefaultPolyDiscriminatorNamespace)};");
+            w.WriteLine("w.WriteAttributeString(__discLocal, __discNs, token);");
+        }
+        using (w.Method("private static void __PushCoreCycle(ref global::System.Collections.Generic.List<object>? active, object inst)"))
+        {
+            using (w.If("active is not null"))
+            {
+                w.WriteLine("for (int i = 0; i < active.Count; i++) if (object.ReferenceEquals(active[i], inst)) throw new global::CoreXml.XmlProcessingException(\"A reference cycle was detected.\");");
+            }
+            w.WriteLine("(active ??= new()).Add(inst);");
+        }
+        using (w.Method("private static void __PopCoreCycle(global::System.Collections.Generic.List<object>? active)"))
+        {
+            w.WriteLine("if (active is { Count: > 0 }) active.RemoveAt(active.Count - 1);");
+        }
     }
 
     private static void EmitCoreWritePolyMethod(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
@@ -1058,57 +1109,59 @@ public sealed partial class XmlSerializerGenerator
         bool isCyclic = cyclicWriteModels.Contains(baseModel);
         bool hasConcreteBase = !IsAbstractOrInterface(baseModel);
         bool baseUsesQName = qNameWriteModels.Contains(baseModel);
+        string cycleParam = isCyclic ? ", ref global::System.Collections.Generic.List<object>? __activeCycles" : "";
+        string qParam = baseUsesQName ? ", int __qBaseSyn" : "";
 
-        b.Append("private void __WriteCorePoly_").Append(baseSimple)
-            .Append("(global::CoreXml.CoreXmlWriter w, string __elemName, string __elemNs, ").Append(baseFull)
-            .Append(" o, int __depth, bool ignoreNull, bool ignoreDefault, bool __isRoot")
-            .Append(isCyclic ? ", ref global::System.Collections.Generic.List<object>? __activeCycles" : "")
-            .Append(baseUsesQName ? ", int __qBaseSyn" : "")
-            .AppendLine(") {");
-        b.AppendLine("    if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
-        b.AppendLine("    var __rt = ((global::System.Object)o).GetType();");
-        b.AppendLine("    if (!__isRoot && !Options.UseXsiTypeDiscriminator && Options.TypeDiscriminatorAttribute is null) {");
-        if (hasConcreteBase)
-            b.Append("        if (__rt != typeof(").Append(baseFull).AppendLine(")) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-        else
-            b.AppendLine("        global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
-        b.AppendLine("    }");
-
-        void EmitBranch(INamedTypeSymbol target, string? token, bool isFirst)
+        using (w.Method($"private void __WriteCorePoly_{baseSimple}(global::CoreXml.CoreXmlWriter w, string __elemName, string __elemNs, {baseFull} o, int __depth, bool ignoreNull, bool ignoreDefault, bool __isRoot{cycleParam}{qParam})"))
         {
-            string targetFull = FormatTypeNoTupleNames(target);
-            string targetSimple = FastMethodName(target);
-            bool targetUsesQName = qNameWriteModels.Contains(target);
-            bool targetIsCyclic = cyclicWriteModels.Contains(target);
-            b.Append(isFirst ? "    if (" : "    else if (")
-                .Append("__rt == typeof(").Append(targetFull).AppendLine(")) {");
-            b.AppendLine("        w.WriteStartElement(__elemName, __elemNs);");
-            if (token is not null)
+            w.WriteLine("if (__depth >= 64) throw new global::CoreXml.XmlProcessingException(\"XML depth exceeds the limit of 64.\");");
+            w.WriteLine("var __rt = ((global::System.Object)o).GetType();");
+            using (w.If("!__isRoot && !Options.UseXsiTypeDiscriminator && Options.TypeDiscriminatorAttribute is null"))
             {
-                string derivedNs = GetRootNamespace(coreAssembly, target);
-                b.Append("        __WriteCorePolyDisc(w, ").Append(Literal(token)).Append(", ").Append(Literal(derivedNs)).AppendLine(", __elemNs);");
+                if (hasConcreteBase)
+                    w.WriteLine($"if (__rt != typeof({baseFull})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                else
+                    w.WriteLine("global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
             }
-            b.Append("        __WriteCore_").Append(targetSimple).Append("(w, (").Append(targetFull).Append(")o, __depth, ignoreNull, ignoreDefault")
-                .Append(targetIsCyclic ? ", ref __activeCycles" : "")
-                .Append(targetUsesQName ? ", " + (baseUsesQName ? "__qBaseSyn" : "0") : "")
-                .AppendLine(");");
-            b.AppendLine("        w.WriteEndElement();");
-            b.AppendLine("    }");
-        }
 
-        bool firstBranch = true;
-        if (hasConcreteBase)
-        {
-            EmitBranch(baseModel, token: null, isFirst: true);
-            firstBranch = false;
+            void EmitBranch(INamedTypeSymbol target, string? token, bool isFirst)
+            {
+                string targetFull = FormatTypeNoTupleNames(target);
+                string targetSimple = FastMethodName(target);
+                bool targetUsesQName = qNameWriteModels.Contains(target);
+                bool targetIsCyclic = cyclicWriteModels.Contains(target);
+                string cond = $"__rt == typeof({targetFull})";
+                using (isFirst ? w.If(cond) : w.ElseIf(cond))
+                {
+                    w.WriteLine("w.WriteStartElement(__elemName, __elemNs);");
+                    if (token is not null)
+                    {
+                        string derivedNs = GetRootNamespace(coreAssembly, target);
+                        w.WriteLine($"__WriteCorePolyDisc(w, {Literal(token)}, {Literal(derivedNs)}, __elemNs);");
+                    }
+                    string targetCycleArg = targetIsCyclic ? ", ref __activeCycles" : "";
+                    string targetQArg = targetUsesQName ? ", " + (baseUsesQName ? "__qBaseSyn" : "0") : "";
+                    w.WriteLine($"__WriteCore_{targetSimple}(w, ({targetFull})o, __depth, ignoreNull, ignoreDefault{targetCycleArg}{targetQArg});");
+                    w.WriteLine("w.WriteEndElement();");
+                }
+            }
+
+            bool firstBranch = true;
+            if (hasConcreteBase)
+            {
+                EmitBranch(baseModel, token: null, isFirst: true);
+                firstBranch = false;
+            }
+            for (int i = 0; i < plan.DerivedEntries.Length; i++)
+            {
+                EmitBranch(plan.DerivedEntries[i].DerivedType, plan.DerivedEntries[i].Token, isFirst: firstBranch);
+                firstBranch = false;
+            }
+            using (w.Else())
+            {
+                w.WriteLine("throw new global::System.NotSupportedException(__isRoot ? \"Runtime root type is not explicitly registered.\" : \"Runtime type is not explicitly registered.\");");
+            }
         }
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            EmitBranch(plan.DerivedEntries[i].DerivedType, plan.DerivedEntries[i].Token, isFirst: firstBranch);
-            firstBranch = false;
-        }
-        b.AppendLine("    else { throw new global::System.NotSupportedException(__isRoot ? \"Runtime root type is not explicitly registered.\" : \"Runtime type is not explicitly registered.\"); }");
-        b.AppendLine("}");
     }
 
     // -------------------------------------------------------------------------
@@ -1387,28 +1440,30 @@ public sealed partial class XmlSerializerGenerator
     // FastRead Polymorphic Helpers, PendingPoly<B>, ReadPoly<B>, MaterializePoly<B>
     // -------------------------------------------------------------------------
 
-    private static void EmitPolyReadSupportHelpers(StringBuilder b, bool supportsUtf8Literals)
+    private static void EmitPolyReadSupportHelpers(SourceWriter w, bool supportsUtf8Literals)
     {
         string typeBytes = Utf8BytesExpr("type", supportsUtf8Literals);
-        b.AppendLine("private readonly struct __PolyReadCtx {");
-        b.AppendLine("    public readonly bool UseXsiType;");
-        b.AppendLine("    public readonly bool UsesNested;");
-        b.AppendLine("    public readonly byte[]? CustomLocalUtf8;");
-        b.AppendLine("    public readonly string? CustomNs;");
-        b.AppendLine("    public __PolyReadCtx(global::CoreXml.XmlSerializerOptions options) {");
-        b.AppendLine("        UseXsiType = options.UseXsiTypeDiscriminator;");
-        b.AppendLine("        var da = options.TypeDiscriminatorAttribute;");
-        b.AppendLine("        UsesNested = UseXsiType || da is not null;");
-        b.AppendLine("        CustomLocalUtf8 = da is not null ? global::System.Text.Encoding.UTF8.GetBytes(da.Name) : null;");
-        b.AppendLine("        CustomNs = da?.Namespace;");
-        b.AppendLine("    }");
-        b.Append("    public global::System.ReadOnlySpan<byte> DiscLocalUtf8 => UseXsiType ? global::System.ReadOnlySpan<byte>.Empty : (CustomLocalUtf8 is not null ? (global::System.ReadOnlySpan<byte>)CustomLocalUtf8 : ").Append(typeBytes).AppendLine(");");
-        b.Append("    public string DiscNs => UseXsiType ? string.Empty : (CustomNs ?? ").Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine(");");
-        b.AppendLine("}");
+        using (w.TypeDeclaration("private readonly struct __PolyReadCtx"))
+        {
+            w.WriteLine("public readonly bool UseXsiType;");
+            w.WriteLine("public readonly bool UsesNested;");
+            w.WriteLine("public readonly byte[]? CustomLocalUtf8;");
+            w.WriteLine("public readonly string? CustomNs;");
+            using (w.Method("public __PolyReadCtx(global::CoreXml.XmlSerializerOptions options)"))
+            {
+                w.WriteLine("UseXsiType = options.UseXsiTypeDiscriminator;");
+                w.WriteLine("var da = options.TypeDiscriminatorAttribute;");
+                w.WriteLine("UsesNested = UseXsiType || da is not null;");
+                w.WriteLine("CustomLocalUtf8 = da is not null ? global::System.Text.Encoding.UTF8.GetBytes(da.Name) : null;");
+                w.WriteLine("CustomNs = da?.Namespace;");
+            }
+            w.WriteLine($"public global::System.ReadOnlySpan<byte> DiscLocalUtf8 => UseXsiType ? global::System.ReadOnlySpan<byte>.Empty : (CustomLocalUtf8 is not null ? (global::System.ReadOnlySpan<byte>)CustomLocalUtf8 : {typeBytes});");
+            w.WriteLine($"public string DiscNs => UseXsiType ? string.Empty : (CustomNs ?? {Literal(DefaultPolyDiscriminatorNamespace)});");
+        }
     }
 
     private static void EmitPolyAttrNameTables(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> readModels,
@@ -1453,26 +1508,26 @@ public sealed partial class XmlSerializerGenerator
                 if (!attrs[i].IsXmlLanguage)
                     unqualified.Add(attrs[i].XmlName);
             }
-            b.Append("private static readonly string[] __PolyAttrNames_").Append(FastMethodName(m)).Append(" = ");
+            w.WriteIndented($"private static readonly string[] __PolyAttrNames_{FastMethodName(m)} = ");
             if (unqualified.Count == 0)
             {
-                b.AppendLine("global::System.Array.Empty<string>();");
+                w.AppendLine("global::System.Array.Empty<string>();");
             }
             else
             {
-                b.Append("new string[] { ");
+                w.Append("new string[] { ");
                 for (int i = 0; i < unqualified.Count; i++)
                 {
-                    if (i > 0) b.Append(", ");
-                    b.Append(Literal(unqualified[i]));
+                    if (i > 0) w.Append(", ");
+                    w.Append(Literal(unqualified[i]));
                 }
-                b.AppendLine(" };");
+                w.AppendLine(" };");
             }
         }
     }
 
     private static void EmitPolyPendingClass(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         HashSet<INamedTypeSymbol> structModels,
@@ -1482,43 +1537,43 @@ public sealed partial class XmlSerializerGenerator
         bool hasConcreteBase = !IsAbstractOrInterface(baseModel);
         bool needsDispose = hasBuffers.Contains(baseModel);
 
-        b.Append("private sealed class PendingPoly").Append(simple).AppendLine(" {");
-        b.AppendLine("    public int Kind;");
-        if (hasConcreteBase)
+        using (w.TypeDeclaration($"private sealed class PendingPoly{simple}"))
         {
-            string bPending = "Pending" + simple;
-            b.Append("    public ").Append(bPending).Append(structModels.Contains(baseModel) ? " P0;" : "? P0;").AppendLine();
-        }
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            var d = plan.DerivedEntries[i].DerivedType;
-            string dPending = "Pending" + FastMethodName(d);
-            b.Append("    public ").Append(dPending).Append(structModels.Contains(d) ? "" : "?").Append(" P").Append(i + 1).AppendLine(";");
-        }
-        if (needsDispose)
-        {
-            b.AppendLine("    public void Dispose() {");
-            b.AppendLine("        switch (Kind) {");
-            if (hasConcreteBase && hasBuffers.Contains(baseModel))
+            w.WriteLine("public int Kind;");
+            if (hasConcreteBase)
             {
-                b.Append("            case 0: ").Append(structModels.Contains(baseModel) ? "P0.Dispose();" : "P0?.Dispose();").AppendLine(" break;");
+                string bPending = "Pending" + simple;
+                w.WriteLine($"public {bPending}{(structModels.Contains(baseModel) ? " P0;" : "? P0;")}");
             }
             for (int i = 0; i < plan.DerivedEntries.Length; i++)
             {
                 var d = plan.DerivedEntries[i].DerivedType;
-                if (!hasBuffers.Contains(d)) continue;
-                string slotStr = (i + 1).ToString(CultureInfo.InvariantCulture);
-                b.Append("            case ").Append(slotStr).Append(": ")
-                    .Append(structModels.Contains(d) ? "P" + slotStr + ".Dispose();" : "P" + slotStr + "?.Dispose();").AppendLine(" break;");
+                string dPending = "Pending" + FastMethodName(d);
+                w.WriteLine($"public {dPending}{(structModels.Contains(d) ? "" : "?")} P{i + 1};");
             }
-            b.AppendLine("        }");
-            b.AppendLine("    }");
+            if (needsDispose)
+            {
+                using (w.Method("public void Dispose()"))
+                {
+                    using (w.Switch("Kind"))
+                    {
+                        if (hasConcreteBase && hasBuffers.Contains(baseModel))
+                            w.WriteLine($"case 0: {(structModels.Contains(baseModel) ? "P0.Dispose();" : "P0?.Dispose();")} break;");
+                        for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                        {
+                            var d = plan.DerivedEntries[i].DerivedType;
+                            if (!hasBuffers.Contains(d)) continue;
+                            string slotStr = (i + 1).ToString(CultureInfo.InvariantCulture);
+                            w.WriteLine($"case {slotStr}: {(structModels.Contains(d) ? $"P{slotStr}.Dispose();" : $"P{slotStr}?.Dispose();")} break;");
+                        }
+                    }
+                }
+            }
         }
-        b.AppendLine("}");
     }
 
     private static void EmitPolyReadMethod(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
@@ -1532,113 +1587,118 @@ public sealed partial class XmlSerializerGenerator
         string baseSimple = FastMethodName(baseModel);
         bool hasConcreteBase = !IsAbstractOrInterface(baseModel);
         string reqCtorParam = emitReqCtor ? ", bool __respectReqCtor" : "";
-        string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
 
-        b.Append("private static PendingPoly").Append(baseSimple).Append("? ReadPoly").Append(baseSimple)
-            .Append("(ref global::CoreXml.Internal.FastXmlReader r, in __PolyReadCtx __pctx, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem")
-            .Append(reqCtorParam).AppendLine(", bool __isRoot) {");
-        b.AppendLine("    if (r.StructuralError) return null;");
-        b.AppendLine("    if (!__isRoot && !__pctx.UsesNested) {");
-        if (hasConcreteBase)
+        using (w.Method($"private static PendingPoly{baseSimple}? ReadPoly{baseSimple}(ref global::CoreXml.Internal.FastXmlReader r, in __PolyReadCtx __pctx, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem{reqCtorParam}, bool __isRoot)"))
         {
-            EmitPolyConcreteBranchRead(b, baseModel, baseSimple, slot: 0, coreAssembly, module, structModels, hasBuffers, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, consumedDisc: false, indent: "        ");
-        }
-        else
-        {
-            b.AppendLine("        return null;");
-        }
-        b.AppendLine("    }");
-        b.AppendLine("    int __kind = -1;");
-        b.AppendLine("    bool __found;");
-        b.AppendLine("    if (__pctx.UseXsiType) {");
-        b.AppendLine("        if (!r.TryReadXsiTypeDiscriminator(out __found, out string? __loc, out string? __ns)) return null;");
-        b.AppendLine("        if (!__found) {");
-        if (hasConcreteBase) b.AppendLine("            __kind = 0;");
-        else b.AppendLine("            return null;");
-        b.AppendLine("        } else {");
-        b.AppendLine("            string __elemNs = r.CurrentElementNamespaceUri() ?? string.Empty;");
-        string baseRootName = GetFastRoot(coreAssembly, baseModel);
-        string baseRootNs = GetRootNamespace(coreAssembly, baseModel);
-        bool baseNameMatchesDerived = false;
-        b.AppendLine("            switch (__loc) {");
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            var entry = plan.DerivedEntries[i];
-            string dNs = GetRootNamespace(coreAssembly, entry.DerivedType);
-            int slot = i + 1;
-            b.Append("                case ").Append(Literal(entry.Token)).Append(": ");
-            if (dNs.Length == 0)
+            w.WriteLine("if (r.StructuralError) return null;");
+            using (w.If("!__isRoot && !__pctx.UsesNested"))
             {
-                if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
-                    baseNameMatchesDerived = true;
-                b.Append("__kind = ").Append(slot).Append("; ");
+                if (hasConcreteBase)
+                    EmitPolyConcreteBranchRead(w, baseModel, baseSimple, slot: 0, coreAssembly, module, structModels, hasBuffers, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, consumedDisc: false);
+                else
+                    w.WriteReturn("null");
             }
-            else
+            w.WriteLine("int __kind = -1;");
+            w.WriteLine("bool __found;");
+            using (w.If("__pctx.UseXsiType"))
             {
-                b.Append("if (__ns is null || string.Equals(__ns, ").Append(Literal(dNs))
-                    .Append(", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) __kind = ").Append(slot).Append("; ");
-                if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
+                w.WriteLine("if (!r.TryReadXsiTypeDiscriminator(out __found, out string? __loc, out string? __ns)) return null;");
+                using (w.If("!__found"))
                 {
-                    baseNameMatchesDerived = true;
-                    if (baseRootNs.Length == 0)
-                        b.Append("else __kind = 0; ");
-                    else
-                        b.Append("else if (__ns is null || string.Equals(__ns, ").Append(Literal(baseRootNs))
-                            .Append(", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) __kind = 0; ");
+                    if (hasConcreteBase) w.WriteLine("__kind = 0;");
+                    else w.WriteReturn("null");
+                }
+                using (w.Else())
+                {
+                    w.WriteLine("string __elemNs = r.CurrentElementNamespaceUri() ?? string.Empty;");
+                    string baseRootName = GetFastRoot(coreAssembly, baseModel);
+                    string baseRootNs = GetRootNamespace(coreAssembly, baseModel);
+                    bool baseNameMatchesDerived = false;
+                    using (w.Switch("__loc"))
+                    {
+                        for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                        {
+                            var entry = plan.DerivedEntries[i];
+                            string dNs = GetRootNamespace(coreAssembly, entry.DerivedType);
+                            int slot = i + 1;
+                            w.WriteIndented($"case {Literal(entry.Token)}: ");
+                            if (dNs.Length == 0)
+                            {
+                                if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
+                                    baseNameMatchesDerived = true;
+                                w.Append($"__kind = {slot}; ");
+                            }
+                            else
+                            {
+                                w.Append($"if (__ns is null || string.Equals(__ns, {Literal(dNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) __kind = {slot}; ");
+                                if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
+                                {
+                                    baseNameMatchesDerived = true;
+                                    if (baseRootNs.Length == 0)
+                                        w.Append("else __kind = 0; ");
+                                    else
+                                        w.Append($"else if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) __kind = 0; ");
+                                }
+                            }
+                            w.AppendLine("break;");
+                        }
+                        if (hasConcreteBase && !baseNameMatchesDerived)
+                        {
+                            w.WriteIndented($"case {Literal(baseRootName)}: ");
+                            if (baseRootNs.Length == 0)
+                                w.Append("__kind = 0; ");
+                            else
+                                w.Append($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) __kind = 0; ");
+                            w.AppendLine("break;");
+                        }
+                    }
+                    w.WriteLine("if (__kind < 0) return null;");
                 }
             }
-            b.AppendLine("break;");
+            using (w.Else())
+            {
+                w.WriteLine("if (!r.TryReadCustomDiscriminator(__pctx.DiscLocalUtf8, __pctx.DiscNs, __pctx.CustomLocalUtf8 is not null, out __found, out string? __tok)) return null;");
+                using (w.If("!__found"))
+                {
+                    if (hasConcreteBase) w.WriteLine("__kind = 0;");
+                    else w.WriteReturn("null");
+                }
+                using (w.Else())
+                {
+                    using (w.Switch("__tok"))
+                    {
+                        for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                            w.WriteLine($"case {Literal(plan.DerivedEntries[i].Token)}: __kind = {i + 1}; break;");
+                    }
+                    w.WriteLine("if (__kind < 0) return null;");
+                }
+            }
+            using (w.Switch("__kind"))
+            {
+                if (hasConcreteBase)
+                {
+                    using (w.Case("0"))
+                    using (w.Block())
+                    {
+                        EmitPolyConcreteBranchRead(w, baseModel, baseSimple, slot: 0, coreAssembly, module, structModels, hasBuffers, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, consumedDisc: true);
+                    }
+                }
+                for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                {
+                    int slot = i + 1;
+                    using (w.Case(slot.ToString(CultureInfo.InvariantCulture)))
+                    using (w.Block())
+                    {
+                        EmitPolyConcreteBranchRead(w, plan.DerivedEntries[i].DerivedType, baseSimple, slot, coreAssembly, module, structModels, hasBuffers, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, consumedDisc: true);
+                    }
+                }
+                w.WriteLine("default: return null;");
+            }
         }
-        if (hasConcreteBase && !baseNameMatchesDerived)
-        {
-            b.Append("                case ").Append(Literal(baseRootName)).Append(": ");
-            if (baseRootNs.Length == 0)
-                b.Append("__kind = 0; ");
-            else
-                b.Append("if (__ns is null || string.Equals(__ns, ").Append(Literal(baseRootNs))
-                    .Append(", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) __kind = 0; ");
-            b.AppendLine("break;");
-        }
-        b.AppendLine("            }");
-        b.AppendLine("            if (__kind < 0) return null;");
-        b.AppendLine("        }");
-        b.AppendLine("    } else {");
-        b.AppendLine("        if (!r.TryReadCustomDiscriminator(__pctx.DiscLocalUtf8, __pctx.DiscNs, __pctx.CustomLocalUtf8 is not null, out __found, out string? __tok)) return null;");
-        b.AppendLine("        if (!__found) {");
-        if (hasConcreteBase) b.AppendLine("            __kind = 0;");
-        else b.AppendLine("            return null;");
-        b.AppendLine("        } else {");
-        b.AppendLine("            switch (__tok) {");
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            b.Append("                case ").Append(Literal(plan.DerivedEntries[i].Token))
-                .Append(": __kind = ").Append(i + 1).AppendLine("; break;");
-        }
-        b.AppendLine("            }");
-        b.AppendLine("            if (__kind < 0) return null;");
-        b.AppendLine("        }");
-        b.AppendLine("    }");
-        b.AppendLine("    switch (__kind) {");
-        if (hasConcreteBase)
-        {
-            b.AppendLine("        case 0: {");
-            EmitPolyConcreteBranchRead(b, baseModel, baseSimple, slot: 0, coreAssembly, module, structModels, hasBuffers, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, consumedDisc: true, indent: "            ");
-            b.AppendLine("        }");
-        }
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            int slot = i + 1;
-            b.Append("        case ").Append(slot).AppendLine(": {");
-            EmitPolyConcreteBranchRead(b, plan.DerivedEntries[i].DerivedType, baseSimple, slot, coreAssembly, module, structModels, hasBuffers, emitReqCtor, contextPreserveInitOnly, contextPropertyNamingPolicy, consumedDisc: true, indent: "            ");
-            b.AppendLine("        }");
-        }
-        b.AppendLine("        default: return null;");
-        b.AppendLine("    }");
-        b.AppendLine("}");
     }
 
     private static void EmitPolyConcreteBranchRead(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol target,
         string baseSimple,
         int slot,
@@ -1649,8 +1709,7 @@ public sealed partial class XmlSerializerGenerator
         bool emitReqCtor,
         bool contextPreserveInitOnly,
         int contextPropertyNamingPolicy,
-        bool consumedDisc,
-        string indent)
+        bool consumedDisc)
     {
         string targetSimple = FastMethodName(target);
         string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
@@ -1665,84 +1724,84 @@ public sealed partial class XmlSerializerGenerator
             string allowXsiExpr = "__found && __pctx.UseXsiType";
             string allowDiscLocal = "__found ? __pctx.DiscLocalUtf8 : global::System.ReadOnlySpan<byte>.Empty";
             string allowDiscNs = "__found ? __pctx.DiscNs : null";
+            string xmlLangLit = hasXmlLang ? "true" : "false";
             if (attrs.Length == 0)
             {
                 if (modelUnmapped == 1)
-                    b.Append(indent).Append("if (r.HasOtherAttributes(false, ").Append(allowXsiExpr).Append(", ").Append(allowDiscLocal).Append(", ").Append(allowDiscNs).AppendLine(")) return null;");
+                    w.WriteLine($"if (r.HasOtherAttributes(false, {allowXsiExpr}, {allowDiscLocal}, {allowDiscNs})) return null;");
                 else if (modelUnmapped is null)
-                    b.Append(indent).Append("if (__disallowOpt && r.HasOtherAttributes(false, ").Append(allowXsiExpr).Append(", ").Append(allowDiscLocal).Append(", ").Append(allowDiscNs).AppendLine(")) return null;");
+                    w.WriteLine($"if (__disallowOpt && r.HasOtherAttributes(false, {allowXsiExpr}, {allowDiscLocal}, {allowDiscNs})) return null;");
             }
             else
             {
                 if (modelUnmapped == 1)
-                    b.Append(indent).Append("if (r.HasUnmappedAttributes(__PolyAttrNames_").Append(targetSimple).Append(", __ignoreCase, ").Append(hasXmlLang ? "true" : "false").Append(", ").Append(allowXsiExpr).Append(", ").Append(allowDiscLocal).Append(", ").Append(allowDiscNs).AppendLine(")) return null;");
+                    w.WriteLine($"if (r.HasUnmappedAttributes(__PolyAttrNames_{targetSimple}, __ignoreCase, {xmlLangLit}, {allowXsiExpr}, {allowDiscLocal}, {allowDiscNs})) return null;");
                 else if (modelUnmapped is null)
-                    b.Append(indent).Append("if (__disallowOpt && r.HasUnmappedAttributes(__PolyAttrNames_").Append(targetSimple).Append(", __ignoreCase, ").Append(hasXmlLang ? "true" : "false").Append(", ").Append(allowXsiExpr).Append(", ").Append(allowDiscLocal).Append(", ").Append(allowDiscNs).AppendLine(")) return null;");
+                    w.WriteLine($"if (__disallowOpt && r.HasUnmappedAttributes(__PolyAttrNames_{targetSimple}, __ignoreCase, {xmlLangLit}, {allowXsiExpr}, {allowDiscLocal}, {allowDiscNs})) return null;");
             }
         }
         else
         {
-            // Non-polymorphic concrete base read at nested position when !UsesNested:
             if (attrs.Length == 0)
-                b.Append(indent).AppendLine("if (r.HasAttributes) return null;");
+                w.WriteLine("if (r.HasAttributes) return null;");
         }
 
         if (attrs.Length == 0 && textMember is null)
         {
             if (!HasEffectiveRequiredMember(coreAssembly, module, target, contextPreserveInitOnly))
             {
-                b.Append(indent).AppendLine("if (r.IsSelfClosing) {");
-                if (HasRequiredCtorParameter(coreAssembly, module, target, contextPreserveInitOnly))
-                    b.Append(indent).AppendLine("    if (__respectReqCtor) return null;");
-                b.Append(indent).Append("    var __ep = new PendingPoly").Append(baseSimple).Append(" { Kind = ").Append(slot);
-                if (!isStructPending)
-                    b.Append(", P").Append(slot).Append(" = new Pending").Append(targetSimple).Append("()");
-                b.AppendLine(" };");
-                b.Append(indent).AppendLine("    return __ep;");
-                b.Append(indent).AppendLine("}");
+                using (w.If("r.IsSelfClosing"))
+                {
+                    if (HasRequiredCtorParameter(coreAssembly, module, target, contextPreserveInitOnly))
+                        w.WriteLine("if (__respectReqCtor) return null;");
+                    string initProp = !isStructPending ? $", P{slot.ToString(CultureInfo.InvariantCulture)} = new Pending{targetSimple}()" : "";
+                    w.WriteLine($"var __ep = new PendingPoly{baseSimple} {{ Kind = {slot}{initProp} }};");
+                    w.WriteReturn("__ep");
+                }
             }
             else
             {
-                b.Append(indent).AppendLine("if (r.IsSelfClosing) return null;");
+                w.WriteLine("if (r.IsSelfClosing) return null;");
             }
         }
         else if (textMember is not null)
         {
-            b.Append(indent).AppendLine("if (r.IsSelfClosing) return null;");
+            w.WriteLine("if (r.IsSelfClosing) return null;");
         }
 
         string preValArg = consumedDisc ? ", true" : ", false";
         bool targetHasBuffers = hasBuffers.Contains(target);
         if (isStructPending && targetHasBuffers)
         {
-            b.Append(indent).Append("Pending").Append(targetSimple).AppendLine(" __bp = default;");
-            b.Append(indent).AppendLine("try {");
-            b.Append(indent).Append("    if (!Read").Append(targetSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValArg).AppendLine(", out __bp)) return null;");
-            b.Append(indent).Append("    return new PendingPoly").Append(baseSimple).Append(" { Kind = ").Append(slot).Append(", P").Append(slot).AppendLine(" = __bp };");
-            b.Append(indent).AppendLine("} catch { __bp.Dispose(); throw; }");
+            w.WriteLine($"Pending{targetSimple} __bp = default;");
+            using (w.Try())
+            {
+                w.WriteLine($"if (!Read{targetSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValArg}, out __bp)) return null;");
+                w.WriteLine($"return new PendingPoly{baseSimple} {{ Kind = {slot}, P{slot} = __bp }};");
+            }
+            using (w.Catch())
+            {
+                w.WriteLine("__bp.Dispose(); throw;");
+            }
         }
         else if (isStructPending)
         {
-            b.Append(indent).Append("if (!Read").Append(targetSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValArg).AppendLine(", out var __bp)) return null;");
-            b.Append(indent).Append("return new PendingPoly").Append(baseSimple).Append(" { Kind = ").Append(slot).Append(", P").Append(slot).AppendLine(" = __bp };");
+            w.WriteLine($"if (!Read{targetSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValArg}, out var __bp)) return null;");
+            w.WriteLine($"return new PendingPoly{baseSimple} {{ Kind = {slot}, P{slot} = __bp }};");
         }
         else
         {
-            b.Append(indent).Append("var __bp = Read").Append(targetSimple).Append("(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(preValArg).AppendLine(");");
-            b.Append(indent).AppendLine("if (__bp is null) return null;");
+            w.WriteLine($"var __bp = Read{targetSimple}(ref r, in __pctx, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}{preValArg});");
+            w.WriteLine("if (__bp is null) return null;");
             if (targetHasBuffers)
-            {
-                b.Append(indent).Append("try { return new PendingPoly").Append(baseSimple).Append(" { Kind = ").Append(slot).Append(", P").Append(slot).AppendLine(" = __bp }; } catch { __bp.Dispose(); throw; }");
-            }
+                w.WriteLine($"try {{ return new PendingPoly{baseSimple} {{ Kind = {slot}, P{slot} = __bp }}; }} catch {{ __bp.Dispose(); throw; }}");
             else
-            {
-                b.Append(indent).Append("return new PendingPoly").Append(baseSimple).Append(" { Kind = ").Append(slot).Append(", P").Append(slot).AppendLine(" = __bp };");
-            }
+                w.WriteLine($"return new PendingPoly{baseSimple} {{ Kind = {slot}, P{slot} = __bp }};");
         }
     }
 
     private static void EmitPolyMaterializeMethod(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         HashSet<INamedTypeSymbol> structModels,
@@ -1754,108 +1813,120 @@ public sealed partial class XmlSerializerGenerator
         bool hasConcreteBase = !IsAbstractOrInterface(baseModel);
         bool needsXml = leafConvModels.Contains(baseModel);
         bool needsInstance = needsXml || defaultValModels.Contains(baseModel);
+        string mods = needsInstance ? "private " : "private static ";
+        string xmlParam = needsXml ? ", global::System.ReadOnlySpan<byte> __xml" : "";
 
-        b.Append(needsInstance ? "private " : "private static ").Append(baseFull)
-            .Append(" MaterializePoly").Append(baseSimple).Append("(PendingPoly").Append(baseSimple).Append(" p")
-            .Append(needsXml ? ", global::System.ReadOnlySpan<byte> __xml" : "").AppendLine(") {");
-        b.AppendLine("    switch (p.Kind) {");
-        if (hasConcreteBase)
+        using (w.Method($"{mods}{baseFull} MaterializePoly{baseSimple}(PendingPoly{baseSimple} p{xmlParam})"))
         {
-            string xmlArg = leafConvModels.Contains(baseModel) ? ", __xml" : "";
-            string arg = structModels.Contains(baseModel) ? "in p.P0" : "p.P0!";
-            b.Append("        case 0: return Materialize").Append(baseSimple).Append('(').Append(arg).Append(xmlArg).AppendLine(");");
+            using (w.Switch("p.Kind"))
+            {
+                if (hasConcreteBase)
+                {
+                    string xmlArg = leafConvModels.Contains(baseModel) ? ", __xml" : "";
+                    string arg = structModels.Contains(baseModel) ? "in p.P0" : "p.P0!";
+                    w.WriteLine($"case 0: return Materialize{baseSimple}({arg}{xmlArg});");
+                }
+                for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                {
+                    var d = plan.DerivedEntries[i].DerivedType;
+                    string slotStr = (i + 1).ToString(CultureInfo.InvariantCulture);
+                    string dSimple = FastMethodName(d);
+                    string xmlArg = leafConvModels.Contains(d) ? ", __xml" : "";
+                    string arg = structModels.Contains(d) ? $"in p.P{slotStr}" : $"p.P{slotStr}!";
+                    w.WriteLine($"case {slotStr}: return Materialize{dSimple}({arg}{xmlArg});");
+                }
+                w.WriteLine("default: throw new global::System.InvalidOperationException(\"Invalid polymorphic pending state.\");");
+            }
         }
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            var d = plan.DerivedEntries[i].DerivedType;
-            string slotStr = (i + 1).ToString(CultureInfo.InvariantCulture);
-            string dSimple = FastMethodName(d);
-            string xmlArg = leafConvModels.Contains(d) ? ", __xml" : "";
-            string arg = structModels.Contains(d) ? "in p.P" + slotStr : "p.P" + slotStr + "!";
-            b.Append("        case ").Append(slotStr).Append(": return Materialize").Append(dSimple).Append('(').Append(arg).Append(xmlArg).AppendLine(");");
-        }
-        b.AppendLine("        default: throw new global::System.InvalidOperationException(\"Invalid polymorphic pending state.\");");
-        b.AppendLine("    }");
-        b.AppendLine("}");
     }
 
     // -------------------------------------------------------------------------
     // CoreXmlReader Polymorphic Helpers & Dispatch
     // -------------------------------------------------------------------------
 
-    private static void EmitCoreReadPolySupportHelpers(StringBuilder b)
+    private static void EmitCoreReadPolySupportHelpers(SourceWriter w)
     {
-        b.AppendLine("private void __ValidateCoreNilDiscriminator(global::CoreXml.CoreXmlReader r, bool isPolymorphicRoot) {");
-        b.AppendLine("    if (Options.TypeDiscriminatorAttribute is { } __da) {");
-        b.AppendLine("        if (r.GetAttribute(\"type\", \"http://www.w3.org/2001/XMLSchema-instance\") is not null ||");
-        b.Append("            (!(string.Equals(__da.Name, \"type\", global::System.StringComparison.Ordinal) && string.Equals(__da.Namespace, ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).Append(", global::System.StringComparison.Ordinal)) && r.GetAttribute(\"type\", ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine(") is not null))");
-        b.AppendLine("            global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The element carries a different discriminator than the configured attribute.\");");
-        b.AppendLine("    }");
-        b.AppendLine("    if (isPolymorphicRoot || Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null) {");
-        b.AppendLine("        string __dl; string __dn;");
-        b.AppendLine("        if (Options.UseXsiTypeDiscriminator) { __dl = \"type\"; __dn = \"http://www.w3.org/2001/XMLSchema-instance\"; }");
-        b.Append("        else if (Options.TypeDiscriminatorAttribute is { } __da2) { __dl = __da2.Name; __dn = __da2.Namespace; } else { __dl = \"type\"; __dn = ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine("; }");
-        b.AppendLine("        if (r.GetAttribute(__dl, __dn) is not null)");
-        b.AppendLine("            global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, isPolymorphicRoot ? \"A nil root cannot carry a discriminator.\" : \"A nil element cannot carry a discriminator.\");");
-        b.AppendLine("    }");
-        b.AppendLine("}");
+        string defaultDiscNsLit = Literal(DefaultPolyDiscriminatorNamespace);
+        using (w.Method("private void __ValidateCoreNilDiscriminator(global::CoreXml.CoreXmlReader r, bool isPolymorphicRoot)"))
+        {
+            using (w.If("Options.TypeDiscriminatorAttribute is { } __da"))
+            {
+                w.WriteLine("if (r.GetAttribute(\"type\", \"http://www.w3.org/2001/XMLSchema-instance\") is not null ||");
+                w.WriteLine($"    (!(string.Equals(__da.Name, \"type\", global::System.StringComparison.Ordinal) && string.Equals(__da.Namespace, {defaultDiscNsLit}, global::System.StringComparison.Ordinal)) && r.GetAttribute(\"type\", {defaultDiscNsLit}) is not null))");
+                w.WriteLine("    global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The element carries a different discriminator than the configured attribute.\");");
+            }
+            using (w.If("isPolymorphicRoot || Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null"))
+            {
+                w.WriteLine("string __dl; string __dn;");
+                w.WriteLine("if (Options.UseXsiTypeDiscriminator) { __dl = \"type\"; __dn = \"http://www.w3.org/2001/XMLSchema-instance\"; }");
+                w.WriteLine($"else if (Options.TypeDiscriminatorAttribute is {{ }} __da2) {{ __dl = __da2.Name; __dn = __da2.Namespace; }} else {{ __dl = \"type\"; __dn = {defaultDiscNsLit}; }}");
+                w.WriteLine("if (r.GetAttribute(__dl, __dn) is not null)");
+                w.WriteLine("    global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, isPolymorphicRoot ? \"A nil root cannot carry a discriminator.\" : \"A nil element cannot carry a discriminator.\");");
+            }
+        }
 
-        b.AppendLine("private static bool __MatchesCoreExpandedType(global::CoreXml.CoreXmlReader r, string token, string targetName, string targetNs) {");
-        b.AppendLine("    if (token.Length == 0) return false;");
-        b.AppendLine("    string __loc = token; string? __ns = null;");
-        b.AppendLine("    int __col = token.IndexOf(':', global::System.StringComparison.Ordinal);");
-        b.AppendLine("    if (__col >= 0) {");
-        b.AppendLine("        if (__col == 0 || __col == token.Length - 1) return false;");
-        b.AppendLine("        var __pfxSpan = global::System.MemoryExtensions.AsSpan(token, 0, __col);");
-        b.AppendLine("        var __locSpan = global::System.MemoryExtensions.AsSpan(token, __col + 1);");
-        b.AppendLine("        if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) return false;");
-        b.AppendLine("        __ns = r.LookupNamespace(token.Substring(0, __col));");
-        b.AppendLine("        if (__ns is null) return false;");
-        b.AppendLine("        __loc = token.Substring(__col + 1);");
-        b.AppendLine("    } else {");
-        b.AppendLine("        if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(token), global::CoreXml.Xml10Edition.Fourth)) return false;");
-        b.AppendLine("    }");
-        b.AppendLine("    return string.Equals(__loc, targetName, global::System.StringComparison.Ordinal) && (__ns is null || targetNs.Length == 0 || string.Equals(__ns, targetNs, global::System.StringComparison.Ordinal) || string.Equals(__ns, r.NamespaceURI, global::System.StringComparison.Ordinal));");
-        b.AppendLine("}");
+        using (w.Method("private static bool __MatchesCoreExpandedType(global::CoreXml.CoreXmlReader r, string token, string targetName, string targetNs)"))
+        {
+            w.WriteLine("if (token.Length == 0) return false;");
+            w.WriteLine("string __loc = token; string? __ns = null;");
+            w.WriteLine("int __col = token.IndexOf(':', global::System.StringComparison.Ordinal);");
+            using (w.If("__col >= 0"))
+            {
+                w.WriteLine("if (__col == 0 || __col == token.Length - 1) return false;");
+                w.WriteLine("var __pfxSpan = global::System.MemoryExtensions.AsSpan(token, 0, __col);");
+                w.WriteLine("var __locSpan = global::System.MemoryExtensions.AsSpan(token, __col + 1);");
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) return false;");
+                w.WriteLine("__ns = r.LookupNamespace(token.Substring(0, __col));");
+                w.WriteLine("if (__ns is null) return false;");
+                w.WriteLine("__loc = token.Substring(__col + 1);");
+            }
+            using (w.Else())
+            {
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(token), global::CoreXml.Xml10Edition.Fourth)) return false;");
+            }
+            w.WriteReturn("string.Equals(__loc, targetName, global::System.StringComparison.Ordinal) && (__ns is null || targetNs.Length == 0 || string.Equals(__ns, targetNs, global::System.StringComparison.Ordinal) || string.Equals(__ns, r.NamespaceURI, global::System.StringComparison.Ordinal))");
+        }
 
-        b.AppendLine("private bool __IsCoreConsumedDiscAttr(string attrLocal, string attrNs) {");
-        b.AppendLine("    if (Options.UseXsiTypeDiscriminator)");
-        b.AppendLine("        return string.Equals(attrLocal, \"type\", global::System.StringComparison.Ordinal) && string.Equals(attrNs, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal);");
-        b.AppendLine("    if (Options.TypeDiscriminatorAttribute is { } __da)");
-        b.AppendLine("        return string.Equals(attrLocal, __da.Name, global::System.StringComparison.Ordinal) && string.Equals(attrNs, __da.Namespace, global::System.StringComparison.Ordinal);");
-        b.Append("    return string.Equals(attrLocal, \"type\", global::System.StringComparison.Ordinal) && string.Equals(attrNs, ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine(", global::System.StringComparison.Ordinal);");
-        b.AppendLine("}");
+        using (w.Method("private bool __IsCoreConsumedDiscAttr(string attrLocal, string attrNs)"))
+        {
+            w.WriteLine("if (Options.UseXsiTypeDiscriminator)");
+            w.WriteLine("    return string.Equals(attrLocal, \"type\", global::System.StringComparison.Ordinal) && string.Equals(attrNs, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal);");
+            w.WriteLine("if (Options.TypeDiscriminatorAttribute is { } __da)");
+            w.WriteLine("    return string.Equals(attrLocal, __da.Name, global::System.StringComparison.Ordinal) && string.Equals(attrNs, __da.Namespace, global::System.StringComparison.Ordinal);");
+            w.WriteReturn($"string.Equals(attrLocal, \"type\", global::System.StringComparison.Ordinal) && string.Equals(attrNs, {defaultDiscNsLit}, global::System.StringComparison.Ordinal)");
+        }
 
-        b.AppendLine("private void __ValidateCoreNonPolyAttrs(global::CoreXml.CoreXmlReader r, string expectedName, string expectedNs) {");
-        b.AppendLine("    if (!r.HasAttributes) return;");
-        b.AppendLine("    if (Options.UseXsiTypeDiscriminator) {");
-        b.AppendLine("        string? __xt = r.GetAttribute(\"type\", \"http://www.w3.org/2001/XMLSchema-instance\");");
-        b.AppendLine("        if (__xt is not null && !__MatchesCoreExpandedType(r, __xt, expectedName, expectedNs))");
-        b.AppendLine("            global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("    }");
-        b.AppendLine("}");
+        using (w.Method("private void __ValidateCoreNonPolyAttrs(global::CoreXml.CoreXmlReader r, string expectedName, string expectedNs)"))
+        {
+            w.WriteLine("if (!r.HasAttributes) return;");
+            using (w.If("Options.UseXsiTypeDiscriminator"))
+            {
+                w.WriteLine("string? __xt = r.GetAttribute(\"type\", \"http://www.w3.org/2001/XMLSchema-instance\");");
+                w.WriteLine("if (__xt is not null && !__MatchesCoreExpandedType(r, __xt, expectedName, expectedNs))");
+                w.WriteLine("    global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+            }
+        }
 
-        b.AppendLine("private void __ValidateCorePolyDiscAttrs(global::CoreXml.CoreXmlReader r, bool disallowUnmapped, bool consumedDisc) {");
-        b.AppendLine("    if (!disallowUnmapped || !r.HasAttributes) return;");
-        b.AppendLine("    if (r.MoveToFirstAttribute()) {");
-        b.AppendLine("        do {");
-        b.AppendLine("            string __ans = r.NamespaceURI;");
-        b.AppendLine("            if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;");
-        b.AppendLine("            if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal)) continue;");
-        b.AppendLine("            if ((consumedDisc && __IsCoreConsumedDiscAttr(r.LocalName, __ans)) || (Options.UseXsiTypeDiscriminator && string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"type\", global::System.StringComparison.Ordinal))) continue;");
-        b.AppendLine("            global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
-        b.AppendLine("        } while (r.MoveToNextAttribute());");
-        b.AppendLine("        r.MoveToElement();");
-        b.AppendLine("    }");
-        b.AppendLine("}");
+        using (w.Method("private void __ValidateCorePolyDiscAttrs(global::CoreXml.CoreXmlReader r, bool disallowUnmapped, bool consumedDisc)"))
+        {
+            w.WriteLine("if (!disallowUnmapped || !r.HasAttributes) return;");
+            using (w.If("r.MoveToFirstAttribute()"))
+            {
+                using (w.DoWhile("r.MoveToNextAttribute()"))
+                {
+                    w.WriteLine("string __ans = r.NamespaceURI;");
+                    w.WriteLine("if (string.Equals(__ans, \"http://www.w3.org/2000/xmlns/\", global::System.StringComparison.Ordinal)) continue;");
+                    w.WriteLine("if (string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"nil\", global::System.StringComparison.Ordinal)) continue;");
+                    w.WriteLine("if ((consumedDisc && __IsCoreConsumedDiscAttr(r.LocalName, __ans)) || (Options.UseXsiTypeDiscriminator && string.Equals(__ans, \"http://www.w3.org/2001/XMLSchema-instance\", global::System.StringComparison.Ordinal) && string.Equals(r.LocalName, \"type\", global::System.StringComparison.Ordinal))) continue;");
+                    w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unmapped XML member '\" + r.Name + \"' is disallowed.\");");
+                }
+                w.WriteLine("r.MoveToElement();");
+            }
+        }
     }
 
     private static void EmitCoreReadPolyMethod(
-        StringBuilder b,
+        SourceWriter w,
         INamedTypeSymbol baseModel,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
@@ -1866,118 +1937,113 @@ public sealed partial class XmlSerializerGenerator
         bool hasConcreteBase = !IsAbstractOrInterface(baseModel);
         string reqCtorParam = emitReqCtor ? ", bool __respectReqCtor" : "";
         string reqCtorArg = emitReqCtor ? ", __respectReqCtor" : "";
+        string defaultDiscNsLit = Literal(DefaultPolyDiscriminatorNamespace);
 
-        b.Append("private ").Append(baseFull).Append(" __ReadCorePoly_").Append(baseSimple)
-            .Append("(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem")
-            .Append(reqCtorParam).AppendLine(", bool __isRoot) {");
-        b.AppendLine("    if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
-        b.AppendLine("    if (!__isRoot && !Options.UseXsiTypeDiscriminator && Options.TypeDiscriminatorAttribute is null) {");
-        if (hasConcreteBase)
+        using (w.Method($"private {baseFull} __ReadCorePoly_{baseSimple}(global::CoreXml.CoreXmlReader r, int __depth, bool __disallowOpt, bool __ignoreCase, bool __respectNullable, bool __usePropItem{reqCtorParam}, bool __isRoot)"))
         {
-            b.Append("        return __ReadCore_").Append(baseSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-        }
-        else
-        {
-            b.AppendLine("        throw new global::System.NotSupportedException(\"Nested polymorphism requires UseXsiTypeDiscriminator or TypeDiscriminatorAttribute.\");");
-        }
-        b.AppendLine("    }");
-        b.AppendLine("    if (Options.TypeDiscriminatorAttribute is { } __daAlt) {");
-        b.AppendLine("        if (r.GetAttribute(\"type\", \"http://www.w3.org/2001/XMLSchema-instance\") is not null ||");
-        b.Append("            (!(string.Equals(__daAlt.Name, \"type\", global::System.StringComparison.Ordinal) && string.Equals(__daAlt.Namespace, ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).Append(", global::System.StringComparison.Ordinal)) && r.GetAttribute(\"type\", ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine(") is not null))");
-        b.AppendLine("            global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The element carries a different discriminator than the configured attribute.\");");
-        b.AppendLine("    }");
-        b.AppendLine("    string __discLocal; string __discNs;");
-        b.AppendLine("    if (Options.UseXsiTypeDiscriminator) { __discLocal = \"type\"; __discNs = \"http://www.w3.org/2001/XMLSchema-instance\"; }");
-        b.Append("    else if (Options.TypeDiscriminatorAttribute is { } __da) { __discLocal = __da.Name; __discNs = __da.Namespace; } else { __discLocal = \"type\"; __discNs = ")
-            .Append(Literal(DefaultPolyDiscriminatorNamespace)).AppendLine("; }");
-        b.AppendLine("    string? __tok = r.GetAttribute(__discLocal, __discNs);");
-        b.AppendLine("    if (__tok is null) {");
-        if (hasConcreteBase)
-        {
-            b.Append("        return __ReadCore_").Append(baseSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", false);");
-        }
-        else
-        {
-            b.AppendLine("        global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, __isRoot ? \"An abstract root requires a discriminator.\" : \"An abstract element requires a discriminator.\");");
-            b.AppendLine("        return default!;");
-        }
-        b.AppendLine("    }");
-        b.AppendLine("    if (__tok.Length == 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("    if (!Options.UseXsiTypeDiscriminator) {");
-        b.AppendLine("        if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(__tok), global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("        switch (__tok) {");
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            var entry = plan.DerivedEntries[i];
-            b.Append("            case ").Append(Literal(entry.Token)).Append(": return __ReadCore_")
-                .Append(FastMethodName(entry.DerivedType)).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", true);");
-        }
-        b.AppendLine("            default: global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\"); return default!;");
-        b.AppendLine("        }");
-        b.AppendLine("    }");
-        b.AppendLine("    string __loc = __tok; string? __ns = null;");
-        b.AppendLine("    int __col = __tok.IndexOf(':', global::System.StringComparison.Ordinal);");
-        b.AppendLine("    if (__col >= 0) {");
-        b.AppendLine("        if (__col == 0 || __col == __tok.Length - 1) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("        var __pfxSpan = global::System.MemoryExtensions.AsSpan(__tok, 0, __col);");
-        b.AppendLine("        var __locSpan = global::System.MemoryExtensions.AsSpan(__tok, __col + 1);");
-        b.AppendLine("        if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("        __ns = r.LookupNamespace(__tok.Substring(0, __col));");
-        b.AppendLine("        if (__ns is null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("        __loc = __tok.Substring(__col + 1);");
-        b.AppendLine("    } else {");
-        b.AppendLine("        if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(__tok), global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("    }");
-        b.AppendLine("    string __elemNs = r.NamespaceURI;");
-        string baseRootName = GetFastRoot(coreAssembly, baseModel);
-        string baseRootNs = GetRootNamespace(coreAssembly, baseModel);
-        bool baseMatched = false;
-        b.AppendLine("    switch (__loc) {");
-        for (int i = 0; i < plan.DerivedEntries.Length; i++)
-        {
-            var entry = plan.DerivedEntries[i];
-            string dNs = GetRootNamespace(coreAssembly, entry.DerivedType);
-            string dSimple = FastMethodName(entry.DerivedType);
-            b.Append("        case ").Append(Literal(entry.Token)).Append(": ");
-            if (dNs.Length == 0)
+            w.WriteLine("if (__depth >= 64) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
+            using (w.If("!__isRoot && !Options.UseXsiTypeDiscriminator && Options.TypeDiscriminatorAttribute is null"))
             {
-                if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
-                    baseMatched = true;
-                b.Append("return __ReadCore_").Append(dSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", true);");
+                if (hasConcreteBase)
+                    w.WriteLine($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
+                else
+                    w.WriteLine("throw new global::System.NotSupportedException(\"Nested polymorphism requires UseXsiTypeDiscriminator or TypeDiscriminatorAttribute.\");");
             }
-            else
+            using (w.If("Options.TypeDiscriminatorAttribute is { } __daAlt"))
             {
-                b.Append("if (__ns is null || string.Equals(__ns, ").Append(Literal(dNs))
-                    .Append(", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_")
-                    .Append(dSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", true); ");
-                if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
+                w.WriteLine("if (r.GetAttribute(\"type\", \"http://www.w3.org/2001/XMLSchema-instance\") is not null ||");
+                w.WriteLine($"    (!(string.Equals(__daAlt.Name, \"type\", global::System.StringComparison.Ordinal) && string.Equals(__daAlt.Namespace, {defaultDiscNsLit}, global::System.StringComparison.Ordinal)) && r.GetAttribute(\"type\", {defaultDiscNsLit}) is not null))");
+                w.WriteLine("    global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"The element carries a different discriminator than the configured attribute.\");");
+            }
+            w.WriteLine("string __discLocal; string __discNs;");
+            w.WriteLine("if (Options.UseXsiTypeDiscriminator) { __discLocal = \"type\"; __discNs = \"http://www.w3.org/2001/XMLSchema-instance\"; }");
+            w.WriteLine($"else if (Options.TypeDiscriminatorAttribute is {{ }} __da) {{ __discLocal = __da.Name; __discNs = __da.Namespace; }} else {{ __discLocal = \"type\"; __discNs = {defaultDiscNsLit}; }}");
+            w.WriteLine("string? __tok = r.GetAttribute(__discLocal, __discNs);");
+            using (w.If("__tok is null"))
+            {
+                if (hasConcreteBase)
                 {
-                    baseMatched = true;
-                    if (baseRootNs.Length == 0)
-                        b.Append("return __ReadCore_").Append(baseSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", true); ");
-                    else
-                        b.Append("if (__ns is null || string.Equals(__ns, ").Append(Literal(baseRootNs))
-                            .Append(", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_")
-                            .Append(baseSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).Append(", true); ");
+                    w.WriteLine($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, false);");
                 }
-                b.AppendLine("break;");
+                else
+                {
+                    w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, __isRoot ? \"An abstract root requires a discriminator.\" : \"An abstract element requires a discriminator.\");");
+                    w.WriteReturn("default!");
+                }
             }
+            w.WriteLine("if (__tok.Length == 0) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+            using (w.If("!Options.UseXsiTypeDiscriminator"))
+            {
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(__tok), global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+                using (w.Switch("__tok"))
+                {
+                    for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                    {
+                        var entry = plan.DerivedEntries[i];
+                        w.WriteLine($"case {Literal(entry.Token)}: return __ReadCore_{FastMethodName(entry.DerivedType)}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                    }
+                    w.WriteLine("default: global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\"); return default!;");
+                }
+            }
+            w.WriteLine("string __loc = __tok; string? __ns = null;");
+            w.WriteLine("int __col = __tok.IndexOf(':', global::System.StringComparison.Ordinal);");
+            using (w.If("__col >= 0"))
+            {
+                w.WriteLine("if (__col == 0 || __col == __tok.Length - 1) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+                w.WriteLine("var __pfxSpan = global::System.MemoryExtensions.AsSpan(__tok, 0, __col);");
+                w.WriteLine("var __locSpan = global::System.MemoryExtensions.AsSpan(__tok, __col + 1);");
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(__pfxSpan, global::CoreXml.Xml10Edition.Fourth) || !global::CoreXml.XmlName.IsValidNCName(__locSpan, global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+                w.WriteLine("__ns = r.LookupNamespace(__tok.Substring(0, __col));");
+                w.WriteLine("if (__ns is null) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+                w.WriteLine("__loc = __tok.Substring(__col + 1);");
+            }
+            using (w.Else())
+            {
+                w.WriteLine("if (!global::CoreXml.XmlName.IsValidNCName(global::System.MemoryExtensions.AsSpan(__tok), global::CoreXml.Xml10Edition.Fourth)) global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+            }
+            w.WriteLine("string __elemNs = r.NamespaceURI;");
+            string baseRootName = GetFastRoot(coreAssembly, baseModel);
+            string baseRootNs = GetRootNamespace(coreAssembly, baseModel);
+            bool baseMatched = false;
+            using (w.Switch("__loc"))
+            {
+                for (int i = 0; i < plan.DerivedEntries.Length; i++)
+                {
+                    var entry = plan.DerivedEntries[i];
+                    string dNs = GetRootNamespace(coreAssembly, entry.DerivedType);
+                    string dSimple = FastMethodName(entry.DerivedType);
+                    w.WriteIndented($"case {Literal(entry.Token)}: ");
+                    if (dNs.Length == 0)
+                    {
+                        if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
+                            baseMatched = true;
+                        w.AppendLine($"return __ReadCore_{dSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                    }
+                    else
+                    {
+                        w.Append($"if (__ns is null || string.Equals(__ns, {Literal(dNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{dSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); ");
+                        if (hasConcreteBase && string.Equals(entry.Token, baseRootName, StringComparison.Ordinal))
+                        {
+                            baseMatched = true;
+                            if (baseRootNs.Length == 0)
+                                w.Append($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); ");
+                            else
+                                w.Append($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); ");
+                        }
+                        w.AppendLine("break;");
+                    }
+                }
+                if (hasConcreteBase && !baseMatched)
+                {
+                    w.WriteIndented($"case {Literal(baseRootName)}: ");
+                    if (baseRootNs.Length == 0)
+                        w.AppendLine($"return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true);");
+                    else
+                        w.AppendLine($"if (__ns is null || string.Equals(__ns, {Literal(baseRootNs)}, global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_{baseSimple}(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem{reqCtorArg}, true); break;");
+                }
+            }
+            w.WriteLine("global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
+            w.WriteReturn("default!");
         }
-        if (hasConcreteBase && !baseMatched)
-        {
-            b.Append("        case ").Append(Literal(baseRootName)).Append(": ");
-            if (baseRootNs.Length == 0)
-                b.Append("return __ReadCore_").Append(baseSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", true);");
-            else
-                b.Append("if (__ns is null || string.Equals(__ns, ").Append(Literal(baseRootNs))
-                    .Append(", global::System.StringComparison.Ordinal) || string.Equals(__ns, __elemNs, global::System.StringComparison.Ordinal)) return __ReadCore_")
-                    .Append(baseSimple).Append("(r, __depth, __disallowOpt, __ignoreCase, __respectNullable, __usePropItem").Append(reqCtorArg).AppendLine(", true); break;");
-        }
-        b.AppendLine("    }");
-        b.AppendLine("    global::CoreXml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unknown root discriminator.\");");
-        b.AppendLine("    return default!;");
-        b.AppendLine("}");
     }
 }

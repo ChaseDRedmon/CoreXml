@@ -88,14 +88,14 @@ public sealed partial class XmlSerializerGenerator
         if (qNameWriteModels.Count > 0 || anyQNameRoot)
             EmitCoreWriteQNameHelpers(w);
         if (hasPolyWrite || hasUnionWrite || hasChoiceOrArrayCol)
-            EmitCoreWritePolyHelpers(w.Builder);
+            EmitCoreWritePolyHelpers(w);
         if (arrayItemCoreWritePlans.Levels.Count > 0)
-            EmitArrayItemCoreWriteHelpers(w.Builder, arrayItemCoreWritePlans, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType);
+            EmitArrayItemCoreWriteHelpers(w, arrayItemCoreWritePlans, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextType);
         foreach (var m in writeModels)
         {
             if (coreUnionPlans.TryGetValue(m, out var up))
             {
-                EmitUnionCoreWriteMethod(w.Builder, m, up, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                EmitUnionCoreWriteMethod(w, m, up, coreAssembly, module, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 continue;
             }
             if (!IsAbstractOrInterface(m))
@@ -104,7 +104,7 @@ public sealed partial class XmlSerializerGenerator
                 EmitCoreWriteModelMethod(w, coreAssembly, module, m, mIdx, writeSet, qNameWriteModels, leafConverters, dictCoreWritePlans, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, corePolyPlans, coreCyclic, arrayItemCoreWritePlans, coreUnionPlans, choiceOrArrayColModels);
             }
             if (corePolyPlans.TryGetValue(m, out var pp))
-                EmitCoreWritePolyMethod(w.Builder, m, pp, coreAssembly, qNameWriteModels, coreCyclic);
+                EmitCoreWritePolyMethod(w, m, pp, coreAssembly, qNameWriteModels, coreCyclic);
         }
         dictCoreWritePlans.EmitHelpers(w, coreAssembly, module, writeSet, qNameWriteModels, canDictKeyPolicy, contextType, corePolyPlans, coreCyclic, coreUnionPlans);
 
@@ -141,7 +141,7 @@ public sealed partial class XmlSerializerGenerator
                     if (hasUnionCi)
                         w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                     if (corePolyAttrConflicts.TryGetValue(m, out var sConf))
-                        EmitPolyAttrConflictCheck(w.Builder, sConf, "return false;");
+                        EmitPolyAttrConflictCheck(w, sConf, "return false;");
                     if (usesQName)
                         w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
                     w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");
@@ -181,7 +181,7 @@ public sealed partial class XmlSerializerGenerator
                         if (hasUnionCi)
                             w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                         if (corePolyAttrConflicts.TryGetValue(m, out var snConf))
-                            EmitPolyAttrConflictCheck(w.Builder, snConf, "return false;");
+                            EmitPolyAttrConflictCheck(w, snConf, "return false;");
                         w.WriteLine($"if (!__nv.HasValue) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
                         w.WriteLine("var __v = __nv.Value;");
                         w.WriteReturn($"__TrySerializeCoreWriter_{simple}(in __v, writer)");
@@ -217,7 +217,7 @@ public sealed partial class XmlSerializerGenerator
                         if (hasUnionCi)
                             w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                         if (corePolyAttrConflicts.TryGetValue(m, out var uConf))
-                            EmitPolyAttrConflictCheck(w.Builder, uConf, "return false;");
+                            EmitPolyAttrConflictCheck(w, uConf, "return false;");
                         if (usesQName)
                             w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
                         if (modelsWithNonNullableImmutableArray.Contains(m))
@@ -239,7 +239,7 @@ public sealed partial class XmlSerializerGenerator
                             if (hasUnionCi)
                                 w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                             if (corePolyAttrConflicts.TryGetValue(m, out var unConf))
-                                EmitPolyAttrConflictCheck(w.Builder, unConf, "return false;");
+                                EmitPolyAttrConflictCheck(w, unConf, "return false;");
                             if (usesQName)
                                 w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
                             if (modelsWithNonNullableImmutableArray.Contains(m))
@@ -263,14 +263,14 @@ public sealed partial class XmlSerializerGenerator
                         if (hasUnionCi)
                             w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                         if (corePolyAttrConflicts.TryGetValue(m, out var pConf))
-                            EmitPolyAttrConflictCheck(w.Builder, pConf, "return false;");
+                            EmitPolyAttrConflictCheck(w, pConf, "return false;");
                         if (usesQName)
                             w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
                         if (modelsWithNonNullableImmutableArray.Contains(m))
                             w.WriteLine("if (__ignoreDefault) return false;");
                         w.WriteLine($"if (value is null) {{ global::CoreXml.Internal.CoreXmlFastHelper.WriteNilElement(writer, {Literal(rootName)}, {Literal(rootNs)}); return true; }}");
                         w.WriteLine($"if (value is not {full} __v) return false;");
-                        EmitPolyWriteAllowlistCheck(w.Builder, m, rootPolyPlan, "__v", "return false;");
+                        EmitPolyWriteAllowlistCheck(w, m, rootPolyPlan, "__v", "return false;");
                         if (isCyclic)
                             w.WriteLine("global::System.Collections.Generic.List<object>? __activeCycles = null;");
                         w.WriteLine($"__WriteCorePoly_{FastMethodName(m)}(writer, {Literal(rootName)}, {Literal(rootNs)}, __v, 0, __ignoreNull, __ignoreDefault, true{(isCyclic ? ", ref __activeCycles" : "")}{(usesQName ? ", 0" : "")});");
@@ -285,7 +285,7 @@ public sealed partial class XmlSerializerGenerator
                     if (hasUnionCi)
                         w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                     if (corePolyAttrConflicts.TryGetValue(m, out var cConf))
-                        EmitPolyAttrConflictCheck(w.Builder, cConf, "return false;");
+                        EmitPolyAttrConflictCheck(w, cConf, "return false;");
                     if (usesQName)
                         w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
                     if (modelsWithNonNullableImmutableArray.Contains(m))
@@ -315,7 +315,7 @@ public sealed partial class XmlSerializerGenerator
                         if (hasUnionCi)
                             w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
                         if (corePolyAttrConflicts.TryGetValue(m, out var csConf))
-                            EmitPolyAttrConflictCheck(w.Builder, csConf, "return false;");
+                            EmitPolyAttrConflictCheck(w, csConf, "return false;");
                         if (usesQName)
                             w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
                         if (modelsWithNonNullableImmutableArray.Contains(m))
@@ -432,7 +432,7 @@ public sealed partial class XmlSerializerGenerator
             if (rootHasUnionCi)
                 w.WriteLine("if (Options.PropertyNameCaseInsensitive) return false;");
             if (rootConflicts is not null)
-                EmitPolyAttrConflictCheck(w.Builder, rootConflicts, "return false;");
+                EmitPolyAttrConflictCheck(w, rootConflicts, "return false;");
             if (rootUsesQName)
                 w.WriteLine("if (writer.WriteState is not (global::CoreXml.CoreXmlWriteState.Start or global::CoreXml.CoreXmlWriteState.Prolog)) return false;");
 
@@ -854,12 +854,12 @@ public sealed partial class XmlSerializerGenerator
         }
         if (member.IsChoice)
         {
-            EmitChoiceCoreWriteMember(w.Builder, coreAssembly, module, model, modelIndex, member, memberIndex, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, ownerHasActiveCycles, qBaseSynExpr, contextType);
+            EmitChoiceCoreWriteMember(w, coreAssembly, module, model, modelIndex, member, memberIndex, writeSet, qNameWriteModels, dictCoreWritePlans, corePolyPlans, coreUnionPlans, coreCyclic, ownerHasActiveCycles, qBaseSynExpr, contextType);
             return;
         }
         if (member.HasComplexArrayRules && arrayItemCoreWritePlans is not null && arrayItemCoreWritePlans.TryGet(model, member.Symbol, out var arrLevel) && arrLevel is not null)
         {
-            EmitArrayItemCoreWriteMember(w.Builder, model, member, memberIndex, arrLevel, ownerHasActiveCycles, qBaseSynExpr);
+            EmitArrayItemCoreWriteMember(w, model, member, memberIndex, arrLevel, ownerHasActiveCycles, qBaseSynExpr);
             return;
         }
         var type = member.Type;
@@ -1193,28 +1193,6 @@ public sealed partial class XmlSerializerGenerator
             }
         }
     }
-
-    // Temporary StringBuilder bridge for ChoicesAndUnionsFastPath.cs (removed in PR 2).
-    private static void EmitCoreWriteCollectionItem(
-        StringBuilder b,
-        IAssemblySymbol coreAssembly,
-        ITypeSymbol itemType,
-        string itemExpr,
-        string itemName,
-        string itemNs,
-        HashSet<INamedTypeSymbol> writeSet,
-        HashSet<INamedTypeSymbol> qNameWriteModels,
-        string suffix,
-        string depthExpr = "__depth + 1",
-        string writerVar = "w",
-        string ignoreNullVar = "ignoreNull",
-        string ignoreDefaultVar = "ignoreDefault",
-        string qBaseSynExpr = "0",
-        INamedTypeSymbol? contextType = null,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? corePolyPlans = null,
-        HashSet<INamedTypeSymbol>? coreCyclic = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? coreUnionPlans = null) =>
-        EmitCoreWriteCollectionItem(new SourceWriter(b), coreAssembly, itemType, itemExpr, itemName, itemNs, writeSet, qNameWriteModels, suffix, depthExpr, writerVar, ignoreNullVar, ignoreDefaultVar, qBaseSynExpr, contextType, corePolyPlans, coreCyclic, coreUnionPlans);
 
     private static void EmitCoreWriteCollectionItem(
         SourceWriter w,
@@ -1747,10 +1725,6 @@ public sealed partial class XmlSerializerGenerator
             w.Append($"global::CoreXml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(w, {attrName}, {valExpr}, typeof({actualFull}));");
         }
     }
-
-    // Temporary StringBuilder bridge for ChoicesAndUnionsFastPath.cs (removed in PR 2).
-    private static void EmitCoreWriteTextFormatted(StringBuilder b, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr) =>
-        AppendCoreWriteTextFormatted(new SourceWriter(b), coreAssembly, scalarType, valExpr);
 
     private static void AppendCoreWriteTextFormatted(SourceWriter w, IAssemblySymbol coreAssembly, ITypeSymbol scalarType, string valExpr)
     {
