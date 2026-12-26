@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -133,17 +134,17 @@ internal static partial class ReflectionFastWrite
                     GetCompiledScalarHelper(p.Scalar) is null)
                     return null;
             }
-            else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
+            else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList or FastPropKind.ScalarDictionary)
             {
                 if (p.Scalar == FastScalarKind.None) return null;
             }
-            else if (p.Kind == FastPropKind.NestedElement)
+            else if (p.Kind is FastPropKind.NestedElement or FastPropKind.NestedList or FastPropKind.NestedArray or FastPropKind.NestedDictionary)
             {
                 if (p.ChildPlan is null) return null;
             }
-            else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
+            else if (p.Kind == FastPropKind.CollectionDictionary)
             {
-                if (p.ChildPlan is null) return null;
+                if (p.ValueProp is null) return null;
             }
             else if (p.Kind == FastPropKind.LeafConverter)
             {
@@ -200,7 +201,7 @@ internal static partial class ReflectionFastWrite
                 continue;
             int litBase = p.LiteralBase;
 
-            if (p.Kind == FastPropKind.LeafConverter || p.HasDefaultValue || p.DefaultValueTest is not null)
+            if (p.Kind is FastPropKind.LeafConverter or FastPropKind.CollectionDictionary || p.HasDefaultValue || p.DefaultValueTest is not null)
             {
                 il.Emit(OpCodes.Ldarg_2); // ref sb
                 EmitLoadPropMember(il, typedLocal, p);
@@ -309,7 +310,8 @@ internal static partial class ReflectionFastWrite
             {
                 LocalBuilder? checkedMemberLocal = EmitNullableAnnotationGuardIfNeeded(il, typedLocal, p, i);
                 bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
-                bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet;
+                bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection
+                    or FastCollectionKind.HashSet or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet;
                 MethodInfo helper;
                 if (p.Scalar == FastScalarKind.String)
                 {
@@ -397,7 +399,8 @@ internal static partial class ReflectionFastWrite
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
             {
                 bool isImm = p.CollectionKind == FastCollectionKind.ImmutableArray;
-                bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection or FastCollectionKind.HashSet;
+                bool isSeq = p.CollectionKind is FastCollectionKind.ListInterface or FastCollectionKind.ObjectModelCollection
+                    or FastCollectionKind.HashSet or FastCollectionKind.ReadOnlyCollection or FastCollectionKind.FrozenSet;
                 MethodInfo genericHelper = (p.Kind == FastPropKind.NestedArray
                     ? s_writeNestedArrayElem
                     : isImm ? s_writeNestedImmElem : isSeq ? s_writeNestedSeqElem : s_writeNestedListElem)
@@ -418,6 +421,70 @@ internal static partial class ReflectionFastWrite
                 il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
                 il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
                 il.Emit(OpCodes.Call, genericHelper);
+            }
+            else if (p.Kind == FastPropKind.ScalarDictionary)
+            {
+                if (ReflectionFastCommon.IsReferenceScalar(p.Scalar) &&
+                    p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri or FastScalarKind.Version))
+                {
+                    MethodInfo refHelper = s_writeRefScalarDictElem.MakeGenericMethod(p.ItemType);
+                    il.Emit(OpCodes.Ldarg_2); // ref sb
+                    EmitLoadPropMember(il, typedLocal, p);
+                    il.Emit(OpCodes.Ldarg_0); // plan
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, s_elementsField);
+                    il.Emit(OpCodes.Ldc_I4, i);
+                    il.Emit(OpCodes.Ldelem_Ref);
+                    il.Emit(OpCodes.Ldarg_3); // parentNs
+                    il.Emit(OpCodes.Ldarg, 5); // options
+                    il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                    il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+                    il.Emit(OpCodes.Call, refHelper);
+                }
+                else
+                {
+                    MethodInfo dictHelper;
+                    if (p.Scalar == FastScalarKind.String) dictHelper = s_writeStringDictElem;
+                    else if (p.Scalar == FastScalarKind.ByteArray) dictHelper = s_writeByteArrayDictElem;
+                    else if (p.Scalar == FastScalarKind.Uri) dictHelper = s_writeUriDictElem;
+                    else if (p.Scalar == FastScalarKind.Version) dictHelper = s_writeVersionDictElem;
+                    else if (p.IsNullableValueType)
+                        dictHelper = s_writeNullableScalarDictElem.MakeGenericMethod(Nullable.GetUnderlyingType(p.ItemType)!);
+                    else
+                        dictHelper = s_writeScalarDictElem.MakeGenericMethod(p.ItemType);
+
+                    il.Emit(OpCodes.Ldarg_2); // ref sb
+                    EmitLoadPropMember(il, typedLocal, p);
+                    il.Emit(OpCodes.Ldarg_0);
+                    il.Emit(OpCodes.Ldfld, s_elementsField);
+                    il.Emit(OpCodes.Ldc_I4, i);
+                    il.Emit(OpCodes.Ldelem_Ref);
+                    il.Emit(OpCodes.Ldarg_3); // parentNs
+                    il.Emit(OpCodes.Ldarg, 5); // options
+                    il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                    il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+                    il.Emit(OpCodes.Call, dictHelper);
+                }
+            }
+            else if (p.Kind == FastPropKind.NestedDictionary)
+            {
+                MethodInfo nestedDictHelper = s_writeNestedDictElem.MakeGenericMethod(p.ChildPlan!.Type);
+                il.Emit(OpCodes.Ldarg_2); // ref sb
+                EmitLoadPropMember(il, typedLocal, p);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, s_elementsField);
+                il.Emit(OpCodes.Ldc_I4, i);
+                il.Emit(OpCodes.Ldelem_Ref);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, s_childPlansField);
+                il.Emit(OpCodes.Ldc_I4, i);
+                il.Emit(OpCodes.Ldelem_Ref);
+                il.Emit(OpCodes.Ldarg_3); // parentNs
+                il.Emit(OpCodes.Ldarg, 4); // depth
+                il.Emit(OpCodes.Ldarg, 5); // options
+                il.Emit(OpCodes.Ldarg, 6); // optIgnoreNull
+                il.Emit(OpCodes.Ldarg, 7); // optIgnoreDefault
+                il.Emit(OpCodes.Call, nestedDictHelper);
             }
         }
 
@@ -1660,6 +1727,7 @@ internal static partial class ReflectionFastWrite
         if (seq is T?[] arr) { WriteRefScalarArrayElementHelper(ref sb, arr, plan, p, parentNs, options, ignoreNull); return; }
         if (seq is List<T?> list && list.GetType() == typeof(List<T?>)) { WriteRefScalarListElementHelper(ref sb, list, plan, p, parentNs, options, ignoreNull); return; }
         if (seq is ImmutableArray<T?> imm) { WriteRefScalarImmutableArrayElementHelper(ref sb, imm, plan, p, parentNs, options, ignoreNull); return; }
+        if (seq is FrozenSet<T?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteRefScalarImmutableArrayElementHelper(ref sb, fs.Items, plan, p, parentNs, options, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2059,6 +2127,7 @@ internal static partial class ReflectionFastWrite
     {
         if (seq is string?[] arr) { WriteStringArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
         if (seq is List<string?> list && list.GetType() == typeof(List<string?>)) { WriteStringListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        if (seq is FrozenSet<string?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteStringImmutableArrayElementHelper(ref sb, fs.Items, p, parentNs, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2090,6 +2159,7 @@ internal static partial class ReflectionFastWrite
     {
         if (seq is byte[]?[] arr) { WriteByteArrayArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
         if (seq is List<byte[]?> list && list.GetType() == typeof(List<byte[]?>)) { WriteByteArrayListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        if (seq is FrozenSet<byte[]?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteByteArrayImmutableArrayElementHelper(ref sb, fs.Items, p, parentNs, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2121,6 +2191,7 @@ internal static partial class ReflectionFastWrite
     {
         if (seq is Uri?[] arr) { WriteUriArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
         if (seq is List<Uri?> list && list.GetType() == typeof(List<Uri?>)) { WriteUriListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        if (seq is FrozenSet<Uri?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteUriImmutableArrayElementHelper(ref sb, fs.Items, p, parentNs, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2152,6 +2223,7 @@ internal static partial class ReflectionFastWrite
     {
         if (seq is Version?[] arr) { WriteVersionArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
         if (seq is List<Version?> list && list.GetType() == typeof(List<Version?>)) { WriteVersionListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
+        if (seq is FrozenSet<Version?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteVersionImmutableArrayElementHelper(ref sb, fs.Items, p, parentNs, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2186,6 +2258,7 @@ internal static partial class ReflectionFastWrite
         if (seq is T[] arr) { WriteScalarArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
         if (seq is List<T> list && list.GetType() == typeof(List<T>)) { WriteScalarListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
         if (seq is ImmutableArray<T> imm) { WriteScalarImmutableArrayElementHelper(ref sb, imm, p, parentNs, ignoreNull); return; }
+        if (seq is FrozenSet<T> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteScalarImmutableArrayElementHelper(ref sb, fs.Items, p, parentNs, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2281,6 +2354,7 @@ internal static partial class ReflectionFastWrite
         if (seq is T?[] arr) { WriteNullableScalarArrayElementHelper(ref sb, arr, p, parentNs, ignoreNull); return; }
         if (seq is List<T?> list && list.GetType() == typeof(List<T?>)) { WriteNullableScalarListElementHelper(ref sb, list, p, parentNs, ignoreNull); return; }
         if (seq is ImmutableArray<T?> imm) { WriteNullableScalarImmutableArrayElementHelper(ref sb, imm, p, parentNs, ignoreNull); return; }
+        if (seq is FrozenSet<T?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteNullableScalarImmutableArrayElementHelper(ref sb, fs.Items, p, parentNs, ignoreNull); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {
@@ -2326,6 +2400,7 @@ internal static partial class ReflectionFastWrite
             return;
         }
         if (seq is ImmutableArray<TItem?> imm) { WriteNestedImmutableArrayElementHelper(ref sb, imm, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
+        if (seq is FrozenSet<TItem?> fs && ReflectionFastCommon.IsGenuineBclFrozenSet(fs.GetType())) { WriteNestedImmutableArrayElementHelper(ref sb, fs.Items, p, childPlan, parentNs, depth, options, ignoreNull, ignoreDefault); return; }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         if (seq is null)
         {

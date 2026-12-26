@@ -1,3 +1,6 @@
+using System.Collections.Frozen;
+using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -512,7 +515,8 @@ internal static partial class ReflectionFastRead
                         if (dt is null) return false;
                         if (dt == typeof(string) || dt == typeof(XmlQualifiedName) || dt == typeof(IPAddress) || IsPureValueOrScalarType(dt)) break;
                         if (dt.IsGenericType &&
-                            dt.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>) &&
+                            (dt.GetGenericTypeDefinition() == typeof(ImmutableArray<>) ||
+                             dt.GetGenericTypeDefinition() == typeof(ImmutableDictionary<,>)) &&
                             string.Equals(field.Name, "Empty", StringComparison.Ordinal))
                         {
                             break;
@@ -553,8 +557,16 @@ internal static partial class ReflectionFastRead
                             break;
                         }
                         if (target.DeclaringType is { IsGenericType: true } gdt &&
-                            (gdt.GetGenericTypeDefinition() == typeof(Memory<>) || gdt.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>)) &&
+                            (gdt.GetGenericTypeDefinition() == typeof(Memory<>) ||
+                             gdt.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>) ||
+                             gdt.GetGenericTypeDefinition() == typeof(FrozenSet<>) ||
+                             gdt.GetGenericTypeDefinition() == typeof(FrozenDictionary<,>) ||
+                             gdt.GetGenericTypeDefinition() == typeof(ReadOnlyCollection<>)) &&
                             string.Equals(target.Name, "get_Empty", StringComparison.Ordinal))
+                            break;
+                        if (target.DeclaringType == typeof(StringComparer) &&
+                            (string.Equals(target.Name, "get_Ordinal", StringComparison.Ordinal) ||
+                             string.Equals(target.Name, "get_OrdinalIgnoreCase", StringComparison.Ordinal)))
                             break;
                         if ((target.DeclaringType == typeof(CultureInfo) && string.Equals(target.Name, "get_InvariantCulture", StringComparison.Ordinal)) ||
                             (target.DeclaringType == typeof(TimeZoneInfo) && string.Equals(target.Name, "get_Utc", StringComparison.Ordinal)) ||
@@ -576,10 +588,19 @@ internal static partial class ReflectionFastRead
                         {
                             Type gDef = dt.GetGenericTypeDefinition();
                             if (gDef == typeof(List<>)) break;
-                            if ((gDef == typeof(System.Collections.ObjectModel.Collection<>) || gDef == typeof(HashSet<>)) &&
+                            if ((gDef == typeof(Collection<>) || gDef == typeof(HashSet<>)) &&
                                 targetCtor.GetParameters().Length == 0)
                             {
                                 break;
+                            }
+                            if (gDef == typeof(Dictionary<,>))
+                            {
+                                ParameterInfo[] dictCtorPars = targetCtor.GetParameters();
+                                if (dictCtorPars.Length == 0 ||
+                                    (dictCtorPars.Length == 1 && dictCtorPars[0].ParameterType == typeof(IEqualityComparer<string>)))
+                                {
+                                    break;
+                                }
                             }
                         }
                         if (IsPureValueOrScalarType(dt) || dt == typeof(Version)) break;

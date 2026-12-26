@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -72,7 +73,10 @@ internal enum FastPropKind : byte
     ScalarList,
     NestedArray,
     NestedList,
-    LeafConverter
+    LeafConverter,
+    ScalarDictionary,
+    NestedDictionary,
+    CollectionDictionary
 }
 
 internal enum FastCollectionKind : byte
@@ -84,6 +88,12 @@ internal enum FastCollectionKind : byte
     ObjectModelCollection = 4,
     HashSet = 5,
     ImmutableArray = 6,
+    ReadOnlyCollection = 7,
+    FrozenSet = 8,
+    Dictionary = 9,
+    DictionaryInterface = 10,
+    FrozenDictionary = 11,
+    ImmutableDictionary = 12,
 }
 
 internal enum FastMemberIgnoreMode : byte
@@ -312,7 +322,8 @@ internal static class ReflectionFastCommon
                 if (string.Equals(ns, "System.Collections.Generic", StringComparison.Ordinal) ||
                     string.Equals(ns, "System.Collections.Immutable", StringComparison.Ordinal) ||
                     string.Equals(ns, "System.Collections.Concurrent", StringComparison.Ordinal) ||
-                    string.Equals(ns, "System.Collections.ObjectModel", StringComparison.Ordinal))
+                    string.Equals(ns, "System.Collections.ObjectModel", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.Frozen", StringComparison.Ordinal))
                     return true;
             }
 
@@ -434,7 +445,6 @@ internal static class ReflectionFastCommon
             (rejectNamespacePrefixes && options.HasNamespacePrefixes) ||
             options.IgnoreReferenceCycles ||
             options.XopResolver is not null ||
-            options.DictionaryKeyPolicy is not null ||
             options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
         {
             return false;
@@ -526,11 +536,130 @@ internal static class ReflectionFastCommon
                 elemType = type.GetGenericArguments()[0];
                 return true;
             }
+            if (def == typeof(ReadOnlyCollection<>))
+            {
+                kind = FastCollectionKind.ReadOnlyCollection;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
+            if (def == typeof(FrozenSet<>))
+            {
+                kind = FastCollectionKind.FrozenSet;
+                elemType = type.GetGenericArguments()[0];
+                return true;
+            }
         }
 
         kind = FastCollectionKind.None;
         elemType = null!;
         return false;
+    }
+
+    internal static bool TryClassifyDictionaryType(Type type, out FastCollectionKind kind, out Type valueType)
+    {
+        if (type.IsGenericType)
+        {
+            Type def = type.GetGenericTypeDefinition();
+            Type[] args = type.GetGenericArguments();
+            if (args.Length == 2 && args[0] == typeof(string))
+            {
+                if (def == typeof(Dictionary<,>))
+                {
+                    kind = FastCollectionKind.Dictionary;
+                    valueType = args[1];
+                    return true;
+                }
+                if (def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>))
+                {
+                    kind = FastCollectionKind.DictionaryInterface;
+                    valueType = args[1];
+                    return true;
+                }
+                if (def == typeof(FrozenDictionary<,>))
+                {
+                    kind = FastCollectionKind.FrozenDictionary;
+                    valueType = args[1];
+                    return true;
+                }
+                if (def == typeof(ImmutableDictionary<,>) || def == typeof(IImmutableDictionary<,>))
+                {
+                    kind = FastCollectionKind.ImmutableDictionary;
+                    valueType = args[1];
+                    return true;
+                }
+            }
+        }
+
+        kind = FastCollectionKind.None;
+        valueType = null!;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsDictionaryPropKind(FastPropKind kind) =>
+        kind is FastPropKind.ScalarDictionary or FastPropKind.NestedDictionary or FastPropKind.CollectionDictionary;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsDictionaryCollectionKind(FastCollectionKind kind) =>
+        kind is FastCollectionKind.Dictionary or FastCollectionKind.DictionaryInterface
+            or FastCollectionKind.FrozenDictionary or FastCollectionKind.ImmutableDictionary;
+
+    internal static bool IsGenuineBclFrozenSet(Type runtimeType)
+    {
+        if (runtimeType.Assembly != typeof(FrozenSet<>).Assembly)
+            return false;
+        for (Type? cur = runtimeType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenSet<>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsGenuineBclFrozenDictionary(Type runtimeType)
+    {
+        if (runtimeType.Assembly != typeof(FrozenDictionary<,>).Assembly)
+            return false;
+        for (Type? cur = runtimeType; cur is not null && cur != typeof(object); cur = cur.BaseType)
+        {
+            if (cur.IsGenericType && cur.GetGenericTypeDefinition() == typeof(FrozenDictionary<,>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsGenuineFastRuntimeDictionary(object value)
+    {
+        Type runtimeType = value.GetType();
+        if (runtimeType.IsGenericType)
+        {
+            Type def = runtimeType.GetGenericTypeDefinition();
+            if (def == typeof(Dictionary<,>) || def == typeof(ImmutableDictionary<,>))
+                return true;
+        }
+        return IsGenuineBclFrozenDictionary(runtimeType);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Only checks whether GetHashCode/Equals/IEquatable<T> are overridden from System.Object on JIT purity path.")]
+    internal static bool HasDefaultObjectEquality(Type type)
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+            return false;
+        if (type.GetMethod(nameof(object.GetHashCode), Type.EmptyTypes)?.DeclaringType != typeof(object) ||
+            type.GetMethod(nameof(object.Equals), [typeof(object)])?.DeclaringType != typeof(object))
+        {
+            return false;
+        }
+        foreach (Type iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType &&
+                iface.GetGenericTypeDefinition() == typeof(IEquatable<>) &&
+                iface.GetGenericArguments()[0] == type)
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     internal static bool HasDisallowedRootConverter(

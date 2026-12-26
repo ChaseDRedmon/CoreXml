@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -325,6 +326,7 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasNamespaces;
         internal readonly bool HasNestedChildren;
         internal readonly bool HasCollections;
+        internal readonly bool HasDictionaries;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
         internal readonly bool HasRequiredAttributes;
@@ -363,7 +365,7 @@ internal static partial class ReflectionFastWrite
 
         internal FastWritePlan(
             Type type, string rootName, string rootNamespace, string bodyDefaultNamespace, bool valid4e, int requiredMaxDepth,
-            bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasTextProp, bool allAutoProperties,
+            bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasDictionaries, bool hasTextProp, bool allAutoProperties,
             bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool useDataContractDateTimeOffset, bool hasEnums, bool useDataContractEnums, bool hasIsReference,
             bool hasImmutableArray, bool hasLeafConverters, bool hasDefaultValues,
             bool hasQNameAttributes, bool hasNonEmptyChildElementNamespaces,
@@ -383,6 +385,7 @@ internal static partial class ReflectionFastWrite
             HasNamespaces = hasNamespaces;
             HasNestedChildren = hasNestedChildren;
             HasCollections = hasCollections;
+            HasDictionaries = hasDictionaries;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
             HasRequiredAttributes = hasRequiredAttributes;
@@ -530,12 +533,15 @@ internal static partial class ReflectionFastWrite
         internal readonly bool IsUnwrapped;
         internal readonly bool HasPrefix;
         internal readonly bool ItemHasPrefix;
+        internal readonly bool XsiPrebound;
         internal readonly bool IsRequired;
         internal readonly bool IsGetNullable;
         internal readonly bool HasDefaultValue;
         internal readonly object? DefaultValue;
         internal readonly Func<object, bool>? DefaultValueTest;
         internal readonly XmlConverter? LeafConverter;
+        internal readonly CollectionShape? CollectionShape;
+        internal readonly FastWriteProp? ValueProp;
         internal readonly FastMemberIgnoreMode IgnoreMode;
         internal readonly Func<object, object?> Getter;
         internal readonly PropertyInfo? AutoProp;
@@ -680,6 +686,9 @@ internal static partial class ReflectionFastWrite
                 (value.GetType().IsGenericType &&
                  (value.GetType().GetGenericTypeDefinition() == typeof(List<>) ||
                   value.GetType().GetGenericTypeDefinition() == typeof(HashSet<>))),
+            FastCollectionKind.Dictionary or FastCollectionKind.DictionaryInterface
+                or FastCollectionKind.FrozenDictionary or FastCollectionKind.ImmutableDictionary =>
+                ReflectionFastCommon.IsGenuineFastRuntimeDictionary(value),
             _ => false,
         };
 
@@ -697,7 +706,9 @@ internal static partial class ReflectionFastWrite
             bool hasDefaultValue = false,
             object? defaultValue = null,
             Func<object, bool>? defaultValueTest = null,
-            XmlConverter? leafConverter = null)
+            XmlConverter? leafConverter = null,
+            CollectionShape? collectionShape = null,
+            FastWriteProp? valueProp = null)
         {
             Name = name;
             ItemName = itemName;
@@ -708,12 +719,15 @@ internal static partial class ReflectionFastWrite
             IsUnwrapped = isUnwrapped;
             HasPrefix = propPrefix.Length != 0;
             ItemHasPrefix = itemPrefix.Length != 0;
+            XsiPrebound = xsiPrebound;
             IsRequired = isRequired;
             IsGetNullable = isGetNullable;
             HasDefaultValue = hasDefaultValue;
             DefaultValue = defaultValue;
             DefaultValueTest = defaultValueTest;
             LeafConverter = leafConverter;
+            CollectionShape = collectionShape;
+            ValueProp = valueProp;
             IgnoreMode = ignoreMode;
             Getter = getter;
             AutoProp = autoProp;
@@ -829,6 +843,9 @@ internal static partial class ReflectionFastWrite
             return false;
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return TrySerializeRootScalarOrCollectionToStream(stream, value, type, options, rootInfo, allowCollections);
+        // Preserve partial stream output when a user DictionaryKeyPolicy throws or collides mid-serialization.
+        if (plan.HasDictionaries && options.DictionaryKeyPolicy is not null)
+            return false;
         // A List<T> property may hold a subclass whose enumerator cancels the
         // operation. Let the async writer check its token between items.
         if (!allowCollections && plan.HasCollections) return false;
@@ -870,6 +887,8 @@ internal static partial class ReflectionFastWrite
 
     internal static bool TrySerializePlanToBufferWriterBounded(FastWritePlan plan, object value, XmlSerializerOptions options, IBufferWriter<byte> destination, int maxBytes)
     {
+        if (maxBytes != int.MaxValue && plan.HasDictionaries && options.DictionaryKeyPolicy is not null)
+            return false;
         int initialHint = destination is ArrayBufferWriter<byte> { Capacity: 0 } ? Math.Min(4096, maxBytes) : 0;
         Span<byte> destSpan = destination.GetSpan(initialHint);
         if (destSpan.IsEmpty)
@@ -1344,6 +1363,43 @@ internal static partial class ReflectionFastWrite
                         }
                     }
                     break;
+                case FastPropKind.ScalarDictionary:
+                case FastPropKind.NestedDictionary:
+                {
+                    object? rawDict = p.Getter(instance);
+                    if (rawDict is not null)
+                    {
+                        if (!p.IsExactCountableCollection(rawDict) || rawDict is not IDictionary idict)
+                            return false;
+                        int count = idict.Count;
+                        if (count > 256) return false;
+                        const int entryOverhead = 112; // <Entry key="" xmlns=""><Value xsi:nil="true" xmlns:xsi="..." /></Entry>
+                        Type valActual = Nullable.GetUnderlyingType(p.ItemType) ?? p.ItemType;
+                        foreach (DictionaryEntry de in idict)
+                        {
+                            if (entryOverhead > remaining) return false;
+                            remaining -= entryOverhead;
+                            if (de.Key is string keyStr)
+                            {
+                                if (keyStr.Length > remaining / 6) return false;
+                                remaining -= keyStr.Length * 6;
+                            }
+                            if (p.Kind == FastPropKind.ScalarDictionary)
+                            {
+                                if (!TryEstimateScalarMaxBytes(p.Scalar, valActual, de.Value, isAttribute: false, ref remaining))
+                                    return false;
+                            }
+                            else if (de.Value is not null)
+                            {
+                                if (p.ChildPlan is null || de.Value.GetType() != p.ChildPlan.Type || !EstimateWithinBudget(p.ChildPlan, de.Value, ref remaining))
+                                    return false;
+                            }
+                        }
+                    }
+                    break;
+                }
+                case FastPropKind.CollectionDictionary:
+                    return false;
             }
         }
         return true;
@@ -1403,6 +1459,9 @@ internal static partial class ReflectionFastWrite
             plan = GetOrBuildPlan(info, options, allowNested, visiting: null, hasDataContractEnumConverter, hasDataContractDateTimeOffsetConverter);
         }
         if (plan is null) return false;
+        if (plan.HasDictionaries && options.DictionaryKeyPolicy is not null &&
+            plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces)
+            return false;
         return ReflectionFastCommon.CanUseFastWritePlan(plan, options, allowNested, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter);
     }
 
@@ -1564,6 +1623,7 @@ internal static partial class ReflectionFastWrite
             bool hasNamespaces = rootNs.Length != 0 || prefixes is not null;
             bool hasNestedChildren = false;
             bool hasCollections = false;
+            bool hasDictionaries = false;
             bool hasTextProp = false;
             bool allAutoProps = true;
             bool hasRequiredAttributes = false;
@@ -1822,6 +1882,7 @@ internal static partial class ReflectionFastWrite
                         hasNamespaces |= cp.HasNamespaces;
                         hasNestedChildren = true;
                         hasCollections = true;
+                        hasDictionaries |= cp.HasDictionaries;
                         hasTextProp |= cp.HasTextProp;
                         allAutoProps &= cp.AllAutoProperties;
                         hasRequiredAttributes |= cp.HasRequiredAttributes;
@@ -1853,6 +1914,26 @@ internal static partial class ReflectionFastWrite
 
                 if (p.IsUnwrappedCollection) return null;
 
+                if (ReflectionFastCommon.TryClassifyDictionaryType(propType, out FastCollectionKind dictKind, out Type dictValType))
+                {
+                    FastWriteProp? dictProp = TryBuildDictionaryWriteProp(
+                        propType, dictKind, dictValType, p.Get, autoProp, clrField,
+                        p.Name, p.NamespaceUri, propPrefix, propChildDefaultNs, litBase, xsiPrebound, ignoreMode,
+                        p.IsRequired, p.IsGetNullable, p.HasDefaultValue, p.DefaultValue, p.DefaultValueTest,
+                        options, allowNested, visiting, prefixes, prefixedMemo,
+                        useDataContractEnums, useDataContractDateTimeOffset, optionsScoped,
+                        baseDepth: 2, nestingDepth: 0,
+                        ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
+                        ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
+                        ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasLeafConverters,
+                        ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces, ref requiredMaxDepth);
+                    if (dictProp is null) return null;
+                    AddPropLiterals(literals, dictProp, bodyDefaultNs);
+                    childPlans.Add(dictProp.ChildPlan);
+                    elems.Add(dictProp);
+                    continue;
+                }
+
                 if (!allowNested) return null;
                 if (ReflectionFastCommon.IsEligibleNestedObjectType(propType, options))
                 {
@@ -1866,6 +1947,7 @@ internal static partial class ReflectionFastWrite
                     hasNamespaces |= cp.HasNamespaces;
                     hasNestedChildren = true;
                     hasCollections |= cp.HasCollections;
+                    hasDictionaries |= cp.HasDictionaries;
                     hasTextProp |= cp.HasTextProp;
                     allAutoProps &= cp.AllAutoProperties;
                     hasRequiredAttributes |= cp.HasRequiredAttributes;
@@ -1901,7 +1983,7 @@ internal static partial class ReflectionFastWrite
             if (!allAutoProps && hasQNameAttributes && hasNonEmptyChildElementNamespaces) return null;
 
             var result = new FastWritePlan(type, rootName, rootNs, bodyDefaultNs, valid4e, requiredMaxDepth, hasNamespaces,
-                hasNestedChildren, hasCollections, hasTextProp, allAutoProps, hasRequiredAttributes,
+                hasNestedChildren, hasCollections, hasDictionaries, hasTextProp, allAutoProps, hasRequiredAttributes,
                 hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray,
                 hasLeafConverters, hasDefaultValues, hasQNameAttributes, hasNonEmptyChildElementNamespaces, options,
                 textProp, attrs.ToArray(), elems.ToArray(),
