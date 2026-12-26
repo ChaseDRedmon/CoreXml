@@ -23,18 +23,16 @@ public sealed partial class XmlSerializerGenerator
             || IsFrameworkType(module, named, "System.Numerics.Decimal128");
     }
 
+    private static bool IsQualifiedNameType(IAssemblySymbol coreAssembly, ITypeSymbol type) =>
+        type is INamedTypeSymbol named && CoreAssemblyCache.Get(coreAssembly).IsQualifiedNameType(named);
+
     private static bool IsQualifiedNameType(IModuleSymbol module, ITypeSymbol type)
     {
-        if (type is not INamedTypeSymbol named || named.ContainingType is not null) return false;
-        if (string.Equals(named.MetadataName, "XmlQualifiedName", StringComparison.Ordinal) &&
-            named.ContainingNamespace is { Name: "Xml", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
-            return IsFrameworkType(module, named, "System.Xml.XmlQualifiedName");
-        if (string.Equals(named.MetadataName, "XmlExpandedName", StringComparison.Ordinal) &&
-            named.ContainingNamespace is { Name: "Xml",
-                ContainingNamespace: { Name: "Text",
-                    ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } })
-            return true;
-        return false;
+        if (type is not INamedTypeSymbol named || named.ContainingType is not null || named.Arity != 0) return false;
+        var coreSerializer = ModuleTypeCache.Get(module).GetUniqueFrameworkType("CoreXml.XmlSerializer");
+        if (coreSerializer is not null)
+            return CoreAssemblyCache.Get(coreSerializer.ContainingAssembly).IsQualifiedNameType(named);
+        return IsFrameworkType(module, named, "System.Xml.XmlQualifiedName");
     }
 
     private static bool IsSupportedDictionaryKeyType(IModuleSymbol module, ITypeSymbol type) =>
@@ -201,7 +199,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 INamedTypeSymbol concreteCol = CollectionType(module, colNamed);
                 if (concreteCol.TypeArguments.Length == 2 &&
-                    (IsExtendedNumericType(module, concreteCol.TypeArguments[0]) || IsQualifiedNameType(module, concreteCol.TypeArguments[0])))
+                    (IsExtendedNumericType(module, concreteCol.TypeArguments[0]) || IsQualifiedNameType(coreAssembly, concreteCol.TypeArguments[0])))
                     return true;
             }
             if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1, allowExtendedNumerics))

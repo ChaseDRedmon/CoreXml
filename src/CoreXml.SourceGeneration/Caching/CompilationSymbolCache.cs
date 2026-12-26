@@ -235,6 +235,8 @@ internal sealed class CoreAssemblyCache
         if (type.MetadataName is "XmlQualifiedName" &&
             type.ContainingNamespace is { Name: "Xml", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
             return MatchesReferencedType(type, "System.Xml.XmlQualifiedName");
+        if (IsModernBclScalar(type))
+            return true;
         if (type.ContainingNamespace is { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
         {
             string? numericFullName = type.MetadataName switch
@@ -315,6 +317,102 @@ internal sealed class CoreAssemblyCache
         type.TypeArguments is [{ SpecialType: SpecialType.System_Byte }] &&
         string.Equals(type.OriginalDefinition.MetadataName, "ReadOnlyMemory`1", StringComparison.Ordinal) &&
         IsByteMemoryDefinition(type.OriginalDefinition);
+
+    public bool IsBigIntegerType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "BigInteger", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Numerics.BigInteger");
+
+    public bool IsRuneType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "Rune", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Text", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Text.Rune");
+
+    public bool IsIPAddressType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "IPAddress", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Net", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Net.IPAddress");
+
+    public bool IsIPNetworkType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "IPNetwork", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Net", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Net.IPNetwork");
+
+    public bool IsIPEndPointType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "IPEndPoint", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Net", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Net.IPEndPoint");
+
+    public bool IsTimeZoneInfoType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "TimeZoneInfo", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+        MatchesReferencedType(type, "System.TimeZoneInfo");
+
+    public bool IsCultureInfoType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "CultureInfo", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Globalization", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Globalization.CultureInfo");
+
+    public bool IsComplexType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "Complex", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Numerics.Complex");
+
+    public bool IsArraySegmentByteType(INamedTypeSymbol type) =>
+        type.TypeArguments is [{ SpecialType: SpecialType.System_Byte }] &&
+        string.Equals(type.OriginalDefinition.MetadataName, "ArraySegment`1", StringComparison.Ordinal) &&
+        IsArraySegmentDefinition(type.OriginalDefinition);
+
+    public bool IsArraySegmentDefinition(INamedTypeSymbol originalDefinition) =>
+        originalDefinition.ContainingType is null &&
+        originalDefinition.ContainingNamespace is { Name: "System", ContainingNamespace.IsGlobalNamespace: true } &&
+        string.Equals(originalDefinition.MetadataName, "ArraySegment`1", StringComparison.Ordinal) &&
+        MatchesReferencedType(originalDefinition, "System.ArraySegment`1");
+
+    public bool IsModernBclScalar(INamedTypeSymbol type) =>
+        IsBigIntegerType(type) || IsRuneType(type) || IsIPAddressType(type) ||
+        IsIPNetworkType(type) || IsIPEndPointType(type) || IsTimeZoneInfoType(type) ||
+        IsCultureInfoType(type) || IsComplexType(type) || IsArraySegmentByteType(type);
+
+    public bool IsFixedBoundedModernBclScalar(INamedTypeSymbol type) =>
+        IsRuneType(type) || IsIPAddressType(type) || IsIPNetworkType(type) ||
+        IsIPEndPointType(type) || IsComplexType(type);
+
+    public bool IsXmlQualifiedNameType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "XmlQualifiedName", StringComparison.Ordinal) &&
+        type.ContainingNamespace is { Name: "Xml", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } } &&
+        MatchesReferencedType(type, "System.Xml.XmlQualifiedName");
+
+    public bool IsXmlExpandedNameType(INamedTypeSymbol type) =>
+        type.ContainingType is null &&
+        type.Arity == 0 &&
+        string.Equals(type.MetadataName, "XmlExpandedName", StringComparison.Ordinal) &&
+        SymbolEqualityComparer.Default.Equals(type, GetType("CoreXml.XmlExpandedName"));
+
+    public bool IsQualifiedNameType(INamedTypeSymbol type) =>
+        IsXmlQualifiedNameType(type) || IsXmlExpandedNameType(type);
+
+    public bool IsVariableLengthModernOrQNameScalar(INamedTypeSymbol type) =>
+        IsBigIntegerType(type) || IsArraySegmentByteType(type) ||
+        IsTimeZoneInfoType(type) || IsCultureInfoType(type) || IsQualifiedNameType(type);
 
     public bool IsNet11ExtendedNumeric(INamedTypeSymbol type)
     {
@@ -458,6 +556,170 @@ internal sealed class CoreAssemblyCache
                    HasStaticScalar(scalarType, "ParseReadOnlyMemoryByte", 1) &&
                    HasStaticScalar(scalarType, "ParseExtendedNumeric", 1, arity: 1) &&
                    HasStaticScalar(scalarType, "TryParseExtendedNumeric", 2, arity: 1);
+        });
+
+    public bool CanEmitModernBclFastWriteScalars =>
+        GetCapability("CanEmitModernBclFastWriteScalars", static asm =>
+        {
+            var buf = Get(asm).GetType("CoreXml.Internal.FastUtf8Buffer");
+            if (buf is not INamedTypeSymbol bufType) return false;
+            var writeFormats1 = bufType.GetMembers("WriteFormat").OfType<IMethodSymbol>()
+                .Where(m => !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1)
+                .Select(m => m.Parameters[0].Type)
+                .ToArray();
+            bool hasFormats1 =
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Numerics.BigInteger")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Text.Rune")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Net.IPAddress")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Net.IPNetwork")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Net.IPEndPoint")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasMetadataName(n, "System", "TimeZoneInfo")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Globalization.CultureInfo")) &&
+                writeFormats1.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Numerics.Complex"));
+            if (!hasFormats1) return false;
+
+            var writeFormats2 = bufType.GetMembers("WriteFormat").OfType<IMethodSymbol>()
+                .Where(m => !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                            m.Parameters.Length == 2 && m.Parameters[1].Type.SpecialType == SpecialType.System_Boolean)
+                .Select(m => m.Parameters[0].Type)
+                .ToArray();
+            bool hasFormats2 =
+                writeFormats2.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Text.Rune")) &&
+                writeFormats2.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasMetadataName(n, "System", "TimeZoneInfo")) &&
+                writeFormats2.Any(t => t is INamedTypeSymbol n && n.Arity == 0 && BindingCache.HasFullMetadataName(n, "System.Globalization.CultureInfo"));
+            if (!hasFormats2) return false;
+
+            return bufType.GetMembers("WriteBase64").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1 &&
+                m.Parameters[0].Type is INamedTypeSymbol seg &&
+                BindingCache.HasMetadataName(seg.OriginalDefinition, "System", "ArraySegment`1") &&
+                seg.TypeArguments is [{ SpecialType: SpecialType.System_Byte }]);
+        });
+
+    public bool CanEmitModernBclFastReadScalars =>
+        GetCapability("CanEmitModernBclFastReadScalars", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastXmlReader") is not INamedTypeSymbol readerType) return false;
+            if (cache.GetType("CoreXml.Internal.FastScalar") is not INamedTypeSymbol scalarType) return false;
+
+            static bool HasReaderTry(INamedTypeSymbol owner, string name) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                    m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                    m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out);
+
+            static bool HasStaticScalar(INamedTypeSymbol owner, string name, int paramCount) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                    m.Parameters.Length == paramCount);
+
+            return HasReaderTry(readerType, "TryReadBigInteger") &&
+                   HasReaderTry(readerType, "TryReadRune") &&
+                   HasReaderTry(readerType, "TryReadIPAddress") &&
+                   HasReaderTry(readerType, "TryReadIPNetwork") &&
+                   HasReaderTry(readerType, "TryReadIPEndPoint") &&
+                   HasReaderTry(readerType, "TryReadTimeZoneInfo") &&
+                   HasReaderTry(readerType, "TryReadCultureInfo") &&
+                   HasReaderTry(readerType, "TryReadComplex") &&
+                   HasReaderTry(readerType, "TryReadArraySegmentByte") &&
+                   HasStaticScalar(scalarType, "ParseBigInteger", 1) &&
+                   HasStaticScalar(scalarType, "TryParseBigInteger", 2) &&
+                   HasStaticScalar(scalarType, "ParseRune", 1) &&
+                   HasStaticScalar(scalarType, "TryParseRune", 2) &&
+                   HasStaticScalar(scalarType, "ParseIPAddress", 1) &&
+                   HasStaticScalar(scalarType, "TryParseIPAddress", 2) &&
+                   HasStaticScalar(scalarType, "ParseIPNetwork", 1) &&
+                   HasStaticScalar(scalarType, "TryParseIPNetwork", 2) &&
+                   HasStaticScalar(scalarType, "ParseIPEndPoint", 1) &&
+                   HasStaticScalar(scalarType, "TryParseIPEndPoint", 2) &&
+                   HasStaticScalar(scalarType, "ParseTimeZoneInfo", 1) &&
+                   HasStaticScalar(scalarType, "TryParseTimeZoneInfo", 2) &&
+                   HasStaticScalar(scalarType, "ParseCultureInfo", 1) &&
+                   HasStaticScalar(scalarType, "TryParseCultureInfo", 2) &&
+                   HasStaticScalar(scalarType, "ParseComplex", 1) &&
+                   HasStaticScalar(scalarType, "TryParseComplex", 2) &&
+                   HasStaticScalar(scalarType, "ParseArraySegmentByte", 1) &&
+                   HasStaticScalar(scalarType, "TryParseArraySegmentByte", 2);
+        });
+
+    public bool CanEmitQNameFastWrite =>
+        GetCapability("CanEmitQNameFastWrite", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastUtf8Buffer") is not INamedTypeSymbol bufType) return false;
+            if (cache.GetType("CoreXml.Xml10Edition") is not INamedTypeSymbol editionType) return false;
+            if (cache.GetType("CoreXml.XmlName") is not INamedTypeSymbol xmlNameType) return false;
+            if (cache.GetType("CoreXml.XmlSerializerOptions") is not INamedTypeSymbol optType) return false;
+            if (cache.GetType("CoreXml.Internal.FastXmlEscape") is not INamedTypeSymbol escapeType) return false;
+
+            bool hasWriteQName = bufType.GetMembers("WriteQualifiedNameElement").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 8 && SymbolEqualityComparer.Default.Equals(m.Parameters[7].Type, editionType));
+            bool hasWriteExpanded = bufType.GetMembers("WriteExpandedNameElement").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 8 && SymbolEqualityComparer.Default.Equals(m.Parameters[7].Type, editionType));
+            bool hasValidNcName = xmlNameType.GetMembers("IsValidNCName").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 && m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, editionType));
+            bool hasEditionProp = optType.GetMembers("XmlEdition").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
+                SymbolEqualityComparer.Default.Equals(p.Type, editionType));
+            bool hasEscapeAttr = escapeType.GetMembers("WriteAttribute").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 && m.Parameters[0].RefKind == RefKind.Ref &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, bufType) &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+            bool hasEscapeText = escapeType.GetMembers("WriteText").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 && m.Parameters[0].RefKind == RefKind.Ref &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, bufType) &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+
+            return hasWriteQName && hasWriteExpanded && hasValidNcName && hasEditionProp && hasEscapeAttr && hasEscapeText;
+        });
+
+    public bool CanEmitQNameFastRead =>
+        GetCapability("CanEmitQNameFastRead", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.Internal.FastXmlReader") is not INamedTypeSymbol readerType) return false;
+            if (cache.GetType("CoreXml.Xml10Edition") is not INamedTypeSymbol editionType) return false;
+            if (cache.GetType("CoreXml.XmlName") is not INamedTypeSymbol xmlNameType) return false;
+            if (cache.GetType("CoreXml.XmlSerializerOptions") is not INamedTypeSymbol optType) return false;
+
+            static bool HasReaderTryOut(INamedTypeSymbol owner, string name) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                    m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                    m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out);
+
+            static bool HasReaderTryParseString(INamedTypeSymbol owner, string name) =>
+                owner.GetMembers(name).OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                    m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                    m.Parameters.Length == 2 && m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+                    m.Parameters[1].RefKind == RefKind.Out);
+
+            bool hasSpanNcName = xmlNameType.GetMembers("IsValidNCName").OfType<IMethodSymbol>().Any(m =>
+                m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[0].Type is INamedTypeSymbol sp &&
+                BindingCache.HasMetadataName(sp.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                sp.TypeArguments is [{ SpecialType: SpecialType.System_Char }] &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, editionType));
+
+            bool hasEditionProp = optType.GetMembers("XmlEdition").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public &&
+                SymbolEqualityComparer.Default.Equals(p.Type, editionType));
+
+            return HasReaderTryOut(readerType, "TryReadQualifiedName") &&
+                   HasReaderTryOut(readerType, "TryReadExpandedName") &&
+                   HasReaderTryParseString(readerType, "TryParseQualifiedNameInScope") &&
+                   HasReaderTryParseString(readerType, "TryParseExpandedNameInScope") &&
+                   hasSpanNcName &&
+                   hasEditionProp;
         });
 
     public bool CanEmitDataContractDateTimeOffset =>

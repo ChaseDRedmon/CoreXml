@@ -992,8 +992,7 @@ public sealed partial class XmlSerializerGenerator
             return false;
         if (named.TypeKind == TypeKind.Enum)
             return !named.IsGenericType && IsAccessibleTypeTree(named, contextType);
-        return IsReadSupportedScalar(coreAssembly, named) &&
-            IsWriteSupportedScalar(coreAssembly, named, CanEmitExtendedWriteScalars(coreAssembly));
+        return IsScalar(coreAssembly, named);
     }
 
     private static bool IsSupportedRootCollection(
@@ -1021,8 +1020,7 @@ public sealed partial class XmlSerializerGenerator
             return true;
         if (itemNamed.TypeKind == TypeKind.Enum)
             return !itemNamed.IsGenericType;
-        if (IsReadSupportedScalar(coreAssembly, itemNamed) &&
-            IsWriteSupportedScalar(coreAssembly, itemNamed, CanEmitExtendedWriteScalars(coreAssembly)))
+        if (IsScalar(coreAssembly, itemNamed))
             return true;
         if (itemNamed.TypeKind == TypeKind.Class &&
             itemNamed.SpecialType != SpecialType.System_Object &&
@@ -2214,4 +2212,215 @@ public sealed partial class XmlSerializerGenerator
 
     private static bool IsReadSupportedScalarOrEnum(IAssemblySymbol coreAssembly, INamedTypeSymbol named, INamedTypeSymbol? contextType = null) =>
         IsReadSupportedScalar(coreAssembly, named) || IsFastEligibleEnum(coreAssembly, named, contextType);
+
+    private static bool IsQNameSymbol(IAssemblySymbol coreAssembly, ITypeSymbol type) =>
+        UnwrapNullable(coreAssembly, type) is INamedTypeSymbol named &&
+        CoreAssemblyCache.Get(coreAssembly).IsQualifiedNameType(named);
+
+    private static bool HasQNameAttribute(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        foreach (var a in GetFastAttributeMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy))
+        {
+            if (a.WriteIgnoreMode != GenIgnoreWriteMode.AlwaysOmit && IsQNameSymbol(coreAssembly, a.Type))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool HasQNameTextMember(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var tm = GetFastTextMember(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
+        return tm is { } textMember && IsQNameSymbol(coreAssembly, textMember.Type);
+    }
+
+    private static bool ModelHasNonEmptyChildElementNamespaces(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        INamedTypeSymbol model,
+        HashSet<INamedTypeSymbol> writeSet,
+        HashSet<INamedTypeSymbol> visiting,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        if (!visiting.Add(model))
+            return false;
+        try
+        {
+            foreach (var elem in GetFastElementMembers(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (elem.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit)
+                    continue;
+                if (elem.Namespace.Length != 0 || !string.IsNullOrEmpty(elem.ArrayItemNamespace))
+                    return true;
+                if (elem.IsLeafConverter)
+                    return true; // converter may emit namespaced elements colliding with synthetic q1
+                ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, elem.Type, out _, out var itemType)
+                    ? UnwrapNullable(coreAssembly, itemType)
+                    : UnwrapNullable(coreAssembly, elem.Type);
+                if (child is INamedTypeSymbol childModel && writeSet.Contains(childModel) &&
+                    ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, childModel, writeSet, visiting, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            visiting.Remove(model);
+        }
+    }
+
+    private static List<INamedTypeSymbol> FilterQNameCollisionWriteModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> writeModels,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        if (writeModels.Count == 0)
+            return writeModels;
+        var initialSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+        var allowed = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+        bool changed = false;
+        foreach (var m in writeModels)
+        {
+            if (HasQNameAttribute(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy) &&
+                ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, m, initialSet, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                allowed.Remove(m);
+                changed = true;
+            }
+        }
+        if (!changed)
+            return writeModels;
+
+        while (changed)
+        {
+            changed = false;
+            foreach (var m in allowed.ToArray())
+            {
+                foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || e.IsLeafConverter)
+                        continue;
+                    ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
+                        ? UnwrapNullable(coreAssembly, itemType)
+                        : UnwrapNullable(coreAssembly, e.Type);
+                    if (child is INamedTypeSymbol nm && initialSet.Contains(nm) && !allowed.Contains(nm))
+                    {
+                        allowed.Remove(m);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return writeModels.Where(m => allowed.Contains(m)).ToList();
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeQNameScopeModels(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> writeModels,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy)
+    {
+        var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
+        var scopeModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var queue = new Queue<INamedTypeSymbol>();
+
+        foreach (var m in writeModels)
+        {
+            if (HasQNameAttribute(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy) ||
+                HasQNameTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (scopeModels.Add(m))
+                    queue.Enqueue(m);
+            }
+        }
+
+        // Propagate downward: any model reachable inside a model with QName attributes inherits active synthetic qN bindings.
+        while (queue.Count > 0)
+        {
+            var cur = queue.Dequeue();
+            if (GetTextMember(coreAssembly, cur) is not null)
+                continue;
+            foreach (var e in GetFastElementMembers(coreAssembly, module, cur, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit || e.IsLeafConverter)
+                    continue;
+                ITypeSymbol child = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
+                    ? UnwrapNullable(coreAssembly, itemType)
+                    : UnwrapNullable(coreAssembly, e.Type);
+                if (child is INamedTypeSymbol nm && writeSet.Contains(nm) && scopeModels.Add(nm))
+                    queue.Enqueue(nm);
+            }
+        }
+
+        return scopeModels;
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeModelsUsingAnyQName(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        List<INamedTypeSymbol> models,
+        bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
+        bool skipWhenReading = false)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+        {
+            bool direct = false;
+            foreach (var a in GetFastAttributeMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+            {
+                if (skipWhenReading ? a.IsIgnoredWhenReading : a.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit) continue;
+                if (IsQNameSymbol(coreAssembly, a.Type)) { direct = true; break; }
+            }
+            if (!direct && GetFastTextMember(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy) is { } tm &&
+                IsQNameSymbol(coreAssembly, tm.Type))
+            {
+                direct = true;
+            }
+            if (!direct)
+            {
+                foreach (var e in GetFastElementMembers(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy))
+                {
+                    if (skipWhenReading ? e.IsIgnoredWhenReading : e.WriteIgnoreMode == GenIgnoreWriteMode.AlwaysOmit) continue;
+                    if (e.IsLeafConverter) continue;
+                    ITypeSymbol checkType = TryClassifyFastCollection(coreAssembly, module, e.Type, out _, out var itemType)
+                        ? itemType
+                        : e.Type;
+                    if (IsQNameSymbol(coreAssembly, checkType)) { direct = true; break; }
+                }
+            }
+            if (direct) set.Add(m);
+        }
+        return PropagateModelGraphFlag(coreAssembly, module, models, set, contextPreserveInitOnly, contextPropertyNamingPolicy, skipWhenReading);
+    }
+
+    private static bool RootUsesAnyQName(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        ITypeSymbol rootType,
+        HashSet<INamedTypeSymbol> qNameModels)
+    {
+        if (TryClassifyFastCollection(coreAssembly, module, rootType, out _, out var itemType))
+        {
+            if (IsQNameSymbol(coreAssembly, itemType)) return true;
+            return UnwrapNullable(coreAssembly, itemType) is INamedTypeSymbol itemNamed && qNameModels.Contains(itemNamed);
+        }
+        return IsQNameSymbol(coreAssembly, rootType);
+    }
 }
