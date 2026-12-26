@@ -2,7 +2,9 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using static CoreXml.TestSupport.ShouldlyTestExtensions;
 using Serializer = CoreXml.XmlSerializer;
 
 namespace CoreXml.Conformance.Tests;
@@ -41,12 +43,11 @@ public sealed class Xml10EncodingAndByteConformanceTests
         yield return ["utf16be-bom-no-decl", Concat(utf16Be.GetPreamble(), utf16Be.GetBytes(body)), payload];
     }
 
-    [Theory]
-    [MemberData(nameof(ValidEncodedPayloads))]
+    [TestCaseSource(nameof(ValidEncodedPayloads))]
     public async Task Valid_utf8_and_utf16_encodings_deserialize_identically_in_both_editions(
         string caseName, byte[] rawBytes, string expectedText)
     {
-        Assert.False(string.IsNullOrEmpty(caseName));
+        string.IsNullOrEmpty(caseName).ShouldBeFalse();
 
         foreach (Xml10Edition edition in BothEditions)
         {
@@ -54,14 +55,14 @@ public sealed class Xml10EncodingAndByteConformanceTests
 
             // Buffered ReadOnlySpan<byte>
             var fromSpan = Serializer.Deserialize<MessageDto>(rawBytes.AsSpan(), options);
-            Assert.NotNull(fromSpan);
-            Assert.Equal(expectedText, fromSpan.Text);
+            fromSpan.ShouldNotBeNull();
+            fromSpan.Text.ShouldBe(expectedText);
 
             // Stream
             using var ms = new MemoryStream(rawBytes);
             var fromStream = await Serializer.DeserializeAsync<MessageDto>(ms, options);
-            Assert.NotNull(fromStream);
-            Assert.Equal(expectedText, fromStream.Text);
+            fromStream.ShouldNotBeNull();
+            fromStream.Text.ShouldBe(expectedText);
 
             // PipeReader (chunked into small 7-byte segments to exercise cross-boundary decoding)
             var pipe = new Pipe();
@@ -74,8 +75,8 @@ public sealed class Xml10EncodingAndByteConformanceTests
             await pipe.Writer.CompleteAsync();
             var fromPipe = await Serializer.DeserializeAsync<MessageDto>(pipe.Reader, options);
             await pipe.Reader.CompleteAsync();
-            Assert.NotNull(fromPipe);
-            Assert.Equal(expectedText, fromPipe.Text);
+            fromPipe.ShouldNotBeNull();
+            fromPipe.Text.ShouldBe(expectedText);
         }
     }
 
@@ -132,12 +133,11 @@ public sealed class Xml10EncodingAndByteConformanceTests
         return result;
     }
 
-    [Theory]
-    [MemberData(nameof(InvalidByteSequences))]
+    [TestCaseSource(nameof(InvalidByteSequences))]
     public async Task Invalid_byte_sequences_and_bom_conflicts_are_rejected_in_both_editions(
         string caseName, byte[] rawBytes)
     {
-        Assert.False(string.IsNullOrEmpty(caseName));
+        string.IsNullOrEmpty(caseName).ShouldBeFalse();
 
         foreach (Xml10Edition edition in BothEditions)
         {
@@ -147,21 +147,21 @@ public sealed class Xml10EncodingAndByteConformanceTests
             using (var ms = new MemoryStream(rawBytes))
             using (CoreXmlReader reader = options.CreateReader(ms))
             {
-                Assert.Throws<XmlProcessingException>(() =>
+                ShouldThrowExact<XmlProcessingException>(() =>
                 {
                     while (reader.Read()) { }
                 });
             }
 
             // 2. Buffered UTF-8 XmlSerializer
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldThrowExact<XmlProcessingException>(() =>
                 Serializer.Deserialize<MessageDto>(rawBytes.AsSpan(), options));
 
             // 3. Streaming PipeReader XmlSerializer
             var pipe = new Pipe();
             await pipe.Writer.WriteAsync(rawBytes);
             await pipe.Writer.CompleteAsync();
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await Serializer.DeserializeAsync<MessageDto>(pipe.Reader, options));
             await pipe.Reader.CompleteAsync();
         }
