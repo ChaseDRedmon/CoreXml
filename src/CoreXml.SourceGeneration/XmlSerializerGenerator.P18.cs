@@ -584,23 +584,19 @@ public sealed partial class XmlSerializerGenerator
             HashCode.Combine(obj.Level, obj.Type is null ? 0 : SymbolEqualityComparer.Default.GetHashCode(obj.Type));
     }
 
-    private static void AppendPropertyArrayAndDefaultMetadata(StringBuilder b, IAssemblySymbol coreAssembly, IPropertySymbol p, string kind)
+    private static void AppendPropertyArrayAndDefaultMetadata(SourceWriter w, IAssemblySymbol coreAssembly, IPropertySymbol p, string kind)
     {
         if (string.Equals(kind, "Element", StringComparison.Ordinal))
         {
             var pf = PropertyFactsCache.Get(p, coreAssembly);
             if (!pf.ArrayIsNullable && CanEmitExtendedArrayMetadata(coreAssembly))
-                b.Append(".WithCollectionNullability(false)");
+                w.Append(".WithCollectionNullability(false)");
             var rules = pf.ArrayItemRules;
             if (rules.Length == 1 && !HasComplexArrayRules(pf))
             {
                 if (CanEmitCollectionItemMetadata(coreAssembly))
                 {
-                    b.Append(".WithCollectionItem(")
-                        .Append(rules[0].ElementName is null ? "null" : Literal(rules[0].ElementName!))
-                        .Append(", ")
-                        .Append(rules[0].NamespaceUri is null ? "null" : Literal(rules[0].NamespaceUri!))
-                        .Append(')');
+                    w.Append($".WithCollectionItem({(rules[0].ElementName is null ? "null" : Literal(rules[0].ElementName!))}, {(rules[0].NamespaceUri is null ? "null" : Literal(rules[0].NamespaceUri!))})");
                 }
             }
             else if (rules.Length > 0 && CanEmitExtendedArrayMetadata(coreAssembly))
@@ -608,42 +604,30 @@ public sealed partial class XmlSerializerGenerator
                 for (int i = 0; i < rules.Length; i++)
                 {
                     var r = rules[i];
-                    b.Append(".WithCollectionItem(")
-                        .Append(r.ElementName is null ? "null" : Literal(r.ElementName))
-                        .Append(", ")
-                        .Append(r.NamespaceUri is null ? "null" : Literal(r.NamespaceUri))
-                        .Append(", ");
-                    if (r.ItemType is null) b.Append("null");
-                    else b.Append("typeof(").Append(r.ItemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(')');
-                    b.Append(", ")
-                        .Append(r.IsNullable ? "true" : "false")
-                        .Append(", ")
-                        .Append(r.NestingLevel.ToString(CultureInfo.InvariantCulture))
-                        .Append(')');
+                    w.Append($".WithCollectionItem({(r.ElementName is null ? "null" : Literal(r.ElementName))}, {(r.NamespaceUri is null ? "null" : Literal(r.NamespaceUri))}, ");
+                    if (r.ItemType is null) w.Append("null");
+                    else w.Append($"typeof({r.ItemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})");
+                    w.Append($", {(r.IsNullable ? "true" : "false")}, {r.NestingLevel})");
                 }
             }
         }
         if (CanEmitDefaultValueMetadata(coreAssembly) &&
             TryFormatDefaultValueExpression(p, p.Type, out _) is { } defaultExpr)
         {
-            b.Append(".WithDefaultValue(").Append(defaultExpr).Append(')');
+            w.Append($".WithDefaultValue({defaultExpr})");
         }
     }
 
-    private static void AppendFieldArrayAndDefaultMetadata(StringBuilder b, IAssemblySymbol coreAssembly, IFieldSymbol field)
+    private static void AppendFieldArrayAndDefaultMetadata(SourceWriter w, IAssemblySymbol coreAssembly, IFieldSymbol field)
     {
         if (!GetFieldArrayNullability(coreAssembly, field) && CanEmitExtendedArrayMetadata(coreAssembly))
-            b.Append(".WithCollectionNullability(false)");
+            w.Append(".WithCollectionNullability(false)");
         var rules = GetMemberArrayItemRules(coreAssembly, field);
         if (rules.Length == 1 && rules[0].ItemType is null && rules[0].IsNullable && rules[0].NestingLevel == 0)
         {
             if (CanEmitCollectionItemMetadata(coreAssembly))
             {
-                b.Append(".WithCollectionItem(")
-                    .Append(rules[0].ElementName is null ? "null" : Literal(rules[0].ElementName!))
-                    .Append(", ")
-                    .Append(rules[0].NamespaceUri is null ? "null" : Literal(rules[0].NamespaceUri!))
-                    .Append(')');
+                w.Append($".WithCollectionItem({(rules[0].ElementName is null ? "null" : Literal(rules[0].ElementName!))}, {(rules[0].NamespaceUri is null ? "null" : Literal(rules[0].NamespaceUri!))})");
             }
         }
         else if (rules.Length > 0 && CanEmitExtendedArrayMetadata(coreAssembly))
@@ -651,24 +635,16 @@ public sealed partial class XmlSerializerGenerator
             for (int i = 0; i < rules.Length; i++)
             {
                 var r = rules[i];
-                b.Append(".WithCollectionItem(")
-                    .Append(r.ElementName is null ? "null" : Literal(r.ElementName))
-                    .Append(", ")
-                    .Append(r.NamespaceUri is null ? "null" : Literal(r.NamespaceUri))
-                    .Append(", ");
-                    if (r.ItemType is null) b.Append("null");
-                    else b.Append("typeof(").Append(r.ItemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(')');
-                    b.Append(", ")
-                    .Append(r.IsNullable ? "true" : "false")
-                    .Append(", ")
-                    .Append(r.NestingLevel.ToString(CultureInfo.InvariantCulture))
-                    .Append(')');
+                w.Append($".WithCollectionItem({(r.ElementName is null ? "null" : Literal(r.ElementName))}, {(r.NamespaceUri is null ? "null" : Literal(r.NamespaceUri))}, ");
+                if (r.ItemType is null) w.Append("null");
+                else w.Append($"typeof({r.ItemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)})");
+                w.Append($", {(r.IsNullable ? "true" : "false")}, {r.NestingLevel})");
             }
         }
         if (CanEmitDefaultValueMetadata(coreAssembly) &&
             TryFormatDefaultValueExpression(field, field.Type, out _) is { } defaultExpr)
         {
-            b.Append(".WithDefaultValue(").Append(defaultExpr).Append(')');
+            w.Append($".WithDefaultValue({defaultExpr})");
         }
     }
 }

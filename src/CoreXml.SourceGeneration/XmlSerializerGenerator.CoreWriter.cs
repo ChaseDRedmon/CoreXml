@@ -23,7 +23,7 @@ public sealed partial class XmlSerializerGenerator
         });
 
     private static void EmitCoreWriterSerializer(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
@@ -69,7 +69,6 @@ public sealed partial class XmlSerializerGenerator
                     return;
             }
         }
-        var w = new SourceWriter(b);
         var corePolyPlans = FilterActivePolyPlans(activePolyWritePlans, writeModels);
         var coreUnionPlans = FilterActiveUnionPlans(coreAssembly, module, activeUnionWritePlans, writeModels);
         bool hasPolyWrite = corePolyPlans.Count > 0;
@@ -83,7 +82,7 @@ public sealed partial class XmlSerializerGenerator
         var coreWriteEnums = CollectFastEnums(coreAssembly, module, writeModels, contextType, fastWriteRoots, coreUnionPlans);
         var dictCoreWritePlans = DictCoreWritePlanTable.Build(coreAssembly, module, writeModels, fastWriteRoots, qNameWriteModels, contextPreserveInitOnly, contextPropertyNamingPolicy, coreCyclic, coreUnionPlans);
         var arrayItemCoreWritePlans = ArrayItemPlanTable.Build(coreAssembly, module, writeModels, isRead: false, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, qNameModels: qNameWriteModels, cyclicWriteModels: coreCyclic);
-        EmitCoreWriteEnumHelpers(w.Builder, coreWriteEnums);
+        EmitCoreWriteEnumHelpers(w, coreWriteEnums);
         EmitCoreWriteScalarFormatHelpers(w, coreAssembly, module, writeModels, fastWriteRoots, coreUnionPlans);
         if (qNameWriteModels.Count > 0 || anyQNameRoot)
             EmitCoreWriteQNameHelpers(w);

@@ -262,7 +262,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitCoreReaderDeserializer(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> allModels,
@@ -290,7 +290,6 @@ public sealed partial class XmlSerializerGenerator
         if (coreReadModels.Count == 0 && coreReadRoots.Count == 0)
             return;
 
-        var w = new SourceWriter(b);
         var ciCollisionModels = ComputeCaseInsensitiveCollisionModels(coreAssembly, module, coreReadModels, contextPreserveInitOnly, contextPropertyNamingPolicy, corePolyPlans, coreUnionPlans);
         var corePolyAttrConflicts = ComputePolyAttrConflictMap(coreAssembly, module, coreReadModels, corePolyPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, coreUnionPlans);
         var modelIndexMap = new Dictionary<INamedTypeSymbol, int>(SymbolEqualityComparer.Default);
@@ -302,7 +301,7 @@ public sealed partial class XmlSerializerGenerator
         var arrayItemCoreReadPlans = ArrayItemPlanTable.Build(coreAssembly, module, coreReadModels, isRead: true, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy);
         bool anyReqCtor = coreReadModels.Exists(m => !IsAbstractOrInterface(m) && !coreUnionPlans.ContainsKey(m) && HasRequiredCtorParameter(coreAssembly, module, m, contextPreserveInitOnly));
         string reqCtorArg = anyReqCtor ? ", __respectReqCtor" : "";
-        EmitCoreReadEnumHelpers(w.Builder, coreReadEnums);
+        EmitCoreReadEnumHelpers(w, coreReadEnums);
         EmitCoreReaderSupportHelpers(w, coreAssembly, module, coreReadModels, coreReadRoots, dictCoreReadPlans, contextPreserveInitOnly, contextPropertyNamingPolicy, hasPolyOrUnionRead, coreUnionPlans);
         if (hasPolyOrUnionRead)
             EmitCoreReadPolySupportHelpers(w);
@@ -336,8 +335,8 @@ public sealed partial class XmlSerializerGenerator
             w.WriteThrowIfNull("reader");
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(readInteropCheck).Append(coreReaderDiscriminatorGuard)
-                .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "")
-                .AppendLine("Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
+                .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "");
+            w.AppendLine("Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
             w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
             w.WriteLine("bool __ignoreCase = Options.PropertyNameCaseInsensitive;");
             w.WriteLine("bool __respectNullable = Options.RespectNullableAnnotations;");
@@ -426,8 +425,8 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteThrowIfNull("reader");
                     w.WriteIndented("if (")
                         .Append(editionCheck).Append(readInteropCheck).Append(coreReaderDiscriminatorGuard)
-                        .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "")
-                        .AppendLine("Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = default; return false; }");
+                        .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "");
+                    w.AppendLine("Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = default; return false; }");
                     w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
                     w.WriteLine("bool __ignoreCase = Options.PropertyNameCaseInsensitive;");
                     if (ciCollisionModels.Contains(m))
@@ -459,8 +458,8 @@ public sealed partial class XmlSerializerGenerator
                         w.WriteThrowIfNull("reader");
                         w.WriteIndented("if (")
                             .Append(editionCheck).Append(readInteropCheck).Append(coreReaderDiscriminatorGuard)
-                            .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "")
-                            .AppendLine("Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
+                            .Append(CanEmitXopResolverOptionGuard(coreAssembly) ? "reader.XopResolver is not null || " : "");
+                        w.AppendLine("Options.Converters.Count != 0 || Options.MaxDepth != 64 || reader.NodeType != global::CoreXml.CoreXmlNodeType.Element) { value = null; return false; }");
                         w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
                         w.WriteLine("bool __ignoreCase = Options.PropertyNameCaseInsensitive;");
                         if (ciCollisionModels.Contains(m))

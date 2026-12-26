@@ -718,9 +718,6 @@ public sealed partial class XmlSerializerGenerator
         return "dictionary value type '" + valueType.ToDisplayString() + "' is not supported by fast write";
     }
 
-    private static void EmitRootOpenTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals, string ignoreDefaultExpr, bool hasQNameAttrs = false, string vVar = "__v") =>
-        EmitRootOpenTag(new SourceWriter(b), coreAssembly, m, supportsUtf8Literals, ignoreDefaultExpr, hasQNameAttrs, vVar);
-
     private static void EmitRootOpenTag(SourceWriter w, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals, string ignoreDefaultExpr, bool hasQNameAttrs = false, string vVar = "__v")
     {
         var rootName = GetFastRoot(coreAssembly, m);
@@ -745,14 +742,8 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitRootCloseTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals) =>
-        EmitRootCloseTag(new SourceWriter(b), coreAssembly, m, supportsUtf8Literals);
-
     private static void EmitRootCloseTag(SourceWriter w, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals) =>
         w.WriteLine($"sb.Write({Utf8BytesExpr("</" + GetFastRoot(coreAssembly, m) + ">", supportsUtf8Literals)});");
-
-    private static void EmitRootSelfCloseTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals, string ignoreDefaultExpr, bool hasQNameAttrs = false, string vVar = "__v") =>
-        EmitRootSelfCloseTag(new SourceWriter(b), coreAssembly, m, supportsUtf8Literals, ignoreDefaultExpr, hasQNameAttrs, vVar);
 
     private static void EmitRootSelfCloseTag(SourceWriter w, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals, string ignoreDefaultExpr, bool hasQNameAttrs = false, string vVar = "__v")
     {
@@ -798,9 +789,6 @@ public sealed partial class XmlSerializerGenerator
         w.WriteLine($"global::System.Object? {localName} = {sourceExpr};");
         w.WriteLine($"if ({localName} is not null && {localName}.GetType() != typeof({full})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
     }
-
-    private static void EmitQNameWriteScopeHelpers(StringBuilder b, bool supportsUtf8Literals) =>
-        EmitQNameWriteScopeHelpers(new SourceWriter(b), supportsUtf8Literals);
 
     private static void EmitQNameWriteScopeHelpers(SourceWriter w, bool supportsUtf8Literals)
     {
@@ -914,11 +902,6 @@ public sealed partial class XmlSerializerGenerator
             w.WriteLine("global::CoreXml.Internal.FastXmlEscape.WriteText(ref sb, localName);");
         }
     }
-
-    private static void EmitWriteMethod(StringBuilder b, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
-        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, HashSet<INamedTypeSymbol> qNameScopeModels, LeafConverterRegistry leafConverters, DictWritePlanTable dictWritePlans, bool supportIndentation, bool supportsUtf8Literals, bool canUsePropItem, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null, HashSet<INamedTypeSymbol>? cyclicWriteModels = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null, ArrayItemPlanTable? arrayItemWritePlans = null) =>
-        EmitWriteMethod(new SourceWriter(b), model, modelIndex, coreAssembly, module, writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans, arrayItemWritePlans);
 
     private static void EmitWriteMethod(SourceWriter w, INamedTypeSymbol model, int modelIndex, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, HashSet<INamedTypeSymbol> qNameScopeModels, LeafConverterRegistry leafConverters, DictWritePlanTable dictWritePlans, bool supportIndentation, bool supportsUtf8Literals, bool canUsePropItem, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType,
@@ -1560,9 +1543,6 @@ public sealed partial class XmlSerializerGenerator
                 : "!ignoreNull",
         };
     }
-
-    private static void EmitWriteAttributes(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, bool supportsUtf8Literals, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType) =>
-        EmitWriteAttributes(new SourceWriter(b), coreAssembly, module, model, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
 
     private static void EmitWriteAttributes(SourceWriter w, IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, bool supportsUtf8Literals, bool contextPreserveInitOnly, int contextPropertyNamingPolicy, INamedTypeSymbol? contextType)
     {
@@ -3441,51 +3421,6 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitFastWriteRootEntryDispatch(
-        StringBuilder b,
-        IAssemblySymbol coreAssembly,
-        IModuleSymbol module,
-        ITypeSymbol rootType,
-        List<INamedTypeSymbol> writeModels,
-        HashSet<INamedTypeSymbol> modelsWithNonNullableImmutableArray,
-        HashSet<INamedTypeSymbol> nsModels,
-        HashSet<INamedTypeSymbol> qNameScopeModels,
-        DictWritePlanTable dictWritePlans,
-        bool supportIndentation,
-        bool supportsUtf8Literals,
-        bool emitStreamingOverloads,
-        bool contextPreserveInitOnly,
-        int contextPropertyNamingPolicy,
-        INamedTypeSymbol? contextType,
-        Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null,
-        HashSet<INamedTypeSymbol>? cyclicWriteModels = null,
-        Dictionary<INamedTypeSymbol, string[]>? polyAttrConflicts = null,
-        Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null,
-        HashSet<INamedTypeSymbol>? unionCiCollisionWriteModels = null,
-        HashSet<INamedTypeSymbol>? choiceOrArrayColModels = null) =>
-        EmitFastWriteRootEntryDispatch(
-            new SourceWriter(b),
-            coreAssembly,
-            module,
-            rootType,
-            writeModels,
-            modelsWithNonNullableImmutableArray,
-            nsModels,
-            qNameScopeModels,
-            dictWritePlans,
-            supportIndentation,
-            supportsUtf8Literals,
-            emitStreamingOverloads,
-            contextPreserveInitOnly,
-            contextPropertyNamingPolicy,
-            contextType,
-            activePolyWritePlans,
-            cyclicWriteModels,
-            polyAttrConflicts,
-            activeUnionWritePlans,
-            unionCiCollisionWriteModels,
-            choiceOrArrayColModels);
-
-    private static void EmitFastWriteRootEntryDispatch(
         SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -3986,24 +3921,6 @@ public sealed partial class XmlSerializerGenerator
             }
             return table;
         }
-
-        public void EmitHelpers(
-            StringBuilder b,
-            IAssemblySymbol coreAssembly,
-            IModuleSymbol module,
-            List<INamedTypeSymbol> writeModels,
-            HashSet<INamedTypeSymbol> nsModels,
-            HashSet<INamedTypeSymbol> qNameScopeModels,
-            bool supportIndentation,
-            bool supportsUtf8Literals,
-            bool canDictKeyPolicy,
-            bool contextPreserveInitOnly,
-            int contextPropertyNamingPolicy,
-            INamedTypeSymbol? contextType,
-            Dictionary<INamedTypeSymbol, PolymorphicPlan>? activePolyWritePlans = null,
-            HashSet<INamedTypeSymbol>? cyclicWriteModels = null,
-            Dictionary<INamedTypeSymbol, UnionPlanSpec>? activeUnionWritePlans = null) =>
-            EmitHelpers(new SourceWriter(b), coreAssembly, module, writeModels, nsModels, qNameScopeModels, supportIndentation, supportsUtf8Literals, canDictKeyPolicy, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType, activePolyWritePlans, cyclicWriteModels, activeUnionWritePlans);
 
         public void EmitHelpers(
             SourceWriter w,

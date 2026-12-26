@@ -156,7 +156,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitPipeStreamSerializer(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         List<INamedTypeSymbol> writeModels,
@@ -204,7 +204,6 @@ public sealed partial class XmlSerializerGenerator
             return;
 
         var streamableList = writeModels.Where(m => streamable.Contains(m)).ToList();
-        var w = new SourceWriter(b);
 
         bool needSegmentStreamHelper = false;
         bool needBigIntStreamHelper = false;
@@ -272,8 +271,8 @@ public sealed partial class XmlSerializerGenerator
                 .Append(editionCheck).Append(writeInteropCheck)
                 .Append(supportIndentation ? "" : "Options.WriteIndented || ")
                 .Append("Options.IgnoreReferenceCycles || Options.Converters.Count != 0 || ((int)Options.DefaultIgnoreCondition != 0 && (int)Options.DefaultIgnoreCondition != 2 && (int)Options.DefaultIgnoreCondition != 3) || ")
-                .Append(canDictKeyPolicy ? "" : "Options.DictionaryKeyPolicy is not null || ")
-                .AppendLine("Options.MaxDepth != 64) { task = null; return false; }");
+                .Append(canDictKeyPolicy ? "" : "Options.DictionaryKeyPolicy is not null || ");
+            w.AppendLine("Options.MaxDepth != 64) { task = null; return false; }");
             if (streamableList.Count > 0)
             {
                 w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || (int)Options.DefaultIgnoreCondition != 0;");

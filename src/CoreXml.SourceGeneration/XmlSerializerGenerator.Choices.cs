@@ -660,7 +660,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void EmitChoiceIdentifierUnsafeAccessors(
-        StringBuilder b,
+        SourceWriter w,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol model,
@@ -677,7 +677,7 @@ public sealed partial class XmlSerializerGenerator
                 TryAnalyzeChoice(coreAssembly, module, model, props[i], props[i].Type, out GeneratedChoicePlan? plan, out _) &&
                 plan?.IdentifierTarget is { } target && emitted.Add(target))
             {
-                EmitSingleChoiceTargetAccessor(b, modelIndex, "P", i, target);
+                EmitSingleChoiceTargetAccessor(w, modelIndex, "P", i, target);
             }
         }
         int? typeIgnoreCondition = GetTypeIgnoreCondition(coreAssembly, model, out _);
@@ -690,13 +690,13 @@ public sealed partial class XmlSerializerGenerator
             if (TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out GeneratedChoicePlan? plan, out _) &&
                 plan?.IdentifierTarget is { } target && emitted.Add(target))
             {
-                EmitSingleChoiceTargetAccessor(b, modelIndex, "F", i, target);
+                EmitSingleChoiceTargetAccessor(w, modelIndex, "F", i, target);
             }
         }
     }
 
     private static void EmitSingleChoiceTargetAccessor(
-        StringBuilder b,
+        SourceWriter w,
         int modelIndex,
         string prefix,
         int memberIndex,
@@ -709,56 +709,41 @@ public sealed partial class XmlSerializerGenerator
             string typeStr = prop.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             if (NeedsUnsafeChoiceTargetGet(prop))
             {
-                b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = ")
-                    .Append(Literal("get_" + prop.Name))
-                    .AppendLine(")]");
-                b.Append("private static extern ").Append(typeStr).Append(" __XmlChoiceIdGet_").Append(modelIndex.ToString(CultureInfo.InvariantCulture))
-                    .Append('_').Append(prefix).Append(memberIndex.ToString(CultureInfo.InvariantCulture))
-                    .Append('(').Append(refPrefix).Append(ownerType).AppendLine(" target);");
+                w.WriteAttribute($"global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = {Literal("get_" + prop.Name)})");
+                w.WriteLine($"private static extern {typeStr} __XmlChoiceIdGet_{modelIndex}_{prefix}{memberIndex}({refPrefix}{ownerType} target);");
             }
             if (NeedsUnsafeChoiceTargetSet(prop))
             {
-                b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = ")
-                    .Append(Literal("set_" + prop.Name))
-                    .AppendLine(")]");
-                b.Append("private static extern void __XmlChoiceIdSet_").Append(modelIndex.ToString(CultureInfo.InvariantCulture))
-                    .Append('_').Append(prefix).Append(memberIndex.ToString(CultureInfo.InvariantCulture))
-                    .Append('(').Append(refPrefix).Append(ownerType).Append(" target, ").Append(typeStr).AppendLine(" value);");
+                w.WriteAttribute($"global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Method, Name = {Literal("set_" + prop.Name)})");
+                w.WriteLine($"private static extern void __XmlChoiceIdSet_{modelIndex}_{prefix}{memberIndex}({refPrefix}{ownerType} target, {typeStr} value);");
             }
         }
         else if (target is IFieldSymbol field && NeedsUnsafeField(field))
         {
             string typeStr = field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("[global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = ")
-                .Append(Literal(field.Name))
-                .AppendLine(")]");
-            b.Append("private static extern ref ").Append(typeStr).Append(" __XmlChoiceIdField_").Append(modelIndex.ToString(CultureInfo.InvariantCulture))
-                .Append('_').Append(prefix).Append(memberIndex.ToString(CultureInfo.InvariantCulture))
-                .Append('(').Append(refPrefix).Append(ownerType).AppendLine(" target);");
+            w.WriteAttribute($"global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = {Literal(field.Name)})");
+            w.WriteLine($"private static extern ref {typeStr} __XmlChoiceIdField_{modelIndex}_{prefix}{memberIndex}({refPrefix}{ownerType} target);");
         }
     }
 
     private static void AppendChoiceMetadata(
-        StringBuilder b,
+        SourceWriter w,
         int modelIndex,
         string prefix,
         int memberIndex,
         GeneratedChoicePlan plan)
     {
-        b.Append(".WithChoice(new global::CoreXml.Serialization.Metadata.XmlChoiceBranch[] { ");
+        w.Append(".WithChoice(new global::CoreXml.Serialization.Metadata.XmlChoiceBranch[] { ");
         for (int i = 0; i < plan.Branches.Length; i++)
         {
-            if (i > 0) b.Append(", ");
+            if (i > 0) w.Append(", ");
             var br = plan.Branches[i];
-            b.Append("new global::CoreXml.Serialization.Metadata.XmlChoiceBranch(")
-                .Append(Literal(br.Name)).Append(", typeof(")
-                .Append(br.BranchType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                .Append("), ").Append(Literal(br.NamespaceUri));
+            w.Append($"new global::CoreXml.Serialization.Metadata.XmlChoiceBranch({Literal(br.Name)}, typeof({br.BranchType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}), {Literal(br.NamespaceUri)}");
             if (br.IdentifierMemberFqn is not null)
-                b.Append(", ").Append(br.IdentifierMemberFqn);
-            b.Append(')');
+                w.Append($", {br.IdentifierMemberFqn}");
+            w.Append(')');
         }
-        b.Append(" }");
+        w.Append(" }");
 
         if (plan.IdentifierTarget is { } target && plan.IdentifierEnumType is { } enumType && plan.IdentifierFactoryKind is { } factoryKind)
         {
@@ -774,58 +759,53 @@ public sealed partial class XmlSerializerGenerator
                 SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier));
             string idxSuffix = modelIndex.ToString(CultureInfo.InvariantCulture) + "_" + prefix + memberIndex.ToString(CultureInfo.InvariantCulture);
 
-            b.Append(", global::CoreXml.Serialization.Metadata.XmlChoiceIdentifierInfo.Create")
-                .Append(factoryKind).Append('<').Append(enumFqn).Append(">(static o => ");
+            w.Append($", global::CoreXml.Serialization.Metadata.XmlChoiceIdentifierInfo.Create{factoryKind}<{enumFqn}>(static o => ");
 
             if (target is IPropertySymbol prop)
             {
                 if (NeedsUnsafeChoiceTargetGet(prop))
-                    b.Append("__XmlChoiceIdGet_").Append(idxSuffix).Append('(').Append(unsafeArg).Append(')');
+                    w.Append($"__XmlChoiceIdGet_{idxSuffix}({unsafeArg})");
                 else
-                    b.Append(receiver).Append('.').Append(Escape(prop.Name));
+                    w.Append($"{receiver}.{Escape(prop.Name)}");
 
-                b.Append(", ");
+                w.Append(", ");
                 if (prop.SetMethod is null)
                 {
-                    b.Append("null");
+                    w.Append("null");
                 }
                 else if (NeedsUnsafeChoiceTargetSet(prop))
                 {
-                    b.Append("static (o, v) => __XmlChoiceIdSet_").Append(idxSuffix).Append('(')
-                        .Append(unsafeArg).Append(", (").Append(idCastType).Append(")v!)");
+                    w.Append($"static (o, v) => __XmlChoiceIdSet_{idxSuffix}({unsafeArg}, ({idCastType})v!)");
                 }
                 else
                 {
-                    b.Append("static (o, v) => ").Append(receiver).Append('.').Append(Escape(prop.Name))
-                        .Append(" = (").Append(idCastType).Append(")v!");
+                    w.Append($"static (o, v) => {receiver}.{Escape(prop.Name)} = ({idCastType})v!");
                 }
             }
             else if (target is IFieldSymbol field)
             {
                 bool unsafeField = NeedsUnsafeField(field);
                 if (unsafeField)
-                    b.Append("__XmlChoiceIdField_").Append(idxSuffix).Append('(').Append(unsafeArg).Append(')');
+                    w.Append($"__XmlChoiceIdField_{idxSuffix}({unsafeArg})");
                 else
-                    b.Append(receiver).Append('.').Append(Escape(field.Name));
+                    w.Append($"{receiver}.{Escape(field.Name)}");
 
-                b.Append(", ");
+                w.Append(", ");
                 if (field.IsReadOnly)
                 {
-                    b.Append("null");
+                    w.Append("null");
                 }
                 else if (unsafeField)
                 {
-                    b.Append("static (o, v) => __XmlChoiceIdField_").Append(idxSuffix).Append('(')
-                        .Append(unsafeArg).Append(") = (").Append(idCastType).Append(")v!");
+                    w.Append($"static (o, v) => __XmlChoiceIdField_{idxSuffix}({unsafeArg}) = ({idCastType})v!");
                 }
                 else
                 {
-                    b.Append("static (o, v) => ").Append(receiver).Append('.').Append(Escape(field.Name))
-                        .Append(" = (").Append(idCastType).Append(")v!");
+                    w.Append($"static (o, v) => {receiver}.{Escape(field.Name)} = ({idCastType})v!");
                 }
             }
-            b.Append(')');
+            w.Append(')');
         }
-        b.Append(')');
+        w.Append(')');
     }
 }

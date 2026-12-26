@@ -1008,7 +1008,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static void AppendPolymorphicDerivedTypes(
-        StringBuilder b,
+        SourceWriter w,
         PolymorphicPlan plan,
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
@@ -1019,18 +1019,18 @@ public sealed partial class XmlSerializerGenerator
         int contextPropertyNamingPolicy,
         List<INamedTypeSymbol> models)
     {
-        b.AppendLine(".WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::CoreXml.Serialization.Metadata.XmlTypeInfo>[] {");
+        w.AppendLine(".WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::CoreXml.Serialization.Metadata.XmlTypeInfo>[] {");
         for (int i = 0; i < plan.DerivedEntries.Length; i++)
         {
             PolymorphicDerivedEntry entry = plan.DerivedEntries[i];
-            b.Append("new(").Append(Literal(entry.Token)).Append(", ");
+            w.Append($"new({Literal(entry.Token)}, ");
             int idx = models.FindIndex(m => SymbolEqualityComparer.Default.Equals(m, entry.DerivedType));
             bool nestedPoly = IsPolymorphicCandidate(coreAssembly, module, entry.DerivedType, contextInferClosed) &&
                 TryAnalyzePolymorphism(coreAssembly, module, compilation, entry.DerivedType, contextInferClosed, out PolymorphicPlan? np, out _, out _) &&
                 np is not null;
             if (idx >= 0 && !nestedPoly)
             {
-                b.Append("__xmlInfo").Append(idx).Append(".Value");
+                w.Append($"__xmlInfo{idx}.Value");
             }
             else
             {
@@ -1038,17 +1038,15 @@ public sealed partial class XmlSerializerGenerator
                     ScalarConstructor(coreAssembly, module, entry.DerivedType, out _, contextPreserveInitOnly) is not null;
                 if (inlineBlock)
                 {
-                    b.Append("((global::System.Func<global::CoreXml.Serialization.Metadata.XmlTypeInfo<")
-                        .Append(entry.DerivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                        .Append(">>)(() => ");
+                    w.Append($"((global::System.Func<global::CoreXml.Serialization.Metadata.XmlTypeInfo<{entry.DerivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)}>>)(() => ");
                 }
-                AppendConcreteBaseTypeInfo(b, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, binding: binding, contextPreserveInitOnly: contextPreserveInitOnly, contextPropertyNamingPolicy: contextPropertyNamingPolicy);
+                AppendConcreteBaseTypeInfo(w, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, binding: binding, contextPreserveInitOnly: contextPreserveInitOnly, contextPropertyNamingPolicy: contextPropertyNamingPolicy);
                 if (inlineBlock)
-                    b.Append("))()");
+                    w.Append("))()");
             }
-            b.AppendLine("),");
+            w.AppendLine("),");
         }
-        b.Append("})");
+        w.Append("})");
     }
 
     private static string SynthesizeAutoPropertyName(INamedTypeSymbol model, HashSet<string> occupied)

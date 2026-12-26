@@ -306,7 +306,7 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void EmitMixedContentUnsafeAccessors(StringBuilder b, int modelIndex, ISymbol member)
+    private static void EmitMixedContentUnsafeAccessors(SourceWriter w, int modelIndex, ISymbol member)
     {
         var typeFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(
             SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -317,14 +317,14 @@ public sealed partial class XmlSerializerGenerator
             if (prop.GetMethod is { DeclaredAccessibility: not Accessibility.Public } gm)
             {
                 string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}MixedGet");
-                b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef).Append(".Method, Name = ").Append(Literal(gm.Name)).AppendLine(")]");
-                b.Append("private static extern ").Append(memberType).Append(' ').Append(methodName).Append('(').Append(ownerType).AppendLine(" instance);");
+                w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Method, Name = {Literal(gm.Name)})");
+                w.WriteLine($"private static extern {memberType} {methodName}({ownerType} instance);");
             }
             if (prop.SetMethod is { } sm && (sm.DeclaredAccessibility != Accessibility.Public || sm.IsInitOnly))
             {
                 string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}MixedSet");
-                b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef).Append(".Method, Name = ").Append(Literal(sm.Name)).AppendLine(")]");
-                b.Append("private static extern void ").Append(methodName).Append('(').Append(ownerType).Append(" instance, ").Append(memberType).AppendLine(" value);");
+                w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Method, Name = {Literal(sm.Name)})");
+                w.WriteLine($"private static extern void {methodName}({ownerType} instance, {memberType} value);");
             }
         }
         else if (member is IFieldSymbol field && field.DeclaredAccessibility != Accessibility.Public)
@@ -332,12 +332,12 @@ public sealed partial class XmlSerializerGenerator
             string ownerType = field.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             string memberType = field.Type.ToDisplayString(typeFormat);
             string methodName = string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}MixedField");
-            b.Append('[').Append(UnsafeAccessorAttributeRef).Append('(').Append(UnsafeAccessorKindRef).Append(".Field, Name = ").Append(Literal(field.Name)).AppendLine(")]");
-            b.Append("private static extern ref ").Append(memberType).Append(' ').Append(methodName).Append('(').Append(ownerType).AppendLine(" instance);");
+            w.WriteAttribute($"{UnsafeAccessorAttributeRef}({UnsafeAccessorKindRef}.Field, Name = {Literal(field.Name)})");
+            w.WriteLine($"private static extern ref {memberType} {methodName}({ownerType} instance);");
         }
     }
 
-    private static void AppendWithMixedContent(StringBuilder b, IAssemblySymbol coreAssembly, int modelIndex, ISymbol member)
+    private static void AppendWithMixedContent(SourceWriter w, IAssemblySymbol coreAssembly, int modelIndex, ISymbol member)
     {
         var format = SymbolDisplayFormat.FullyQualifiedFormat;
         string ownerType;
@@ -385,23 +385,17 @@ public sealed partial class XmlSerializerGenerator
         string mtDisplay = memberType.ToDisplayString(format);
         if (IsNodeListMixedMemberType(memberType))
         {
-            b.Append(".WithMixedContent(global::CoreXml.Serialization.Metadata.XmlMixedContentInfo.CreateNodeList(typeof(")
-                .Append(mtDisplay).Append("), ").Append(getExpr).Append(", ").Append(setExpr).Append("))");
+            w.Append($".WithMixedContent(global::CoreXml.Serialization.Metadata.XmlMixedContentInfo.CreateNodeList(typeof({mtDisplay}), {getExpr}, {setExpr}))");
             return;
         }
 
         TryExtractMixedContentBranches(coreAssembly, member, out GeneratedMixedBranch[] branches, out bool allowsAny, out _);
-        b.Append(".WithMixedContent(global::CoreXml.Serialization.Metadata.XmlMixedContentInfo.CreateTypedChoice(typeof(")
-            .Append(mtDisplay).Append("), ").Append(getExpr).Append(", ").Append(setExpr)
-            .Append(", new global::CoreXml.Serialization.Metadata.XmlChoiceBranch[] { ");
+        w.Append($".WithMixedContent(global::CoreXml.Serialization.Metadata.XmlMixedContentInfo.CreateTypedChoice(typeof({mtDisplay}), {getExpr}, {setExpr}, new global::CoreXml.Serialization.Metadata.XmlChoiceBranch[] {{ ");
         for (int i = 0; i < branches.Length; i++)
         {
-            if (i > 0) b.Append(", ");
-            b.Append("new global::CoreXml.Serialization.Metadata.XmlChoiceBranch(")
-                .Append(Literal(branches[i].Name)).Append(", typeof(")
-                .Append(branches[i].BranchType.ToDisplayString(format)).Append("), ")
-                .Append(Literal(branches[i].Namespace)).Append(')');
+            if (i > 0) w.Append(", ");
+            w.Append($"new global::CoreXml.Serialization.Metadata.XmlChoiceBranch({Literal(branches[i].Name)}, typeof({branches[i].BranchType.ToDisplayString(format)}), {Literal(branches[i].Namespace)})");
         }
-        b.Append(" }, ").Append(allowsAny ? "true" : "false").Append("))");
+        w.Append($" }}, {(allowsAny ? "true" : "false")}))");
     }
 }

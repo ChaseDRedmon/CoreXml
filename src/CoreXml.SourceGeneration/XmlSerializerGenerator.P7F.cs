@@ -707,18 +707,18 @@ public sealed partial class XmlSerializerGenerator
     private static bool NeedsUnsafeExtensionDataField(ISymbol extMember) =>
         extMember is IFieldSymbol f && f.DeclaredAccessibility != Accessibility.Public;
 
-    private static void EmitExtensionDataUnsafeAccessors(StringBuilder b, int modelIndex, ISymbol extMember)
+    private static void EmitExtensionDataUnsafeAccessors(SourceWriter w, int modelIndex, ISymbol extMember)
     {
         if (extMember is IPropertySymbol prop)
         {
             if (NeedsUnsafeExtensionDataGetter(prop))
-                EmitUnsafePropertyGetterDecl(b, modelIndex, 999990, prop);
+                EmitUnsafePropertyGetterDecl(w, modelIndex, 999990, prop);
             if (NeedsUnsafeExtensionDataSetter(prop))
-                EmitUnsafePropertySetterDecl(b, modelIndex, 999990, prop);
+                EmitUnsafePropertySetterDecl(w, modelIndex, 999990, prop);
         }
         else if (extMember is IFieldSymbol field && NeedsUnsafeExtensionDataField(field))
         {
-            EmitUnsafeFieldDecl(b, modelIndex, 999990, field);
+            EmitUnsafeFieldDecl(w, modelIndex, 999990, field);
         }
     }
 
@@ -737,7 +737,7 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void AppendWithExtensionData(StringBuilder b, int modelIndex, ISymbol extMember)
+    private static void AppendWithExtensionData(SourceWriter w, int modelIndex, ISymbol extMember)
     {
         if (extMember is IPropertySymbol prop)
         {
@@ -757,8 +757,7 @@ public sealed partial class XmlSerializerGenerator
                 : NeedsUnsafeExtensionDataSetter(prop)
                     ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999990, prop.ContainingType) + "(" + unsafeTarget + ", (" + propCastType + ")v!)"
                     : "static (o,v) => " + (isValueType ? StructReceiver(prop.ContainingType, "o") : "((" + declaring + ")o)") + "." + Escape(prop.Name) + " = (" + propCastType + ")v!";
-            b.Append(".WithExtensionData(typeof(").Append(propTypeFull)
-                .Append("), static o => ").Append(getExpr).Append(", ").Append(setExpr).Append(')');
+            w.Append($".WithExtensionData(typeof({propTypeFull}), static o => {getExpr}, {setExpr})");
         }
         else if (extMember is IFieldSymbol field)
         {
@@ -777,8 +776,7 @@ public sealed partial class XmlSerializerGenerator
             string setExpr = field.IsReadOnly
                 ? "null"
                 : "static (o,v) => " + fieldSetAccess + " = (" + fieldCastType + ")v!";
-            b.Append(".WithExtensionData(typeof(").Append(fieldTypeFull)
-                .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
+            w.Append($".WithExtensionData(typeof({fieldTypeFull}), static o => {fieldAccess}, {setExpr})");
         }
     }
 
@@ -879,18 +877,18 @@ public sealed partial class XmlSerializerGenerator
         return null;
     }
 
-    private static void EmitNamespaceDeclarationsUnsafeAccessors(StringBuilder b, int modelIndex, ISymbol nsMember)
+    private static void EmitNamespaceDeclarationsUnsafeAccessors(SourceWriter w, int modelIndex, ISymbol nsMember)
     {
         if (nsMember is IPropertySymbol prop)
         {
             if (NeedsUnsafeExtensionDataGetter(prop))
-                EmitUnsafePropertyGetterDecl(b, modelIndex, 999991, prop);
+                EmitUnsafePropertyGetterDecl(w, modelIndex, 999991, prop);
             if (NeedsUnsafeExtensionDataSetter(prop))
-                EmitUnsafePropertySetterDecl(b, modelIndex, 999991, prop);
+                EmitUnsafePropertySetterDecl(w, modelIndex, 999991, prop);
         }
         else if (nsMember is IFieldSymbol field && NeedsUnsafeExtensionDataField(field))
         {
-            EmitUnsafeFieldDecl(b, modelIndex, 999991, field);
+            EmitUnsafeFieldDecl(w, modelIndex, 999991, field);
         }
     }
 
@@ -909,7 +907,7 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static void AppendWithNamespaceDeclarations(StringBuilder b, int modelIndex, ISymbol nsMember)
+    private static void AppendWithNamespaceDeclarations(SourceWriter w, int modelIndex, ISymbol nsMember)
     {
         var format = SymbolDisplayFormat.FullyQualifiedFormat;
         var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
@@ -927,8 +925,7 @@ public sealed partial class XmlSerializerGenerator
                 : NeedsUnsafeExtensionDataSetter(prop)
                     ? "static (o,v) => " + FormatUnsafeAccessorCallTarget(modelIndex, "Set", 999991, prop.ContainingType) + "(" + receiver + ", (" + prop.Type.ToDisplayString(castFormat) + ")v!)"
                     : "static (o,v) => " + receiver + "." + Escape(prop.Name) + " = (" + prop.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithNamespaceDeclarations(typeof(").Append(prop.Type.ToDisplayString(format))
-                .Append("), ").Append(getExpr).Append(", ").Append(setExpr).Append(')');
+            w.Append($".WithNamespaceDeclarations(typeof({prop.Type.ToDisplayString(format)}), {getExpr}, {setExpr})");
         }
         else if (nsMember is IFieldSymbol field)
         {
@@ -940,8 +937,7 @@ public sealed partial class XmlSerializerGenerator
             string setExpr = field.IsReadOnly
                 ? "null"
                 : "static (o,v) => " + fieldAccess + " = (" + field.Type.ToDisplayString(castFormat) + ")v!";
-            b.Append(".WithNamespaceDeclarations(typeof(").Append(field.Type.ToDisplayString(format))
-                .Append("), static o => ").Append(fieldAccess).Append(", ").Append(setExpr).Append(')');
+            w.Append($".WithNamespaceDeclarations(typeof({field.Type.ToDisplayString(format)}), static o => {fieldAccess}, {setExpr})");
         }
     }
 }
