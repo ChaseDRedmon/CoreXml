@@ -4,11 +4,14 @@ using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Xml;
 using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
@@ -48,6 +51,12 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_parseByteArrayAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseByteArrayAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseUriAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseUriAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseVersionAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseVersionAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_parseIPAddressAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseIPAddressAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_parseIPEndPointAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseIPEndPointAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_parseTimeZoneInfoAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseTimeZoneInfoAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_parseCultureInfoAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseCultureInfoAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_parseQualifiedNameAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseQualifiedNameAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_parseExpandedNameAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseExpandedNameAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseScalarAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseScalarAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseNullableScalarAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseNullableScalarAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_parseDataContractEnumAttr = typeof(ReflectionFastRead).GetMethod(nameof(TryParseDataContractEnumAttr), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -86,6 +95,17 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readReadOnlyMemoryByteElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadReadOnlyMemoryByteElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUriElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUriElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readVersionElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadVersionElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readBigIntegerElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadBigIntegerElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readRuneElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadRuneElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readIPAddressElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadIPAddressElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readIPNetworkElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadIPNetworkElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readIPEndPointElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadIPEndPointElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readTimeZoneInfoElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadTimeZoneInfoElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readCultureInfoElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadCultureInfoElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readComplexElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadComplexElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readArraySegmentByteElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadArraySegmentByteElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readQualifiedNameElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadQualifiedNameElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readExpandedNameElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadExpandedNameElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readEnumElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadEnumElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readExtendedEnumElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadExtendedEnumElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDataContractEnumElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractEnumElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -101,6 +121,8 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readUriListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUriListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readVersionArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadVersionArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readVersionListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadVersionListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readRefScalarArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadRefScalarArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readRefScalarListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadRefScalarListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readScalarArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadScalarArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readScalarListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadScalarListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDataContractEnumArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDataContractEnumArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -123,6 +145,7 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readUnwrappedByteArrayItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedByteArrayItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedUriItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedUriItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedVersionItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedVersionItem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readUnwrappedRefScalarItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedRefScalarItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedScalarItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedScalarItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedDataContractEnumItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedDataContractEnumItem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readUnwrappedDcDateTimeOffsetItem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadUnwrappedDataContractDateTimeOffsetItem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -462,6 +485,10 @@ internal static partial class ReflectionFastRead
                             {
                                 helper = s_readUnwrappedVersionItem;
                             }
+                            else if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
+                            {
+                                helper = s_readUnwrappedRefScalarItem.MakeGenericMethod(p.ItemType);
+                            }
                             else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
                             {
                                 helper = p.IsNullableValueType
@@ -552,6 +579,8 @@ internal static partial class ReflectionFastRead
                             helper = s_readUriArrayElem;
                         else if (p.Scalar == FastScalarKind.Version)
                             helper = s_readVersionArrayElem;
+                        else if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
+                            helper = s_readRefScalarArrayElem.MakeGenericMethod(p.ItemType);
                         else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
                             helper = p.IsNullableValueType ? s_readNullableDcDateTimeOffsetArrayElem : s_readDcDateTimeOffsetArrayElem;
                         else if (p.IsNullableValueType)
@@ -587,6 +616,8 @@ internal static partial class ReflectionFastRead
                             helper = s_readUriListElem;
                         else if (p.Scalar == FastScalarKind.Version)
                             helper = s_readVersionListElem;
+                        else if (ReflectionFastCommon.IsReferenceScalar(p.Scalar))
+                            helper = s_readRefScalarListElem.MakeGenericMethod(p.ItemType);
                         else if (p.Scalar == FastScalarKind.DataContractDateTimeOffset)
                             helper = p.IsNullableValueType ? s_readNullableDcDateTimeOffsetListElem : s_readDcDateTimeOffsetListElem;
                         else if (p.IsNullableValueType)
@@ -1131,6 +1162,12 @@ internal static partial class ReflectionFastRead
                 FastScalarKind.ByteArray => s_parseByteArrayAttr,
                 FastScalarKind.Uri => s_parseUriAttr,
                 FastScalarKind.Version => s_parseVersionAttr,
+                FastScalarKind.IPAddress => s_parseIPAddressAttr,
+                FastScalarKind.IPEndPoint => s_parseIPEndPointAttr,
+                FastScalarKind.TimeZoneInfo => s_parseTimeZoneInfoAttr,
+                FastScalarKind.CultureInfo => s_parseCultureInfoAttr,
+                FastScalarKind.XmlQualifiedName => s_parseQualifiedNameAttr,
+                FastScalarKind.XmlExpandedName => s_parseExpandedNameAttr,
                 FastScalarKind.DataContractEnum => (a.IsNullableValueType
                     ? s_parseNullableDataContractEnumAttr
                     : s_parseDataContractEnumAttr).MakeGenericMethod(a.ActualType),
@@ -1513,6 +1550,17 @@ internal static partial class ReflectionFastRead
         FastScalarKind.ReadOnlyMemoryByte => s_readReadOnlyMemoryByteElem,
         FastScalarKind.Uri => s_readUriElem,
         FastScalarKind.Version => s_readVersionElem,
+        FastScalarKind.BigInteger => s_readBigIntegerElem,
+        FastScalarKind.Rune => s_readRuneElem,
+        FastScalarKind.IPAddress => s_readIPAddressElem,
+        FastScalarKind.IPNetwork => s_readIPNetworkElem,
+        FastScalarKind.IPEndPoint => s_readIPEndPointElem,
+        FastScalarKind.TimeZoneInfo => s_readTimeZoneInfoElem,
+        FastScalarKind.CultureInfo => s_readCultureInfoElem,
+        FastScalarKind.Complex => s_readComplexElem,
+        FastScalarKind.ArraySegmentByte => s_readArraySegmentByteElem,
+        FastScalarKind.XmlQualifiedName => s_readQualifiedNameElem,
+        FastScalarKind.XmlExpandedName => s_readExpandedNameElem,
         _ => null
     };
 
@@ -1610,6 +1658,63 @@ internal static partial class ReflectionFastRead
         return Version.TryParse(text, out value);
     }
 
+    private static bool TryParseIPAddressAttr(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out IPAddress? value)
+    {
+        if (XmlByteScan.IndexOfAttributeSpecial(rawVal) < 0)
+            return ScalarExtended.TryParseStrictIPAddressUtf8(rawVal.Trim((byte)' '), out value);
+        string text = r.DecodeAttributeValue(rawVal);
+        if (r.StructuralError) { value = null; return false; }
+        return FastScalar.TryParseIPAddress(text, out value);
+    }
+
+    private static bool TryParseIPEndPointAttr(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out IPEndPoint? value)
+    {
+        if (XmlByteScan.IndexOfAttributeSpecial(rawVal) < 0)
+            return FastScalar.TryParseIPEndPointUtf8(rawVal.Trim((byte)' '), out value);
+        string text = r.DecodeAttributeValue(rawVal);
+        if (r.StructuralError) { value = null; return false; }
+        return FastScalar.TryParseIPEndPoint(text, out value);
+    }
+
+    private static bool TryParseTimeZoneInfoAttr(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out TimeZoneInfo? value)
+    {
+        if (XmlByteScan.IndexOfAttributeSpecial(rawVal) < 0)
+            return FastScalar.TryParseTimeZoneInfoUtf8(rawVal.Trim((byte)' '), out value);
+        string text = r.DecodeAttributeValue(rawVal);
+        if (r.StructuralError) { value = null; return false; }
+        return FastScalar.TryParseTimeZoneInfo(text, out value);
+    }
+
+    private static bool TryParseCultureInfoAttr(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out CultureInfo? value)
+    {
+        if (XmlByteScan.IndexOfAttributeSpecial(rawVal) < 0)
+        {
+            if (rawVal.IsEmpty) { value = CultureInfo.InvariantCulture; return true; }
+            return FastScalar.TryParseCultureInfoUtf8(rawVal.Trim((byte)' '), out value);
+        }
+        string text = r.DecodeAttributeValue(rawVal);
+        if (r.StructuralError) { value = null; return false; }
+        return FastScalar.TryParseCultureInfo(text, out value);
+    }
+
+    private static bool TryParseQualifiedNameAttr(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out XmlQualifiedName? value)
+    {
+        if (XmlByteScan.IndexOfAttributeSpecial(rawVal) < 0)
+            return r.TryParseQualifiedNameInScope(rawVal, out value);
+        string text = r.DecodeAttributeValue(rawVal);
+        if (r.StructuralError) { value = null; return false; }
+        return r.TryParseQualifiedNameInScope(text, out value);
+    }
+
+    private static bool TryParseExpandedNameAttr(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out XmlExpandedName? value)
+    {
+        if (XmlByteScan.IndexOfAttributeSpecial(rawVal) < 0)
+            return r.TryParseExpandedNameInScope(rawVal, out value);
+        string text = r.DecodeAttributeValue(rawVal);
+        if (r.StructuralError) { value = null; return false; }
+        return r.TryParseExpandedNameInScope(text, out value);
+    }
+
     private static bool TryParseDataContractEnumAttr<T>(ref FastXmlReader r, ReadOnlySpan<byte> rawVal, out T value)
         where T : struct
     {
@@ -1652,7 +1757,40 @@ internal static partial class ReflectionFastRead
             if (typeof(T).IsEnum)
                 return Scalar.TryParseAllEnumUtf8(rawVal, out value);
 
+            if (typeof(T) == typeof(Rune))
+            {
+                if (rawVal.Length is > 0 and <= 4 &&
+                    Rune.DecodeFromUtf8(rawVal, out Rune rn, out int consumed) == OperationStatus.Done &&
+                    consumed == rawVal.Length &&
+                    Utf8XmlPrimitives.IsXmlChar(rn.Value))
+                {
+                    value = (T)(object)rn;
+                    return true;
+                }
+                value = default;
+                return false;
+            }
+            if (typeof(T) == typeof(BigInteger))
+            {
+                bool ok = FastScalar.TryParseBigIntegerUtf8(rawVal, out BigInteger bi);
+                value = (T)(object)bi;
+                return ok;
+            }
+
             ReadOnlySpan<byte> trimmed = rawVal.Trim((byte)' ');
+            if (typeof(T) == typeof(ArraySegment<byte>))
+            {
+                if (trimmed.IsEmpty)
+                {
+                    value = (T)(object)new ArraySegment<byte>([]);
+                    return true;
+                }
+                bool ok = trimmed.Contains((byte)' ')
+                    ? FastXmlReader.TryDecodeStrictSpacedBase64Utf8(trimmed, out byte[] bytes)
+                    : FastXmlReader.TryDecodeStrictCompactBase64Utf8(trimmed, out bytes);
+                value = ok ? (T)(object)new ArraySegment<byte>(bytes) : default;
+                return ok;
+            }
             if (typeof(T) == typeof(XmlHexBinary))
             {
                 if (!FastXmlReader.TryDecodeHexUtf8(trimmed, out byte[] hexBytes))
@@ -1711,6 +1849,8 @@ internal static partial class ReflectionFastRead
                 if (typeof(T) == typeof(DateOnly)) { bool ok = XmlScalar.TryParseDateOnly(trimmed, out DateOnly v); value = (T)(object)v; return ok; }
                 if (typeof(T) == typeof(TimeOnly)) { bool ok = ScalarCalendar.TryParseTimeOnlyUtf8(trimmed, out TimeOnly v); value = (T)(object)v; return ok; }
                 if (typeof(T) == typeof(TimeSpan)) { bool ok = ScalarDuration.TryParseUtf8(trimmed, out TimeSpan v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(IPNetwork)) { bool ok = ScalarExtended.TryParseIPNetworkUtf8(trimmed, out IPNetwork v); value = (T)(object)v; return ok; }
+                if (typeof(T) == typeof(Complex)) { bool ok = ScalarExtended.TryParseComplexUtf8(trimmed, out Complex v); value = (T)(object)v; return ok; }
                 if (NumericCompat.IsExtendedNumeric(typeof(T)))
                     return NumericCompat.TryParseUtf8(trimmed, out value);
                 if (typeof(T) == typeof(Guid))
@@ -1793,6 +1933,11 @@ internal static partial class ReflectionFastRead
                 return false;
             }
         }
+        if (typeof(T) == typeof(BigInteger)) { bool ok = FastScalar.TryParseBigInteger(text, out BigInteger v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Rune)) { bool ok = FastScalar.TryParseRune(text, out Rune v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(IPNetwork)) { bool ok = FastScalar.TryParseIPNetwork(text, out IPNetwork v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Complex)) { bool ok = FastScalar.TryParseComplex(text, out Complex v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ArraySegment<byte>)) { bool ok = FastScalar.TryParseArraySegmentByte(text, out ArraySegment<byte> v); value = (T)(object)v; return ok; }
         if (NumericCompat.IsExtendedNumeric(typeof(T)))
             return NumericCompat.TryParseValue(text, out value);
         value = default;
@@ -2215,6 +2360,187 @@ internal static partial class ReflectionFastRead
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadBigIntegerElem(ref FastXmlReader r, out BigInteger value)
+    {
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        return r.TryReadBigInteger(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadRuneElem(ref FastXmlReader r, out Rune value)
+    {
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        return r.TryReadRune(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadIPAddressElem(ref FastXmlReader r, out IPAddress? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.IsSelfClosing || r.StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        return r.TryReadIPAddress(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadIPNetworkElem(ref FastXmlReader r, out IPNetwork value)
+    {
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        return r.TryReadIPNetwork(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadIPEndPointElem(ref FastXmlReader r, out IPEndPoint? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.IsSelfClosing || r.StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        return r.TryReadIPEndPoint(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadTimeZoneInfoElem(ref FastXmlReader r, out TimeZoneInfo? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.IsSelfClosing || r.StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        return r.TryReadTimeZoneInfo(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadCultureInfoElem(ref FastXmlReader r, out CultureInfo? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        return r.TryReadCultureInfo(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadComplexElem(ref FastXmlReader r, out Complex value)
+    {
+        if (r.IsSelfClosing || r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        return r.TryReadComplex(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadArraySegmentByteElem(ref FastXmlReader r, out ArraySegment<byte> value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes() || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+        {
+            value = default;
+            return false;
+        }
+        return r.TryReadArraySegmentByte(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadQualifiedNameElem(ref FastXmlReader r, out XmlQualifiedName? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        return r.TryReadQualifiedName(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadExpandedNameElem(ref FastXmlReader r, out XmlExpandedName? value)
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            value = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError)
+        {
+            value = null;
+            return false;
+        }
+        return r.TryReadExpandedName(out value);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadEnumElem<T>(ref FastXmlReader r, out T value)
         where T : struct
     {
@@ -2477,6 +2803,24 @@ internal static partial class ReflectionFastRead
             value = rom;
             return true;
         }
+        if (tp.Scalar == FastScalarKind.ArraySegmentByte && !tp.IsNullableValueType)
+        {
+            if (!r.TryReadArraySegmentByte(out ArraySegment<byte> seg)) { value = null; return false; }
+            value = seg;
+            return true;
+        }
+        if (tp.Scalar == FastScalarKind.XmlQualifiedName)
+        {
+            if (!r.TryReadQualifiedName(out XmlQualifiedName? qn)) { value = null; return false; }
+            value = qn;
+            return true;
+        }
+        if (tp.Scalar == FastScalarKind.XmlExpandedName)
+        {
+            if (!r.TryReadExpandedName(out XmlExpandedName? en)) { value = null; return false; }
+            value = en;
+            return true;
+        }
         if (r.IsSelfClosing)
         {
             if (tp.IsNullableValueType)
@@ -2485,7 +2829,7 @@ internal static partial class ReflectionFastRead
                 value = null;
                 return true;
             }
-            return TryParseScalarText(tp.Scalar, tp.ActualType, string.Empty, out value);
+            return TryParseScalarText(tp.Scalar, tp.ActualType, string.Empty, ref r, out value);
         }
         string raw = r.ReadText();
         if (r.StructuralError) { value = null; return false; }
@@ -2495,7 +2839,7 @@ internal static partial class ReflectionFastRead
             value = null;
             return true;
         }
-        return TryParseScalarText(tp.Scalar, tp.ActualType, raw, out value);
+        return TryParseScalarText(tp.Scalar, tp.ActualType, raw, ref r, out value);
     }
 
     private static bool TryReadStringListElem(FastReadProp p, ref FastXmlReader r, out List<string?>? result)
@@ -2574,6 +2918,75 @@ internal static partial class ReflectionFastRead
         if (!TryReadVersionElem(ref r, out Version? v)) return false;
         (list ??= new List<Version?>()).Add(v);
         return true;
+    }
+
+    private static bool TryReadUnwrappedRefScalarItem<T>(ref FastXmlReader r, ref List<T?>? list)
+        where T : class
+    {
+        if (!TryReadRefScalarElem(ref r, out T? item)) return false;
+        (list ??= new List<T?>()).Add(item);
+        return true;
+    }
+
+    private static bool TryReadRefScalarArrayElem<T>(FastReadProp p, ref FastXmlReader r, out T?[]? result)
+        where T : class
+    {
+        if (!TryReadRefScalarListElem<T>(p, ref r, out List<T?>? list)) { result = null; return false; }
+        result = list is null ? null : list.Count == 0 ? Array.Empty<T?>() : list.ToArray();
+        return true;
+    }
+
+    private static bool TryReadRefScalarListElem<T>(FastReadProp p, ref FastXmlReader r, out List<T?>? result)
+        where T : class
+    {
+        if (r.HasDisallowedRoutineElementAttributes())
+        {
+            result = null;
+            return false;
+        }
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            result = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { result = null; return false; }
+        var list = new List<T?>();
+        if (r.IsSelfClosing) { result = list; return true; }
+
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                break;
+            }
+            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+            if (!localName.SequenceEqual(itemName) || !NamespaceEquals(elemNs, itemNs))
+            {
+                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                continue;
+            }
+            if (!TryReadRefScalarElem(ref r, out T? item)) { result = null; return false; }
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadRefScalarElem<T>(ref FastXmlReader r, out T? value)
+        where T : class
+    {
+        if (typeof(T) == typeof(IPAddress)) { bool ok = TryReadIPAddressElem(ref r, out IPAddress? v); value = (T?)(object?)v; return ok; }
+        if (typeof(T) == typeof(IPEndPoint)) { bool ok = TryReadIPEndPointElem(ref r, out IPEndPoint? v); value = (T?)(object?)v; return ok; }
+        if (typeof(T) == typeof(TimeZoneInfo)) { bool ok = TryReadTimeZoneInfoElem(ref r, out TimeZoneInfo? v); value = (T?)(object?)v; return ok; }
+        if (typeof(T) == typeof(CultureInfo)) { bool ok = TryReadCultureInfoElem(ref r, out CultureInfo? v); value = (T?)(object?)v; return ok; }
+        if (typeof(T) == typeof(XmlQualifiedName)) { bool ok = TryReadQualifiedNameElem(ref r, out XmlQualifiedName? v); value = (T?)(object?)v; return ok; }
+        if (typeof(T) == typeof(XmlExpandedName)) { bool ok = TryReadExpandedNameElem(ref r, out XmlExpandedName? v); value = (T?)(object?)v; return ok; }
+        value = null;
+        return false;
     }
 
     private static bool TryReadUnwrappedScalarItem<T>(ref FastXmlReader r, ref List<T>? list)
@@ -3207,6 +3620,11 @@ internal static partial class ReflectionFastRead
         if (typeof(T) == typeof(XmlHexBinary)) { bool ok = TryReadHexBinaryElem(ref r, out XmlHexBinary v); value = (T)(object)v; return ok; }
         if (typeof(T) == typeof(Memory<byte>)) { bool ok = TryReadMemoryByteElem(ref r, out Memory<byte> v); value = (T)(object)v; return ok; }
         if (typeof(T) == typeof(ReadOnlyMemory<byte>)) { bool ok = TryReadReadOnlyMemoryByteElem(ref r, out ReadOnlyMemory<byte> v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(BigInteger)) { bool ok = TryReadBigIntegerElem(ref r, out BigInteger v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Rune)) { bool ok = TryReadRuneElem(ref r, out Rune v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(IPNetwork)) { bool ok = TryReadIPNetworkElem(ref r, out IPNetwork v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(Complex)) { bool ok = TryReadComplexElem(ref r, out Complex v); value = (T)(object)v; return ok; }
+        if (typeof(T) == typeof(ArraySegment<byte>)) { bool ok = TryReadArraySegmentByteElem(ref r, out ArraySegment<byte> v); value = (T)(object)v; return ok; }
         if (typeof(T).IsEnum) return TryReadExtendedEnumElem(ref r, out value);
         if (NumericCompat.IsExtendedNumeric(typeof(T))) return TryReadExtendedNumericElem(ref r, out value);
         value = default;

@@ -1,10 +1,12 @@
 using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -61,7 +63,7 @@ internal static partial class ReflectionFastWrite
 
         writer.WriteStartElement(elemName, elemNs);
 
-        bool canUseCompiled = (options is null || !options.RespectNullableAnnotations) &&
+        bool canUseCompiled = (options is null || (!options.RespectNullableAnnotations && options.XmlEdition == Xml10Edition.Fifth)) &&
             !plan.HasDefaultValues && !plan.HasLeafConverters &&
             (!legacyIgnoreNull || plan.AllAutoProperties);
         if (canUseCompiled)
@@ -96,6 +98,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan plan, object value, CoreXmlWriter writer, int depth, XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
     {
         bool respectNullable = options is not null && options.RespectNullableAnnotations;
+        int syntheticQNamePrefixIndex = 0;
         if (plan.HasAttributes)
         {
             FastWriteAttr[] attrs = plan.Attributes;
@@ -111,6 +114,10 @@ internal static partial class ReflectionFastWrite
                 else if (a.Scalar == FastScalarKind.DataContractEnum)
                 {
                     CoreXmlFastHelper.WriteStringAttribute(writer, a.Name, FormatDataContractEnumToString(a.ActualType, val));
+                }
+                else if (ReflectionFastCommon.IsQualifiedNameScalar(a.Scalar))
+                {
+                    WriteQualifiedNameAttributeToCoreWriter(writer, a.Name, val, options, ref syntheticQNamePrefixIndex);
                 }
                 else
                 {
@@ -157,6 +164,24 @@ internal static partial class ReflectionFastWrite
                 {
                     XmlSerializer.WriteBase64Memory(writer, rom);
                 }
+            }
+            else if (tp.Scalar == FastScalarKind.ArraySegmentByte)
+            {
+                ArraySegment<byte> seg = (ArraySegment<byte>)val;
+                if (seg.Count == 0)
+                {
+                    if (tp.IsNullableValueType)
+                        ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{tp.Name}' would read as null; use an element member.");
+                    CoreXmlFastHelper.WriteTextString(writer, string.Empty);
+                }
+                else
+                {
+                    writer.WriteBase64(seg.Array!, seg.Offset, seg.Count);
+                }
+            }
+            else if (ReflectionFastCommon.IsQualifiedNameScalar(tp.Scalar))
+            {
+                WriteQualifiedNameTextToCoreWriter(writer, val, options, ref syntheticQNamePrefixIndex);
             }
             else if (tp.Scalar == FastScalarKind.DataContractEnum)
             {
@@ -220,7 +245,7 @@ internal static partial class ReflectionFastWrite
                     ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
                 if (p.ShouldOmitNonNull(member, ignoreDefault)) continue;
-                WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member);
+                WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member, options);
                 continue;
             }
 
@@ -257,8 +282,65 @@ internal static partial class ReflectionFastWrite
         }
     }
 
+    private static void EnsureQualifiedNamePrefixBoundForCoreWriter(
+        CoreXmlWriter writer,
+        string ns,
+        ref int syntheticPrefixIndex,
+        XmlSerializerNamespaces? optionsNs)
+    {
+        if (ns.Length == 0) return;
+        if (writer.LookupPrefix(ns) is not null) return;
+        var coreUtf8 = writer as CoreUtf8XmlWriter;
+        while (true)
+        {
+            syntheticPrefixIndex = checked(syntheticPrefixIndex + 1);
+            string candidate = "q" + syntheticPrefixIndex.ToString(CultureInfo.InvariantCulture);
+            if (coreUtf8 is not null)
+            {
+                if (coreUtf8.TryLookupActiveNamespace(candidate, out _))
+                    continue;
+            }
+            else if (optionsNs is not null && optionsNs.TryGetNamespace(candidate, out _))
+            {
+                continue;
+            }
+            writer.WriteAttributeString("xmlns", candidate, ReflectionFastCommon.XmlnsNamespace, ns);
+            return;
+        }
+    }
+
+    private static void WriteQualifiedNameAttributeToCoreWriter(
+        CoreXmlWriter writer, string attrLocalName, object value, XmlSerializerOptions? options, ref int syntheticPrefixIndex)
+    {
+        UnpackQualifiedName(value, out string localName, out string ns, out bool isEmpty);
+        if (isEmpty)
+        {
+            writer.WriteAttributeString(null, attrLocalName, string.Empty, string.Empty);
+            return;
+        }
+        FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, options?.XmlEdition ?? Xml10Edition.Fifth);
+        EnsureQualifiedNamePrefixBoundForCoreWriter(writer, ns, ref syntheticPrefixIndex, options?.FrozenNamespaces);
+        writer.WriteStartAttribute(null, attrLocalName, string.Empty);
+        writer.WriteQualifiedName(localName, ns);
+        writer.WriteEndAttribute();
+    }
+
+    private static void WriteQualifiedNameTextToCoreWriter(
+        CoreXmlWriter writer, object value, XmlSerializerOptions? options, ref int syntheticPrefixIndex)
+    {
+        UnpackQualifiedName(value, out string localName, out string ns, out bool isEmpty);
+        if (isEmpty)
+        {
+            writer.WriteString(string.Empty);
+            return;
+        }
+        FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, options?.XmlEdition ?? Xml10Edition.Fifth);
+        EnsureQualifiedNamePrefixBoundForCoreWriter(writer, ns, ref syntheticPrefixIndex, options?.FrozenNamespaces);
+        writer.WriteQualifiedName(localName, ns);
+    }
+
     private static void WriteScalarElementToCoreWriter(
-        CoreXmlWriter writer, string name, string ns, FastScalarKind kind, Type actualType, object value)
+        CoreXmlWriter writer, string name, string ns, FastScalarKind kind, Type actualType, object value, XmlSerializerOptions? options)
     {
         switch (kind)
         {
@@ -281,6 +363,30 @@ internal static partial class ReflectionFastWrite
                 ReadOnlyMemory<byte> rom = (ReadOnlyMemory<byte>)value;
                 writer.WriteStartElement(name, ns);
                 XmlSerializer.WriteBase64Memory(writer, rom);
+                writer.WriteEndElement();
+                break;
+            }
+            case FastScalarKind.ArraySegmentByte:
+            {
+                ArraySegment<byte> seg = (ArraySegment<byte>)value;
+                writer.WriteStartElement(name, ns);
+                if (seg.Count > 0)
+                    writer.WriteBase64(seg.Array!, seg.Offset, seg.Count);
+                writer.WriteEndElement();
+                break;
+            }
+            case FastScalarKind.XmlQualifiedName:
+            case FastScalarKind.XmlExpandedName:
+            {
+                writer.WriteStartElement(name, ns);
+                UnpackQualifiedName(value, out string localName, out string qns, out bool isEmpty);
+                if (!isEmpty)
+                {
+                    FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, qns, options?.XmlEdition ?? Xml10Edition.Fifth);
+                    int synIdx = 0;
+                    EnsureQualifiedNamePrefixBoundForCoreWriter(writer, qns, ref synIdx, options?.FrozenNamespaces);
+                    writer.WriteQualifiedName(localName, qns);
+                }
                 writer.WriteEndElement();
                 break;
             }
@@ -352,7 +458,7 @@ internal static partial class ReflectionFastWrite
                 {
                     object? item = arr.GetValue(i);
                     if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-                    else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                    else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item, options);
                 }
             }
             else
@@ -380,7 +486,7 @@ internal static partial class ReflectionFastWrite
                 ValidateListItem(itemType, item);
                 if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
                 else if (p.Kind == FastPropKind.ScalarList)
-                    WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                    WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item, options);
                 else
                     WriteObjectToCoreWriter(p.ChildPlan!, p.ItemName, p.ItemNamespace, item, writer, itemDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull);
             }
@@ -409,7 +515,7 @@ internal static partial class ReflectionFastWrite
             {
                 object? item = list[i];
                 if (item is null) CoreXmlFastHelper.WriteNilElement(writer, p.ItemName, p.ItemNamespace);
-                else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item);
+                else WriteScalarElementToCoreWriter(writer, p.ItemName, p.ItemNamespace, p.Scalar, itemActual, item, options);
             }
         }
         else
@@ -462,7 +568,10 @@ internal static partial class ReflectionFastWrite
                     return null;
                 if (p.Scalar is FastScalarKind.None or FastScalarKind.Uri or FastScalarKind.Version
                     or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
-                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric)
+                    or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum or FastScalarKind.DataContractDateTimeOffset or FastScalarKind.ExtendedNumeric
+                    or FastScalarKind.BigInteger or FastScalarKind.Rune or FastScalarKind.IPAddress or FastScalarKind.IPNetwork
+                    or FastScalarKind.IPEndPoint or FastScalarKind.TimeZoneInfo or FastScalarKind.CultureInfo or FastScalarKind.Complex
+                    or FastScalarKind.ArraySegmentByte or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName)
                     return null;
             }
             else if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)

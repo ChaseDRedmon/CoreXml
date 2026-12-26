@@ -919,7 +919,7 @@ internal static partial class ReflectionFastRead
                 if (isParameterized) return null;
 
                 Type propType = p.PropertyType;
-                // Context-dependent scalars outside FastScalarKind (XmlQualifiedName, XmlExpandedName, custom-converter enums)
+                // Context-dependent scalars outside FastScalarKind (custom-converter enums)
                 // must never be misclassified as arrays or nested POCO objects.
                 if (Scalar.IsSupported(propType) || Scalar.IsSupported(p.ActualType))
                     return null;

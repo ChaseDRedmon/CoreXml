@@ -1,8 +1,11 @@
 using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Unicode;
+using System.Xml;
 
 namespace CoreXml.Internal;
 
@@ -674,6 +677,299 @@ public ref partial struct FastXmlReader
 
     private readonly bool IsPrefixInScope(scoped ReadOnlySpan<byte> prefixBytes) =>
         TryLookupPrefix(prefixBytes, out _);
+
+    /// <summary>Looks up the active namespace URI bound to <paramref name="prefixUtf8"/> (including the default namespace for empty prefix and built-in <c>xml</c>).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool TryLookupNamespacePrefix(ReadOnlySpan<byte> prefixUtf8, [NotNullWhen(true)] out string? namespaceUri)
+    {
+        if (StructuralError)
+        {
+            namespaceUri = null;
+            return false;
+        }
+        if (prefixUtf8.IsEmpty)
+        {
+            namespaceUri = NamespaceUri ?? string.Empty;
+            return true;
+        }
+        if (prefixUtf8.SequenceEqual("xml"u8))
+        {
+            namespaceUri = ReflectionFastCommon.XmlNamespace;
+            return true;
+        }
+        if (prefixUtf8.SequenceEqual("xmlns"u8))
+        {
+            namespaceUri = null;
+            return false;
+        }
+        if (TryLookupPrefix(prefixUtf8, out string? uri) && !string.IsNullOrEmpty(uri))
+        {
+            namespaceUri = uri;
+            return true;
+        }
+        namespaceUri = null;
+        return false;
+    }
+
+    /// <summary>Looks up the active namespace URI bound to <paramref name="prefix"/> (including the default namespace for empty prefix and built-in <c>xml</c>).</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool TryLookupNamespacePrefix(string prefix, [NotNullWhen(true)] out string? namespaceUri)
+    {
+        ArgumentNullException.ThrowIfNull(prefix);
+        return TryLookupNamespacePrefixChars(prefix.AsSpan(), out namespaceUri);
+    }
+
+    private readonly bool TryLookupNamespacePrefixChars(ReadOnlySpan<char> prefix, [NotNullWhen(true)] out string? namespaceUri)
+    {
+        if (StructuralError)
+        {
+            namespaceUri = null;
+            return false;
+        }
+        if (prefix.IsEmpty)
+        {
+            namespaceUri = NamespaceUri ?? string.Empty;
+            return true;
+        }
+        if (prefix is "xml")
+        {
+            namespaceUri = ReflectionFastCommon.XmlNamespace;
+            return true;
+        }
+        if (prefix is "xmlns")
+        {
+            namespaceUri = null;
+            return false;
+        }
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(prefix.Length);
+        byte[]? rented = maxBytes > 256 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+        StackBuffer256<byte> stackBytes = default;
+        Span<byte> dst = rented is not null ? rented.AsSpan(0, maxBytes) : stackBytes.AsSpan(maxBytes);
+        try
+        {
+            if (Utf8.FromUtf16(prefix, dst, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                namespaceUri = null;
+                return false;
+            }
+            if (TryLookupPrefix(dst[..written], out string? uri) && !string.IsNullOrEmpty(uri))
+            {
+                namespaceUri = uri;
+                return true;
+            }
+            namespaceUri = null;
+            return false;
+        }
+        finally
+        {
+            if (rented is not null)
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+        }
+    }
+
+    /// <summary>Parses a decoded UTF-8 lexical QName value using the reader's active namespace bindings.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool TryParseQualifiedNameInScope(ReadOnlySpan<byte> utf8Value, [NotNullWhen(true)] out XmlQualifiedName? value)
+    {
+        if (!TryParseQualifiedNamePartsUtf8InScope(utf8Value, out string localName, out string namespaceUri, out bool isEmpty))
+        {
+            value = null;
+            return false;
+        }
+        value = isEmpty ? XmlQualifiedName.Empty : new XmlQualifiedName(localName, namespaceUri);
+        return true;
+    }
+
+    /// <summary>Parses a decoded lexical QName string using the reader's active namespace bindings.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool TryParseQualifiedNameInScope(string lexicalValue, [NotNullWhen(true)] out XmlQualifiedName? value)
+    {
+        ArgumentNullException.ThrowIfNull(lexicalValue);
+        if (!TryParseQualifiedNamePartsStringInScope(lexicalValue, out string localName, out string namespaceUri, out bool isEmpty))
+        {
+            value = null;
+            return false;
+        }
+        value = isEmpty ? XmlQualifiedName.Empty : new XmlQualifiedName(localName, namespaceUri);
+        return true;
+    }
+
+    /// <summary>Parses a decoded UTF-8 lexical QName value into an <see cref="XmlExpandedName"/> using the reader's active namespace bindings.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool TryParseExpandedNameInScope(ReadOnlySpan<byte> utf8Value, [NotNullWhen(true)] out XmlExpandedName? value)
+    {
+        if (!TryParseQualifiedNamePartsUtf8InScope(utf8Value, out string localName, out string namespaceUri, out bool isEmpty))
+        {
+            value = null;
+            return false;
+        }
+        value = isEmpty ? Scalar.EmptyExpandedName : new XmlExpandedName(localName, namespaceUri);
+        return true;
+    }
+
+    /// <summary>Parses a decoded lexical QName string into an <see cref="XmlExpandedName"/> using the reader's active namespace bindings.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public readonly bool TryParseExpandedNameInScope(string lexicalValue, [NotNullWhen(true)] out XmlExpandedName? value)
+    {
+        ArgumentNullException.ThrowIfNull(lexicalValue);
+        if (!TryParseQualifiedNamePartsStringInScope(lexicalValue, out string localName, out string namespaceUri, out bool isEmpty))
+        {
+            value = null;
+            return false;
+        }
+        value = isEmpty ? Scalar.EmptyExpandedName : new XmlExpandedName(localName, namespaceUri);
+        return true;
+    }
+
+    internal readonly bool TryParseQualifiedNamePartsUtf8InScope(
+        ReadOnlySpan<byte> utf8Value,
+        out string localName,
+        out string namespaceUri,
+        out bool isEmpty)
+    {
+        if (StructuralError)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        ReadOnlySpan<byte> trimmed = Utf8XmlPrimitives.TrimXmlSpace(utf8Value);
+        if (trimmed.IsEmpty)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = true;
+            return true;
+        }
+        if (trimmed.Length > MaxNameBytes)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+
+        int colon = trimmed.IndexOf((byte)':');
+        if (colon >= 0)
+        {
+            ReadOnlySpan<byte> prefixBytes = trimmed[..colon];
+            ReadOnlySpan<byte> localBytes = trimmed[(colon + 1)..];
+            if (!IsValidFourthEditionUtf8NCName(prefixBytes) ||
+                !IsValidFourthEditionUtf8NCName(localBytes) ||
+                prefixBytes.SequenceEqual("xmlns"u8) ||
+                !TryLookupNamespacePrefix(prefixBytes, out string? resolvedNs) ||
+                string.IsNullOrEmpty(resolvedNs) ||
+                string.Equals(resolvedNs, ReflectionFastCommon.XmlnsNamespace, StringComparison.Ordinal))
+            {
+                localName = string.Empty;
+                namespaceUri = string.Empty;
+                isEmpty = false;
+                return false;
+            }
+            localName = Ascii.IsValid(localBytes)
+                ? Encoding.Latin1.GetString(localBytes)
+                : Encoding.UTF8.GetString(localBytes);
+            namespaceUri = resolvedNs;
+            isEmpty = false;
+            return true;
+        }
+
+        if (!IsValidFourthEditionUtf8NCName(trimmed))
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        string activeDefault = NamespaceUri ?? string.Empty;
+        if (string.Equals(activeDefault, ReflectionFastCommon.XmlnsNamespace, StringComparison.Ordinal))
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        localName = Ascii.IsValid(trimmed)
+            ? Encoding.Latin1.GetString(trimmed)
+            : Encoding.UTF8.GetString(trimmed);
+        namespaceUri = activeDefault;
+        isEmpty = false;
+        return true;
+    }
+
+    internal readonly bool TryParseQualifiedNamePartsStringInScope(
+        string lexicalValue,
+        out string localName,
+        out string namespaceUri,
+        out bool isEmpty)
+    {
+        if (StructuralError)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        ReadOnlySpan<char> trimmed = lexicalValue.AsSpan().Trim(" \t\r\n");
+        if (trimmed.IsEmpty)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = true;
+            return true;
+        }
+        if (trimmed.Length > MaxNameBytes)
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+
+        int colon = trimmed.IndexOf(':');
+        if (colon >= 0)
+        {
+            ReadOnlySpan<char> prefixSpan = trimmed[..colon];
+            ReadOnlySpan<char> localSpan = trimmed[(colon + 1)..];
+            if (!XmlName.IsValidNCName(prefixSpan, Xml10Edition.Fourth) ||
+                !XmlName.IsValidNCName(localSpan, Xml10Edition.Fourth) ||
+                prefixSpan is "xmlns" ||
+                !TryLookupNamespacePrefixChars(prefixSpan, out string? resolvedNs) ||
+                string.IsNullOrEmpty(resolvedNs) ||
+                string.Equals(resolvedNs, ReflectionFastCommon.XmlnsNamespace, StringComparison.Ordinal))
+            {
+                localName = string.Empty;
+                namespaceUri = string.Empty;
+                isEmpty = false;
+                return false;
+            }
+            localName = localSpan.ToString();
+            namespaceUri = resolvedNs;
+            isEmpty = false;
+            return true;
+        }
+
+        if (!XmlName.IsValidNCName(trimmed, Xml10Edition.Fourth))
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        string activeDefault = NamespaceUri ?? string.Empty;
+        if (string.Equals(activeDefault, ReflectionFastCommon.XmlnsNamespace, StringComparison.Ordinal))
+        {
+            localName = string.Empty;
+            namespaceUri = string.Empty;
+            isEmpty = false;
+            return false;
+        }
+        localName = trimmed.Length == lexicalValue.Length ? lexicalValue : trimmed.ToString();
+        namespaceUri = activeDefault;
+        isEmpty = false;
+        return true;
+    }
 
     /// <summary>Resolves an element's raw UTF-8 tag name (possibly prefixed) into its local name bytes and bound namespace URI (or <see langword="null"/> for the empty namespace).</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]

@@ -2,7 +2,12 @@ using System.Collections;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Xml;
 using CoreXml.Internal.Platform;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
@@ -45,7 +50,18 @@ internal enum FastScalarKind : byte
     ExtendedEnum,
     DataContractEnum,
     DataContractDateTimeOffset,
-    ExtendedNumeric
+    ExtendedNumeric,
+    BigInteger,
+    Rune,
+    IPAddress,
+    IPNetwork,
+    IPEndPoint,
+    TimeZoneInfo,
+    CultureInfo,
+    Complex,
+    ArraySegmentByte,
+    XmlQualifiedName,
+    XmlExpandedName
 }
 
 internal enum FastPropKind : byte
@@ -633,13 +649,21 @@ internal static class ReflectionFastCommon
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsReferenceScalar(FastScalarKind kind) =>
-        kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri or FastScalarKind.Version;
+        kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri or FastScalarKind.Version
+            or FastScalarKind.IPAddress or FastScalarKind.IPEndPoint or FastScalarKind.TimeZoneInfo
+            or FastScalarKind.CultureInfo or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsVariableLengthScalar(FastScalarKind kind) =>
         kind is FastScalarKind.String or FastScalarKind.ByteArray or FastScalarKind.Uri
             or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.XmlHexBinary
-            or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum;
+            or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum
+            or FastScalarKind.BigInteger or FastScalarKind.TimeZoneInfo or FastScalarKind.CultureInfo
+            or FastScalarKind.ArraySegmentByte or FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsQualifiedNameScalar(FastScalarKind kind) =>
+        kind is FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName;
 
     internal static FastScalarKind GetScalarKind(Type type, bool useDataContractEnums = false, bool useDataContractDateTimeOffset = false)
     {
@@ -672,6 +696,17 @@ internal static class ReflectionFastCommon
         if (type == typeof(ReadOnlyMemory<byte>)) return FastScalarKind.ReadOnlyMemoryByte;
         if (type == typeof(Uri)) return FastScalarKind.Uri;
         if (type == typeof(Version)) return FastScalarKind.Version;
+        if (type == typeof(BigInteger)) return FastScalarKind.BigInteger;
+        if (type == typeof(Rune)) return FastScalarKind.Rune;
+        if (type == typeof(IPAddress)) return FastScalarKind.IPAddress;
+        if (type == typeof(IPNetwork)) return FastScalarKind.IPNetwork;
+        if (type == typeof(IPEndPoint)) return FastScalarKind.IPEndPoint;
+        if (type == typeof(TimeZoneInfo)) return FastScalarKind.TimeZoneInfo;
+        if (type == typeof(CultureInfo)) return FastScalarKind.CultureInfo;
+        if (type == typeof(Complex)) return FastScalarKind.Complex;
+        if (type == typeof(ArraySegment<byte>)) return FastScalarKind.ArraySegmentByte;
+        if (type == typeof(XmlQualifiedName)) return FastScalarKind.XmlQualifiedName;
+        if (type == typeof(XmlExpandedName)) return FastScalarKind.XmlExpandedName;
         if (NumericCompat.IsExtendedNumeric(type)) return FastScalarKind.ExtendedNumeric;
         if (type.IsEnum && !type.IsDefined(typeof(XmlConverterAttribute), inherit: false))
         {

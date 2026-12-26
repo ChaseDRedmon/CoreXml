@@ -594,6 +594,16 @@ internal static partial class ReflectionFastRead
                     return true;
                 };
         }
+        if (ReflectionFastCommon.IsReferenceScalar(itemScalar))
+        {
+            string refMethodName = colKind == FastCollectionKind.Array
+                ? nameof(ReadRootRefScalarArray)
+                : nameof(ReadRootRefScalarList);
+            return typeof(ReflectionFastRead)
+                .GetMethod(refMethodName, BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(actualItem)
+                .CreateDelegate<RootCollectionFastReader>();
+        }
 
         if (itemScalar == FastScalarKind.DataContractDateTimeOffset)
         {
@@ -679,6 +689,24 @@ internal static partial class ReflectionFastRead
         bool ok = TryReadScalarArrayElem<T>(p, ref r, out T[]? arr);
         res = arr;
         return ok;
+    }
+
+    private static bool ReadRootRefScalarArray<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : class
+    {
+        bool ok = TryReadRefScalarArrayElem<T>(p, ref r, out T?[]? arr);
+        res = arr;
+        return ok;
+    }
+
+    private static bool ReadRootRefScalarList<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : class
+    {
+        if (!TryReadRefScalarListElem<T>(p, ref r, out List<T?>? list) || list is null)
+        {
+            res = null;
+            return false;
+        }
+        res = FinalizeTypedListRoot(p.CollectionKind, list);
+        return true;
     }
 
     private static bool ReadRootDataContractEnumArray<T>(FastReadProp p, ref FastXmlReader r, out object? res) where T : struct
