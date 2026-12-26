@@ -207,6 +207,7 @@ namespace CoreXml.CoreWCF.Tests
         }
     }
 
+    [Collection(ConfiguredOperationsCollection.Name)]
     public class RegressionTestsS5
     {
         private const string Ns = "http://tempuri.org/";

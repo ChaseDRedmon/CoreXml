@@ -4,7 +4,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed partial class MemoryBackedStreamsTests
 {
     [Theory]

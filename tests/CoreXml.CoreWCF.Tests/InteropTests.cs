@@ -27,6 +27,7 @@ using Xunit;
 
 namespace CoreXml.CoreWCF.Tests
 {
+    [Collection(ConfiguredOperationsCollection.Name)]
     public class SystemTextXmlCoreWcfInteropTests : IDisposable
     {
         private readonly IWebHost _host;

@@ -3,8 +3,14 @@
 
 using Xunit;
 
-// Several interop tests assert the process-wide diagnostic hook
-// UseCoreXmlAttribute.ConfiguredOperations / ClearConfiguredOperations()
-// while starting Kestrel/CoreWCF hosts. Running CoreWCF host tests sequentially
-// prevents cross-class interference while keeping total suite runtime under 2 seconds.
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+namespace CoreXml.CoreWCF.Tests;
+
+// InteropTests, SoapLayoutTests, and RegressionTestsS5 inspect or clear the process-wide
+// UseCoreXmlAttribute.ConfiguredOperations hook while starting Kestrel/CoreWCF hosts,
+// and 20+ other CoreWCF test classes append to that hook via ApplyDispatchBehavior.
+// Disable parallelization only for that narrow collection so all other CoreWCF test classes run in parallel.
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class ConfiguredOperationsCollection
+{
+    public const string Name = "ConfiguredOperationsTests";
+}

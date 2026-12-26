@@ -5,7 +5,6 @@ using Xunit;
 
 namespace CoreXml.CoreWCF.Security.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class P28CoreWcfSecurityBclTests
 {
     [Fact]

@@ -7,7 +7,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection("Selected diagnostics console")]
 public sealed class FourthEditionMatrixTests
 {
     [Theory]
@@ -135,19 +134,13 @@ public sealed class FourthEditionMatrixTests
         string[] args = ["--edition-matrix", manifest, report, "--engine", engine,
             "--case", "ordinary", "--production-fourth-edition",
             .. (includeArchive ? new[] { "--archive", archive } : Array.Empty<string>()), .. extra];
-        TextWriter previous = Console.Error;
-        try
-        {
-            using var error = new StringWriter();
-            Console.SetError(error);
-            Assert.Equal(2, RunCli(args));
-            Assert.StartsWith("Edition matrix input/report error: --production-fourth-edition requires", error.ToString());
-            Assert.False(File.Exists(manifest));
-            Assert.False(File.Exists(archive));
-            Assert.False(File.Exists(report));
-            Assert.False(Directory.Exists(directory));
-        }
-        finally { Console.SetError(previous); }
+        using var error = new StringWriter();
+        Assert.Equal(2, EditionMatrix.Run(args, error));
+        Assert.StartsWith("Edition matrix input/report error: --production-fourth-edition requires", error.ToString());
+        Assert.False(File.Exists(manifest));
+        Assert.False(File.Exists(archive));
+        Assert.False(File.Exists(report));
+        Assert.False(Directory.Exists(directory));
     }
 
     [CorpusFact, Trait("Category", "Corpus")]

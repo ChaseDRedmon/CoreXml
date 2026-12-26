@@ -6,7 +6,6 @@ using static CoreXml.Tests.ProductionDtdCorpusAudit;
 
 namespace CoreXml.Tests;
 
-[Collection("Selected diagnostics console")]
 public sealed class PublicDiagnosticCorpusTests(ITestOutputHelper output)
 {
     private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };

@@ -1,9 +1,11 @@
 #pragma warning disable SYSLIB5006 // Isolated research-only PQ evaluation tests; never suppressed library-wide.
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using CoreXml;
 using CoreXml.Cryptography;
 using Xunit;
@@ -201,49 +203,79 @@ public sealed class PostQuantumEvaluationTests
             (MLDsaAlgorithm.MLDsa87, DraftMlDsa87Uri, "MLDSA87"),
         ];
 
-        foreach (var c in cases)
+        var preparedMlDsa = new (MLDsaAlgorithm Alg, string Uri, string PyName, MLDsa DotnetKey, byte[] DotnetRawPub, byte[] DotnetSignedXml, byte[] TamperedContent)[cases.Length];
+        try
         {
-            using MLDsa dotnetKey = MLDsa.GenerateKey(c.Alg);
-            byte[] dotnetRawPub = dotnetKey.ExportMLDsaPublicKey();
+            var batchOps = new List<object>(cases.Length * 3);
+            for (int i = 0; i < cases.Length; i++)
+            {
+                var c = cases[i];
+                MLDsa dotnetKey = MLDsa.GenerateKey(c.Alg);
+                byte[] dotnetRawPub = dotnetKey.ExportMLDsaPublicKey();
+                byte[] dotnetSignedXml = BuildPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, dotnetKey, context: ReadOnlySpan<byte>.Empty);
+                byte[] tamperedContent = Encoding.UTF8.GetBytes(
+                    Encoding.UTF8.GetString(dotnetSignedXml).Replace(">synthetic<", ">changed<", StringComparison.Ordinal));
+                preparedMlDsa[i] = (c.Alg, c.Uri, c.PyName, dotnetKey, dotnetRawPub, dotnetSignedXml, tamperedContent);
 
-            // Direction A: .NET signs full enveloped XML -> Python verifies canonical SignedInfo + reference digest.
-            byte[] dotnetSignedXml = BuildPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, dotnetKey, context: ReadOnlySpan<byte>.Empty);
-            Assert.True(VerifyMlDsaXmlInPython(pythonExe, dotnetSignedXml, c.PyName, c.Uri, dotnetRawPub, expectedTargetText: "synthetic"));
+                string pubB64 = Convert.ToBase64String(dotnetRawPub);
+                batchOps.Add(new { op = "verify", xml = Convert.ToBase64String(dotnetSignedXml), cls = c.PyName, algUri = c.Uri, pub = pubB64, expectedText = "synthetic" });
+                batchOps.Add(new { op = "sign", payload = Convert.ToBase64String(probeDoc), targetId = "T", cls = c.PyName, algUri = c.Uri });
+                batchOps.Add(new { op = "verify", xml = Convert.ToBase64String(tamperedContent), cls = c.PyName, algUri = c.Uri, pub = pubB64, expectedText = "changed" });
+            }
 
-            // Direction B: Python signs full enveloped XML -> .NET verifies with Utf8Canonicalizer + MLDsa.VerifyData.
-            (byte[] pySignedXml, byte[] pyRawPub) = SignMlDsaXmlInPython(pythonExe, probeDoc, "T", c.PyName, c.Uri);
-            using MLDsa pyPubKey = MLDsa.ImportMLDsaPublicKey(c.Alg, pyRawPub);
-            Assert.True(VerifyPureMlDsaEnvelopedXml(pySignedXml, "T", c.Uri, pyPubKey, context: ReadOnlySpan<byte>.Empty));
+            using JsonDocument batchResults = RunMlDsaBatchInPython(pythonExe, batchOps);
+            JsonElement resultArray = batchResults.RootElement;
+            Assert.Equal(cases.Length * 3, resultArray.GetArrayLength());
 
-            // Negative 1 (Pre-hash control): Verifying the pure ML-DSA signature over SHA-256(SignedInfo) MUST fail.
-            byte[] sigBytes = ExtractSignatureValueBytes(dotnetSignedXml);
-            byte[] signedInfoBytes = ExtractCanonicalSignedInfo(dotnetSignedXml);
-            byte[] preHashed = SHA256.HashData(signedInfoBytes);
-            Assert.False(dotnetKey.VerifyData(preHashed.AsSpan(), sigBytes.AsSpan()));
+            for (int i = 0; i < preparedMlDsa.Length; i++)
+            {
+                var c = preparedMlDsa[i];
+                JsonElement posVerify = resultArray[i * 3];
+                JsonElement pySign = resultArray[i * 3 + 1];
+                JsonElement negVerify = resultArray[i * 3 + 2];
 
-            // Negative 2 (Tampered payload content): "synthetic" -> "changed" rejected in BOTH .NET and Python.
-            byte[] tamperedContent = Encoding.UTF8.GetBytes(
-                Encoding.UTF8.GetString(dotnetSignedXml).Replace(">synthetic<", ">changed<", StringComparison.Ordinal));
-            Assert.False(VerifyPureMlDsaEnvelopedXml(tamperedContent, "T", c.Uri, dotnetKey, ReadOnlySpan<byte>.Empty));
-            Assert.False(VerifyMlDsaXmlInPython(pythonExe, tamperedContent, c.PyName, c.Uri, dotnetRawPub, expectedTargetText: "changed"));
+                // Direction A: .NET signs full enveloped XML -> Python verifies canonical SignedInfo + reference digest.
+                Assert.True(posVerify.GetProperty("ok").GetBoolean());
 
-            // Negative 3 (Tampered namespace on target): rejected by canonical digest check.
-            byte[] tamperedNs = Encoding.UTF8.GetBytes(
-                Encoding.UTF8.GetString(dotnetSignedXml).Replace("<Probe Id=\"T\">", "<Probe xmlns=\"urn:evil\" Id=\"T\">", StringComparison.Ordinal));
-            Assert.False(VerifyPureMlDsaEnvelopedXml(tamperedNs, "T", c.Uri, dotnetKey, ReadOnlySpan<byte>.Empty));
+                // Direction B: Python signs full enveloped XML -> .NET verifies with Utf8Canonicalizer + MLDsa.VerifyData.
+                byte[] pySignedXml = Convert.FromBase64String(pySign.GetProperty("signed").GetString()!);
+                byte[] pyRawPub = Convert.FromBase64String(pySign.GetProperty("pub").GetString()!);
+                using MLDsa pyPubKey = MLDsa.ImportMLDsaPublicKey(c.Alg, pyRawPub);
+                Assert.True(VerifyPureMlDsaEnvelopedXml(pySignedXml, "T", c.Uri, pyPubKey, context: ReadOnlySpan<byte>.Empty));
 
-            // Negative 4 (Explicit context binding): non-empty context fails when verified with empty or wrong context.
-            byte[] ctx = "stx-xml-pq-ctx"u8.ToArray();
-            byte[] ctxSignedXml = BuildPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, dotnetKey, ctx);
-            Assert.True(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, dotnetKey, ctx));
-            Assert.False(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, dotnetKey, ReadOnlySpan<byte>.Empty));
-            Assert.False(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, dotnetKey, "wrong-ctx"u8));
+                // Negative 1 (Pre-hash control): Verifying the pure ML-DSA signature over SHA-256(SignedInfo) MUST fail.
+                byte[] sigBytes = ExtractSignatureValueBytes(c.DotnetSignedXml);
+                byte[] signedInfoBytes = ExtractCanonicalSignedInfo(c.DotnetSignedXml);
+                byte[] preHashed = SHA256.HashData(signedInfoBytes);
+                Assert.False(c.DotnetKey.VerifyData(preHashed.AsSpan(), sigBytes.AsSpan()));
 
-            // Negative 5 (Downgrade / URI-key mismatch / missing signature): rejected fail-closed.
-            byte[] downgradedUri = Encoding.UTF8.GetBytes(
-                Encoding.UTF8.GetString(dotnetSignedXml).Replace(c.Uri, XmlSecurityAlgorithmUris.RsaSha256, StringComparison.Ordinal));
-            Assert.False(VerifyPureMlDsaEnvelopedXml(downgradedUri, "T", c.Uri, dotnetKey, ReadOnlySpan<byte>.Empty));
-            Assert.False(VerifyPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, dotnetKey, ReadOnlySpan<byte>.Empty));
+                // Negative 2 (Tampered payload content): "synthetic" -> "changed" rejected in BOTH .NET and Python.
+                Assert.False(VerifyPureMlDsaEnvelopedXml(c.TamperedContent, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+                Assert.False(negVerify.GetProperty("ok").GetBoolean());
+
+                // Negative 3 (Tampered namespace on target): rejected by canonical digest check.
+                byte[] tamperedNs = Encoding.UTF8.GetBytes(
+                    Encoding.UTF8.GetString(c.DotnetSignedXml).Replace("<Probe Id=\"T\">", "<Probe xmlns=\"urn:evil\" Id=\"T\">", StringComparison.Ordinal));
+                Assert.False(VerifyPureMlDsaEnvelopedXml(tamperedNs, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+
+                // Negative 4 (Explicit context binding): non-empty context fails when verified with empty or wrong context.
+                byte[] ctx = "stx-xml-pq-ctx"u8.ToArray();
+                byte[] ctxSignedXml = BuildPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, c.DotnetKey, ctx);
+                Assert.True(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, ctx));
+                Assert.False(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+                Assert.False(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, "wrong-ctx"u8));
+
+                // Negative 5 (Downgrade / URI-key mismatch / missing signature): rejected fail-closed.
+                byte[] downgradedUri = Encoding.UTF8.GetBytes(
+                    Encoding.UTF8.GetString(c.DotnetSignedXml).Replace(c.Uri, XmlSecurityAlgorithmUris.RsaSha256, StringComparison.Ordinal));
+                Assert.False(VerifyPureMlDsaEnvelopedXml(downgradedUri, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+                Assert.False(VerifyPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+            }
+        }
+        finally
+        {
+            foreach (var entry in preparedMlDsa)
+                entry.DotnetKey?.Dispose();
         }
 
         // Negative 6: Key parameter set / URI mismatch (ML-DSA-44 key presented against ML-DSA-65 URI) rejected.
@@ -272,67 +304,83 @@ public sealed class PostQuantumEvaluationTests
             (MLKemAlgorithm.MLKem1024, DraftMlKem1024Uri, "MLKEM1024"),
         ];
 
-        foreach (var c in cases)
+        const string keyId = "pq-recipient-v1";
+        var pyCases = new List<(MLKemAlgorithm Alg, string Uri, string PyName, MLKem RecipientKey, byte[] RecipientPub)>();
+        try
         {
-            using MLKem recipientKey = MLKem.GenerateKey(c.Alg);
-            using MLKem otherRecipientKey = MLKem.GenerateKey(c.Alg);
-            byte[] recipientPub = recipientKey.ExportEncapsulationKey();
-            const string keyId = "pq-recipient-v1";
-
-            // .NET encrypts -> .NET decrypts cleanly
-            byte[] dotnetEncXml = EncryptXmlWithMlKem(plaintextXml, c.Alg, c.Uri, recipientPub, keyId);
-            Assert.DoesNotContain(secretSentinel, Encoding.UTF8.GetString(dotnetEncXml), StringComparison.Ordinal);
-            byte[] dotnetDec = DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, keyId);
-            Assert.Equal(plaintextXml, dotnetDec);
-
-            if (c.PyName is not null)
+            foreach (var c in cases)
             {
-                // Direction A: Python generates recipient key locally and exports ONLY raw public encapsulation key;
-                // .NET encapsulates + HKDF-SHA256 + AES-256-GCM encrypts XML; Python decapsulates + decrypts locally
-                // (zero private keys or shared secrets transferred across processes).
-                VerifyDotnetEncryptToPythonDecryptMlKem(pythonExe, plaintextXml, c.Alg, c.Uri, c.PyName, keyId);
+                MLKem recipientKey = MLKem.GenerateKey(c.Alg);
+                using MLKem otherRecipientKey = MLKem.GenerateKey(c.Alg);
+                byte[] recipientPub = recipientKey.ExportEncapsulationKey();
+                if (c.PyName is not null)
+                    pyCases.Add((c.Alg, c.Uri, c.PyName, recipientKey, recipientPub));
 
-                // Direction B: .NET exports ONLY raw public encapsulation key; Python encapsulates + HKDF-SHA256 +
-                // AES-256-GCM encrypts XML; .NET decapsulates + decrypts locally.
-                byte[] pyEncXml = EncryptMlKemXmlInPython(pythonExe, plaintextXml, c.PyName, c.Uri, recipientPub, keyId);
-                Assert.DoesNotContain(secretSentinel, Encoding.UTF8.GetString(pyEncXml), StringComparison.Ordinal);
-                byte[] dotnetDecFromPy = DecryptXmlWithMlKem(pyEncXml, c.Uri, recipientKey, keyId);
-                Assert.Equal(plaintextXml, dotnetDecFromPy);
+                try
+                {
+                    // .NET encrypts -> .NET decrypts cleanly
+                    byte[] dotnetEncXml = EncryptXmlWithMlKem(plaintextXml, c.Alg, c.Uri, recipientPub, keyId);
+                    Assert.DoesNotContain(secretSentinel, Encoding.UTF8.GetString(dotnetEncXml), StringComparison.Ordinal);
+                    byte[] dotnetDec = DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, keyId);
+                    Assert.Equal(plaintextXml, dotnetDec);
+
+                    // Negative 1: 1-bit flip in KEM ciphertext -> FIPS 203 implicit rejection yields random 32B secret
+                    // without throwing in Decapsulate, then AES-256-GCM MUST fail uniformly with zero plaintext leak.
+                    byte[] flippedKemCt = FlipOneBitInFirstCipherValue(dotnetEncXml);
+                    var n1 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedKemCt, c.Uri, recipientKey, keyId));
+                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n1.FailureKind);
+                    Assert.DoesNotContain(secretSentinel, n1.ToString(), StringComparison.Ordinal);
+
+                    // Negative 2: Malformed KEM ciphertext length rejected uniformly.
+                    byte[] badLenKem = ReplaceFirstCipherValue(dotnetEncXml, Convert.ToBase64String(new byte[32]));
+                    var n2 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(badLenKem, c.Uri, recipientKey, keyId));
+                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n2.FailureKind);
+
+                    // Negative 3: Substituted recipient key rejected uniformly.
+                    var n3 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, otherRecipientKey, keyId));
+                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n3.FailureKind);
+
+                    // Negative 4: Wrong derivation context (wrong recipient keyId in HKDF info) rejected uniformly.
+                    var n4 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, "wrong-key-id"));
+                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n4.FailureKind);
+
+                    // Negative 5: Flipped AES-256-GCM authentication tag (last CipherValue) rejected uniformly.
+                    byte[] flippedGcmTag = FlipOneBitInLastCipherValue(dotnetEncXml);
+                    var n5 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedGcmTag, c.Uri, recipientKey, keyId));
+                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n5.FailureKind);
+
+                    // Negative 6: Algorithm downgrade (classical RSA-OAEP URI under PQ-only policy) or plaintext downgrade rejected.
+                    byte[] downgraded = Encoding.UTF8.GetBytes(
+                        Encoding.UTF8.GetString(dotnetEncXml).Replace(c.Uri, XmlSecurityAlgorithmUris.RsaOaep11, StringComparison.Ordinal));
+                    var n6 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(downgraded, c.Uri, recipientKey, keyId));
+                    Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, n6.FailureKind);
+
+                    var n7 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(plaintextXml, c.Uri, recipientKey, keyId));
+                    Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, n7.FailureKind);
+                }
+                finally
+                {
+                    if (c.PyName is null)
+                        recipientKey.Dispose();
+                }
             }
 
-            // Negative 1: 1-bit flip in KEM ciphertext -> FIPS 203 implicit rejection yields random 32B secret
-            // without throwing in Decapsulate, then AES-256-GCM MUST fail uniformly with zero plaintext leak.
-            byte[] flippedKemCt = FlipOneBitInFirstCipherValue(dotnetEncXml);
-            var n1 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedKemCt, c.Uri, recipientKey, keyId));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n1.FailureKind);
-            Assert.DoesNotContain(secretSentinel, n1.ToString(), StringComparison.Ordinal);
-
-            // Negative 2: Malformed KEM ciphertext length rejected uniformly.
-            byte[] badLenKem = ReplaceFirstCipherValue(dotnetEncXml, Convert.ToBase64String(new byte[32]));
-            var n2 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(badLenKem, c.Uri, recipientKey, keyId));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n2.FailureKind);
-
-            // Negative 3: Substituted recipient key rejected uniformly.
-            var n3 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, otherRecipientKey, keyId));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n3.FailureKind);
-
-            // Negative 4: Wrong derivation context (wrong recipient keyId in HKDF info) rejected uniformly.
-            var n4 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, "wrong-key-id"));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n4.FailureKind);
-
-            // Negative 5: Flipped AES-256-GCM authentication tag (last CipherValue) rejected uniformly.
-            byte[] flippedGcmTag = FlipOneBitInLastCipherValue(dotnetEncXml);
-            var n5 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedGcmTag, c.Uri, recipientKey, keyId));
-            Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n5.FailureKind);
-
-            // Negative 6: Algorithm downgrade (classical RSA-OAEP URI under PQ-only policy) or plaintext downgrade rejected.
-            byte[] downgraded = Encoding.UTF8.GetBytes(
-                Encoding.UTF8.GetString(dotnetEncXml).Replace(c.Uri, XmlSecurityAlgorithmUris.RsaOaep11, StringComparison.Ordinal));
-            var n6 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(downgraded, c.Uri, recipientKey, keyId));
-            Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, n6.FailureKind);
-
-            var n7 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(plaintextXml, c.Uri, recipientKey, keyId));
-            Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, n7.FailureKind);
+            // Direction A + B for MLKEM768 and MLKEM1024 in a single two-step handshake Python process
+            // so Python private keys NEVER leave Python memory.
+            byte[][] pyEncXmls = RunMlKemBatchInPython(pythonExe, plaintextXml, pyCases, keyId);
+            for (int i = 0; i < pyCases.Count; i++)
+            {
+                var c = pyCases[i];
+                byte[] pyEncXml = pyEncXmls[i];
+                Assert.DoesNotContain(secretSentinel, Encoding.UTF8.GetString(pyEncXml), StringComparison.Ordinal);
+                byte[] dotnetDecFromPy = DecryptXmlWithMlKem(pyEncXml, c.Uri, c.RecipientKey, keyId);
+                Assert.Equal(plaintextXml, dotnetDecFromPy);
+            }
+        }
+        finally
+        {
+            foreach (var entry in pyCases)
+                entry.RecipientKey.Dispose();
         }
     }
 
@@ -628,143 +676,152 @@ public sealed class PostQuantumEvaluationTests
         return null;
     }
 
-    private static bool VerifyMlDsaXmlInPython(string pythonExe, byte[] signedXml, string pyCls, string algUri, byte[] rawPubKey, string expectedTargetText)
+    private static JsonDocument RunMlDsaBatchInPython(string pythonExe, List<object> operations)
     {
         const string script = """
-            import base64, hashlib, sys
-            from lxml import etree
-            from cryptography.hazmat.primitives.asymmetric import mldsa
-
-            lines = sys.stdin.read().splitlines()
-            xml_bytes = base64.b64decode(lines[0])
-            cls_name, alg_uri = lines[1], lines[2]
-            raw_pub = base64.b64decode(lines[3])
-            expected_text = lines[4]
-
-            DS = "{http://www.w3.org/2000/09/xmldsig#}"
-            root = etree.fromstring(xml_bytes)
-            sig = root.find(f".//{DS}Signature")
-            signed_info = sig.find(f"{DS}SignedInfo")
-            if signed_info.find(f"{DS}SignatureMethod").attrib["Algorithm"] != alg_uri:
-                sys.exit(2)
-            canon_si = etree.tostring(signed_info, method="c14n", exclusive=True)
-            sig_bytes = base64.b64decode(sig.find(f"{DS}SignatureValue").text.strip())
-            pub_cls = getattr(mldsa, cls_name + "PublicKey")
-            pub = pub_cls.from_public_bytes(raw_pub)
-            try:
-                pub.verify(sig_bytes, canon_si)
-            except Exception:
-                sys.exit(3)
-
-            ref_digest = base64.b64decode(signed_info.find(f"{DS}Reference/{DS}DigestValue").text.strip())
-            sig.getparent().remove(sig)
-            canon_target = etree.tostring(root, method="c14n", exclusive=True)
-            if hashlib.sha256(canon_target).digest() != ref_digest:
-                sys.exit(4)
-            if (root.text or "") != expected_text:
-                sys.exit(5)
-            print("OK")
-            """;
-
-        string stdin = string.Join(
-            '\n',
-            Convert.ToBase64String(signedXml),
-            pyCls,
-            algUri,
-            Convert.ToBase64String(rawPubKey),
-            expectedTargetText);
-        (int code, string stdout, _) = RunPython(pythonExe, script, stdin);
-        return code == 0 && stdout.Trim().Equals("OK", StringComparison.Ordinal);
-    }
-
-    private static (byte[] SignedXml, byte[] RawPubKey) SignMlDsaXmlInPython(string pythonExe, byte[] payloadXml, string targetId, string pyCls, string algUri)
-    {
-        const string script = """
-            import base64, hashlib, sys
+            import base64, hashlib, json, sys
             from lxml import etree
             from cryptography.hazmat.primitives import serialization
             from cryptography.hazmat.primitives.asymmetric import mldsa
 
-            lines = sys.stdin.read().splitlines()
-            payload = base64.b64decode(lines[0])
-            target_id, cls_name, alg_uri = lines[1], lines[2], lines[3]
-
-            root = etree.fromstring(payload)
-            canon_target = etree.tostring(root, method="c14n", exclusive=True)
-            digest_b64 = base64.b64encode(hashlib.sha256(canon_target).digest()).decode("ascii")
-
-            si_xml = (
-                '<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">'
-                '<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></ds:CanonicalizationMethod>'
-                f'<ds:SignatureMethod Algorithm="{alg_uri}"></ds:SignatureMethod>'
-                f'<ds:Reference URI="#{target_id}"><ds:Transforms>'
-                '<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"></ds:Transform>'
-                '<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></ds:Transform>'
-                '</ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod>'
-                f'<ds:DigestValue>{digest_b64}</ds:DigestValue></ds:Reference></ds:SignedInfo>'
-            )
-            canon_si = etree.tostring(etree.fromstring(si_xml.encode("utf-8")), method="c14n", exclusive=True)
-            priv_cls = getattr(mldsa, cls_name + "PrivateKey")
-            priv = priv_cls.generate()
-            sig_bytes = priv.sign(canon_si)
-            raw_pub = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-
-            sig_elem = etree.fromstring(
-                (f'<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">{si_xml}'
-                 f'<ds:SignatureValue>{base64.b64encode(sig_bytes).decode("ascii")}</ds:SignatureValue></ds:Signature>').encode("utf-8")
-            )
-            root.append(sig_elem)
-            print(base64.b64encode(etree.tostring(root)).decode("ascii"))
-            print(base64.b64encode(raw_pub).decode("ascii"))
+            DS = "{http://www.w3.org/2000/09/xmldsig#}"
+            ops = json.load(sys.stdin)
+            results = []
+            for item in ops:
+                if item["op"] == "verify":
+                    xml_bytes = base64.b64decode(item["xml"])
+                    cls_name, alg_uri = item["cls"], item["algUri"]
+                    raw_pub = base64.b64decode(item["pub"])
+                    expected_text = item["expectedText"]
+                    root = etree.fromstring(xml_bytes)
+                    sig = root.find(f".//{DS}Signature")
+                    signed_info = sig.find(f"{DS}SignedInfo")
+                    ok = True
+                    if signed_info.find(f"{DS}SignatureMethod").attrib["Algorithm"] != alg_uri:
+                        ok = False
+                    else:
+                        canon_si = etree.tostring(signed_info, method="c14n", exclusive=True)
+                        sig_bytes = base64.b64decode(sig.find(f"{DS}SignatureValue").text.strip())
+                        pub = getattr(mldsa, cls_name + "PublicKey").from_public_bytes(raw_pub)
+                        try:
+                            pub.verify(sig_bytes, canon_si)
+                        except Exception:
+                            ok = False
+                    if ok:
+                        ref_digest = base64.b64decode(signed_info.find(f"{DS}Reference/{DS}DigestValue").text.strip())
+                        sig.getparent().remove(sig)
+                        canon_target = etree.tostring(root, method="c14n", exclusive=True)
+                        if hashlib.sha256(canon_target).digest() != ref_digest or (root.text or "") != expected_text:
+                            ok = False
+                    results.append({"ok": ok})
+                elif item["op"] == "sign":
+                    payload = base64.b64decode(item["payload"])
+                    target_id, cls_name, alg_uri = item["targetId"], item["cls"], item["algUri"]
+                    root = etree.fromstring(payload)
+                    canon_target = etree.tostring(root, method="c14n", exclusive=True)
+                    digest_b64 = base64.b64encode(hashlib.sha256(canon_target).digest()).decode("ascii")
+                    si_xml = (
+                        '<ds:SignedInfo xmlns:ds="http://www.w3.org/2000/09/xmldsig#">'
+                        '<ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></ds:CanonicalizationMethod>'
+                        f'<ds:SignatureMethod Algorithm="{alg_uri}"></ds:SignatureMethod>'
+                        f'<ds:Reference URI="#{target_id}"><ds:Transforms>'
+                        '<ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"></ds:Transform>'
+                        '<ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"></ds:Transform>'
+                        '</ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"></ds:DigestMethod>'
+                        f'<ds:DigestValue>{digest_b64}</ds:DigestValue></ds:Reference></ds:SignedInfo>'
+                    )
+                    canon_si = etree.tostring(etree.fromstring(si_xml.encode("utf-8")), method="c14n", exclusive=True)
+                    priv = getattr(mldsa, cls_name + "PrivateKey").generate()
+                    sig_bytes = priv.sign(canon_si)
+                    raw_pub = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+                    sig_elem = etree.fromstring(
+                        (f'<ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">{si_xml}'
+                         f'<ds:SignatureValue>{base64.b64encode(sig_bytes).decode("ascii")}</ds:SignatureValue></ds:Signature>').encode("utf-8")
+                    )
+                    root.append(sig_elem)
+                    results.append({
+                        "signed": base64.b64encode(etree.tostring(root)).decode("ascii"),
+                        "pub": base64.b64encode(raw_pub).decode("ascii"),
+                    })
+                else:
+                    raise ValueError(f"Unknown op: {item['op']}")
+            json.dump(results, sys.stdout)
             """;
 
-        string stdin = string.Join('\n', Convert.ToBase64String(payloadXml), targetId, pyCls, algUri);
-        (int code, string stdout, string stderr) = RunPython(pythonExe, script, stdin);
-        Assert.True(code == 0, $"Python ML-DSA sign failed (exit {code}): {stderr}");
-        string[] lines = stdout.Trim().Split('\n');
-        return (Convert.FromBase64String(lines[0].Trim()), Convert.FromBase64String(lines[1].Trim()));
+        (int code, string stdout, string stderr) = RunPython(pythonExe, script, JsonSerializer.Serialize(operations));
+        Assert.True(code == 0, $"Python ML-DSA batch failed (exit {code}): {stderr}");
+        return JsonDocument.Parse(stdout);
     }
 
-    private static void VerifyDotnetEncryptToPythonDecryptMlKem(
+    private static byte[][] RunMlKemBatchInPython(
         string pythonExe,
         byte[] plaintextXml,
-        MLKemAlgorithm alg,
-        string kemUri,
-        string pyCls,
+        List<(MLKemAlgorithm Alg, string Uri, string PyName, MLKem RecipientKey, byte[] RecipientPub)> pyCases,
         string keyId)
     {
-        // Two-step handshake over a single child Python process so the private key NEVER leaves Python memory:
-        // 1. Python generates ephemeral ML-KEM keypair and prints ONLY raw public encapsulation key (Base64).
-        // 2. .NET encapsulates & encrypts plaintextXml, writes Base64 encrypted XML to Python stdin.
-        // 3. Python decapsulates with its in-memory private key, runs HKDF-SHA256 + AES-256-GCM, and prints decrypted plaintext.
+        // Two-step handshake over a single child Python process so private keys NEVER leave Python memory:
+        // 1. Python generates ephemeral ML-KEM keypairs for all cases and prints ONLY raw public encapsulation keys.
+        // 2. .NET encapsulates & encrypts plaintextXml for each Python pubkey and sends Direction A + B payloads.
+        // 3. Python decapsulates/decrypts Direction A locally AND encapsulates/encrypts Direction B locally.
         const string script = """
-            import base64, sys
+            import base64, json, os, sys
             from lxml import etree
             from cryptography.hazmat.primitives import hashes, serialization
             from cryptography.hazmat.primitives.asymmetric import mlkem
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
             from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-            cls_name, kem_uri, key_id = sys.argv[1], sys.argv[2], sys.argv[3]
-            priv_cls = getattr(mlkem, cls_name + "PrivateKey")
-            priv = priv_cls.generate()
-            raw_pub = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-            print(base64.b64encode(raw_pub).decode("ascii"), flush=True)
+            cls_names = json.loads(sys.argv[1])
+            privs = []
+            pubs = []
+            for cls_name in cls_names:
+                priv = getattr(mlkem, cls_name + "PrivateKey").generate()
+                privs.append(priv)
+                pubs.append(base64.b64encode(priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)).decode("ascii"))
+            print(json.dumps(pubs), flush=True)
 
-            enc_b64 = sys.stdin.readline().strip()
-            xml_bytes = base64.b64decode(enc_b64)
+            req = json.loads(sys.stdin.readline())
             ENC = "{http://www.w3.org/2001/04/xmlenc#}"
-            root = etree.fromstring(xml_bytes)
-            enc_key = root.find(f".//{ENC}EncryptedKey")
-            salt = base64.b64decode(enc_key.find(f".//{ENC}EncryptionProperty").text.strip())
-            kem_ct = base64.b64decode(enc_key.find(f".//{ENC}CipherValue").text.strip())
-            data_blob = base64.b64decode(root.find(f"{ENC}CipherData/{ENC}CipherValue").text.strip())
+            decrypted = []
+            for priv, item in zip(privs, req["decrypt"]):
+                kem_uri, key_id = item["kemUri"], item["keyId"]
+                root = etree.fromstring(base64.b64decode(item["xml"]))
+                enc_key = root.find(f".//{ENC}EncryptedKey")
+                salt = base64.b64decode(enc_key.find(f".//{ENC}EncryptionProperty").text.strip())
+                kem_ct = base64.b64decode(enc_key.find(f".//{ENC}CipherValue").text.strip())
+                data_blob = base64.b64decode(root.find(f"{ENC}CipherData/{ENC}CipherValue").text.strip())
+                ss = priv.decapsulate(kem_ct)
+                info = f"stx-pq-xmlenc-research-v0|{kem_uri}|http://www.w3.org/2009/xmlenc11#aes256-gcm|{key_id}".encode("utf-8")
+                cek = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(ss)
+                pt = AESGCM(cek).decrypt(data_blob[:12], data_blob[12:], info)
+                decrypted.append(base64.b64encode(pt).decode("ascii"))
 
-            ss = priv.decapsulate(kem_ct)
-            info = f"stx-pq-xmlenc-research-v0|{kem_uri}|http://www.w3.org/2009/xmlenc11#aes256-gcm|{key_id}".encode("utf-8")
-            cek = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(ss)
-            pt = AESGCM(cek).decrypt(data_blob[:12], data_blob[12:], info)
-            print(base64.b64encode(pt).decode("ascii"), flush=True)
+            encrypted = []
+            for item in req["encrypt"]:
+                pt = base64.b64decode(item["pt"])
+                cls_name, kem_uri, key_id = item["cls"], item["kemUri"], item["keyId"]
+                pub = getattr(mlkem, cls_name + "PublicKey").from_public_bytes(base64.b64decode(item["pub"]))
+                ss, kem_ct = pub.encapsulate()
+                salt = os.urandom(32)
+                nonce = os.urandom(12)
+                info = f"stx-pq-xmlenc-research-v0|{kem_uri}|http://www.w3.org/2009/xmlenc11#aes256-gcm|{key_id}".encode("utf-8")
+                cek = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(ss)
+                wire_blob = nonce + AESGCM(cek).encrypt(nonce, pt, info)
+                xml = (
+                    '<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Type="http://www.w3.org/2001/04/xmlenc#Element">'
+                    '<xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>'
+                    '<ds:KeyInfo><xenc:EncryptedKey>'
+                    f'<xenc:EncryptionMethod Algorithm="{kem_uri}"/>'
+                    f'<ds:KeyInfo><ds:KeyName>{key_id}</ds:KeyName></ds:KeyInfo>'
+                    f'<xenc:EncryptionProperties><xenc:EncryptionProperty Id="hkdf-salt">{base64.b64encode(salt).decode("ascii")}</xenc:EncryptionProperty></xenc:EncryptionProperties>'
+                    f'<xenc:CipherData><xenc:CipherValue>{base64.b64encode(kem_ct).decode("ascii")}</xenc:CipherValue></xenc:CipherData>'
+                    '</xenc:EncryptedKey></ds:KeyInfo>'
+                    f'<xenc:CipherData><xenc:CipherValue>{base64.b64encode(wire_blob).decode("ascii")}</xenc:CipherValue></xenc:CipherData>'
+                    '</xenc:EncryptedData>'
+                )
+                encrypted.append(base64.b64encode(xml.encode("utf-8")).decode("ascii"))
+
+            print(json.dumps({"decrypted": decrypted, "encrypted": encrypted}), flush=True)
             """;
 
         var psi = new ProcessStartInfo(pythonExe)
@@ -776,9 +833,7 @@ public sealed class PostQuantumEvaluationTests
         };
         psi.ArgumentList.Add("-c");
         psi.ArgumentList.Add(script);
-        psi.ArgumentList.Add(pyCls);
-        psi.ArgumentList.Add(kemUri);
-        psi.ArgumentList.Add(keyId);
+        psi.ArgumentList.Add(JsonSerializer.Serialize(pyCases.Select(static c => c.PyName).ToArray()));
 
         using Process proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start python ML-KEM oracle.");
         Task<string> stderrTask = proc.StandardError.ReadToEndAsync();
@@ -787,105 +842,89 @@ public sealed class PostQuantumEvaluationTests
         {
             proc.StandardInput.Close();
             proc.WaitForExit(5_000);
-            Assert.Fail($"Python failed to emit ML-KEM public key: {stderrTask.GetAwaiter().GetResult()}");
+            Assert.Fail($"Python failed to emit ML-KEM public keys: {stderrTask.GetAwaiter().GetResult()}");
         }
 
-        byte[] pyPubKey = Convert.FromBase64String(pubLine.Trim());
-        byte[] encXml = EncryptXmlWithMlKem(plaintextXml, alg, kemUri, pyPubKey, keyId);
-        proc.StandardInput.WriteLine(Convert.ToBase64String(encXml));
+        string[] pyPubs = JsonSerializer.Deserialize<string[]>(pubLine)
+            ?? throw new InvalidOperationException("Python ML-KEM oracle returned null public key list.");
+        Assert.Equal(pyCases.Count, pyPubs.Length);
+
+        var decryptItems = new object[pyCases.Count];
+        var encryptItems = new object[pyCases.Count];
+        string ptB64 = Convert.ToBase64String(plaintextXml);
+        for (int i = 0; i < pyCases.Count; i++)
+        {
+            var c = pyCases[i];
+            byte[] encXml = EncryptXmlWithMlKem(plaintextXml, c.Alg, c.Uri, Convert.FromBase64String(pyPubs[i]), keyId);
+            decryptItems[i] = new { xml = Convert.ToBase64String(encXml), kemUri = c.Uri, keyId };
+            encryptItems[i] = new { pt = ptB64, cls = c.PyName, kemUri = c.Uri, pub = Convert.ToBase64String(c.RecipientPub), keyId };
+        }
+
+        proc.StandardInput.WriteLine(JsonSerializer.Serialize(new { decrypt = decryptItems, encrypt = encryptItems }));
         proc.StandardInput.Flush();
         proc.StandardInput.Close();
 
-        string? ptLine = proc.StandardOutput.ReadLine();
+        string? resultLine = proc.StandardOutput.ReadLine();
         if (!proc.WaitForExit(30_000))
         {
             try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
-            throw new TimeoutException("Python ML-KEM decrypt timed out after 30 seconds.");
+            throw new TimeoutException("Python ML-KEM batch timed out after 30 seconds.");
         }
 
         string stderr = stderrTask.GetAwaiter().GetResult();
-        Assert.True(proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(ptLine), $"Python ML-KEM decrypt failed (exit {proc.ExitCode}): {stderr}");
-        Assert.Equal(plaintextXml, Convert.FromBase64String(ptLine.Trim()));
+        Assert.True(proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(resultLine), $"Python ML-KEM batch failed (exit {proc.ExitCode}): {stderr}");
+        using JsonDocument doc = JsonDocument.Parse(resultLine);
+        JsonElement decrypted = doc.RootElement.GetProperty("decrypted");
+        JsonElement encrypted = doc.RootElement.GetProperty("encrypted");
+        Assert.Equal(pyCases.Count, decrypted.GetArrayLength());
+        Assert.Equal(pyCases.Count, encrypted.GetArrayLength());
+
+        var outputs = new byte[pyCases.Count][];
+        for (int i = 0; i < pyCases.Count; i++)
+        {
+            Assert.Equal(plaintextXml, Convert.FromBase64String(decrypted[i].GetString()!));
+            outputs[i] = Convert.FromBase64String(encrypted[i].GetString()!);
+        }
+        return outputs;
     }
 
-    private static byte[] EncryptMlKemXmlInPython(string pythonExe, byte[] plaintextXml, string pyCls, string kemUri, byte[] rawPubKey, string keyId)
-    {
-        const string script = """
-            import base64, os, sys
-            from cryptography.hazmat.primitives import hashes
-            from cryptography.hazmat.primitives.asymmetric import mlkem
-            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-            from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-
-            lines = sys.stdin.read().splitlines()
-            pt = base64.b64decode(lines[0])
-            cls_name, kem_uri = lines[1], lines[2]
-            raw_pub = base64.b64decode(lines[3])
-            key_id = lines[4]
-
-            pub_cls = getattr(mlkem, cls_name + "PublicKey")
-            pub = pub_cls.from_public_bytes(raw_pub)
-            ss, kem_ct = pub.encapsulate()
-            salt = os.urandom(32)
-            nonce = os.urandom(12)
-            info = f"stx-pq-xmlenc-research-v0|{kem_uri}|http://www.w3.org/2009/xmlenc11#aes256-gcm|{key_id}".encode("utf-8")
-            cek = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt, info=info).derive(ss)
-            ct_and_tag = AESGCM(cek).encrypt(nonce, pt, info)
-            wire_blob = nonce + ct_and_tag
-
-            xml = (
-                '<xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" Type="http://www.w3.org/2001/04/xmlenc#Element">'
-                '<xenc:EncryptionMethod Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"/>'
-                '<ds:KeyInfo><xenc:EncryptedKey>'
-                f'<xenc:EncryptionMethod Algorithm="{kem_uri}"/>'
-                f'<ds:KeyInfo><ds:KeyName>{key_id}</ds:KeyName></ds:KeyInfo>'
-                f'<xenc:EncryptionProperties><xenc:EncryptionProperty Id="hkdf-salt">{base64.b64encode(salt).decode("ascii")}</xenc:EncryptionProperty></xenc:EncryptionProperties>'
-                f'<xenc:CipherData><xenc:CipherValue>{base64.b64encode(kem_ct).decode("ascii")}</xenc:CipherValue></xenc:CipherData>'
-                '</xenc:EncryptedKey></ds:KeyInfo>'
-                f'<xenc:CipherData><xenc:CipherValue>{base64.b64encode(wire_blob).decode("ascii")}</xenc:CipherValue></xenc:CipherData>'
-                '</xenc:EncryptedData>'
-            )
-            print(base64.b64encode(xml.encode("utf-8")).decode("ascii"))
-            """;
-
-        string stdin = string.Join('\n', Convert.ToBase64String(plaintextXml), pyCls, kemUri, Convert.ToBase64String(rawPubKey), keyId);
-        (int code, string stdout, string stderr) = RunPython(pythonExe, script, stdin);
-        Assert.True(code == 0, $"Python ML-KEM encrypt failed (exit {code}): {stderr}");
-        return Convert.FromBase64String(stdout.Trim());
-    }
+    private static readonly ConcurrentDictionary<string, bool> s_pqModuleCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (string? Python, bool ExplicitlyConfigured)> s_pqProbeCache = new(StringComparer.Ordinal);
 
     internal static string? TryProbePythonPqOracle(out bool explicitlyConfigured)
     {
-        string? env = Environment.GetEnvironmentVariable("STX_SIGNXML_PYTHON");
-        if (!string.IsNullOrWhiteSpace(env))
+        string configured = Environment.GetEnvironmentVariable("STX_SIGNXML_PYTHON") ?? string.Empty;
+        (string? python, bool isExplicit) = s_pqProbeCache.GetOrAdd(configured, static env =>
         {
-            explicitlyConfigured = true;
-            return HasPqModules(env) ? env : null;
-        }
+            if (!string.IsNullOrWhiteSpace(env))
+                return (HasPqModules(env) ? env : null, true);
 
-        explicitlyConfigured = false;
-        const string defaultVenv = "/tmp/stx-p16-venv/bin/python";
-        if (File.Exists(defaultVenv) && HasPqModules(defaultVenv))
-            return defaultVenv;
+            const string defaultVenv = "/tmp/stx-p16-venv/bin/python";
+            if (File.Exists(defaultVenv) && HasPqModules(defaultVenv))
+                return (defaultVenv, false);
 
-        if (HasPqModules("python3"))
-            return "python3";
+            if (HasPqModules("python3"))
+                return ("python3", false);
 
-        return null;
+            return (null, false);
+        });
+        explicitlyConfigured = isExplicit;
+        return python;
     }
 
-    private static bool HasPqModules(string pythonExecutable)
-    {
-        try
+    private static bool HasPqModules(string pythonExecutable) =>
+        s_pqModuleCache.GetOrAdd(pythonExecutable, static executable =>
         {
-            (int code, _, _) = RunPython(pythonExecutable, "from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem; import lxml", string.Empty);
-            return code == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+            try
+            {
+                (int code, _, _) = RunPython(executable, "from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem; import lxml", string.Empty);
+                return code == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        });
 
     private static string ResolvePythonPqOracle()
     {

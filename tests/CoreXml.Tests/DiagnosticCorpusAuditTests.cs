@@ -12,7 +12,6 @@ namespace CoreXml.Tests;
 // Existing authenticated original corpus selections only. The independent source
 // facts were established by the retained diagnostic oracle before this migration:
 // exact original hashes bind their catalog, source spans and semantic observations.
-[Collection("Selected diagnostics console")]
 public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
 {
     private static readonly string[] Selected = ["not-wf-sa-102", "o-p26fail1", "o-p26fail2", "rmt-ns-e1.0-13c",
@@ -154,10 +153,8 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
         void Refuse(string label, string source, string[] options, string? target = null, string? expectedMessage = null)
         {
             string path = target ?? Path.Combine(evidence, label + ".json");
-            using var error = new StringWriter(); var previous = Console.Error;
-            int exit;
-            try { Console.SetError(error); exit = SelectedDiagnostics.Run(["--diagnostics", source, path, .. options]); }
-            finally { Console.SetError(previous); }
+            using var error = new StringWriter();
+            int exit = SelectedDiagnostics.Run(["--diagnostics", source, path, .. options], error);
             Assert.Equal(2, exit); refusals++;
             Assert.StartsWith("Selected diagnostics input/report error: ", error.ToString());
             if (expectedMessage is not null) Assert.Contains(expectedMessage, error.ToString());

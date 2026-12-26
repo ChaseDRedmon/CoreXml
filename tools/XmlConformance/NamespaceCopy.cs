@@ -53,15 +53,18 @@ internal static class NamespaceCopy
     private static TokenRereadResult TokenRereadNotReached(bool synchronous = false) =>
         new(false, (synchronous ? "Sync token" : "Token") + " reread not reached: stream writer must complete successfully.", false, [], 0, 0, null);
 
-    internal static int Run(string[] args)
+    internal static int Run(string[] args) => Run(args, Console.Error);
+
+    internal static int Run(string[] args, TextWriter errorOutput)
     {
+        ArgumentNullException.ThrowIfNull(errorOutput);
         bool publicReader = args.Length > 3 && string.Equals(args[3], "--public-reader", StringComparison.Ordinal);
         int optionStart = publicReader ? 4 : 3;
         if (args.Length < 3 || args.Length > optionStart + 2
             || (args.Length > optionStart && !string.Equals(args[optionStart], "--stream-output", StringComparison.Ordinal))
             || (args.Length > optionStart + 1 && !string.Equals(args[optionStart + 1], "--sync-token-reread", StringComparison.Ordinal)))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]");
+            errorOutput.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]");
             return 2;
         }
         bool streamOutput = args.Length > optionStart;
@@ -116,7 +119,7 @@ internal static class NamespaceCopy
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Console.Error.WriteLine(e.Message);
+            errorOutput.WriteLine(e.Message);
             return 2;
         }
     }

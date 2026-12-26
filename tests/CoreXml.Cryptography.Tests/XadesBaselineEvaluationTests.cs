@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using CoreXml;
 using CoreXml.Cryptography;
 using Xunit;
@@ -48,9 +50,8 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         byte[] payload = "<ClinicalDocument xmlns=\"urn:hl7-org:v3\" Id=\"doc-1\"><title>Synthetic XAdES-B-B Fixture</title></ClinicalDocument>"u8.ToArray();
 
         // 1. Generate synthetic XAdES-B-B signature offline with independent Python signxml 5.4.0 oracle
-        //    and verify positive acceptance in BOTH Python XAdESVerifier and our STX B-B evaluator.
-        byte[] signedXades = GenerateWithPythonXadesSigner(pythonExe, payload, _rsa, _cert);
-        (bool pyOk, string pyStatus) = VerifyWithPythonXadesVerifier(pythonExe, signedXades, _cert);
+        //    and verify positive acceptance in BOTH Python XAdESVerifier and our STX B-B evaluator in one subprocess.
+        (byte[] signedXades, bool pyOk, string pyStatus) = GenerateAndVerifyPositiveWithPythonXades(pythonExe, payload, _rsa, _cert);
         Assert.True(pyOk, $"Python XAdESVerifier rejected valid fixture: {pyStatus}");
         Assert.Equal("OK", pyStatus);
 
@@ -60,12 +61,26 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         Assert.False(positive.HasVerifiedTimestamp); // Claimed SigningTime is NEVER an independently verified TSA timestamp.
         Assert.False(string.IsNullOrWhiteSpace(positive.ClaimedSigningTime));
 
-        // 2. Rejection Case 1: Altered SignedProperties (mutating claimed SigningTime breaks SignedProperties digest)
+        // Prepare all 3 Python-verified rejection mutations and check them in one batched subprocess.
         string xmlText = Encoding.UTF8.GetString(signedXades);
         string alteredPropsXml = xmlText.Replace(positive.ClaimedSigningTime!, "2020-01-01T00:00:00+00:00", StringComparison.Ordinal);
         Assert.NotEqual(xmlText, alteredPropsXml, StringComparer.Ordinal);
         byte[] alteredPropsBytes = Encoding.UTF8.GetBytes(alteredPropsXml);
-        (bool pyNeg1Ok, string pyNeg1Status) = VerifyWithPythonXadesVerifier(pythonExe, alteredPropsBytes, _cert);
+
+        string missingRefTypeXml = xmlText.Replace(SignedPropertiesRefType, "http://example.invalid/wrong-type", StringComparison.Ordinal);
+        Assert.NotEqual(xmlText, missingRefTypeXml, StringComparer.Ordinal);
+        byte[] missingRefTypeBytes = Encoding.UTF8.GetBytes(missingRefTypeXml);
+
+        (bool Ok, string Status)[] pyNegResults = VerifyBatchWithPythonXadesVerifier(
+            pythonExe,
+            [
+                (alteredPropsBytes, _cert),
+                (signedXades, _otherCert),
+                (missingRefTypeBytes, _cert),
+            ]);
+
+        // 2. Rejection Case 1: Altered SignedProperties (mutating claimed SigningTime breaks SignedProperties digest)
+        (bool pyNeg1Ok, string pyNeg1Status) = pyNegResults[0];
         Assert.False(pyNeg1Ok);
         Assert.Equal("ERR:InvalidDigest", pyNeg1Status);
         XadesEvalResult r1 = EvaluateXadesBB(alteredPropsBytes, _cert);
@@ -73,17 +88,14 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         Assert.Equal("XADES_SIGNED_PROPERTIES_DIGEST_MISMATCH", r1.FailureCode);
 
         // 3. Rejection Case 2: Certificate mismatch (SigningCertificateV2 digest does not match trusted signer cert)
-        (bool pyNeg2Ok, _) = VerifyWithPythonXadesVerifier(pythonExe, signedXades, _otherCert);
+        (bool pyNeg2Ok, _) = pyNegResults[1];
         Assert.False(pyNeg2Ok);
         XadesEvalResult r2 = EvaluateXadesBB(signedXades, _otherCert);
         Assert.False(r2.IsValid);
         Assert.Equal("XADES_SIGNING_CERT_DIGEST_MISMATCH", r2.FailureCode);
 
         // 4. Rejection Case 3: Missing SignedProperties reference (wrong Type or wrong QualifyingProperties Target)
-        string missingRefTypeXml = xmlText.Replace(SignedPropertiesRefType, "http://example.invalid/wrong-type", StringComparison.Ordinal);
-        Assert.NotEqual(xmlText, missingRefTypeXml, StringComparer.Ordinal);
-        byte[] missingRefTypeBytes = Encoding.UTF8.GetBytes(missingRefTypeXml);
-        (bool pyNeg3aOk, _) = VerifyWithPythonXadesVerifier(pythonExe, missingRefTypeBytes, _cert);
+        (bool pyNeg3aOk, _) = pyNegResults[2];
         Assert.False(pyNeg3aOk);
         XadesEvalResult r3a = EvaluateXadesBB(missingRefTypeBytes, _cert);
         Assert.False(r3a.IsValid);
@@ -324,38 +336,43 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
         return (rsa, cert);
     }
 
+    private static readonly ConcurrentDictionary<string, bool> s_xadesModuleCache = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (string? Python, bool ExplicitlyConfigured)> s_xadesProbeCache = new(StringComparer.Ordinal);
+
     internal static string? TryProbePythonOracle(out bool explicitlyConfigured)
     {
-        string? env = Environment.GetEnvironmentVariable("STX_SIGNXML_PYTHON");
-        if (!string.IsNullOrWhiteSpace(env))
+        string configured = Environment.GetEnvironmentVariable("STX_SIGNXML_PYTHON") ?? string.Empty;
+        (string? python, bool isExplicit) = s_xadesProbeCache.GetOrAdd(configured, static env =>
         {
-            explicitlyConfigured = true;
-            return HasSignXmlXades(env) ? env : null;
-        }
+            if (!string.IsNullOrWhiteSpace(env))
+                return (HasSignXmlXades(env) ? env : null, true);
 
-        explicitlyConfigured = false;
-        const string defaultVenv = "/tmp/stx-p16-venv/bin/python";
-        if (File.Exists(defaultVenv) && HasSignXmlXades(defaultVenv))
-            return defaultVenv;
+            const string defaultVenv = "/tmp/stx-p16-venv/bin/python";
+            if (File.Exists(defaultVenv) && HasSignXmlXades(defaultVenv))
+                return (defaultVenv, false);
 
-        if (HasSignXmlXades("python3"))
-            return "python3";
+            if (HasSignXmlXades("python3"))
+                return ("python3", false);
 
-        return null;
+            return (null, false);
+        });
+        explicitlyConfigured = isExplicit;
+        return python;
     }
 
-    private static bool HasSignXmlXades(string pythonExecutable)
-    {
-        try
+    private static bool HasSignXmlXades(string pythonExecutable) =>
+        s_xadesModuleCache.GetOrAdd(pythonExecutable, static executable =>
         {
-            (int code, _, _) = RunPython(pythonExecutable, "import signxml.xades, lxml", string.Empty);
-            return code == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
+            try
+            {
+                (int code, _, _) = RunPython(executable, "import signxml.xades, lxml", string.Empty);
+                return code == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        });
 
     private static string ResolvePythonOracle()
     {
@@ -368,18 +385,22 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
             : "Offline Python signxml.xades/lxml oracle not found.");
     }
 
-    private static byte[] GenerateWithPythonXadesSigner(string pythonExe, byte[] xmlPayload, RSA key, X509Certificate2 cert)
+    private static (byte[] SignedXml, bool Ok, string Status) GenerateAndVerifyPositiveWithPythonXades(
+        string pythonExe,
+        byte[] xmlPayload,
+        RSA key,
+        X509Certificate2 cert)
     {
         const string script = """
-            import base64, sys
+            import base64, json, sys
             from lxml import etree
             from signxml import CanonicalizationMethod
-            from signxml.xades import XAdESSigner, XAdESDataObjectFormat
+            from signxml.xades import XAdESSigner, XAdESVerifier, XAdESDataObjectFormat
 
-            data = sys.stdin.read().splitlines()
-            payload = base64.b64decode(data[0])
-            key_pem = base64.b64decode(data[1])
-            cert_pem = base64.b64decode(data[2])
+            req = json.load(sys.stdin)
+            payload = base64.b64decode(req["payload"])
+            key_pem = base64.b64decode(req["key"])
+            cert_pem = base64.b64decode(req["cert"])
 
             doc = etree.fromstring(payload)
             signer = XAdESSigner(
@@ -387,50 +408,71 @@ public sealed class XadesBaselineEvaluationTests : IDisposable
                 data_object_format=XAdESDataObjectFormat(Description="Synthetic XAdES-B-B", MimeType="text/xml"),
             )
             signed = signer.sign(doc, key=key_pem, cert=cert_pem)
-            sys.stdout.write(base64.b64encode(etree.tostring(signed)).decode("ascii"))
+            signed_bytes = etree.tostring(signed)
+            try:
+                XAdESVerifier().verify(etree.fromstring(signed_bytes), x509_cert=cert_pem)
+                ok, status = True, "OK"
+            except Exception as exc:
+                ok, status = False, "ERR:" + type(exc).__name__
+            json.dump({"signed": base64.b64encode(signed_bytes).decode("ascii"), "ok": ok, "status": status}, sys.stdout)
             """;
 
-        string keyPem = key.ExportPkcs8PrivateKeyPem();
-        string certPem = cert.ExportCertificatePem();
-        string stdin = string.Join(
-            '\n',
-            Convert.ToBase64String(xmlPayload),
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(keyPem)),
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(certPem)));
+        string stdin = JsonSerializer.Serialize(new
+        {
+            payload = Convert.ToBase64String(xmlPayload),
+            key = Convert.ToBase64String(Encoding.UTF8.GetBytes(key.ExportPkcs8PrivateKeyPem())),
+            cert = Convert.ToBase64String(Encoding.UTF8.GetBytes(cert.ExportCertificatePem())),
+        });
 
         (int code, string stdout, string stderr) = RunPython(pythonExe, script, stdin);
         Assert.True(code == 0, $"Python XAdESSigner failed (exit {code}): {stderr}");
-        return Convert.FromBase64String(stdout.Trim());
+        using JsonDocument doc = JsonDocument.Parse(stdout);
+        JsonElement root = doc.RootElement;
+        return (
+            Convert.FromBase64String(root.GetProperty("signed").GetString()!),
+            root.GetProperty("ok").GetBoolean(),
+            root.GetProperty("status").GetString()!);
     }
 
-    private static (bool Ok, string Status) VerifyWithPythonXadesVerifier(string pythonExe, byte[] signedXml, X509Certificate2 cert)
+    private static (bool Ok, string Status)[] VerifyBatchWithPythonXadesVerifier(
+        string pythonExe,
+        (byte[] SignedXml, X509Certificate2 Cert)[] items)
     {
         const string script = """
-            import base64, sys
+            import base64, json, sys
             from lxml import etree
             from signxml.xades import XAdESVerifier
 
-            data = sys.stdin.read().splitlines()
-            signed = base64.b64decode(data[0])
-            cert_pem = base64.b64decode(data[1])
-
-            try:
-                XAdESVerifier().verify(etree.fromstring(signed), x509_cert=cert_pem)
-                print("OK")
-            except Exception as exc:
-                print("ERR:" + type(exc).__name__)
-                sys.exit(2)
+            req = json.load(sys.stdin)
+            results = []
+            for item in req:
+                signed = base64.b64decode(item["signed"])
+                cert_pem = base64.b64decode(item["cert"])
+                try:
+                    XAdESVerifier().verify(etree.fromstring(signed), x509_cert=cert_pem)
+                    results.append({"ok": True, "status": "OK"})
+                except Exception as exc:
+                    results.append({"ok": False, "status": "ERR:" + type(exc).__name__})
+            json.dump(results, sys.stdout)
             """;
 
-        string certPem = cert.ExportCertificatePem();
-        string stdin = string.Join(
-            '\n',
-            Convert.ToBase64String(signedXml),
-            Convert.ToBase64String(Encoding.UTF8.GetBytes(certPem)));
+        var payload = Array.ConvertAll(items, static item => new
+        {
+            signed = Convert.ToBase64String(item.SignedXml),
+            cert = Convert.ToBase64String(Encoding.UTF8.GetBytes(item.Cert.ExportCertificatePem())),
+        });
 
-        (int code, string stdout, _) = RunPython(pythonExe, script, stdin);
-        string trimmed = stdout.Trim();
-        return (code == 0 && trimmed.Equals("OK", StringComparison.Ordinal), trimmed);
+        (int code, string stdout, string stderr) = RunPython(pythonExe, script, JsonSerializer.Serialize(payload));
+        Assert.True(code == 0, $"Python XAdESVerifier batch failed (exit {code}): {stderr}");
+        using JsonDocument doc = JsonDocument.Parse(stdout);
+        var results = new (bool Ok, string Status)[items.Length];
+        int i = 0;
+        foreach (JsonElement elem in doc.RootElement.EnumerateArray())
+        {
+            results[i++] = (elem.GetProperty("ok").GetBoolean(), elem.GetProperty("status").GetString()!);
+        }
+        Assert.Equal(items.Length, i);
+        return results;
     }
 
     private static (int ExitCode, string StdOut, string StdErr) RunPython(string pythonExe, string script, string stdin)

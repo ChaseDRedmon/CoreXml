@@ -517,6 +517,8 @@ public struct FpQNameAttrAndElemStruct : IEquatable<FpQNameAttrAndElemStruct>
 
 #endregion
 
+// ZeroBoxing_WriteAndRead_AllocateZeroBytes asserts == 0 bytes across S.Serialize/S.Deserialize (ArrayPool<byte>.Shared).
+[Collection(SequentialAllocationCollection.Name)]
 public sealed class FastPathStructAndTupleTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

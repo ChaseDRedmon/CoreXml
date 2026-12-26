@@ -12,7 +12,6 @@ namespace CoreXml.Tests;
 // In-process replacement for the historical unauthenticated edition smoke.
 // The rule-index audit may consume the selected report, but it must not be
 // promoted to archive-authenticated or normative evidence.
-[Collection("Selected diagnostics console")]
 public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
 {
     internal static readonly string[] Profiles = ["XML10-ed1", "XML10-ed2", "XML10-ed3", "XML10-ed4", "XML10-ed5",

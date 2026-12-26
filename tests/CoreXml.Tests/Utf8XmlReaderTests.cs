@@ -7,7 +7,6 @@ using Xunit;
 
 namespace CoreXml.Tests;
 
-[Collection(SequentialAllocationCollection.Name)]
 public sealed class Utf8XmlReaderTests
 {
     private static readonly UTF8Encoding s_utf8 = new(false, true);
