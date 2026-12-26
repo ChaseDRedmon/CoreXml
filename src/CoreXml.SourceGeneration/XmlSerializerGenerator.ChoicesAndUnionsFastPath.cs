@@ -1187,7 +1187,7 @@ public sealed partial class XmlSerializerGenerator
         void EmitDynClose(bool usesDynPfx)
         {
             if (usesDynPfx)
-                EmitScopedCloseTag(w.Builder, elemName, supportsUtf8Literals, dpVar, new string(' ', w.Indentation * 4));
+                EmitScopedCloseTag(w, elemName, supportsUtf8Literals, dpVar);
             else
                 w.WriteLine($"sb.Write({Utf8BytesExpr("</" + elemName + ">", supportsUtf8Literals)});");
         }
@@ -1355,19 +1355,17 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (dynPfx)
                     {
-                        EmitWriteSelfClosingScalarBodyScoped(w.Builder, coreAssembly, namedScalar, unwrappedExpr, elemName, teVar, dpVar, supportsUtf8Literals, new string(' ', w.Indentation * 4));
-                        w.AppendLine();
+                        EmitWriteSelfClosingScalarBodyScoped(w, coreAssembly, namedScalar, unwrappedExpr, elemName, teVar, dpVar, supportsUtf8Literals);
                     }
                     else
                     {
-                        EmitWriteSelfClosingScalarBody(w.Builder, coreAssembly, namedScalar, unwrappedExpr, elemName, teVar, supportsUtf8Literals, new string(' ', w.Indentation * 4));
-                        w.AppendLine();
+                        EmitWriteSelfClosingScalarBody(w, coreAssembly, namedScalar, unwrappedExpr, elemName, teVar, supportsUtf8Literals);
                     }
                 }
                 else
                 {
                     w.WriteIndented("");
-                    EmitWriteScalarValue(w.Builder, coreAssembly, valueType, rawVarExpr, supportsUtf8Literals, isAttribute: false, contextType: contextType);
+                    EmitWriteScalarValue(w, coreAssembly, valueType, rawVarExpr, supportsUtf8Literals, isAttribute: false, contextType: contextType);
                     w.AppendLine();
                     EmitDynClose(dynPfx);
                 }
@@ -1580,7 +1578,7 @@ public sealed partial class XmlSerializerGenerator
                     w.WriteLine($"var {mVar} = {mExpr};");
                 }
                 string mArg = StructWriteParamMod(coreAssembly, model) + mVar;
-                EmitIdentityGuard(w.Builder, mVar, model, "__id" + uniqueSuffix);
+                EmitIdentityGuard(w, mVar, model, "__id" + uniqueSuffix);
 
                 bool mHasText = GetTextMember(coreAssembly, model) is not null;
                 bool mHasQNameAttrs = HasQNameAttribute(coreAssembly, module, model, contextPreserveInitOnly, contextPropertyNamingPolicy);
@@ -2667,7 +2665,7 @@ public sealed partial class XmlSerializerGenerator
                         else
                         {
                             w.WriteIndented("");
-                            EmitWriteScalarValue(w.Builder, coreAssembly, actualCase, nonNullValExpr, supportsUtf8Literals, isAttribute: false, contextType: contextType);
+                            EmitWriteScalarValue(w, coreAssembly, actualCase, nonNullValExpr, supportsUtf8Literals, isAttribute: false, contextType: contextType);
                             w.AppendLine();
                         }
                         using (w.If("sb.Length > __ute + 1"))

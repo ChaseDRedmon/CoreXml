@@ -1304,7 +1304,7 @@ public sealed partial class XmlSerializerGenerator
                 }
                 else
                 {
-                    EmitNullElement(w.Builder, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
+                    EmitNullElement(w, member, model, nsModels, supportsUtf8Literals, supportIndentation, useScopedNil: usePolyScope);
                 }
             }
             using (w.Else())
@@ -1328,7 +1328,7 @@ public sealed partial class XmlSerializerGenerator
 
             if (dynamicChildPrefix)
             {
-                EmitScopedOpenTag(w.Builder, xmlName, childNs!, nsModels.Contains(model), supportsUtf8Literals, dpVar, teVar, new string(' ', w.Indentation * 4));
+                EmitScopedOpenTag(w, xmlName, childNs!, nsModels.Contains(model), supportsUtf8Literals, dpVar, teVar);
             }
             else
             {
@@ -1350,7 +1350,7 @@ public sealed partial class XmlSerializerGenerator
                 if (supportIndentation)
                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
                 if (dynamicChildPrefix)
-                    EmitScopedCloseTag(w.Builder, xmlName, supportsUtf8Literals, dpVar, new string(' ', w.Indentation * 4));
+                    EmitScopedCloseTag(w, xmlName, supportsUtf8Literals, dpVar);
                 else
                     w.WriteLine($"sb.Write({Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)});");
             }

@@ -688,12 +688,6 @@ public sealed partial class XmlSerializerGenerator
             ? "global::CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(" + varName + ", " + Literal(xmlName) + "u8)"
             : "global::CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(" + varName + ", " + Literal(xmlName) + ")";
 
-    private static void EmitNilElement(StringBuilder b, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals)
-    {
-        var w = new SourceWriter(b) { Indentation = 1 };
-        EmitNilElement(w, xmlName, childNs, model, nsModels, supportsUtf8Literals);
-    }
-
     private static void EmitNilElement(SourceWriter w, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals)
     {
         if (nsModels.Contains(model))
@@ -1439,9 +1433,6 @@ public sealed partial class XmlSerializerGenerator
     private static string NamespaceArgument(string? ns) => ns is null ? "null" : Literal(ns);
 
     /// <summary>Emits an opening element tag for a member with no attributes of its own: "&lt;name" then a conditional xmlns then "&gt;".</summary>
-    private static void EmitOpenTag(StringBuilder b, in FastMember member, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportsUtf8Literals, string? emptyCloseVar = null) =>
-        EmitOpenTag(new SourceWriter(b), member, nsModels, model, supportsUtf8Literals, emptyCloseVar);
-
     private static void EmitOpenTag(SourceWriter w, in FastMember member, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportsUtf8Literals, string? emptyCloseVar = null)
     {
         var xmlName = member.XmlName;
