@@ -55,7 +55,8 @@ internal enum FastPropKind : byte
     ScalarArray,
     ScalarList,
     NestedArray,
-    NestedList
+    NestedList,
+    LeafConverter
 }
 
 internal enum FastCollectionKind : byte
@@ -160,6 +161,185 @@ internal static class ReflectionFastCommon
         return true;
     }
 
+    internal static bool AnalyzeConverters(
+        XmlSerializerOptions options,
+        out bool hasDataContractDateTimeOffsetConverter,
+        out bool hasDataContractEnumConverter,
+        out bool hasCustomConverters)
+    {
+        hasDataContractDateTimeOffsetConverter = false;
+        hasDataContractEnumConverter = false;
+        hasCustomConverters = false;
+        IList<XmlConverter> converters = options.Converters;
+        int count = converters.Count;
+        if (count == 0)
+            return true;
+        bool sawDto = false;
+        bool sawNullDto = false;
+        for (int i = 0; i < count; i++)
+        {
+            XmlConverter c = converters[i];
+            if (ReferenceEquals(c, DataContractDateTimeOffsetConverter.Instance))
+            {
+                sawDto = true;
+            }
+            else if (ReferenceEquals(c, DataContractNullableDateTimeOffsetConverter.Instance))
+            {
+                sawNullDto = true;
+            }
+            else if (ReferenceEquals(c, DataContractEnumConverterFactory.Instance))
+            {
+                hasDataContractEnumConverter = true;
+            }
+            else if (!ReferenceEquals(c, DataContractDictionaryConverterFactory.Instance))
+            {
+                // Direct XmlConverter subclasses outside XmlConverter<T> / XmlConverterFactory can override Type
+                // with observable side effects on uncached scans; decline fast path to preserve exact dispatch seams.
+                if (c is not XmlConverterFactory && !IsSealedTypedConverter(c))
+                    return false;
+                hasCustomConverters = true;
+            }
+        }
+        if (sawDto != sawNullDto)
+            return false;
+        hasDataContractDateTimeOffsetConverter = sawDto;
+        return true;
+    }
+
+    private static bool IsSealedTypedConverter(XmlConverter converter)
+    {
+        for (Type? t = converter.GetType().BaseType; t is not null && t != typeof(object); t = t.BaseType)
+        {
+            if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(XmlConverter<>))
+                return true;
+        }
+        return false;
+    }
+
+    internal static bool IsBuiltInDataContractFastConverter(XmlConverter converter, Type actualType)
+    {
+        if (ReferenceEquals(converter, DataContractDateTimeOffsetConverter.Instance) ||
+            ReferenceEquals(converter, DataContractNullableDateTimeOffsetConverter.Instance))
+        {
+            return true;
+        }
+        Type ct = converter.GetType();
+        if (ct.IsGenericType)
+        {
+            Type def = ct.GetGenericTypeDefinition();
+            if ((def == typeof(DataContractEnumConverter<>) || def == typeof(DataContractNullableEnumConverter<>)) &&
+                actualType.IsEnum && DataContractFastEnum.IsEligible(actualType))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    internal static bool IsEligibleLeafConverter(XmlConverter converter) =>
+        converter is not Nodes.XmlElementNodeConverter and not IDataContractReferenceAwareConverter;
+
+    internal static bool TryFindLeafConverter(XmlPropertyInfo prop, XmlSerializerOptions options, bool allowNested, out XmlConverter? converter)
+    {
+        if (prop.Converter is { } memberConv)
+        {
+            converter = memberConv;
+            return true;
+        }
+        return TryFindConverterNoSideEffects(prop.PropertyType, prop.ActualType, options, allowNested, out converter);
+    }
+
+    internal static bool TryFindNonFastElementConverter(Type elemType, XmlSerializerOptions options, out bool hasConverter, bool allowNested = true)
+    {
+        Type actual = Nullable.GetUnderlyingType(elemType) ?? elemType;
+        if (!TryFindConverterNoSideEffects(elemType, actual, options, allowNested, out XmlConverter? resolved))
+        {
+            hasConverter = true;
+            return false;
+        }
+        hasConverter = resolved is not null;
+        return true;
+    }
+
+    private static bool TryFindConverterNoSideEffects(
+        Type type,
+        Type actualType,
+        XmlSerializerOptions options,
+        bool allowNested,
+        out XmlConverter? converter)
+    {
+        converter = null;
+        try
+        {
+            // 1. Check options.Converters and (when reflection discovery is active with null/Reflection resolver)
+            //    type-level [XmlConverter]. The 1-arg FindConverter overload never invokes custom IXmlTypeInfoResolver.
+            XmlConverter? resolved = options.FindConverter(type);
+            if (resolved is not null)
+            {
+                converter = IsBuiltInDataContractFastConverter(resolved, actualType) ? null : resolved;
+                return true;
+            }
+
+            // 2. For null / ReflectionXmlTypeInfoResolver, step 1 already checked every converter source.
+            IXmlTypeInfoResolver? resolver = options.TypeInfoResolver;
+            if (resolver is null or ReflectionXmlTypeInfoResolver)
+                return true;
+
+            // 3. Built-in framework types (and enums without [XmlConverter]) never consult TypeInfoResolver for converters.
+            if (actualType.IsArray || actualType.IsPointer || actualType.IsByRef || actualType == typeof(object) || actualType == typeof(void))
+                return true;
+            if (Scalar.IsSupported(actualType) && (!actualType.IsEnum || !actualType.IsDefined(typeof(XmlConverterAttribute), inherit: false)))
+                return true;
+            if (actualType.IsGenericType)
+            {
+                string? ns = actualType.Namespace;
+                if (string.Equals(ns, "System.Collections.Generic", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.Immutable", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.Concurrent", StringComparison.Ordinal) ||
+                    string.Equals(ns, "System.Collections.ObjectModel", StringComparison.Ordinal))
+                    return true;
+            }
+
+            // 4. When nested resolution is disallowed (operation-local rootInfo or custom resolver), do not probe resolvers.
+            if (!allowNested)
+                return false;
+
+            // 5. Already-cached contract in options (no resolver call).
+            if (options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedDirect))
+            {
+                converter = cachedDirect.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+            if (actualType != type && options.TryGetCachedTypeInfo(actualType, out XmlTypeInfo? cachedActual))
+            {
+                converter = cachedActual.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+
+            // 6. Side-effect-free resolvers only.
+            if (resolver is XmlSerializerContext ctx)
+            {
+                XmlTypeInfo? ctxInfo = ctx.GetTypeInfo(actualType);
+                converter = ctxInfo?.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+            if (resolver is DataContractXmlTypeInfoResolver dc)
+            {
+                XmlTypeInfo? dcInfo = dc.TryGetTypeInfoNoSideEffects(actualType);
+                converter = dcInfo?.Converter is { } c && !IsBuiltInDataContractFastConverter(c, actualType) ? c : null;
+                return true;
+            }
+
+            // 7. Custom IXmlTypeInfoResolver: decline fast path without probing resolver.
+            return false;
+        }
+        catch
+        {
+            converter = null;
+            return false;
+        }
+    }
+
     internal static bool IsPreserveDataContractIsReference(XmlSerializerOptions options) =>
         ReferenceEquals(options.ReferenceHandler, XmlReferenceHandler.PreserveDataContractIsReference);
 
@@ -187,11 +367,8 @@ internal static class ReflectionFastCommon
         !typeof(IEnumerable).IsAssignableFrom(type) &&
         !options.GetCollection(type).IsAsyncEnumerable;
 
-    internal static bool IsEligibleFastTypeInfo(
+    internal static bool IsEligibleFastTypeInfoCore(
         XmlTypeInfo info,
-        Type type,
-        XmlSerializerOptions options,
-        XmlTypeInfo? converterLookupInfo,
         bool checkSerializeHandler = false,
         bool checkCallbacks = false) =>
         info.PolymorphicBase is null &&
@@ -200,26 +377,47 @@ internal static class ReflectionFastCommon
         (!checkCallbacks || !info.HasCallbacks) &&
         info.Converter is null &&
         !info.HasOverflowMembers &&
-        !info.HasMemberConverters &&
         !info.HasChoiceProperties &&
-        !info.HasMixedContent &&
-        options.FindConverter(type, converterLookupInfo) is null;
+        !info.HasMixedContent;
+
+    internal static bool IsEligibleFastTypeInfo(
+        XmlTypeInfo info,
+        Type type,
+        XmlSerializerOptions options,
+        XmlTypeInfo? converterLookupInfo,
+        bool checkSerializeHandler = false,
+        bool checkCallbacks = false,
+        bool skipRootConverterLookup = false) =>
+        IsEligibleFastTypeInfoCore(info, checkSerializeHandler, checkCallbacks) &&
+        (skipRootConverterLookup || TryHasNoRootConverter(type, options, converterLookupInfo));
+
+    internal static bool TryHasNoRootConverter(Type type, XmlSerializerOptions options, XmlTypeInfo? converterLookupInfo)
+    {
+        try
+        {
+            return (converterLookupInfo is null ? options.FindConverter(type) : options.FindConverter(type, converterLookupInfo)) is null;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     internal static bool CanUseFastWriteOptions(
         XmlSerializerOptions options,
         bool allowDataContractModes,
         bool rejectNamespacePrefixes,
         out bool hasDataContractDateTimeOffsetConverter,
-        out bool hasDataContractEnumConverter)
+        out bool hasDataContractEnumConverter,
+        out bool hasCustomConverters)
     {
         hasDataContractDateTimeOffsetConverter = false;
         hasDataContractEnumConverter = false;
+        hasCustomConverters = false;
         if (options.IsXml11 ||
             (rejectNamespacePrefixes && options.HasNamespacePrefixes) ||
             options.IgnoreReferenceCycles ||
             options.XopResolver is not null ||
-            options.UseCollectionPropertyNameAsItemName ||
-            options.RespectNullableAnnotations ||
             options.DictionaryKeyPolicy is not null ||
             options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
         {
@@ -228,7 +426,7 @@ internal static class ReflectionFastCommon
 
         if (allowDataContractModes)
         {
-            if (!AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter))
+            if (!AnalyzeConverters(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter, out hasCustomConverters))
                 return false;
             if (options.ReferenceHandler is not null && !IsPreserveDataContractIsReference(options))
                 return false;
@@ -397,18 +595,16 @@ internal static class ReflectionFastCommon
     internal static bool CanUseFastReadOptions(
         XmlSerializerOptions options,
         out bool hasDataContractDateTimeOffsetConverter,
-        out bool hasDataContractEnumConverter)
+        out bool hasDataContractEnumConverter,
+        out bool hasCustomConverters)
     {
         hasDataContractDateTimeOffsetConverter = false;
         hasDataContractEnumConverter = false;
+        hasCustomConverters = false;
         if (options.IsXml11 ||
-            !AreConvertersFastPathCompatible(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter) ||
+            !AnalyzeConverters(options, out hasDataContractDateTimeOffsetConverter, out hasDataContractEnumConverter, out hasCustomConverters) ||
             (options.PreservesReferences && !IsPreserveDataContractIsReference(options)) ||
             options.XopResolver is not null ||
-            options.ApplyDefaultValuesOnRead ||
-            options.PropertyNameCaseInsensitive ||
-            options.UseCollectionPropertyNameAsItemName ||
-            options.RespectNullableAnnotations ||
             options.RespectRequiredConstructorParameters ||
             options.UnmappedMemberHandling is not (XmlUnmappedMemberHandling.Skip or XmlUnmappedMemberHandling.Disallow) ||
             options.AllowDtd)
@@ -431,6 +627,7 @@ internal static class ReflectionFastCommon
         if (plan.HasEnums && plan.UseDataContractEnums != hasDataContractEnumConverter) return false;
         if (options.PreservesReferences && plan.HasIsReference) return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !plan.ValidForFourthEdition) return false;
+        if (options.PropertyNameCaseInsensitive && plan.HasCaseInsensitiveCollisionInGraph) return false;
         return true;
     }
 

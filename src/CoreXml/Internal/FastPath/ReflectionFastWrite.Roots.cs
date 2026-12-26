@@ -14,7 +14,7 @@ namespace CoreXml.Internal;
 internal static partial class ReflectionFastWrite
 {
     private delegate void RootCollectionCompactWriter(
-        FastWriteProp prop, object value, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault);
+        FastWriteProp prop, object value, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault);
 
     private sealed class FastRootWriteEntry
     {
@@ -234,7 +234,7 @@ internal static partial class ReflectionFastWrite
         bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
         if (!options.WriteIndented && entry.CompactCollectionWriter is { } compactWriter)
         {
-            compactWriter(p, value, ref sb, ignoreNull, ignoreDefault);
+            compactWriter(p, value, ref sb, options, ignoreNull, ignoreDefault);
             return;
         }
 
@@ -257,7 +257,8 @@ internal static partial class ReflectionFastWrite
                 allowDataContractModes: true,
                 rejectNamespacePrefixes: true,
                 out bool hasDcDto,
-                out bool hasDcEnum))
+                out bool hasDcEnum,
+                out bool hasCustomConverters))
         {
             return false;
         }
@@ -270,6 +271,8 @@ internal static partial class ReflectionFastWrite
         FastScalarKind rootScalar = ReflectionFastCommon.GetScalarKind(actualType, hasDcEnum, hasDcDto);
         if (rootScalar != FastScalarKind.None)
         {
+            if (hasCustomConverters)
+                return false;
             if (value is not null && value.GetType() != actualType)
                 return false;
 
@@ -330,6 +333,8 @@ internal static partial class ReflectionFastWrite
         }
 
         bool canCacheRootCol = rootInfo is null &&
+            !hasCustomConverters &&
+            !options.UseCollectionPropertyNameAsItemName &&
             options.PropertyNamingPolicy is null &&
             !options.InferClosedTypePolymorphism &&
             !options.PreserveInitOnlyPropertyDefaults &&
@@ -447,6 +452,9 @@ internal static partial class ReflectionFastWrite
             return null;
         }
 
+        if (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter) || hasElemConverter)
+            return null;
+
         string itemName = "Item";
         string itemNs = string.Empty;
         if (options.TypeInfoResolver is IDataContractMetadataProvider dcProvider &&
@@ -522,7 +530,10 @@ internal static partial class ReflectionFastWrite
             cacheable = false;
             return null;
         }
-        FastWritePlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
+        bool optionsScoped = !cacheable || options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0;
+        FastWritePlan? cp = optionsScoped
+            ? BuildPlan(childInfo, options, allowNested: true, new HashSet<Type>(), prefixes: null, bodyDefaultNs: childInfo.RootName.Namespace, isRoot: true, prefixedMemo: new Dictionary<(XmlTypeInfo, string), FastWritePlan>(), useDcEnums, useDcDto, optionsScoped: true)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
         if (cp is null)
             return null;
 
@@ -564,7 +575,7 @@ internal static partial class ReflectionFastWrite
             hasIsReference: cp.HasIsReference,
             hasImmutableArray: cp.HasImmutableArray,
             hasTextProp: cp.HasTextProp,
-            allAutoProperties: cp.AllAutoProperties && !cp.HasRequiredAttributes,
+            allAutoProperties: cp.AllAutoProperties && !cp.HasRequiredAttributes && !cp.HasLeafConverters,
             prop: nestedProp,
             compactCollectionWriter: nestedCompact);
     }
@@ -582,40 +593,40 @@ internal static partial class ReflectionFastWrite
         {
             return colKind switch
             {
-                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteStringArrayElementHelper(ref sb, (string?[])v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteStringListElementHelper(ref sb, (List<string?>)v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteStringImmutableArrayElementHelper(ref sb, (ImmutableArray<string?>)v, p, string.Empty, ignoreNull: false),
-                _ => static (p, v, ref sb, _, _) => WriteStringSequenceElementHelper(ref sb, (IEnumerable<string?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.Array => static (p, v, ref sb, _, _, _) => WriteStringArrayElementHelper(ref sb, (string?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _, _) => WriteStringListElementHelper(ref sb, (List<string?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _, _) => WriteStringImmutableArrayElementHelper(ref sb, (ImmutableArray<string?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _, _) => WriteStringSequenceElementHelper(ref sb, (IEnumerable<string?>)v, p, string.Empty, ignoreNull: false),
             };
         }
         if (itemScalar == FastScalarKind.ByteArray)
         {
             return colKind switch
             {
-                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteByteArrayArrayElementHelper(ref sb, (byte[]?[])v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteByteArrayListElementHelper(ref sb, (List<byte[]?>)v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteByteArrayImmutableArrayElementHelper(ref sb, (ImmutableArray<byte[]?>)v, p, string.Empty, ignoreNull: false),
-                _ => static (p, v, ref sb, _, _) => WriteByteArraySequenceElementHelper(ref sb, (IEnumerable<byte[]?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.Array => static (p, v, ref sb, _, _, _) => WriteByteArrayArrayElementHelper(ref sb, (byte[]?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _, _) => WriteByteArrayListElementHelper(ref sb, (List<byte[]?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _, _) => WriteByteArrayImmutableArrayElementHelper(ref sb, (ImmutableArray<byte[]?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _, _) => WriteByteArraySequenceElementHelper(ref sb, (IEnumerable<byte[]?>)v, p, string.Empty, ignoreNull: false),
             };
         }
         if (itemScalar == FastScalarKind.Uri)
         {
             return colKind switch
             {
-                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteUriArrayElementHelper(ref sb, (Uri?[])v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteUriListElementHelper(ref sb, (List<Uri?>)v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteUriImmutableArrayElementHelper(ref sb, (ImmutableArray<Uri?>)v, p, string.Empty, ignoreNull: false),
-                _ => static (p, v, ref sb, _, _) => WriteUriSequenceElementHelper(ref sb, (IEnumerable<Uri?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.Array => static (p, v, ref sb, _, _, _) => WriteUriArrayElementHelper(ref sb, (Uri?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _, _) => WriteUriListElementHelper(ref sb, (List<Uri?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _, _) => WriteUriImmutableArrayElementHelper(ref sb, (ImmutableArray<Uri?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _, _) => WriteUriSequenceElementHelper(ref sb, (IEnumerable<Uri?>)v, p, string.Empty, ignoreNull: false),
             };
         }
         if (itemScalar == FastScalarKind.Version)
         {
             return colKind switch
             {
-                FastCollectionKind.Array => static (p, v, ref sb, _, _) => WriteVersionArrayElementHelper(ref sb, (Version?[])v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ExactList => static (p, v, ref sb, _, _) => WriteVersionListElementHelper(ref sb, (List<Version?>)v, p, string.Empty, ignoreNull: false),
-                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _) => WriteVersionImmutableArrayElementHelper(ref sb, (ImmutableArray<Version?>)v, p, string.Empty, ignoreNull: false),
-                _ => static (p, v, ref sb, _, _) => WriteVersionSequenceElementHelper(ref sb, (IEnumerable<Version?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.Array => static (p, v, ref sb, _, _, _) => WriteVersionArrayElementHelper(ref sb, (Version?[])v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ExactList => static (p, v, ref sb, _, _, _) => WriteVersionListElementHelper(ref sb, (List<Version?>)v, p, string.Empty, ignoreNull: false),
+                FastCollectionKind.ImmutableArray => static (p, v, ref sb, _, _, _) => WriteVersionImmutableArrayElementHelper(ref sb, (ImmutableArray<Version?>)v, p, string.Empty, ignoreNull: false),
+                _ => static (p, v, ref sb, _, _, _) => WriteVersionSequenceElementHelper(ref sb, (IEnumerable<Version?>)v, p, string.Empty, ignoreNull: false),
             };
         }
 
@@ -660,51 +671,51 @@ internal static partial class ReflectionFastWrite
             .CreateDelegate<RootCollectionCompactWriter>();
     }
 
-    private static void WriteRootScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteScalarArrayElementHelper(ref sb, (T[])v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteScalarListElementHelper(ref sb, (List<T>)v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteScalarImmutableArrayElementHelper(ref sb, (ImmutableArray<T>)v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteScalarSequenceElementHelper(ref sb, (IEnumerable<T>)v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootNullableScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNullableScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteNullableScalarArrayElementHelper(ref sb, (T?[])v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootNullableScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNullableScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteNullableScalarListElementHelper(ref sb, (List<T?>)v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootNullableScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNullableScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteNullableScalarImmutableArrayElementHelper(ref sb, (ImmutableArray<T?>)v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootNullableScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNullableScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>
         WriteNullableScalarSequenceElementHelper(ref sb, (IEnumerable<T?>)v, p, string.Empty, ignoreNull: false);
 
-    private static void WriteRootNestedArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNestedArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where TItem : class =>
-        WriteNestedArrayElementHelper(ref sb, (TItem?[])v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+        WriteNestedArrayElementHelper(ref sb, (TItem?[])v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
 
-    private static void WriteRootNestedList<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNestedList<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where TItem : class =>
-        WriteNestedListElementHelper(ref sb, (List<TItem>)v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+        WriteNestedListElementHelper(ref sb, (List<TItem>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
 
-    private static void WriteRootNestedImmutableArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNestedImmutableArray<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where TItem : class =>
-        WriteNestedImmutableArrayElementHelper(ref sb, (ImmutableArray<TItem?>)v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+        WriteNestedImmutableArrayElementHelper(ref sb, (ImmutableArray<TItem?>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
 
-    private static void WriteRootNestedSequence<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    private static void WriteRootNestedSequence<TItem>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where TItem : class =>
-        WriteNestedSequenceElementHelper(ref sb, (IEnumerable<TItem?>)v, p, p.ChildPlan!, string.Empty, ignoreNull, ignoreDefault);
+        WriteNestedSequenceElementHelper(ref sb, (IEnumerable<TItem?>)v, p, p.ChildPlan!, string.Empty, depth: -1, options, ignoreNull, ignoreDefault);
 }

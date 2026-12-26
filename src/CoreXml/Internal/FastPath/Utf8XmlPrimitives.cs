@@ -852,4 +852,71 @@ internal static class Utf8XmlPrimitives
         }
         return bytePos == utf8.Length;
     }
+
+    /// <summary>Compares two UTF-8 byte spans using ordinal case-insensitive semantics (ASCII fast path with Unicode <see cref="StringComparison.OrdinalIgnoreCase"/> fallback).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool EqualsIgnoreCaseAsciiOrUtf8(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
+    {
+        if (left.SequenceEqual(right))
+            return true;
+        if (left.Length == right.Length && Ascii.EqualsIgnoreCase(left, right))
+            return true;
+        if (Ascii.IsValid(left) && Ascii.IsValid(right))
+            return false;
+        return EqualsIgnoreCaseUtf8Slow(left, right);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool EqualsIgnoreCaseUtf8Slow(ReadOnlySpan<byte> left, ReadOnlySpan<byte> right)
+    {
+        char[]? rentedLeft = left.Length > 256 ? ArrayPool<char>.Shared.Rent(left.Length) : null;
+        char[]? rentedRight = right.Length > 256 ? ArrayPool<char>.Shared.Rent(right.Length) : null;
+        StackBuffer256<char> leftStorage = default;
+        StackBuffer256<char> rightStorage = default;
+        try
+        {
+            Span<char> leftBuf = rentedLeft is not null ? rentedLeft.AsSpan(0, left.Length) : leftStorage.AsSpan();
+            Span<char> rightBuf = rentedRight is not null ? rentedRight.AsSpan(0, right.Length) : rightStorage.AsSpan();
+            if (Utf8.ToUtf16(left, leftBuf, out _, out int leftChars, replaceInvalidSequences: false) != OperationStatus.Done ||
+                Utf8.ToUtf16(right, rightBuf, out _, out int rightChars, replaceInvalidSequences: false) != OperationStatus.Done)
+            {
+                return false;
+            }
+            return leftBuf.Slice(0, leftChars).Equals(rightBuf.Slice(0, rightChars), StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (rentedLeft is not null) ArrayPool<char>.Shared.Return(rentedLeft, clearArray: true);
+            if (rentedRight is not null) ArrayPool<char>.Shared.Return(rentedRight, clearArray: true);
+        }
+    }
+
+    /// <summary>Compares a UTF-8 byte span against a UTF-16 char span using ordinal case-insensitive semantics.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool Utf8EqualsUtf16IgnoreCase(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> utf16)
+    {
+        if (utf8.Length == utf16.Length && Ascii.EqualsIgnoreCase(utf8, utf16))
+            return true;
+        if (Ascii.IsValid(utf8) && Ascii.IsValid(utf16))
+            return false;
+        return Utf8EqualsUtf16IgnoreCaseSlow(utf8, utf16);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool Utf8EqualsUtf16IgnoreCaseSlow(ReadOnlySpan<byte> utf8, ReadOnlySpan<char> utf16)
+    {
+        char[]? rented = utf8.Length > 256 ? ArrayPool<char>.Shared.Rent(utf8.Length) : null;
+        StackBuffer256<char> storage = default;
+        try
+        {
+            Span<char> buf = rented is not null ? rented.AsSpan(0, utf8.Length) : storage.AsSpan();
+            if (Utf8.ToUtf16(utf8, buf, out _, out int chars, replaceInvalidSequences: false) != OperationStatus.Done)
+                return false;
+            return buf.Slice(0, chars).Equals(utf16, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+        }
+    }
 }

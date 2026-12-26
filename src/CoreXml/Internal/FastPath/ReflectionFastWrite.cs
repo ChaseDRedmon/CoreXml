@@ -23,9 +23,18 @@ internal static partial class ReflectionFastWrite
 {
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
     private static readonly object s_ineligibleSentinel = new();
+    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<XmlTypeInfo, object>> s_optionsScopedWritePlans = new();
 
-    internal delegate void CompiledBodyWriter(FastWritePlan plan, object instance, ref FastUtf8Buffer sb, string parentNs, bool ignoreNull, bool ignoreDefault);
+    internal delegate void CompiledBodyWriter(FastWritePlan plan, object instance, ref FastUtf8Buffer sb, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault);
     internal delegate void CompiledCoreBodyWriter(FastWritePlan plan, object instance, CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault);
+
+    internal enum NullWriteAction : byte
+    {
+        Omit = 0,
+        WriteNil = 1,
+        ThrowNullable = 2,
+        ThrowValueNull = 3,
+    }
 
     internal sealed class PrefixBindingTable
     {
@@ -214,7 +223,9 @@ internal static partial class ReflectionFastWrite
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
         internal readonly bool HasImmutableArray;
-        internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes;
+        internal readonly bool HasLeafConverters;
+        internal readonly bool HasDefaultValues;
+        internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes && !HasLeafConverters;
         internal readonly WeakReference<XmlSerializerContext>? ContextOwner;
         internal readonly FastWriteAttr? TextProp;
         internal readonly FastWriteProp[] StringElements;
@@ -239,7 +250,7 @@ internal static partial class ReflectionFastWrite
             Type type, string rootName, string rootNamespace, string bodyDefaultNamespace, bool valid4e, int requiredMaxDepth,
             bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasTextProp, bool allAutoProperties,
             bool hasRequiredAttributes, bool hasExplicitNeverIgnoreCondition, bool hasDateTimeOffset, bool useDataContractDateTimeOffset, bool hasEnums, bool useDataContractEnums, bool hasIsReference,
-            bool hasImmutableArray,
+            bool hasImmutableArray, bool hasLeafConverters, bool hasDefaultValues,
             XmlSerializerOptions options,
             FastWriteAttr? textProp, FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
             byte[][] literals, FastWritePlan?[] childPlans,
@@ -265,6 +276,8 @@ internal static partial class ReflectionFastWrite
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
             HasImmutableArray = hasImmutableArray;
+            HasLeafConverters = hasLeafConverters;
+            HasDefaultValues = hasDefaultValues;
             if (hasNestedChildren && options.TypeInfoResolver is XmlSerializerContext ctxOwner)
                 ContextOwner = new WeakReference<XmlSerializerContext>(ctxOwner);
             TextProp = textProp;
@@ -302,6 +315,10 @@ internal static partial class ReflectionFastWrite
         internal readonly bool IsNullableValueType;
         internal readonly FastMemberIgnoreMode IgnoreMode;
         internal readonly bool IsRequired;
+        internal readonly bool IsGetNullable;
+        internal readonly bool HasDefaultValue;
+        internal readonly object? DefaultValue;
+        internal readonly Func<object, bool>? DefaultValueTest;
         internal AttributeWriter? WriteDirect { get; init; }
         internal TextContentWriter? WriteTextDirect { get; init; }
         internal readonly byte[] Prefix; // " name=\""
@@ -318,7 +335,11 @@ internal static partial class ReflectionFastWrite
             bool isNullable,
             string name,
             bool isRequired = false,
-            FastMemberIgnoreMode ignoreMode = FastMemberIgnoreMode.InheritOptions)
+            FastMemberIgnoreMode ignoreMode = FastMemberIgnoreMode.InheritOptions,
+            bool isGetNullable = true,
+            bool hasDefaultValue = false,
+            object? defaultValue = null,
+            Func<object, bool>? defaultValueTest = null)
         {
             Name = name;
             Getter = getter;
@@ -330,6 +351,10 @@ internal static partial class ReflectionFastWrite
             IsNullableValueType = isNullable;
             IsRequired = isRequired;
             IgnoreMode = ignoreMode;
+            IsGetNullable = isGetNullable;
+            HasDefaultValue = hasDefaultValue;
+            DefaultValue = defaultValue;
+            DefaultValueTest = defaultValueTest;
             Prefix = Encoding.UTF8.GetBytes(" " + name + "=\"");
         }
 
@@ -341,20 +366,36 @@ internal static partial class ReflectionFastWrite
             _ => false,
         };
 
-        internal object? GetAttributeValue(object instance, bool optIgnoreDefault)
+        internal object? GetAttributeValue(object instance, bool optIgnoreDefault, bool respectNullable = false)
         {
             object? value = Getter(instance);
             if (IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
                 return null;
             if (value is null)
             {
-                if (IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{Name}' is null.");
+                if (IsRequired)
+                {
+                    if (respectNullable && !IsGetNullable)
+                        ThrowHelper.ThrowXmlProcessingException($"Member '{Name}' does not allow a null getter result.");
+                    ThrowHelper.ThrowXmlProcessingException($"Required attribute '{Name}' is null.");
+                }
                 return null;
             }
             if (!IsPureDirect && !ActualType.IsInstanceOfType(value))
                 ThrowHelper.ThrowValueNotAssignable(PropertyType);
-            return EffectiveIgnoreDefault(optIgnoreDefault) && !IsNullableValueType && IsDefaultScalar(Scalar, value)
-                ? null : value;
+            if (EffectiveIgnoreDefault(optIgnoreDefault))
+            {
+                if (HasDefaultValue)
+                {
+                    if (DefaultValueTest!(value)) return null;
+                }
+                else if (!IsNullableValueType && PropertyType.IsValueType)
+                {
+                    if (DefaultValueTest is not null ? DefaultValueTest(value) : IsDefaultScalar(Scalar, value))
+                        return null;
+                }
+            }
+            return value;
         }
     }
 
@@ -369,6 +410,12 @@ internal static partial class ReflectionFastWrite
         internal readonly bool IsUnwrapped;
         internal readonly bool HasPrefix;
         internal readonly bool ItemHasPrefix;
+        internal readonly bool IsRequired;
+        internal readonly bool IsGetNullable;
+        internal readonly bool HasDefaultValue;
+        internal readonly object? DefaultValue;
+        internal readonly Func<object, bool>? DefaultValueTest;
+        internal readonly XmlConverter? LeafConverter;
         internal readonly FastMemberIgnoreMode IgnoreMode;
         internal readonly Func<object, object?> Getter;
         internal readonly PropertyInfo? AutoProp;
@@ -421,6 +468,80 @@ internal static partial class ReflectionFastWrite
         internal bool EffectiveLegacyIgnoreNull(bool optLegacyIgnoreNull) =>
             IgnoreMode == FastMemberIgnoreMode.InheritOptions && optLegacyIgnoreNull;
 
+        internal NullWriteAction EvaluateNullAction(XmlSerializerOptions? options, bool optIgnoreNull, bool optIgnoreDefault)
+        {
+            if (IgnoreMode == FastMemberIgnoreMode.AlwaysOmit)
+                return NullWriteAction.Omit;
+            bool canBeNull = !MemberType.IsValueType ||
+                (Kind is FastPropKind.ScalarElement or FastPropKind.LeafConverter && IsNullableValueType);
+            bool condWhenWritingDefault = IgnoreMode == FastMemberIgnoreMode.WhenWritingDefault ||
+                (IgnoreMode == FastMemberIgnoreMode.InheritOptions && optIgnoreDefault);
+            bool condWhenWritingNull = IgnoreMode == FastMemberIgnoreMode.WhenWritingNull ||
+                (IgnoreMode == FastMemberIgnoreMode.InheritOptions &&
+                 (options is not null
+                     ? options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingNull
+                     : (optIgnoreNull && !optIgnoreDefault)));
+            if (condWhenWritingDefault)
+            {
+                if (HasDefaultValue)
+                {
+                    if (DefaultValue is null) return NullWriteAction.Omit;
+                }
+                else if (canBeNull)
+                {
+                    return NullWriteAction.Omit;
+                }
+            }
+            else if (condWhenWritingNull)
+            {
+                if (canBeNull) return NullWriteAction.Omit;
+            }
+
+            bool legacyIgnoreNull = options is not null && options.IgnoreNullValues;
+            if (options is not null && options.RespectNullableAnnotations && !IsGetNullable &&
+                (IsRequired || IgnoreMode != FastMemberIgnoreMode.InheritOptions || !legacyIgnoreNull))
+            {
+                return NullWriteAction.ThrowNullable;
+            }
+
+            if (IsUnwrapped)
+                return NullWriteAction.Omit;
+
+            if (EffectiveLegacyIgnoreNull(legacyIgnoreNull))
+                return NullWriteAction.Omit;
+
+            if (!canBeNull)
+                return NullWriteAction.ThrowValueNull;
+
+            return NullWriteAction.WriteNil;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal bool ShouldOmitNonNull(object member, bool optIgnoreDefault)
+        {
+            if (!EffectiveIgnoreDefault(optIgnoreDefault))
+                return false;
+            if (HasDefaultValue)
+                return DefaultValueTest!(member);
+            if (MemberType.IsValueType && !IsNullableValueType)
+            {
+                if (DefaultValueTest is not null)
+                    return DefaultValueTest(member);
+                if (Kind == FastPropKind.LeafConverter)
+                {
+                    if (!CoreXml.Scalar.IsSupported(MemberType))
+                    {
+                        if (!MemberType.IsInstanceOfType(member))
+                            ThrowHelper.ThrowValueNotAssignable(MemberType);
+                        return LeafConverter!.IsDefaultValue(member);
+                    }
+                    return CoreXml.Scalar.IsDefault(member, MemberType);
+                }
+                return IsDefaultScalar(Scalar, member);
+            }
+            return false;
+        }
+
         // Only exact List<T> guarantees that indexing or borrowing the backing
         // span yields the same items as the non-generic IEnumerable contract.
         internal bool IsExactList(object value) =>
@@ -450,7 +571,13 @@ internal static partial class ReflectionFastWrite
             string propPrefix = "", string itemPrefix = "", bool xsiPrebound = false,
             FastMemberIgnoreMode ignoreMode = FastMemberIgnoreMode.InheritOptions,
             FastCollectionKind collectionKind = FastCollectionKind.None,
-            Type? itemType = null)
+            Type? itemType = null,
+            bool isRequired = false,
+            bool isGetNullable = true,
+            bool hasDefaultValue = false,
+            object? defaultValue = null,
+            Func<object, bool>? defaultValueTest = null,
+            XmlConverter? leafConverter = null)
         {
             Name = name;
             ItemName = itemName;
@@ -461,6 +588,12 @@ internal static partial class ReflectionFastWrite
             IsUnwrapped = isUnwrapped;
             HasPrefix = propPrefix.Length != 0;
             ItemHasPrefix = itemPrefix.Length != 0;
+            IsRequired = isRequired;
+            IsGetNullable = isGetNullable;
+            HasDefaultValue = hasDefaultValue;
+            DefaultValue = defaultValue;
+            DefaultValueTest = defaultValueTest;
+            LeafConverter = leafConverter;
             IgnoreMode = ignoreMode;
             Getter = getter;
             AutoProp = autoProp;
@@ -724,7 +857,7 @@ internal static partial class ReflectionFastWrite
         sb.WriteByte((byte)'<');
         WriteUtf8String(ref sb, rootName);
         if (plan.HasAttributes)
-            WriteAttributes(plan, value, ref sb, ignoreDefault);
+            WriteAttributes(plan, value, ref sb, ignoreDefault, options.RespectNullableAnnotations);
         if (rootNs.Length != 0)
         {
             sb.Write(" xmlns=\""u8);
@@ -734,7 +867,7 @@ internal static partial class ReflectionFastWrite
 
         if (plan.TextProp is not null)
         {
-            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb))
+            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, options.RespectNullableAnnotations))
             {
                 sb.Write("</"u8);
                 WriteUtf8String(ref sb, rootName);
@@ -876,6 +1009,7 @@ internal static partial class ReflectionFastWrite
 
     private static bool EstimateWithinBudget(FastWritePlan plan, object instance, ref int remaining)
     {
+        if (plan.HasLeafConverters) return false;
         int rootOverhead = Math.Max(plan.RootOpenTag.Length + plan.RootCloseTag.Length, plan.RootSelfCloseTag.Length);
         if (rootOverhead > remaining) return false;
         remaining -= rootOverhead;
@@ -1007,24 +1141,48 @@ internal static partial class ReflectionFastWrite
     {
         plan = null;
         if (value is null ||
-            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter))
+            !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter, out bool hasCustomConverters))
             return false;
 
         if (value.GetType() != type || !ReflectionFastCommon.IsEligibleFastObjectType(type, options))
             return false;
 
-        XmlTypeInfo info = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
-        if (!ReflectionFastCommon.IsEligibleFastTypeInfo(info, type, options, rootInfo, checkSerializeHandler: true))
-            return false;
+        // Check explicit rootInfo metadata flags BEFORE any converter queries, and check
+        // opaque root converters BEFORE triggering GetTypeInfoCore reflection/resolver discovery.
+        XmlTypeInfo info;
+        if (rootInfo is not null && rootInfo.Type == type)
+        {
+            if (!ReflectionFastCommon.IsEligibleFastTypeInfoCore(rootInfo, checkSerializeHandler: true, checkCallbacks: true))
+                return false;
+            if (!ReflectionFastCommon.TryHasNoRootConverter(type, options, rootInfo))
+                return false;
+            info = rootInfo;
+        }
+        else
+        {
+            if (!ReflectionFastCommon.TryHasNoRootConverter(type, options, converterLookupInfo: null))
+                return false;
+            info = options.GetTypeInfoCore(type);
+            if (!ReflectionFastCommon.IsEligibleFastTypeInfoCore(info, checkSerializeHandler: true, checkCallbacks: true))
+                return false;
+        }
 
         bool allowNested = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo, options, allowDataContractResolver: true);
+        bool useOptionsScopedCache = hasCustomConverters || options.UseCollectionPropertyNameAsItemName;
         if (options.HasNamespacePrefixes)
         {
             if (options.FrozenNamespaces is not { Count: > 0 } frozenNs)
                 return false;
             bool allowOptionsCache = rootInfo is null ||
                 (options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedInfo) && ReferenceEquals(cachedInfo, info));
-            plan = GetOrBuildPrefixedPlan(info, options, frozenNs, allowNested, allowOptionsCache, hasDataContractEnumConverter, hasDataContractDateTimeOffsetConverter);
+            plan = GetOrBuildPrefixedPlan(info, options, frozenNs, allowNested, allowOptionsCache, hasDataContractEnumConverter, hasDataContractDateTimeOffsetConverter, useOptionsScopedCache);
+        }
+        else if (useOptionsScopedCache)
+        {
+            bool allowOptionsCache = options.IsReadOnly &&
+                (rootInfo is null ||
+                 (options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedInfo) && ReferenceEquals(cachedInfo, info)));
+            plan = GetOrBuildOptionsScopedPlan(info, options, allowNested, allowOptionsCache, hasDataContractEnumConverter, hasDataContractDateTimeOffsetConverter);
         }
         else
         {
@@ -1036,15 +1194,52 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static FastWritePlan? GetOrBuildOptionsScopedPlan(
+        XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, bool allowOptionsCache, bool useDataContractEnums, bool useDataContractDateTimeOffset)
+    {
+        if (!allowOptionsCache)
+        {
+            var ephemeralMemo = new Dictionary<(XmlTypeInfo, string), FastWritePlan>();
+            return BuildPlan(info, options, allowNested, new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, ephemeralMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: true);
+        }
+
+        ConcurrentDictionary<XmlTypeInfo, object> cache = s_optionsScopedWritePlans.GetOrCreateValue(options);
+        if (cache.TryGetValue(info, out object? cached))
+        {
+            if (cached is FastWritePlan existing)
+            {
+                if (existing.HasRequiredAttributes && options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver))
+                    return null;
+                return existing;
+            }
+            return null;
+        }
+
+        var memo = new Dictionary<(XmlTypeInfo, string), FastWritePlan>();
+        FastWritePlan? built = BuildPlan(info, options, allowNested, new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, memo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: true);
+        if (built is not null)
+        {
+            if (!cache.TryAdd(info, built) && cache.TryGetValue(info, out object? winner))
+                return winner as FastWritePlan;
+        }
+        else if (allowNested)
+        {
+            cache.TryAdd(info, s_ineligibleSentinel);
+        }
+        return built;
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static FastWritePlan? GetOrBuildPrefixedPlan(
-        XmlTypeInfo info, XmlSerializerOptions options, XmlSerializerNamespaces frozenNs, bool allowNested, bool allowOptionsCache, bool useDataContractEnums, bool useDataContractDateTimeOffset)
+        XmlTypeInfo info, XmlSerializerOptions options, XmlSerializerNamespaces frozenNs, bool allowNested, bool allowOptionsCache, bool useDataContractEnums, bool useDataContractDateTimeOffset, bool optionsScoped)
     {
         if (!allowOptionsCache)
         {
             PrefixBindingTable? ephemeralPrefixes = PrefixBindingTable.TryCreate(frozenNs, info.RootName.Namespace);
             if (ephemeralPrefixes is null) return null;
             var ephemeralMemo = new Dictionary<(XmlTypeInfo, string), FastWritePlan>();
-            return BuildPlan(info, options, allowNested, new HashSet<Type>(), ephemeralPrefixes, ephemeralPrefixes.RootDefaultNamespace, isRoot: true, ephemeralMemo, useDataContractEnums, useDataContractDateTimeOffset);
+            return BuildPlan(info, options, allowNested, new HashSet<Type>(), ephemeralPrefixes, ephemeralPrefixes.RootDefaultNamespace, isRoot: true, ephemeralMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped);
         }
 
         var cache = Volatile.Read(ref options.PrefixedFastWritePlans);
@@ -1068,7 +1263,7 @@ internal static partial class ReflectionFastWrite
         var memo = new Dictionary<(XmlTypeInfo, string), FastWritePlan>();
         FastWritePlan? built = prefixes is null
             ? null
-            : BuildPlan(info, options, allowNested, new HashSet<Type>(), prefixes, prefixes.RootDefaultNamespace, isRoot: true, memo, useDataContractEnums, useDataContractDateTimeOffset);
+            : BuildPlan(info, options, allowNested, new HashSet<Type>(), prefixes, prefixes.RootDefaultNamespace, isRoot: true, memo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped);
         if (built is not null)
         {
             if (!cache.TryAdd(info, built) && cache.TryGetValue(info, out object? winner))
@@ -1104,12 +1299,12 @@ internal static partial class ReflectionFastWrite
                 return null;
             if ((existing.HasEnums && existing.UseDataContractEnums != useDataContractEnums) ||
                 (existing.HasDateTimeOffset && existing.UseDataContractDateTimeOffset != useDataContractDateTimeOffset))
-                return BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null, useDataContractEnums, useDataContractDateTimeOffset);
+                return BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: false);
             return existing;
         }
         if (ReferenceEquals(cached, s_ineligibleSentinel)) return null;
 
-        FastWritePlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null, useDataContractEnums, useDataContractDateTimeOffset);
+        FastWritePlan? built = BuildPlan(info, options, allowNested, visiting ?? new HashSet<Type>(), prefixes: null, bodyDefaultNs: info.RootName.Namespace, isRoot: true, prefixedMemo: null, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: false);
         // Only cache negative results when not mid-cycle detection and not restricted by operation-local rootInfo.
         if (built is not null)
         {
@@ -1129,14 +1324,15 @@ internal static partial class ReflectionFastWrite
         PrefixBindingTable? prefixes, string bodyDefaultNs, bool isRoot,
         Dictionary<(XmlTypeInfo, string), FastWritePlan>? prefixedMemo,
         bool useDataContractEnums,
-        bool useDataContractDateTimeOffset)
+        bool useDataContractDateTimeOffset,
+        bool optionsScoped)
     {
         if (!isRoot && prefixedMemo is not null && prefixedMemo.TryGetValue((info, bodyDefaultNs), out FastWritePlan? memoized))
             return memoized;
 
         Type type = info.Type;
         if (!ReflectionFastCommon.IsEligibleFastObjectType(type, options) ||
-            !ReflectionFastCommon.IsEligibleFastTypeInfo(info, type, options, info, checkCallbacks: true))
+            !ReflectionFastCommon.IsEligibleFastTypeInfo(info, type, options, info, checkCallbacks: true, skipRootConverterLookup: isRoot))
             return null;
 
         if (!visiting.Add(type)) return null; // Cyclic type graph: fall back to general writer with active-set cycle check.
@@ -1150,6 +1346,7 @@ internal static partial class ReflectionFastWrite
                 valid4e &= prefixes.ValidForFourthEdition;
 
             bool xsiPrebound = prefixes is not null && prefixes.XsiPrebound;
+            bool usePropNameAsItem = options.UseCollectionPropertyNameAsItemName;
             bool hasNamespaces = rootNs.Length != 0 || prefixes is not null;
             bool hasNestedChildren = false;
             bool hasCollections = false;
@@ -1161,6 +1358,8 @@ internal static partial class ReflectionFastWrite
             bool hasEnums = false;
             bool hasIsReference = info.IsReference;
             bool hasImmutableArray = false;
+            bool hasLeafConverters = false;
+            bool hasDefaultValues = false;
             int requiredMaxDepth = 1;
             FastWriteAttr? textProp = null;
             var attrs = new List<FastWriteAttr>();
@@ -1173,8 +1372,9 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < props.Length; i++)
             {
                 XmlPropertyInfo p = props[i];
-                if (p.ShouldSerialize is not null || p.DefaultValueTest is not null || p.HasDefaultValue ||
-                    !p.IsCollectionNullable || p.CollectionItemRules is not null || p.Converter is not null) return null;
+                if (p.ShouldSerialize is not null || !p.IsCollectionNullable || p.CollectionItemRules is not null) return null;
+                if (p.HasDefaultValue || p.DefaultValueTest is not null)
+                    hasDefaultValues = true;
 
                 if (p.IsRequired)
                 {
@@ -1219,9 +1419,11 @@ internal static partial class ReflectionFastWrite
                     // attributes and [XmlText] always use the standard Scalar codec.
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums: false, useDataContractDateTimeOffset: false);
                     if (sk == FastScalarKind.None) return null;
-                    attrs.Add(new FastWriteAttr(p.Get, autoProp, clrField, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired, ignoreMode)
+                    bool canUseDirectAttr = !p.IsRequired && !p.HasDefaultValue && p.DefaultValueTest is null && RuntimeFeature.IsDynamicCodeSupported;
+                    attrs.Add(new FastWriteAttr(p.Get, autoProp, clrField, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired, ignoreMode,
+                        isGetNullable: p.IsGetNullable, hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest)
                     {
-                        WriteDirect = !p.IsRequired && RuntimeFeature.IsDynamicCodeSupported
+                        WriteDirect = canUseDirectAttr
                             ? TryCreateAttributeWriter(type, autoProp, clrField, p.PropertyType, p.ActualType, p.IsNullableValueType, ignoreMode)
                             : null
                     });
@@ -1237,7 +1439,8 @@ internal static partial class ReflectionFastWrite
                     FastMemberIgnoreMode textIgnoreMode = !p.IsRequired && p.IgnoreCondition == XmlIgnoreCondition.WhenWriting
                         ? FastMemberIgnoreMode.AlwaysOmit
                         : FastMemberIgnoreMode.NeverIgnore;
-                    textProp = new FastWriteAttr(p.Get, autoProp, clrField, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired, textIgnoreMode)
+                    textProp = new FastWriteAttr(p.Get, autoProp, clrField, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name, p.IsRequired, textIgnoreMode,
+                        isGetNullable: p.IsGetNullable, hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest)
                     {
                         WriteTextDirect = RuntimeFeature.IsDynamicCodeSupported
                             ? TryCreateTextWriter(type, autoProp, clrField, p.PropertyType, p.ActualType, p.IsNullableValueType, p.Name, p.IsRequired, textIgnoreMode)
@@ -1255,6 +1458,34 @@ internal static partial class ReflectionFastWrite
                 string propChildDefaultNs = propPrefix.Length != 0 ? bodyDefaultNs : p.NamespaceUri;
 
                 int litBase = literals.Count;
+
+                // Leaf converter delegation: member [XmlConverter], options.Converters, or type-level [XmlConverter].
+                // Never probe converters for AlwaysOmit (WhenWriting) members.
+                if (ignoreMode != FastMemberIgnoreMode.AlwaysOmit)
+                {
+                    if (!allowNested && p.ActualType == type && p.Converter is null)
+                        return null;
+                    if (!ReflectionFastCommon.TryFindLeafConverter(p, options, allowNested, out XmlConverter? leafConverter))
+                        return null;
+                    if (leafConverter is not null)
+                    {
+                        if (p.IsUnwrappedCollection || !ReflectionFastCommon.IsEligibleLeafConverter(leafConverter))
+                            return null;
+                        hasLeafConverters = true;
+                        if (requiredMaxDepth < 2) requiredMaxDepth = 2;
+                        var fp = new FastWriteProp(FastPropKind.LeafConverter, FastScalarKind.None, p.IsNullableValueType,
+                            p.Get, autoProp, clrField, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase,
+                            isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode,
+                            isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
+                            hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest,
+                            leafConverter: leafConverter);
+                        AddPropLiterals(literals, fp, bodyDefaultNs);
+                        childPlans.Add(null);
+                        elems.Add(fp);
+                        continue;
+                    }
+                }
+
                 FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType, useDataContractEnums, useDataContractDateTimeOffset);
                 if (scalarKind != FastScalarKind.None)
                 {
@@ -1275,7 +1506,9 @@ internal static partial class ReflectionFastWrite
                     if (scalarKind is FastScalarKind.Enum or FastScalarKind.ExtendedEnum or FastScalarKind.DataContractEnum) hasEnums = true;
                     var fp = new FastWriteProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Get, autoProp, clrField, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase,
-                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode);
+                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode,
+                        isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
+                        hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest);
                     AddPropLiterals(literals, fp, bodyDefaultNs);
                     childPlans.Add(null);
                     elems.Add(fp);
@@ -1292,6 +1525,9 @@ internal static partial class ReflectionFastWrite
 
                 if (ReflectionFastCommon.TryClassifyCollectionType(propType, out FastCollectionKind colKind, out Type elemType))
                 {
+                    if (ignoreMode != FastMemberIgnoreMode.AlwaysOmit &&
+                        (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter, allowNested) || hasElemConverter))
+                        return null;
                     if (colKind == FastCollectionKind.ImmutableArray)
                     {
                         if (ignoreMode == FastMemberIgnoreMode.WhenWritingDefault)
@@ -1300,8 +1536,12 @@ internal static partial class ReflectionFastWrite
                     }
                     bool isArrayKind = colKind == FastCollectionKind.Array;
                     bool isUnwrapped = p.IsUnwrappedCollection;
-                    string itemName = isUnwrapped ? p.Name : p.CollectionItemName ?? "Item";
-                    string itemNs = isUnwrapped ? p.NamespaceUri : p.CollectionItemNamespace ?? "";
+                    string itemName = isUnwrapped
+                        ? p.Name
+                        : p.CollectionItemName ?? (usePropNameAsItem ? p.Name : "Item");
+                    string itemNs = isUnwrapped
+                        ? p.NamespaceUri
+                        : p.CollectionItemNamespace ?? (usePropNameAsItem ? p.NamespaceUri : "");
                     if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs)) return null;
                     valid4e &= item4e;
                     if (itemNs.Length != 0) hasNamespaces = true;
@@ -1334,7 +1574,9 @@ internal static partial class ReflectionFastWrite
                             isArrayKind ? FastPropKind.ScalarArray : FastPropKind.ScalarList,
                             itemScalar, nullableItem,
                             p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped,
-                            propPrefix, itemPrefix, xsiPrebound, ignoreMode, colKind, elemType);
+                            propPrefix, itemPrefix, xsiPrebound, ignoreMode, colKind, elemType,
+                            isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
+                            hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest);
                         AddPropLiterals(literals, fp, bodyDefaultNs);
                         childPlans.Add(null);
                         elems.Add(fp);
@@ -1345,8 +1587,8 @@ internal static partial class ReflectionFastWrite
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
-                        FastWritePlan? cp = prefixes is not null
-                            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset)
+                        FastWritePlan? cp = (prefixes is not null || optionsScoped)
+                            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped)
                             : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
@@ -1361,13 +1603,17 @@ internal static partial class ReflectionFastWrite
                         hasEnums |= cp.HasEnums;
                         hasIsReference |= cp.HasIsReference;
                         hasImmutableArray |= cp.HasImmutableArray;
+                        hasLeafConverters |= cp.HasLeafConverters;
+                        hasDefaultValues |= cp.HasDefaultValues;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(
                             isArrayKind ? FastPropKind.NestedArray : FastPropKind.NestedList,
                             FastScalarKind.None, false,
                             p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped,
-                            propPrefix, itemPrefix, xsiPrebound, ignoreMode, colKind, elemType);
+                            propPrefix, itemPrefix, xsiPrebound, ignoreMode, colKind, elemType,
+                            isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
+                            hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest);
                         AddPropLiterals(literals, fp, bodyDefaultNs);
                         childPlans.Add(cp);
                         elems.Add(fp);
@@ -1383,8 +1629,8 @@ internal static partial class ReflectionFastWrite
                 {
                     XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
                     if (childInfo is null) return null;
-                    FastWritePlan? cp = prefixes is not null
-                        ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, propChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset)
+                    FastWritePlan? cp = (prefixes is not null || optionsScoped)
+                        ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, propChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped)
                         : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
                     if (cp is null) return null;
                     valid4e &= cp.ValidForFourthEdition;
@@ -1399,11 +1645,15 @@ internal static partial class ReflectionFastWrite
                     hasEnums |= cp.HasEnums;
                     hasIsReference |= cp.HasIsReference;
                     hasImmutableArray |= cp.HasImmutableArray;
+                    hasLeafConverters |= cp.HasLeafConverters;
+                    hasDefaultValues |= cp.HasDefaultValues;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                     var fp = new FastWriteProp(FastPropKind.NestedElement, FastScalarKind.None, false,
                         p.Get, autoProp, clrField, propType, propType, p.Name, p.NamespaceUri, cp, "Item", "", litBase,
-                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode);
+                        isUnwrapped: false, propPrefix: propPrefix, itemPrefix: "", xsiPrebound: xsiPrebound, ignoreMode: ignoreMode,
+                        isRequired: p.IsRequired, isGetNullable: p.IsGetNullable,
+                        hasDefaultValue: p.HasDefaultValue, defaultValue: p.DefaultValue, defaultValueTest: p.DefaultValueTest);
                     AddPropLiterals(literals, fp, bodyDefaultNs);
                     childPlans.Add(cp);
                     elems.Add(fp);
@@ -1420,7 +1670,8 @@ internal static partial class ReflectionFastWrite
 
             var result = new FastWritePlan(type, rootName, rootNs, bodyDefaultNs, valid4e, requiredMaxDepth, hasNamespaces,
                 hasNestedChildren, hasCollections, hasTextProp, allAutoProps, hasRequiredAttributes,
-                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray, options,
+                hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray,
+                hasLeafConverters, hasDefaultValues, options,
                 textProp, attrs.ToArray(), elems.ToArray(),
                 stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray(),
                 isRoot ? prefixes : null);

@@ -1298,6 +1298,20 @@ public static partial class XmlSerializer
         public readonly XmlReferenceResolver? RefResolver = refResolver;
     }
 
+    internal static void WriteWithConverterContext(XmlConverter converter, CoreXmlWriter writer, object value, XmlSerializerOptions options, int depth)
+    {
+        ConverterWriteContext prevCtx = s_converterWriteContext;
+        s_converterWriteContext = new ConverterWriteContext(prevCtx.Active, depth, prevCtx.RefResolver);
+        try
+        {
+            converter.WriteCore(writer, value, options);
+        }
+        finally
+        {
+            s_converterWriteContext = prevCtx;
+        }
+    }
+
     internal static void WriteNestedElement(CoreXmlWriter writer, string name, string ns, object? value, Type type, XmlSerializerOptions options)
     {
         ConverterWriteContext ctx = s_converterWriteContext;

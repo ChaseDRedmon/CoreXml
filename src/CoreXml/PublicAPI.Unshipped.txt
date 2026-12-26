@@ -1,5 +1,6 @@
 #nullable enable
 CoreXml.Internal.DataContractFastHelper
+CoreXml.Internal.FastConverterBridge
 CoreXml.Internal.FastUtf8Buffer.WriteBase64(System.ReadOnlyMemory<byte> memory) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteExtendedNumeric<T>(T value) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteFormat(System.DateOnly value) -> void
@@ -11,6 +12,9 @@ CoreXml.Internal.FastUtf8Buffer.WriteFormat(System.Version! value) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteFormat(char value) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteHex(System.ReadOnlyMemory<byte> memory) -> void
 CoreXml.Internal.FastUtf8Buffer.WriteHex(System.ReadOnlySpan<byte> bytes) -> void
+CoreXml.Internal.FastXmlReader.GetSlice(int sliceStart, int sliceLength) -> System.ReadOnlySpan<byte>
+CoreXml.Internal.FastXmlReader.ReadAttributeIgnoreCase(string! name) -> string?
+CoreXml.Internal.FastXmlReader.TryCaptureCurrentElementSlice(out int sliceStart, out int sliceLength, out System.Collections.Generic.KeyValuePair<string!, string!>[]? ancestorNamespaces, out int elementDepth) -> bool
 CoreXml.Internal.FastXmlReader.TryReadByte(out byte value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadChar(out char value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadDateOnly(out System.DateOnly value) -> bool
@@ -31,6 +35,9 @@ CoreXml.Internal.FastXmlReader.TryReadUInt64(out ulong value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadVersion(out System.Version? value) -> bool
 static CoreXml.Internal.DataContractFastHelper.TryReadDataContractDateTimeOffset(ref CoreXml.Internal.FastXmlReader r, out System.DateTimeOffset value) -> bool
 static CoreXml.Internal.DataContractFastHelper.WriteDataContractDateTimeOffset(ref CoreXml.Internal.FastUtf8Buffer sb, System.DateTimeOffset value, string! parentNs, bool indented, CoreXml.XmlSerializerOptions? options, int depth) -> void
+static CoreXml.Internal.FastConverterBridge.ReadLeafWithConverter(CoreXml.Serialization.XmlConverter! converter, System.Type! propertyType, System.ReadOnlySpan<byte> elementUtf8, System.Collections.Generic.KeyValuePair<string!, string!>[]? ancestorNamespaces, int remainingMaxDepth, CoreXml.XmlSerializerOptions! options) -> object?
+static CoreXml.Internal.FastConverterBridge.TryWriteLeafWithConverter(ref CoreXml.Internal.FastUtf8Buffer sb, CoreXml.Serialization.XmlConverter! converter, object? value, System.Type! memberType, string! localName, string! namespaceUri, string! parentDefaultNamespace, int depth, CoreXml.XmlSerializerOptions! options, CoreXml.Serialization.XmlIgnoreCondition? memberIgnoreCondition = null, bool isRequired = false, bool isGetNullable = true, bool hasDefaultValue = false, object? defaultValue = null, System.Func<object!, bool>? defaultValueTest = null, bool indented = false) -> bool
+static CoreXml.Internal.FastConverterBridge.WriteLeafWithConverter(ref CoreXml.Internal.FastUtf8Buffer sb, CoreXml.Serialization.XmlConverter! converter, object? value, System.Type! memberType, string! localName, string! namespaceUri, string! parentDefaultNamespace, int depth, CoreXml.XmlSerializerOptions! options) -> void
 static CoreXml.Internal.FastScalar.ParseChar(string! text) -> char
 static CoreXml.Internal.FastScalar.ParseDateOnly(string! text) -> System.DateOnly
 static CoreXml.Internal.FastScalar.ParseExtendedNumeric<T>(string! text) -> T
@@ -46,3 +53,5 @@ static CoreXml.Internal.FastScalar.ParseVersion(string! text) -> System.Version!
 static CoreXml.Internal.FastScalar.TryParseExtendedNumeric<T>(string! text, out T value) -> bool
 static CoreXml.Internal.FastScalar.TryParseUri(string! text, out System.Uri? value) -> bool
 static CoreXml.Internal.FastScalar.TryParseVersion(string! text, out System.Version? value) -> bool
+static CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(System.ReadOnlySpan<byte> name, System.ReadOnlySpan<byte> expectedUtf8) -> bool
+static CoreXml.Internal.FastXmlReader.IsNameIgnoreCase(System.ReadOnlySpan<byte> name, string! expected) -> bool

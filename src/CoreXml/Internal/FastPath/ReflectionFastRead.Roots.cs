@@ -25,6 +25,9 @@ internal static partial class ReflectionFastRead
         internal readonly bool HasEnums;
         internal readonly bool UseDataContractEnums;
         internal readonly bool HasIsReference;
+        internal readonly bool RequiresDeferredMaterialization;
+        internal readonly bool HasLeafConverters;
+        internal readonly bool HasCaseInsensitiveCollisionInGraph;
         internal readonly FastReadProp Prop;
         internal readonly RootCollectionFastReader? FastCollectionReader;
 
@@ -39,7 +42,10 @@ internal static partial class ReflectionFastRead
             bool useDataContractEnums,
             bool hasIsReference,
             FastReadProp prop,
-            RootCollectionFastReader? fastCollectionReader)
+            RootCollectionFastReader? fastCollectionReader,
+            bool requiresDeferredMaterialization = false,
+            bool hasLeafConverters = false,
+            bool hasCaseInsensitiveCollisionInGraph = false)
         {
             IsScalar = isScalar;
             AllowNil = allowNil;
@@ -50,6 +56,9 @@ internal static partial class ReflectionFastRead
             HasEnums = hasEnums;
             UseDataContractEnums = useDataContractEnums;
             HasIsReference = hasIsReference;
+            RequiresDeferredMaterialization = requiresDeferredMaterialization;
+            HasLeafConverters = hasLeafConverters;
+            HasCaseInsensitiveCollisionInGraph = hasCaseInsensitiveCollisionInGraph;
             Prop = prop;
             FastCollectionReader = fastCollectionReader;
         }
@@ -59,46 +68,6 @@ internal static partial class ReflectionFastRead
     private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionReadCache = new();
     private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionReadCache = new();
     private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object> s_globalRootCollectionReadCache = new();
-    private static readonly ConcurrentDictionary<(FastCollectionKind Kind, Type ItemType), Func<object, object>> s_listWrapperCache = new();
-
-    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Only reachable when RuntimeFeature.IsDynamicCodeSupported is true.")]
-    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Only reachable when RuntimeFeature.IsDynamicCodeSupported is true.")]
-    private static object ConvertListBuilderBoxed(FastCollectionKind kind, Type itemType, object listObj)
-    {
-        if (kind is FastCollectionKind.None or FastCollectionKind.ExactList or FastCollectionKind.ListInterface)
-            return listObj;
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-            throw new NotSupportedException();
-
-        Func<object, object> converter = s_listWrapperCache.GetOrAdd((kind, itemType), static key =>
-        {
-            string methodName = key.Kind switch
-            {
-                FastCollectionKind.ObjectModelCollection => nameof(BoxWrapObjectModelCollection),
-                FastCollectionKind.HashSet => nameof(BoxWrapHashSet),
-                FastCollectionKind.ImmutableArray => nameof(BoxWrapImmutableArray),
-                _ => throw new InvalidOperationException(),
-            };
-            return typeof(ReflectionFastRead)
-                .GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Static)!
-                .MakeGenericMethod(key.ItemType)
-                .CreateDelegate<Func<object, object>>();
-        });
-        return converter(listObj);
-    }
-
-    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> delegate.")]
-    private static object BoxWrapObjectModelCollection<T>(object listObj) => new Collection<T>((List<T>)listObj);
-
-    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> delegate.")]
-    private static object BoxWrapHashSet<T>(object listObj) => new HashSet<T>((List<T>)listObj);
-
-    [SuppressMessage("Performance", "CA1859:Use concrete types when possible for improved performance", Justification = "Bound directly as Func<object, object> delegate.")]
-    private static object BoxWrapImmutableArray<T>(object listObj)
-    {
-        var list = (List<T>)listObj;
-        return ImmutableCollectionsMarshal.AsImmutableArray(list.Count == 0 ? [] : list.ToArray());
-    }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -117,7 +86,7 @@ internal static partial class ReflectionFastRead
             return ReferenceEquals(cached, s_ineligibleSentinel) ? null : (FastRootReadEntry)cached;
 
         FastRootReadEntry? built = BuildRootCollectionReadEntry(
-            returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, out bool cacheable);
+            returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped: false, out bool cacheable);
         if (cacheable)
             cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
         return built;
@@ -130,10 +99,13 @@ internal static partial class ReflectionFastRead
         Type returnType,
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
-        out object? value)
+        out object? value,
+        bool allowLeafConverters = true)
     {
         value = null;
         if (!TryGetEligibleRootReadEntry(returnType, options, rootInfo, requireCachedPlan: false, out FastRootReadEntry? entry))
+            return false;
+        if (!allowLeafConverters && entry!.HasLeafConverters)
             return false;
         return TryDeserializeSpanWithRootEntry(utf8Xml, entry!, options, out value);
     }
@@ -161,7 +133,10 @@ internal static partial class ReflectionFastRead
         var r = new FastXmlReader(
             utf8Xml,
             options.MaxDepth,
-            disallowUnmappedOptions: options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow);
+            disallowUnmappedOptions: options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow,
+            propertyNameCaseInsensitive: options.PropertyNameCaseInsensitive,
+            respectNullableAnnotations: options.RespectNullableAnnotations,
+            applyDefaultValuesOnRead: options.ApplyDefaultValuesOnRead);
         ReadOnlySpan<byte> rawRootName = r.SkipRootOpenTag();
         if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs))
             return false;
@@ -183,6 +158,14 @@ internal static partial class ReflectionFastRead
         if (r.StructuralError)
             return false;
 
+        if (entry.RequiresDeferredMaterialization)
+        {
+            if (!TryReadNestedPendingCollection(p, ref r, out List<PendingObject?>? pendingItems) || r.StructuralError || !r.AtDocumentEnd())
+                return false;
+            value = MaterializeNestedCollection(p.CollectionShape!, pendingItems!, utf8Xml, options);
+            return true;
+        }
+
         object? parsed;
         if (entry.IsScalar)
         {
@@ -198,6 +181,9 @@ internal static partial class ReflectionFastRead
         if (r.StructuralError || !r.AtDocumentEnd())
             return false;
 
+        if (r.DeferredConverterReads is { Count: > 0 } deferred)
+            ReplayDeferredConverterReads(deferred, utf8Xml, options);
+
         value = parsed;
         return true;
     }
@@ -212,13 +198,15 @@ internal static partial class ReflectionFastRead
         out FastRootReadEntry? entry)
     {
         entry = null;
-        if (!ReflectionFastCommon.CanUseFastReadOptions(options, out bool hasDcDto, out bool hasDcEnum))
+        if (!ReflectionFastCommon.CanUseFastReadOptions(options, out bool hasDcDto, out bool hasDcEnum, out bool hasCustomConverters))
             return false;
 
         Type actualType = Nullable.GetUnderlyingType(returnType) ?? returnType;
         FastScalarKind rootScalar = ReflectionFastCommon.GetScalarKind(actualType, hasDcEnum, hasDcDto);
         if (rootScalar != FastScalarKind.None)
         {
+            if (hasCustomConverters)
+                return false;
             FastRootReadEntry? resolvedScalar;
             if (rootInfo is null)
             {
@@ -249,13 +237,12 @@ internal static partial class ReflectionFastRead
         if (Scalar.IsSupported(returnType) || Scalar.IsSupported(actualType))
             return false;
 
-        if (!RuntimeFeature.IsDynamicCodeSupported)
-            return false;
-
         if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out FastCollectionKind colKind, out Type elemType))
             return false;
 
+        bool optionsScoped = hasCustomConverters || options.UseCollectionPropertyNameAsItemName;
         bool canCacheRootCol = rootInfo is null &&
+            !optionsScoped &&
             options.PropertyNamingPolicy is null &&
             !options.InferClosedTypePolymorphism &&
             !options.PreserveInitOnlyPropertyDefaults &&
@@ -279,7 +266,7 @@ internal static partial class ReflectionFastRead
         }
         else
         {
-            resolvedCol = BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo, requireCachedPlan, hasDcEnum, hasDcDto, out _);
+            resolvedCol = BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped, out _);
         }
 
         if (resolvedCol is null)
@@ -289,6 +276,8 @@ internal static partial class ReflectionFastRead
         if (resolvedCol.HasEnums && resolvedCol.UseDataContractEnums != hasDcEnum)
             return false;
         if (options.PreservesReferences && resolvedCol.HasIsReference)
+            return false;
+        if (options.PropertyNameCaseInsensitive && resolvedCol.HasCaseInsensitiveCollisionInGraph)
             return false;
         if (options.MaxDepth < resolvedCol.RequiredMaxDepth)
             return false;
@@ -359,6 +348,7 @@ internal static partial class ReflectionFastRead
         bool requireCachedPlan,
         bool useDcEnums,
         bool useDcDto,
+        bool optionsScoped,
         out bool cacheable)
     {
         cacheable = true;
@@ -367,6 +357,12 @@ internal static partial class ReflectionFastRead
         {
             return null;
         }
+        if (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter) || hasElemConverter)
+            return null;
+
+        CollectionShape? colShape = TryGetCollectionShapeSafe(options, returnType);
+        if (colShape is null && !RuntimeFeature.IsDynamicCodeSupported)
+            return null;
 
         string itemName = "Item";
         string itemNs = string.Empty;
@@ -405,9 +401,12 @@ internal static partial class ReflectionFastRead
                 itemName: itemName,
                 itemNamespace: itemNs,
                 propIndex: 0,
-                collectionKind: colKind);
+                collectionKind: colKind,
+                collectionShape: colShape);
 
-            RootCollectionFastReader? fastReader = TryBindScalarRootCollectionReader(colKind, itemScalar, elemType, actualItem, nullableItem);
+            RootCollectionFastReader? fastReader = RuntimeFeature.IsDynamicCodeSupported
+                ? TryBindScalarRootCollectionReader(colKind, itemScalar, elemType, actualItem, nullableItem)
+                : static (FastReadProp p, ref FastXmlReader r, out object? res) => TryReadScalarCollectionWithShape(p, ref r, out res);
             if (fastReader is null)
                 return null;
 
@@ -453,14 +452,20 @@ internal static partial class ReflectionFastRead
             return null;
         }
 
-        FastReadPlan? cp = GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
+        FastReadPlan? cp = optionsScoped
+            ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
         if (cp is null || cp.IsParameterized)
             return null;
 
-        if (Volatile.Read(ref cp.CompilationState) == 0)
+        if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
             TryEnsureCompiledReader(cp);
 
         valid4e &= cp.ValidForFourthEdition;
+        bool deferredRoot = cp.RequiresDeferredMaterialization || !RuntimeFeature.IsDynamicCodeSupported;
+        if (deferredRoot && colShape is null)
+            return null;
+
         var nestedProp = new FastReadProp(
             isArray ? FastPropKind.NestedArray : FastPropKind.NestedList,
             FastScalarKind.None,
@@ -476,9 +481,12 @@ internal static partial class ReflectionFastRead
             itemName: itemName,
             itemNamespace: itemNs,
             propIndex: 0,
-            collectionKind: colKind);
+            collectionKind: colKind,
+            collectionShape: colShape);
 
-        RootCollectionFastReader nestedFastReader = BindNestedRootCollectionReader(colKind, elemType);
+        RootCollectionFastReader? nestedFastReader = deferredRoot
+            ? null
+            : BindNestedRootCollectionReader(colKind, elemType);
 
         return new FastRootReadEntry(
             isScalar: false,
@@ -491,7 +499,10 @@ internal static partial class ReflectionFastRead
             useDataContractEnums: useDcEnums,
             hasIsReference: cp.HasIsReference,
             prop: nestedProp,
-            fastCollectionReader: nestedFastReader);
+            fastCollectionReader: nestedFastReader,
+            requiresDeferredMaterialization: deferredRoot,
+            hasLeafConverters: cp.HasLeafConverters,
+            hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection reader.")]

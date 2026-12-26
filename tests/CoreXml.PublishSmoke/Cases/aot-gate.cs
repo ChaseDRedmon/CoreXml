@@ -1,6 +1,8 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http;
@@ -81,6 +83,13 @@ internal static partial class AotGateProgram
 
     private static readonly PrefixTagConverter s_prefixTagConverter = new();
     private static readonly XmlSerializerOptions s_converterOptions = new() { Converters = { s_prefixTagConverter } };
+    private static readonly MetadataFastReadGateContext s_metadataOptionsCtx = new(new XmlSerializerOptions
+    {
+        PropertyNameCaseInsensitive = true,
+        UseCollectionPropertyNameAsItemName = true,
+        RespectNullableAnnotations = true,
+        ApplyDefaultValuesOnRead = true,
+    });
     private static readonly XmlNamespaceContext s_catalogNs = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
     private static readonly XmlXPathExpression s_xpathFilterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", s_catalogNs);
     private static readonly XmlXPathExpression s_xpathSumExpr = XmlXPathExpression.Compile("sum(//d:item/@price)", s_catalogNs);
@@ -103,6 +112,7 @@ internal static partial class AotGateProgram
             Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
 
             await VerifySourceGeneratedCoreRoundTripsAsync();
+            VerifyMetadataAotFastRead();
             await VerifyExtendedScalarsFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
@@ -1361,6 +1371,98 @@ internal static partial class AotGateProgram
 #endif
     }
 
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "FastReadPlan")]
+    private static extern ref object? GetFastReadPlanField(XmlTypeInfo info);
+
+    private static void VerifyMetadataAotFastRead()
+    {
+        // 1. Metadata-mode XmlSerializerContext with scalars, attributes, collections, nested object,
+        //    [DefaultValue], and a leaf [XmlConverter] must execute interpreted ReflectionFastRead under NativeAOT.
+        var sample = new GateMetadataFastReadModel
+        {
+            Code = "AOT-1358",
+            Revision = 7,
+            Title = "NativeAOT FastRead",
+            Price = new GateMetadataMoney(42.50m, "USD"),
+            Scores = [10, 20, 30],
+            Labels = ["alpha", "beta"],
+            TagSet = new HashSet<string>(StringComparer.Ordinal) { "fast", "aot" },
+            Notes = new Collection<string> { "n1", "n2" },
+            ImmCodes = ImmutableArray.Create(5, 6, 7),
+            Child = new GateMetadataFastReadChild { Key = "c1", Amount = 99 },
+            UnwrappedChildren = [new GateMetadataFastReadChild { Key = "u1", Amount = 11 }],
+            DefaultedCount = 123,
+        };
+
+        byte[] utf8 = Serializer.SerializeToUtf8Bytes(sample, MetadataFastReadGateContext.Default);
+        GateMetadataFastReadModel? restored = Serializer.Deserialize<GateMetadataFastReadModel>(utf8, MetadataFastReadGateContext.Default);
+        Require(restored is not null, "Metadata fast-read returned null");
+        Require(string.Equals(restored!.Code, "AOT-1358", StringComparison.Ordinal)
+            && restored.Revision == 7
+            && string.Equals(restored.Title, "NativeAOT FastRead", StringComparison.Ordinal)
+            && restored.Price is { Amount: 42.50m, Currency: "USD" }
+            && restored.Scores is [10, 20, 30]
+            && restored.Labels is ["alpha", "beta"]
+            && restored.TagSet is { Count: 2 } && restored.TagSet.Contains("fast") && restored.TagSet.Contains("aot")
+            && restored.Notes is { Count: 2 } && string.Equals(restored.Notes[1], "n2", StringComparison.Ordinal)
+            && restored.ImmCodes.Length == 3 && restored.ImmCodes[2] == 7
+            && restored.Child is { Key: "c1", Amount: 99 }
+            && restored.UnwrappedChildren is { Count: 1 } && restored.UnwrappedChildren[0].Amount == 11
+            && restored.DefaultedCount == 123,
+            "Metadata AOT fast-read round-trip mismatch");
+
+        object? cachedPlan = GetFastReadPlanField(MetadataFastReadGateContext.Default.GateMetadataFastReadModel);
+        Require(cachedPlan is not null && cachedPlan.GetType() != typeof(object),
+            "Expected ReflectionFastRead.FastReadPlan to be populated for Metadata-mode context under NativeAOT");
+
+        // 2. Root collection of nested Metadata-mode objects under NativeAOT.
+        var childList = new List<GateMetadataFastReadChild>
+        {
+            new() { Key = "r1", Amount = 1 },
+            new() { Key = "r2", Amount = 2 },
+        };
+        byte[] rootListUtf8 = Serializer.SerializeToUtf8Bytes(childList, MetadataFastReadGateContext.Default);
+        List<GateMetadataFastReadChild>? rootListBack = Serializer.Deserialize<List<GateMetadataFastReadChild>>(rootListUtf8, MetadataFastReadGateContext.Default);
+        Require(rootListBack is { Count: 2 } && string.Equals(rootListBack[0].Key, "r1", StringComparison.Ordinal) && rootListBack[1].Amount == 2,
+            "Metadata AOT root collection fast-read mismatch");
+
+        // 3. Single-execution purity on deferred NativeAOT fast-read fallback (side-effecting ctor + setter).
+        GateMetadataSideEffectModel.ResetCounters();
+        byte[] goodSideEffect = "<GateMetadataSideEffectModel><Name>ok</Name><Value>5</Value></GateMetadataSideEffectModel>"u8.ToArray();
+        GateMetadataSideEffectModel? goodSe = Serializer.Deserialize<GateMetadataSideEffectModel>(goodSideEffect, MetadataFastReadGateContext.Default);
+        Require(goodSe is { Name: "ok", Value: 5 }
+            && GateMetadataSideEffectModel.CtorCalls == 1
+            && GateMetadataSideEffectModel.NameSetCalls == 1,
+            "Metadata AOT side-effect model valid read mismatch");
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            object? sePlan = GetFastReadPlanField(MetadataFastReadGateContext.Default.GateMetadataSideEffectModel);
+            Require(sePlan is not null && sePlan.GetType() != typeof(object),
+                "Expected deferred ReflectionFastRead.FastReadPlan for side-effecting Metadata model under NativeAOT");
+        }
+
+        GateMetadataSideEffectModel.ResetCounters();
+        byte[] badSideEffect = "<GateMetadataSideEffectModel><Name>bad</Name><Value>not-int</Value></GateMetadataSideEffectModel>"u8.ToArray();
+        bool threw = false;
+        try { _ = Serializer.Deserialize<GateMetadataSideEffectModel>(badSideEffect, MetadataFastReadGateContext.Default); }
+        catch (FormatException) { threw = true; }
+        Require(threw && GateMetadataSideEffectModel.CtorCalls == 1 && GateMetadataSideEffectModel.NameSetCalls == 1,
+            $"Metadata AOT fallback violated single-execution purity: ctor={GateMetadataSideEffectModel.CtorCalls}, set={GateMetadataSideEffectModel.NameSetCalls}");
+
+        // 4. Four option cliffs under NativeAOT Metadata-mode context.
+        byte[] ciBytes = "<GateMetadataFastReadModel CODE=\"CI-1\" revision=\"2\"><TITLE>CaseInsensitive</TITLE><SCORES><Scores>7</Scores><Scores>8</Scores></SCORES></GateMetadataFastReadModel>"u8.ToArray();
+        GateMetadataFastReadModel? optRestored = Serializer.Deserialize<GateMetadataFastReadModel>(ciBytes, s_metadataOptionsCtx);
+        Require(optRestored is not null
+            && string.Equals(optRestored!.Code, "CI-1", StringComparison.Ordinal)
+            && optRestored.Revision == 2
+            && string.Equals(optRestored.Title, "CaseInsensitive", StringComparison.Ordinal)
+            && optRestored.Scores is [7, 8]
+            && optRestored.DefaultedCount == 77,
+            "Metadata AOT 4-options fast-read mismatch");
+
+        Console.WriteLine("  OK Metadata-mode ReflectionFastRead AOT (deferred purity + collections + leaf converter + 4 options)");
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -1976,3 +2078,76 @@ public sealed class GateDcNet11Numerics
 [XmlSerializable(typeof(GateDcNet11Numerics))]
 #endif
 public partial class GateDcFastParityContext : XmlSerializerContext;
+
+public sealed record GateMetadataMoney(decimal Amount, string Currency);
+
+public sealed class GateMetadataMoneyConverter : XmlConverter<GateMetadataMoney>
+{
+    public override void Write(CoreXmlWriter writer, GateMetadataMoney value, XmlSerializerOptions options)
+    {
+        writer.WriteAttributeString("cur", value.Currency);
+        writer.WriteString(value.Amount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    public override GateMetadataMoney Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        string cur = reader.GetAttribute("cur") ?? "USD";
+        decimal amount = decimal.Parse(reader.ReadElementContentAsString(), CultureInfo.InvariantCulture);
+        return new GateMetadataMoney(amount, cur);
+    }
+}
+
+public sealed class GateMetadataFastReadChild
+{
+    [XmlAttribute("key")] public string Key { get; set; } = string.Empty;
+    public int Amount { get; set; }
+}
+
+public sealed class GateMetadataFastReadModel
+{
+    [XmlAttribute("code")] public string Code { get; set; } = string.Empty;
+    [XmlAttribute("revision")] public int Revision { get; set; }
+    public string Title { get; set; } = string.Empty;
+
+    [XmlConverter(typeof(GateMetadataMoneyConverter))]
+    public GateMetadataMoney? Price { get; set; }
+
+    public int[]? Scores { get; set; }
+    public List<string>? Labels { get; set; }
+    public HashSet<string>? TagSet { get; set; }
+    public Collection<string>? Notes { get; set; }
+    public ImmutableArray<int> ImmCodes { get; set; } = ImmutableArray<int>.Empty;
+    public GateMetadataFastReadChild? Child { get; set; }
+
+    [XmlElement("FlatChild", IsUnwrapped = true)]
+    public List<GateMetadataFastReadChild>? UnwrappedChildren { get; set; }
+
+    [DefaultValue(77)]
+    public int DefaultedCount { get; set; } = 1;
+}
+
+public sealed class GateMetadataSideEffectModel
+{
+    public static int CtorCalls;
+    public static int NameSetCalls;
+    public static void ResetCounters() { CtorCalls = 0; NameSetCalls = 0; }
+
+    public GateMetadataSideEffectModel() => CtorCalls++;
+
+    private string _name = string.Empty;
+    public string Name
+    {
+        get => _name;
+        set { NameSetCalls++; _name = value; }
+    }
+
+    public int Value { get; set; }
+}
+
+#pragma warning disable CXML2051 // Intentionally exercises Metadata-mode interpreted ReflectionFastRead under NativeAOT
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GateMetadataFastReadModel))]
+[XmlSerializable(typeof(GateMetadataFastReadChild))]
+[XmlSerializable(typeof(GateMetadataSideEffectModel))]
+public partial class MetadataFastReadGateContext : XmlSerializerContext;
+#pragma warning restore CXML2051

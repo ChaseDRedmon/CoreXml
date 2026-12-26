@@ -64,6 +64,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     private string? _attribute;
     private long _stagedCharacters;
     private int _depth;
+    private int _minElementDepth;
     private long _uriWorkCharacters;
     private bool _startOpen, _busy, _closed, _failed, _completed;
     private CoreXmlWriteState _state = CoreXmlWriteState.Start;
@@ -166,6 +167,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         _attribute = null;
         _stagedCharacters = 0;
         _depth = 0;
+        _minElementDepth = 0;
         _uriWorkCharacters = 0;
         _startOpen = false;
         _failed = false;
@@ -345,6 +347,12 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     }
 
     public override CoreXmlWriteState WriteState => _closed ? CoreXmlWriteState.Closed : _failed ? CoreXmlWriteState.Error : _state;
+    internal int Depth => _depth;
+    internal int MinElementDepth
+    {
+        get => _minElementDepth;
+        set => _minElementDepth = value;
+    }
     public override string XmlLang => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
         ? _contexts[^1].Lang : string.Empty;
     public override CoreXmlSpace XmlSpace => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
@@ -511,6 +519,8 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
     private void EndCore(bool full)
     {
         NoAttribute();
+        if (_depth <= _minElementDepth)
+            ThrowHelper.ThrowInvalidOperationException("Converter cannot close an ancestor element.");
         SettleBase64();
         if (full) _writer.FullEndElement();
         else _writer.EndElement();
