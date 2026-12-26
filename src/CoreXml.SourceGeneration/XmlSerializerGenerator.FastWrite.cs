@@ -3513,188 +3513,188 @@ public sealed partial class XmlSerializerGenerator
 
                     EmitWithBuffer(() =>
                     {
-                    w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
-                    w.WriteLine("int __teR = sb.Length;");
-                    w.WriteLine("sb.WriteByte((byte)'>');");
-                    if (supportIndentation)
-                        w.WriteLine("bool __itemWroteR = false;");
+                        w.WriteLine($"sb.Write({Utf8BytesExpr("<" + rootName, supportsUtf8Literals)});");
+                        w.WriteLine("int __teR = sb.Length;");
+                        w.WriteLine("sb.WriteByte((byte)'>');");
+                        if (supportIndentation)
+                            w.WriteLine("bool __itemWroteR = false;");
 
-                    if (IsByteArray(itemNamed) || (itemNamed is INamedTypeSymbol n && IsWriteSupportedScalarOrEnum(coreAssembly, n, extendedWriteScalars: true, contextType)))
-                    {
-                        using (w.ForEach("var __it in __vc"))
+                        if (IsByteArray(itemNamed) || (itemNamed is INamedTypeSymbol n && IsWriteSupportedScalarOrEnum(coreAssembly, n, extendedWriteScalars: true, contextType)))
                         {
-                            if (supportIndentation)
-                                w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
-                            EmitWriteScalarCollectionItem(w, coreAssembly, itemType, itemNamed, "Item", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, contextType);
-                            if (supportIndentation)
-                                w.WriteLine("__itemWroteR = true;");
-                        }
-                    }
-                    else if (itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
-                    {
-                        INamedTypeSymbol nn = NormalizeTupleNamedType(rawNn);
-                        bool itemIsUnion = activeUnionWritePlans is not null && activeUnionWritePlans.ContainsKey(nn);
-                        bool itemIsPoly = activePolyWritePlans is not null && activePolyWritePlans.ContainsKey(nn);
-                        bool itemHasDepth = supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(nn));
-                        if (itemIsUnion)
-                        {
-                            bool uStruct = nn.TypeKind == TypeKind.Struct;
-                            bool uNullStruct = uStruct && IsNullableValueType(itemType);
-                            w.WriteLine("var __qRScope = new __QNameScope(Options.XmlEdition);");
                             using (w.ForEach("var __it in __vc"))
                             {
                                 if (supportIndentation)
                                     w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
-                                if (uStruct && !uNullStruct)
-                                {
-                                    w.WriteLine("var __itv = __it;");
-                                    w.WriteLine($"__WriteUnion_{FastMethodName(nn)}(ref sb, in __itv, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
-                                    w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
-                                }
-                                else
-                                {
-                                    using (w.If("__it is null"))
-                                        w.WriteLine($"__WriteNilScoped(ref sb, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, in __qRScope);");
-                                    using (w.Else())
-                                    {
-                                        string uArg = uNullStruct ? "in __itv" : "__it";
-                                        if (uNullStruct) w.WriteLine("var __itv = __it.Value;");
-                                        w.WriteLine($"__WriteUnion_{FastMethodName(nn)}(ref sb, {uArg}, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
-                                        w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
-                                    }
-                                }
+                                EmitWriteScalarCollectionItem(w, coreAssembly, itemType, itemNamed, "Item", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, contextType);
                                 if (supportIndentation)
                                     w.WriteLine("__itemWroteR = true;");
                             }
                         }
-                        else if (itemIsPoly)
+                        else if (itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
                         {
-                            w.WriteLine("var __qRScope = new __QNameScope(Options.XmlEdition);");
-                            using (w.ForEach("var __it in __vc"))
+                            INamedTypeSymbol nn = NormalizeTupleNamedType(rawNn);
+                            bool itemIsUnion = activeUnionWritePlans is not null && activeUnionWritePlans.ContainsKey(nn);
+                            bool itemIsPoly = activePolyWritePlans is not null && activePolyWritePlans.ContainsKey(nn);
+                            bool itemHasDepth = supportIndentation || (cyclicWriteModels is not null && cyclicWriteModels.Contains(nn));
+                            if (itemIsUnion)
                             {
-                                if (supportIndentation)
-                                    w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
-                                using (w.If("__it is null"))
-                                    w.WriteLine($"__WriteNilScoped(ref sb, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, in __qRScope);");
-                                using (w.ElseIf("Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null"))
+                                bool uStruct = nn.TypeKind == TypeKind.Struct;
+                                bool uNullStruct = uStruct && IsNullableValueType(itemType);
+                                w.WriteLine("var __qRScope = new __QNameScope(Options.XmlEdition);");
+                                using (w.ForEach("var __it in __vc"))
                                 {
-                                    w.WriteLine($"__WritePoly_{FastMethodName(nn)}(ref sb, __it, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
-                                    w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
-                                }
-                                using (w.Else())
-                                {
-                                    if (IsAbstractOrInterface(nn))
+                                    if (supportIndentation)
+                                        w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
+                                    if (uStruct && !uNullStruct)
                                     {
-                                        w.WriteLine("global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                                        w.WriteLine("var __itv = __it;");
+                                        w.WriteLine($"__WriteUnion_{FastMethodName(nn)}(ref sb, in __itv, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
+                                        w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
                                     }
                                     else
                                     {
-                                        w.WriteLine($"if (((global::System.Object)__it).GetType() != typeof({FormatTypeNoTupleNames(nn)})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                                        using (w.If("__it is null"))
+                                            w.WriteLine($"__WriteNilScoped(ref sb, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, in __qRScope);");
+                                        using (w.Else())
+                                        {
+                                            string uArg = uNullStruct ? "in __itv" : "__it";
+                                            if (uNullStruct) w.WriteLine("var __itv = __it.Value;");
+                                            w.WriteLine($"__WriteUnion_{FastMethodName(nn)}(ref sb, {uArg}, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
+                                            w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
+                                        }
+                                    }
+                                    if (supportIndentation)
+                                        w.WriteLine("__itemWroteR = true;");
+                                }
+                            }
+                            else if (itemIsPoly)
+                            {
+                                w.WriteLine("var __qRScope = new __QNameScope(Options.XmlEdition);");
+                                using (w.ForEach("var __it in __vc"))
+                                {
+                                    if (supportIndentation)
+                                        w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
+                                    using (w.If("__it is null"))
+                                        w.WriteLine($"__WriteNilScoped(ref sb, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, in __qRScope);");
+                                    using (w.ElseIf("Options.UseXsiTypeDiscriminator || Options.TypeDiscriminatorAttribute is not null"))
+                                    {
                                         w.WriteLine($"__WritePoly_{FastMethodName(nn)}(ref sb, __it, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
                                         w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
                                     }
-                                }
-                                if (supportIndentation)
-                                    w.WriteLine("__itemWroteR = true;");
-                            }
-                        }
-                        else
-                        {
-                            bool itemIsStruct = nn.TypeKind == TypeKind.Struct;
-                            bool itemIsNullableVal = IsNullableValueType(itemType);
-                            string itemArgPrefix = StructWriteParamMod(coreAssembly, nn);
-                            bool itemNeedsCopy = itemIsStruct && !itemIsNullableVal && HasNonReadOnlyStructGetter(coreAssembly, nn);
-                            var itemHasText = GetTextMember(coreAssembly, nn) is not null;
-                            bool itemHasQNameAttrs = HasQNameAttribute(coreAssembly, module, nn, contextPreserveInitOnly, contextPropertyNamingPolicy);
-                            bool itemHasQNameText = HasQNameTextMember(coreAssembly, module, nn, contextPreserveInitOnly, contextPropertyNamingPolicy);
-                            bool itemInQNameScope = qNameScopeModels.Contains(nn);
-                            using (w.ForEach("var __it in __vc"))
-                            {
-                                if (supportIndentation)
-                                    w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
-                                string itValVar = "__it";
-
-                                void EmitRootItemBody()
-                                {
-                                    EmitIdentityGuard(w, itValVar, nn, "__idI");
-                                    if (itemInQNameScope)
+                                    using (w.Else())
                                     {
-                                        w.WriteLine("var __qRScope = new __QNameScope(Options.XmlEdition);");
-                                        if (hasPolyWrite) w.WriteLine("__qRScope.HistoryCount++;");
-                                        if (itemHasQNameAttrs || itemHasQNameText)
-                                            w.WriteLine("int __qRSyn = 0;");
-                                    }
-                                    w.WriteLine($"sb.Write({Utf8BytesExpr("<Item", supportsUtf8Literals)});");
-                                    if (HasAttributeProperties(coreAssembly, nn))
-                                    {
-                                        if (itemHasQNameAttrs)
-                                            w.WriteLine($"AppendAttributes{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}, \"\", __ignoreDefault, ref __qRScope, ref __qRSyn);");
+                                        if (IsAbstractOrInterface(nn))
+                                        {
+                                            w.WriteLine("global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                                        }
                                         else
-                                            w.WriteLine($"AppendAttributes{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}, __ignoreDefault);");
+                                        {
+                                            w.WriteLine($"if (((global::System.Object)__it).GetType() != typeof({FormatTypeNoTupleNames(nn)})) global::CoreXml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
+                                            w.WriteLine($"__WritePoly_{FastMethodName(nn)}(ref sb, __it, {Utf8BytesExpr("Item", supportsUtf8Literals)}, null, null, false, 1, __ignoreNull, __ignoreDefault, ref __qRScope);");
+                                            w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
+                                        }
                                     }
-                                    if (itemHasQNameText)
+                                    if (supportIndentation)
+                                        w.WriteLine("__itemWroteR = true;");
+                                }
+                            }
+                            else
+                            {
+                                bool itemIsStruct = nn.TypeKind == TypeKind.Struct;
+                                bool itemIsNullableVal = IsNullableValueType(itemType);
+                                string itemArgPrefix = StructWriteParamMod(coreAssembly, nn);
+                                bool itemNeedsCopy = itemIsStruct && !itemIsNullableVal && HasNonReadOnlyStructGetter(coreAssembly, nn);
+                                var itemHasText = GetTextMember(coreAssembly, nn) is not null;
+                                bool itemHasQNameAttrs = HasQNameAttribute(coreAssembly, module, nn, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                                bool itemHasQNameText = HasQNameTextMember(coreAssembly, module, nn, contextPreserveInitOnly, contextPropertyNamingPolicy);
+                                bool itemInQNameScope = qNameScopeModels.Contains(nn);
+                                using (w.ForEach("var __it in __vc"))
+                                {
+                                    if (supportIndentation)
+                                        w.WriteLine("if (Options.WriteIndented) AppendLayout(ref sb, 1);");
+                                    string itValVar = "__it";
+
+                                    void EmitRootItemBody()
                                     {
-                                        w.WriteLine($"Serialize{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}, global::System.ReadOnlySpan<byte>.Empty, \"\", ref __qRScope, ref __qRSyn);");
-                                        w.WriteLine($"sb.Write({Utf8BytesExpr("</Item>", supportsUtf8Literals)});");
+                                        EmitIdentityGuard(w, itValVar, nn, "__idI");
+                                        if (itemInQNameScope)
+                                        {
+                                            w.WriteLine("var __qRScope = new __QNameScope(Options.XmlEdition);");
+                                            if (hasPolyWrite) w.WriteLine("__qRScope.HistoryCount++;");
+                                            if (itemHasQNameAttrs || itemHasQNameText)
+                                                w.WriteLine("int __qRSyn = 0;");
+                                        }
+                                        w.WriteLine($"sb.Write({Utf8BytesExpr("<Item", supportsUtf8Literals)});");
+                                        if (HasAttributeProperties(coreAssembly, nn))
+                                        {
+                                            if (itemHasQNameAttrs)
+                                                w.WriteLine($"AppendAttributes{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}, \"\", __ignoreDefault, ref __qRScope, ref __qRSyn);");
+                                            else
+                                                w.WriteLine($"AppendAttributes{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}, __ignoreDefault);");
+                                        }
+                                        if (itemHasQNameText)
+                                        {
+                                            w.WriteLine($"Serialize{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}, global::System.ReadOnlySpan<byte>.Empty, \"\", ref __qRScope, ref __qRSyn);");
+                                            w.WriteLine($"sb.Write({Utf8BytesExpr("</Item>", supportsUtf8Literals)});");
+                                        }
+                                        else
+                                        {
+                                            if (!itemHasText)
+                                                w.WriteLine("int __tei = sb.Length;");
+                                            w.WriteLine("sb.WriteByte((byte)'>');");
+                                            w.WriteLine($"Serialize{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}{(itemHasDepth ? ", 1" : "")}{(nsModels.Contains(nn) ? ", null" : "")}, __ignoreNull, __ignoreDefault{(itemInQNameScope ? ", ref __qRScope" : "")});");
+                                            if (hasPolyWrite && itemInQNameScope)
+                                                w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
+                                            if (itemHasText)
+                                                w.WriteLine($"sb.Write({Utf8BytesExpr("</Item>", supportsUtf8Literals)});");
+                                            else
+                                            {
+                                                w.WriteLine($"if (sb.Length > __tei + 1) sb.Write({Utf8BytesExpr("</Item>", supportsUtf8Literals)});");
+                                                w.WriteLine($"else {{ sb.Length = __tei; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
+                                            }
+                                        }
+                                    }
+
+                                    if (itemIsStruct && !itemIsNullableVal)
+                                    {
+                                        using (w.Block())
+                                        {
+                                            if (itemNeedsCopy)
+                                            {
+                                                itValVar = "__itv";
+                                                w.WriteLine("var __itv = __it;");
+                                            }
+                                            EmitRootItemBody();
+                                        }
+                                    }
+                                    else if (itemIsStruct)
+                                    {
+                                        itValVar = "__itv";
+                                        using (w.If("!__it.HasValue"))
+                                            w.WriteLine($"sb.Write({Utf8BytesExpr("<Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+                                        using (w.Else())
+                                        {
+                                            w.WriteLine("var __itv = __it.Value;");
+                                            EmitRootItemBody();
+                                        }
                                     }
                                     else
                                     {
-                                        if (!itemHasText)
-                                            w.WriteLine("int __tei = sb.Length;");
-                                        w.WriteLine("sb.WriteByte((byte)'>');");
-                                        w.WriteLine($"Serialize{FastMethodName(nn)}(ref sb, {itemArgPrefix}{itValVar}{(itemHasDepth ? ", 1" : "")}{(nsModels.Contains(nn) ? ", null" : "")}, __ignoreNull, __ignoreDefault{(itemInQNameScope ? ", ref __qRScope" : "")});");
-                                        if (hasPolyWrite && itemInQNameScope)
-                                            w.WriteLine($"if (__qRScope.DeclinedCollision) {failRet}");
-                                        if (itemHasText)
-                                            w.WriteLine($"sb.Write({Utf8BytesExpr("</Item>", supportsUtf8Literals)});");
-                                        else
-                                        {
-                                            w.WriteLine($"if (sb.Length > __tei + 1) sb.Write({Utf8BytesExpr("</Item>", supportsUtf8Literals)});");
-                                            w.WriteLine($"else {{ sb.Length = __tei; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
-                                        }
+                                        using (w.If("__it is null"))
+                                            w.WriteLine($"sb.Write({Utf8BytesExpr("<Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
+                                        using (w.Else())
+                                            EmitRootItemBody();
                                     }
+                                    if (supportIndentation)
+                                        w.WriteLine("__itemWroteR = true;");
                                 }
-
-                                if (itemIsStruct && !itemIsNullableVal)
-                                {
-                                    using (w.Block())
-                                    {
-                                        if (itemNeedsCopy)
-                                        {
-                                            itValVar = "__itv";
-                                            w.WriteLine("var __itv = __it;");
-                                        }
-                                        EmitRootItemBody();
-                                    }
-                                }
-                                else if (itemIsStruct)
-                                {
-                                    itValVar = "__itv";
-                                    using (w.If("!__it.HasValue"))
-                                        w.WriteLine($"sb.Write({Utf8BytesExpr("<Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                                    using (w.Else())
-                                    {
-                                        w.WriteLine("var __itv = __it.Value;");
-                                        EmitRootItemBody();
-                                    }
-                                }
-                                else
-                                {
-                                    using (w.If("__it is null"))
-                                        w.WriteLine($"sb.Write({Utf8BytesExpr("<Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", supportsUtf8Literals)});");
-                                    using (w.Else())
-                                        EmitRootItemBody();
-                                }
-                                if (supportIndentation)
-                                    w.WriteLine("__itemWroteR = true;");
                             }
                         }
-                    }
 
-                    if (supportIndentation)
-                        w.WriteLine("if (Options.WriteIndented && __itemWroteR) AppendLayout(ref sb, 0);");
-                    w.WriteLine($"if (sb.Length > __teR + 1) sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
-                    w.WriteLine($"else {{ sb.Length = __teR; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
+                        if (supportIndentation)
+                            w.WriteLine("if (Options.WriteIndented && __itemWroteR) AppendLayout(ref sb, 0);");
+                        w.WriteLine($"if (sb.Length > __teR + 1) sb.Write({Utf8BytesExpr("</" + rootName + ">", supportsUtf8Literals)});");
+                        w.WriteLine($"else {{ sb.Length = __teR; sb.Write({Utf8BytesExpr(" />", supportsUtf8Literals)}); }}");
                     });
                 }
             }
