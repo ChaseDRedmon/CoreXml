@@ -1153,7 +1153,7 @@ public sealed partial class XmlSerializerGenerator
                 int pipeModelIdx = writeModels.IndexOf(m);
                 for (int i = startIdx; i <= endIdx; i++)
                 {
-                    EmitWriteProperty(w.Builder, coreAssembly, module, elemMembers[i], writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, m, pipeModelIdx, i, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                    EmitWriteProperty(w, coreAssembly, module, elemMembers[i], writeModels, nsModels, qNameScopeModels, leafConverters, dictWritePlans, m, pipeModelIdx, i, supportIndentation, supportsUtf8Literals, canUsePropItem, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                 }
                 if (supportIndentation)
                 {
@@ -1327,7 +1327,7 @@ public sealed partial class XmlSerializerGenerator
 
         if (IsByteArray(itemNamed) || (itemNamed is INamedTypeSymbol n && IsWriteSupportedScalarOrEnum(coreAssembly, n, extendedWriteScalars: true, contextType)))
         {
-            EmitWriteScalarCollectionItem(w.Builder, coreAssembly, itemType, itemNamed, itemName, nsAttrLiteral, itemNsOrNull, dynamicNs, supportsUtf8Literals, "        ", contextType);
+            EmitWriteScalarCollectionItem(w, coreAssembly, itemType, itemNamed, itemName, nsAttrLiteral, itemNsOrNull, dynamicNs, supportsUtf8Literals, contextType);
         }
         else if (itemNamed is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
         {
@@ -1763,7 +1763,7 @@ public sealed partial class XmlSerializerGenerator
                     }
                     else if (TryClassifyFastCollection(coreAssembly, module, plan.ValueType, out var colKind, out var colItem))
                     {
-                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(w.Builder, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
+                        DictWritePlanTable.EmitWriteDictNestedCollectionValue(w, plan.ValueType, colKind, colItem, coreAssembly, module, writeModels, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType);
                     }
                     else
                     {
@@ -1771,11 +1771,11 @@ public sealed partial class XmlSerializerGenerator
                         if (IsByteArray(valUnwrapped) || (valUnwrapped is INamedTypeSymbol ns && IsWriteSupportedScalarOrEnum(coreAssembly, ns, extendedWriteScalars: true, contextType)))
                         {
                             w.WriteLine("var __it = __dv;");
-                            EmitWriteScalarCollectionItem(w.Builder, coreAssembly, plan.ValueType, valUnwrapped, "Value", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, "                ", contextType, inQNameScope: false);
+                            EmitWriteScalarCollectionItem(w, coreAssembly, plan.ValueType, valUnwrapped, "Value", "", itemNsOrNull: null, dynamicNs: false, supportsUtf8Literals, contextType, inQNameScope: false);
                         }
                         else if (valUnwrapped is INamedTypeSymbol rawNn && IsFastEligibleModelKind(coreAssembly, module, NormalizeTupleNamedType(rawNn)) && writeModels.Contains(NormalizeTupleNamedType(rawNn)))
                         {
-                            DictWritePlanTable.EmitWriteDictModelValue(w.Builder, NormalizeTupleNamedType(rawNn), IsNullableValueType(plan.ValueType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "                ", "Value", "dictDepth + 2", "__dv");
+                            DictWritePlanTable.EmitWriteDictModelValue(w, NormalizeTupleNamedType(rawNn), IsNullableValueType(plan.ValueType), coreAssembly, module, nsModels, qNameScopeModels, callerInQNameScope: false, supportIndentation, callerHasDepth: supportIndentation, supportsUtf8Literals, contextPreserveInitOnly, contextPropertyNamingPolicy, "Value", "dictDepth + 2", "__dv");
                         }
                     }
 

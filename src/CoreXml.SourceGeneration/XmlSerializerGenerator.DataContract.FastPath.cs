@@ -3418,7 +3418,7 @@ public sealed partial class XmlSerializerGenerator
                 EmitOpen();
                 w.WriteLine("sb.WriteByte((byte)'>');");
                 w.WriteIndented(string.Empty);
-                EmitWriteScalarValue(w.Builder, coreAssembly, memberType, local, supportsUtf8Literals);
+                EmitWriteScalarValue(w, coreAssembly, memberType, local, supportsUtf8Literals);
                 w.AppendLine();
                 EmitClose();
                 if (supportIndentation) w.WriteLine("__wrote = true;");
@@ -3432,7 +3432,7 @@ public sealed partial class XmlSerializerGenerator
                 EmitOpen();
                 w.WriteLine("sb.WriteByte((byte)'>');");
                 w.WriteIndented(string.Empty);
-                EmitWriteScalarValue(w.Builder, coreAssembly, memberType, local, supportsUtf8Literals);
+                EmitWriteScalarValue(w, coreAssembly, memberType, local, supportsUtf8Literals);
                 w.AppendLine();
                 EmitClose();
                 if (supportIndentation) w.WriteLine("__wrote = true;");
@@ -3644,7 +3644,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     EmitItemOpen();
                     w.WriteIndented("sb.WriteByte((byte)'>'); ");
-                    EmitWriteScalarValue(w.Builder, coreAssembly, itemType, "__it", supportsUtf8Literals);
+                    EmitWriteScalarValue(w, coreAssembly, itemType, "__it", supportsUtf8Literals);
                     w.AppendLine();
                     EmitItemClose();
                 }
@@ -3655,7 +3655,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     EmitItemOpen();
                     w.WriteIndented("sb.WriteByte((byte)'>'); ");
-                    EmitWriteScalarValue(w.Builder, coreAssembly, itemType, "__it", supportsUtf8Literals);
+                    EmitWriteScalarValue(w, coreAssembly, itemType, "__it", supportsUtf8Literals);
                     w.AppendLine();
                     EmitItemClose();
                 }
