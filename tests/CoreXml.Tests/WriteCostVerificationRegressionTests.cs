@@ -17,13 +17,10 @@ namespace CoreXml.Tests;
 
 public sealed class WriteCostVerificationRegressionTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location))
-        .Append(MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location))
-        .Append(MetadataReference.CreateFromFile(typeof(Compilation).Assembly.Location))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References =
+        CoreXml.TestSupport.RoslynTestReferences.WithExtra(
+            CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(CSharpCompilation).Assembly.Location),
+            CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(Compilation).Assembly.Location));
 
     [Fact]
     public void Utf8XmlWriter_omitting_Text_for_empty_string_self_closes_while_Text_empty_commits_start_tag()

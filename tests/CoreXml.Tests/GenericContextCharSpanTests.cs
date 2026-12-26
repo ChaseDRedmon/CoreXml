@@ -134,8 +134,7 @@ public sealed class GenericContextCharSpanTests
               }
             }
             """;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path))
-            .Append(MetadataReference.CreateFromFile(typeof(S).Assembly.Location)).DistinctBy(reference => reference.Display, StringComparer.Ordinal).ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp14));
         var compilation = CSharpCompilation.Create("GenericContextCharSpanBinding", [tree], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));

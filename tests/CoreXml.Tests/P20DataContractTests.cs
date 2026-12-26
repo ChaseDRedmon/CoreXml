@@ -556,11 +556,7 @@ public sealed class P20DataContractTests
             """;
 
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
-        IEnumerable<MetadataReference> refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Append(typeof(StxSerializer).Assembly.Location)
-            .Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p));
+        IEnumerable<MetadataReference> refs = CoreXml.TestSupport.RoslynTestReferences.Full;
         var compilation = CSharpCompilation.Create("DcAotTest", [tree], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);

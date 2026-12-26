@@ -1,7 +1,3 @@
 <Project>
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
-  <PropertyGroup>
-    <!-- Shouldly 4.3.0 ships unsigned; suppress CS8002 only inside test projects (never in src/). -->
-    <NoWarn Condition="'$(IsTestProject)' == 'true'">$(NoWarn);CS8002</NoWarn>
-  </PropertyGroup>
 </Project>

@@ -36,21 +36,15 @@ public sealed partial class DataContractFastPathParityTests
     private static (CSharpCompilation Output, string GeneratedSource) RunGenerator(string source)
     {
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source, CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest));
-        var references = new List<MetadataReference>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string path in ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator))
-        {
-            if (seen.Add(path))
-                references.Add(MetadataReference.CreateFromFile(path));
-        }
+        var references = new List<MetadataReference>(CoreXml.TestSupport.RoslynTestReferences.Full);
+        var seen = new HashSet<string>(references.Select(static r => r.Display!).Where(static d => d is not null), StringComparer.OrdinalIgnoreCase);
 
         void AddAsm(System.Reflection.Assembly asm)
         {
-            if (!string.IsNullOrEmpty(asm.Location) && seen.Add(asm.Location))
-                references.Add(MetadataReference.CreateFromFile(asm.Location));
+            if (!string.IsNullOrEmpty(asm.Location) && seen.Add(Path.GetFullPath(asm.Location)))
+                references.Add(CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(asm.Location));
         }
 
-        AddAsm(typeof(XmlSerializer).Assembly);
         AddAsm(typeof(DataContractAttribute).Assembly);
         AddAsm(typeof(ImmutableArray<>).Assembly);
 

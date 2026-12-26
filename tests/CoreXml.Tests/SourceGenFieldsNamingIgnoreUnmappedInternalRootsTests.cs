@@ -449,14 +449,7 @@ public partial class SgRootMetadataOnlyContext : XmlSerializerContext;
 
 public sealed class SourceGenFieldsNamingIgnoreUnmappedInternalRootsTests
 {
-    private static readonly string s_coreLoc = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] s_refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, s_coreLoc, StringComparison.Ordinal))
-        .Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(s_coreLoc))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     private static async Task<string> SerializeViaPipeAsync<T>(XmlSerializerContext ctx, T instance)
     {

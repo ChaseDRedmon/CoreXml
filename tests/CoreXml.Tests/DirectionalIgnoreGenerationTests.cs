@@ -11,6 +11,7 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -23,8 +24,7 @@ namespace CoreXml.Tests;
 public sealed class DirectionalIgnoreGenerationTests
 {
     private static readonly string Core = typeof(XmlPropertyInfo).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> Refs = RoslynTestReferences.Full;
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.IO;global using System.Linq;global using System.Threading;global using System.Threading.Tasks;global using CoreXml;global using CoreXml.Serialization;";
     private const string Healthy = "public class Healthy{public int Value{get;set;}}[XmlSerializable(typeof(Healthy))]public partial class H:XmlSerializerContext{}";
     private static readonly string[] Names = ["Never", "Always", "WhenWritingDefault", "WhenWritingNull", "WhenWriting", "WhenReading"];
@@ -42,17 +42,17 @@ public sealed class DirectionalIgnoreGenerationTests
         ];
         for (int direction = 0; direction < bodies.Length; direction++)
         {
-            string body = bodies[direction]; string modelImage = Emit(Input([body]));
+            string body = bodies[direction]; EmittedImage modelImage = Emit(Input([body]));
             foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
             {
-                var references = imported ? Refs.Append(MetadataReference.CreateFromFile(modelImage)) : Refs;
+                var references = imported ? Refs.Append(modelImage.ToReference()) : Refs;
                 var (output, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
                 Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length);
                 AssertGenuineDomain(output, run);
                 var source = Assert.Single(Assert.Single(run.Results).GeneratedSources, s => s.SourceText.ToString().Contains("partial class C", StringComparison.Ordinal));
                 Assert.Contains("global::CoreXml.Serialization.XmlIgnoreCondition." + (direction == 0 ? "WhenWriting" : "WhenReading"), source.SourceText.ToString());
                 AssertConditionalLiterals(output, source.SyntaxTree, direction == 0 ? "WhenWriting" : "WhenReading");
-                string image = Emit(output); var load = new AssemblyLoadContext("directional-original-inputs", true);
+                EmittedImage image = Emit(output); var load = new AssemblyLoadContext("directional-original-inputs", true);
                 try
                 {
                     Assembly? models = imported ? Load(load, modelImage) : null; var assembly = Load(load, image); models ??= assembly;
@@ -96,11 +96,11 @@ public sealed class DirectionalIgnoreGenerationTests
         ];
         foreach (string body in bodies)
         {
-            string models = Emit(Input([body]));
+            EmittedImage models = Emit(Input([body]));
             foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
             {
                 var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy],
-                    imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                    imported ? Refs.Append(models.ToReference()) : Refs));
                 AssertRejected(run, "CXMLG002");
             }
         }
@@ -110,25 +110,25 @@ public sealed class DirectionalIgnoreGenerationTests
     public void Genuine_Core_six_field_binding_rejects_each_bad_value_visibility_static_const_and_type_without_poisoning_healthy_contexts()
     {
         const string body = "public class Model{[XmlIgnore(Condition=(XmlIgnoreCondition)4)]public int Value{get;set;}}";
-        string models = Emit(Input([body]));
+        EmittedImage models = Emit(Input([body]));
         // Compile-only altered copies of the actual Core. No counterfeit enum-shadow is treated as a genuine domain.
         foreach (string field in Names) foreach (string mutation in new[] { "value", "private", "instance", "nonconst" })
         {
-            string altered = MutateCore(field, mutation);
+            MetadataReference altered = MutateCore(field, mutation);
             foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
             {
-                var references = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered));
-                if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
+                var references = RoslynTestReferences.WithCore(altered);
+                if (imported) references = references.Add(models.ToReference());
                 var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
                 AssertRejected(run, "CXMLG002");
             }
         }
         // Enum literal signatures share one blob; replacing its declared type changes all six, not just spelling/values.
-        string wrongType = MutateCore("WhenWriting", "type");
+        MetadataReference wrongType = MutateCore("WhenWriting", "type");
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var references = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(wrongType));
-            if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
+            var references = RoslynTestReferences.WithCore(wrongType);
+            if (imported) references = references.Add(models.ToReference());
             var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
             AssertRejected(run, "CXMLG002");
         }
@@ -138,13 +138,13 @@ public sealed class DirectionalIgnoreGenerationTests
     public void Genuine_all_six_identities_global_literals_and_unsupported_modes_keep_selected_binding_scope()
     {
         const string body = "public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never)]public string? A{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int B{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull)]public string? C{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWriting)]public int D{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]public string? E{get;set;}[XmlIgnore]public object Hidden=>throw new Exception();}";
-        string models = Emit(Input([body]));
+        EmittedImage models = Emit(Input([body]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
             foreach (string global in new[] { "Never", "WhenWritingDefault", "WhenWritingNull" })
             {
                 var (output, run) = Generate(Input(imported ? [Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy] : [body, Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy],
-                    imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                    imported ? Refs.Append(models.ToReference()) : Refs));
                 Assert.Empty(run.Diagnostics); AssertGenuineDomain(output, run);
                 var source = Assert.Single(Assert.Single(run.Results).GeneratedSources, s => s.SourceText.ToString().Contains("partial class C", StringComparison.Ordinal));
                 AssertConditionalLiterals(output, source.SyntaxTree, "Never", "WhenWritingDefault", "WhenWritingNull", "WhenWriting", "WhenReading");
@@ -154,14 +154,14 @@ public sealed class DirectionalIgnoreGenerationTests
             foreach (string global in new[] { "WhenWriting", "WhenReading" })
             {
                 var (_, run) = Generate(Input(imported ? [Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy] : [body, Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition." + global), Healthy],
-                    imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                    imported ? Refs.Append(models.ToReference()) : Refs));
                 AssertRejected(run, "CXMLG005");
             }
         }
         foreach (bool imported in new[] { false, true })
         {
             var (_, run) = Generate(Input(imported ? [Registration("Serialization"), Healthy] : [body, Registration("Serialization"), Healthy],
-                imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+                imported ? Refs.Append(models.ToReference()) : Refs));
             AssertRejected(run, "CXMLG004");
         }
     }
@@ -191,13 +191,13 @@ public sealed class DirectionalIgnoreGenerationTests
             """;
         // NoSets required-SET is source-only; the imported peer keeps Value whole-XML-required.
         string importedBody = body.Replace("public required string? Value{get;set;}", "[XmlRequired]public string? Value{get;set;}", StringComparison.Ordinal);
-        string models = Emit(Input([importedBody]));
+        EmittedImage models = Emit(Input([importedBody]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
             string registration = Registration(mode, ",DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault")
                 .Replace("[XmlSerializable(typeof(Model))]", "[XmlSerializable(typeof(Model))][XmlSerializable(typeof(Args))][XmlSerializable(typeof(WritePlan))]", StringComparison.Ordinal);
-            var (output, run) = Generate(Input(imported ? [registration] : [body, registration], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
-            Assert.Empty(run.Diagnostics); string image = Emit(output); var load = new AssemblyLoadContext("directional-producers", true);
+            var (output, run) = Generate(Input(imported ? [registration] : [body, registration], imported ? Refs.Append(models.ToReference()) : Refs));
+            Assert.Empty(run.Diagnostics); EmittedImage image = Emit(output); var load = new AssemblyLoadContext("directional-producers", true);
             try
             {
                 Assembly? modelAssembly = imported ? Load(load, models) : null; var assembly = Load(load, image); modelAssembly ??= assembly;
@@ -277,11 +277,17 @@ public sealed class DirectionalIgnoreGenerationTests
             .Where(n => string.Equals(n.Type.ToString(), "global::CoreXml.Serialization.Metadata.XmlPropertyInfo", StringComparison.Ordinal)))
             Assert.Equal(12, Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(node).Symbol).Parameters.Length);
     }
-    private static string MutateCore(string fieldName, string mutation)
+    private static MetadataReference MutateCore(string fieldName, string mutation)
     {
-        string dir = DirectoryFor("core-" + fieldName + "-" + mutation); byte[] original = File.ReadAllBytes(Core); byte[] image = (byte[])original.Clone();
-        File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), original);
-        string originalPdb = Path.ChangeExtension(Core, ".pdb"); Assert.True(File.Exists(originalPdb)); File.Copy(originalPdb, Path.Combine(dir, "original-core.pdb"));
+        bool archive = RoslynTestHarness.ArchiveImagesEnabled;
+        string? dir = archive ? DirectoryFor("core-" + fieldName + "-" + mutation) : null;
+        byte[] original = File.ReadAllBytes(Core); byte[] image = (byte[])original.Clone();
+        string originalPdb = Path.ChangeExtension(Core, ".pdb");
+        if (dir is not null)
+        {
+            File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), original);
+            Assert.True(File.Exists(originalPdb)); File.Copy(originalPdb, Path.Combine(dir, "original-core.pdb"));
+        }
         using (var pe = new PEReader(new MemoryStream(image)))
         {
             var md = pe.GetMetadataReader(); int start = pe.PEHeaders.MetadataStartOffset;
@@ -318,10 +324,12 @@ public sealed class DirectionalIgnoreGenerationTests
                 BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(offset), (ushort)flags);
             }
         }
+        if (dir is null)
+            return MetadataReference.CreateFromImage(image);
         string path = Path.Combine(dir, "altered-core.dll"); File.WriteAllBytes(path, image);
         File.Copy(originalPdb, Path.ChangeExtension(path, ".pdb")); // Metadata-only mutation; retained original portable symbols, never target-loaded.
         File.WriteAllText(Path.Combine(dir, "mutation.txt"), fieldName + ":" + mutation + "\noriginal=" + Hash(Core) + "\naltered=" + Hash(path));
-        return path; // All altered bytes and symbols precede MetadataReference creation.
+        return MetadataReference.CreateFromFile(path); // All altered bytes and symbols precede MetadataReference creation.
     }
     private static void WriterRoutes(Type model, object value, XmlSerializerOptions options, XmlTypeInfo definition, XmlSerializerContext context, string expected) =>
         typeof(SafeIndentedWritingTests).GetMethod(nameof(SafeIndentedWritingTests.AssertRoutes))!.MakeGenericMethod(model).Invoke(null, [value, options, definition, context, expected]);
@@ -333,7 +341,12 @@ public sealed class DirectionalIgnoreGenerationTests
         string root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root.");
         string dir = Path.Combine(root, name + "-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); return dir;
     }
-    private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    private readonly record struct EmittedImage(byte[] PeBytes, byte[] PdbBytes, string? Path)
+    {
+        public MetadataReference ToReference() =>
+            Path is not null ? MetadataReference.CreateFromFile(Path) : MetadataReference.CreateFromImage(PeBytes);
+    }
+    private static string Hash(string path) => RoslynTestReferences.GetCachedSha256(path);
     private static void Sources(Compilation compilation, string dir)
     {
         foreach (var pair in compilation.SyntaxTrees.Select((tree, i) => (tree, i)))
@@ -363,22 +376,34 @@ public sealed class DirectionalIgnoreGenerationTests
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
     {
-        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
+        string? dir = RoslynTestHarness.ArchiveImagesEnabled ? DirectoryFor(input.AssemblyName! + "-generator") : null;
+        if (dir is not null) Sources(input, dir);
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         try
         {
             driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics); var run = driver.GetRunResult();
-            foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
-                File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
-            File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
-            File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            if (dir is not null)
+            {
+                foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
+                    File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
+                File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
+                File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            }
             Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
         }
-        catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
+        catch (Exception error) { if (dir is not null) File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
     }
-    private static string Emit(Compilation compilation)
+    private static EmittedImage Emit(Compilation compilation)
     {
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            using var pe = new MemoryStream();
+            using var pdb = new MemoryStream();
+            EmitResult memResult = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            Assert.True(memResult.Success, string.Join("\n", memResult.Diagnostics)); Assert.DoesNotContain(memResult.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            return new EmittedImage(pe.ToArray(), pdb.ToArray(), Path: null);
+        }
         string dir = DirectoryFor(compilation.AssemblyName! + "-emit"); Sources(compilation, dir);
         string path = Path.Combine(dir, compilation.AssemblyName + ".dll");
         try
@@ -390,10 +415,18 @@ public sealed class DirectionalIgnoreGenerationTests
             File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
             File.WriteAllText(Path.Combine(dir, "outputs.txt"), "PE=" + Hash(path) + "\nPDB=" + Hash(Path.ChangeExtension(path, ".pdb")));
             Assert.True(result.Success, string.Join("\n", result.Diagnostics)); Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
-            return path;
+            return new EmittedImage([], [], path);
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
     }
-    private static Assembly Load(AssemblyLoadContext load, string path)
-    { using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb); }
+    private static Assembly Load(AssemblyLoadContext load, EmittedImage image)
+    {
+        if (image.Path is not null)
+        {
+            using var pe = File.OpenRead(image.Path); using var pdb = File.OpenRead(Path.ChangeExtension(image.Path, ".pdb")); return load.LoadFromStream(pe, pdb);
+        }
+        using var peMem = new MemoryStream(image.PeBytes, writable: false);
+        using var pdbMem = new MemoryStream(image.PdbBytes, writable: false);
+        return load.LoadFromStream(peMem, pdbMem);
+    }
 }

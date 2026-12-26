@@ -9,6 +9,7 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -23,9 +24,7 @@ namespace CoreXml.Tests;
 public sealed class ZeroPrefixInitGenerationTests
 {
     private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = RoslynTestReferences.Full;
     private const string Globals = "global using System;global using System.Linq;global using System.Collections.Generic;global using CoreXml;global using CoreXml.Serialization;";
     private const string Healthy = "public class Good{public int Value{get;set;}}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}";
     private static string Registration(string mode, string type = "Model") => "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")][XmlSerializable(typeof(" + type + "))]public partial class C:XmlSerializerContext{}";
@@ -47,12 +46,12 @@ public sealed class ZeroPrefixInitGenerationTests
     public void Source_and_flat_PE_zero_init_roots_execute_in_Default_and_Metadata_modes()
     {
         // The model and consumer images (including portable PDBs) are closed on disk before use.
-        string modelImage = Emit(Input([Model]));
+        EmittedImage modelImage = Emit(Input([Model]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var refs = imported ? References.Append(MetadataReference.CreateFromFile(modelImage)) : References;
+            var refs = imported ? References.Append(modelImage.ToReference()) : References;
             var (output, run) = Generate(Input(imported ? [Registration(mode)] : [Model, Registration(mode)], refs));
-            Assert.Empty(run.Diagnostics); Bindings(output, run); string image = Emit(output);
+            Assert.Empty(run.Diagnostics); Bindings(output, run); EmittedImage image = Emit(output);
             var load = new AssemblyLoadContext("zero-init-" + Guid.NewGuid(), true);
             try
             {
@@ -82,11 +81,11 @@ public sealed class ZeroPrefixInitGenerationTests
         }
         // The exact retired implicit-public-init input is still positively compiled, emitted and read.
         const string implicitModel = "public class Model{public int Value{get;init;}}";
-        string implicitImage = Emit(Input([implicitModel]));
+        EmittedImage implicitImage = Emit(Input([implicitModel]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (simple, result) = Generate(Input(imported ? [Registration(mode)] : [implicitModel, Registration(mode)],
-                imported ? References.Append(MetadataReference.CreateFromFile(implicitImage)) : References));
+                imported ? References.Append(implicitImage.ToReference()) : References));
             Assert.Empty(result.Diagnostics); ExecuteScalar(simple, 1, "<Model><Value>6</Value></Model>", "Value", 6, imported ? implicitImage : null);
         }
     }
@@ -134,7 +133,7 @@ public sealed class ZeroPrefixInitGenerationTests
         foreach (int count in new[] { 32, 33 })
         {
             string body = "public class Model{" + string.Concat(Enumerable.Range(0, count).Select(i => "public int P" + i + "{get;init;}=99;")) + "}";
-            string modelPath = Emit(Input([body]));
+            EmittedImage modelPath = Emit(Input([body]));
             var runtime = new AssemblyLoadContext("zero-bound-" + Guid.NewGuid(), true);
             try
             {
@@ -308,17 +307,17 @@ public sealed class ZeroPrefixInitGenerationTests
             // Complete source must include every level, not just the root or its immediate base.
             foreach (bool deep in new[] { false, true })
             {
-                string image = Emit(Input(["public class Imported{public int Value{get;init;}}"]));
+                EmittedImage image = Emit(Input(["public class Imported{public int Value{get;init;}}"]));
                 string body = deep ? "public class Middle:Imported{}public class Model:Middle{}" : "public class Model:Imported{}";
-                var (output, run) = Generate(Input([body, Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(image))));
+                var (output, run) = Generate(Input([body, Registration(mode), Healthy], References.Append(image.ToReference())));
                 Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id));
                 string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                 Assert.Contains("partial class Healthy", source); Assert.DoesNotContain("partial class C :", source);
                 Emit(output, success: false);
                 Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), Registration(mode), StringComparison.Ordinal))));
             }
-            string hierarchy = Emit(Input(["public class B{public int Value{get;init;}}public class Model:B{}"]));
-            var (imported, result) = Generate(Input([Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(hierarchy))));
+            EmittedImage hierarchy = Emit(Input(["public class B{public int Value{get;init;}}public class Model:B{}"]));
+            var (imported, result) = Generate(Input([Registration(mode), Healthy], References.Append(hierarchy.ToReference())));
             Assert.NotEmpty(result.Diagnostics); Assert.All(result.Diagnostics, d => Assert.Equal("CXMLG002", d.Id));
             Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(result.Results).GeneratedSources).SourceText.ToString());
             Emit(imported, success: false);
@@ -517,8 +516,8 @@ public sealed class ZeroPrefixInitGenerationTests
             foreach (bool obsolete in new[] { false, true })
             {
                 string body = "public class Model{" + (obsolete ? "[Obsolete(\"Constructors of types with required members are not supported in this version of your compiler.\",true)]public Model(){}" : "") + "public required int Value{get;init;}}";
-                string image = Emit(Input([body]));
-                var (_, run) = Generate(Input([Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(image))));
+                EmittedImage image = Emit(Input([body]));
+                var (_, run) = Generate(Input([Registration(mode), Healthy], References.Append(image.ToReference())));
                 Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id)); Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
             }
         }
@@ -698,13 +697,13 @@ public sealed class ZeroPrefixInitGenerationTests
     public void Annotated_fields_122_aliases_nullable_identity_and_property_order_source_and_PE()
     {
         const string body = "public class Model{[XmlPropertyOrder(-1)][XmlElement(\"first\")]public int Property{get;set;}[XmlElement(\"wire\",Namespace=\"urn:f\")]public string? Field;public int Unannotated;}";
-        string image = Emit(Input([body]));
+        EmittedImage image = Emit(Input([body]));
         foreach (string mode in new[] { "Default", "Metadata" })
         foreach (bool imported in new[] { false, true })
         {
-            var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(image))) : Input([body, Registration(mode)]));
+            var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(image.ToReference())) : Input([body, Registration(mode)]));
             Assert.Empty(run.Diagnostics);
-            string path = Emit(output); var load = new AssemblyLoadContext("fields-" + Guid.NewGuid(), true);
+            EmittedImage path = Emit(output); var load = new AssemblyLoadContext("fields-" + Guid.NewGuid(), true);
             try
             {
                 var component = imported ? Load(load, image) : null; var assembly = Load(load, path);
@@ -731,8 +730,8 @@ public sealed class ZeroPrefixInitGenerationTests
         {
             string body = "public class Model{[XmlElement(\"wire\")]" + member + "}";
             Reject(body, mode);
-            string image = Emit(Input([body]));
-            var (_, run) = Generate(Input([Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(image))));
+            EmittedImage image = Emit(Input([body]));
+            var (_, run) = Generate(Input([Registration(mode), Healthy], References.Append(image.ToReference())));
             Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id));
             Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
         }
@@ -742,12 +741,12 @@ public sealed class ZeroPrefixInitGenerationTests
     public void Structural_struct_123_retained_box_and_semantic_ref_receiver_both_modes()
     {
         const string body = "public struct Model{[XmlElement(\"wire\")]public int Value{get;set;}public string? Text{get;set;}}";
-        string modelImage = Emit(Input([body]));
+        EmittedImage modelImage = Emit(Input([body]));
         foreach (string mode in new[] { "Default", "Metadata" })
         foreach (bool imported in new[] { false, true })
         {
             string registration = Registration(mode).Replace("typeof(Model))", "typeof(Model),StructuralStruct=true)", StringComparison.Ordinal);
-            var (output, run) = Generate(imported ? Input([registration], References.Append(MetadataReference.CreateFromFile(modelImage))) : Input([body, registration])); Assert.Empty(run.Diagnostics);
+            var (output, run) = Generate(imported ? Input([registration], References.Append(modelImage.ToReference())) : Input([body, registration])); Assert.Empty(run.Diagnostics);
             var model = output.GetTypeByMetadataName("Model")!;
             foreach (var source in Assert.Single(run.Results).GeneratedSources)
             {
@@ -775,7 +774,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 var defaults = source.SyntaxTree.GetRoot().DescendantNodes().OfType<DefaultExpressionSyntax>();
                 Assert.Contains(defaults, n => SymbolEqualityComparer.Default.Equals(model, semantic.GetTypeInfo(n).Type));
             }
-            string image = Emit(output); var load = new AssemblyLoadContext("struct-" + Guid.NewGuid(), true);
+            EmittedImage image = Emit(output); var load = new AssemblyLoadContext("struct-" + Guid.NewGuid(), true);
             try
             {
                 var component = imported ? Load(load, modelImage) : null; var assembly = Load(load, image);
@@ -822,10 +821,10 @@ public sealed class ZeroPrefixInitGenerationTests
             {
                 string type = body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model";
                 string registration = Registration(mode, type).Replace("typeof(" + type + "))", "typeof(" + type + "),StructuralStruct=true)", StringComparison.Ordinal);
-                string image = Emit(Input([body]));
+                EmittedImage image = Emit(Input([body]));
                 foreach (bool imported in new[] { false, true })
                 {
-                    var (output, run) = Generate(imported ? Input([registration, Healthy], References.Append(MetadataReference.CreateFromFile(image))) : Input([body, registration, Healthy]));
+                    var (output, run) = Generate(imported ? Input([registration, Healthy], References.Append(image.ToReference())) : Input([body, registration, Healthy]));
                     Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG002", d.Id));
                     string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                     Assert.Contains("partial class Healthy", source); Assert.DoesNotContain("partial class C :", source);
@@ -835,15 +834,15 @@ public sealed class ZeroPrefixInitGenerationTests
             }
             // A parent-only context preserves the legacy opaque leaf for field-only structs, without creating Child metadata.
             const string opaqueNested = "public struct OpaqueChild{public int Value;}public class Model{public OpaqueChild Child{get;set;}}";
-            string opaqueImage = Emit(Input([opaqueNested]));
+            EmittedImage opaqueImage = Emit(Input([opaqueNested]));
             foreach (bool imported in new[] { false, true })
             {
-                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(opaqueImage))) : Input([opaqueNested, Registration(mode)]));
+                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(opaqueImage.ToReference())) : Input([opaqueNested, Registration(mode)]));
                 Assert.Empty(run.Diagnostics);
                 string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                 Assert.DoesNotContain("XmlTypeInfo<global::OpaqueChild>", source);
                 Assert.DoesNotContain("Unsafe.Unbox", source);
-                string image = Emit(output); var load = new AssemblyLoadContext("opaque-child-" + Guid.NewGuid(), true);
+                EmittedImage image = Emit(output); var load = new AssemblyLoadContext("opaque-child-" + Guid.NewGuid(), true);
                 try
                 {
                     var component = imported ? Load(load, opaqueImage) : null; var assembly = Load(load, image);
@@ -856,14 +855,14 @@ public sealed class ZeroPrefixInitGenerationTests
             }
             // Property-bearing nested structs now receive first-class XmlTypeInfo metadata and fast-path support.
             const string firstClassNested = "public struct Child{public int Value{get;set;}}public class Model{public Child Child{get;set;}}";
-            string firstClassImage = Emit(Input([firstClassNested]));
+            EmittedImage firstClassImage = Emit(Input([firstClassNested]));
             foreach (bool imported in new[] { false, true })
             {
-                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(MetadataReference.CreateFromFile(firstClassImage))) : Input([firstClassNested, Registration(mode)]));
+                var (output, run) = Generate(imported ? Input([Registration(mode)], References.Append(firstClassImage.ToReference())) : Input([firstClassNested, Registration(mode)]));
                 Assert.Empty(run.Diagnostics);
                 string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                 Assert.Contains("XmlTypeInfo<global::Child>", source);
-                string image = Emit(output); var load = new AssemblyLoadContext("struct-child-" + Guid.NewGuid(), true);
+                EmittedImage image = Emit(output); var load = new AssemblyLoadContext("struct-child-" + Guid.NewGuid(), true);
                 try
                 {
                     var component = imported ? Load(load, firstClassImage) : null; var assembly = Load(load, image);
@@ -904,7 +903,7 @@ public sealed class ZeroPrefixInitGenerationTests
 
     private static void RequiredZero(Compilation output, Action<Type, XmlSerializerContext, XmlTypeInfo> check)
     {
-        string image = Emit(output); var load = new AssemblyLoadContext("required-zero-" + Guid.NewGuid(), true);
+        EmittedImage image = Emit(output); var load = new AssemblyLoadContext("required-zero-" + Guid.NewGuid(), true);
         try { var assembly = Load(load, image); var type = assembly.GetType("Model", true)!; var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!; check(type, context, context.GetTypeInfo(type)!); }
         finally { load.Unload(); }
     }
@@ -922,12 +921,12 @@ public sealed class ZeroPrefixInitGenerationTests
         public override void Write(CoreXmlWriter writer, ZeroInitPacket value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
 
-    private static void ExecuteScalar(Compilation output, int slots, string xml, string property, int expected, string? modelPath = null)
+    private static void ExecuteScalar(Compilation output, int slots, string xml, string property, int expected, EmittedImage? modelPath = null)
     {
-        string path = Emit(output); var load = new AssemblyLoadContext("zero-scalar-" + Guid.NewGuid(), true);
+        EmittedImage path = Emit(output); var load = new AssemblyLoadContext("zero-scalar-" + Guid.NewGuid(), true);
         try
         {
-            var component = modelPath is null ? null : Load(load, modelPath);
+            var component = modelPath is null ? null : Load(load, modelPath.Value);
             var a = Load(load, path); var model = (component ?? a).GetType("Model", true)!;
             var context = (XmlSerializerContext)Activator.CreateInstance(a.GetType("C", true)!)!;
             Assert.Equal(slots, context.GetTypeInfo(model)!.ConstructorParameters.Count);
@@ -987,7 +986,12 @@ public sealed class ZeroPrefixInitGenerationTests
         string root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root.");
         string path = Path.Combine(root, name + "-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(path); return path;
     }
-    private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    private readonly record struct EmittedImage(byte[] PeBytes, byte[] PdbBytes, string? Path)
+    {
+        public MetadataReference ToReference() =>
+            Path is not null ? MetadataReference.CreateFromFile(Path) : MetadataReference.CreateFromImage(PeBytes);
+    }
+    private static string Hash(string path) => RoslynTestReferences.GetCachedSha256(path);
     private static void Sources(Compilation input, string dir)
     {
         foreach (var (tree, index) in input.SyntaxTrees.Select((tree, index) => (tree, index))) File.WriteAllText(Path.Combine(dir, "source-" + index + ".cs"), tree.ToString(), new UTF8Encoding(false));
@@ -1015,22 +1019,38 @@ public sealed class ZeroPrefixInitGenerationTests
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
     {
-        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
-        File.WriteAllText(Path.Combine(dir, "emit-state.txt"), "Emit not reached by this generator attempt.");
+        string? dir = RoslynTestHarness.ArchiveImagesEnabled ? DirectoryFor(input.AssemblyName! + "-generator") : null;
+        if (dir is not null)
+        {
+            Sources(input, dir);
+            File.WriteAllText(Path.Combine(dir, "emit-state.txt"), "Emit not reached by this generator attempt.");
+        }
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         try
         {
             driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics); var run = driver.GetRunResult();
-            foreach (var source in run.Results.SelectMany(r => r.GeneratedSources)) File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
-            File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
-            File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            if (dir is not null)
+            {
+                foreach (var source in run.Results.SelectMany(r => r.GeneratedSources)) File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
+                File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
+                File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            }
             Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
         }
-        catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
+        catch (Exception error) { if (dir is not null) File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
     }
-    private static string Emit(Compilation input, bool success = true, string? expectedWarning = null)
+    private static EmittedImage Emit(Compilation input, bool success = true, string? expectedWarning = null)
     {
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            using var pe = new MemoryStream();
+            using var pdb = new MemoryStream();
+            EmitResult memResult = input.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            Assert.Equal(success, memResult.Success);
+            if (success) Assert.DoesNotContain(memResult.Diagnostics, d => d.Severity == DiagnosticSeverity.Error || d.Severity == DiagnosticSeverity.Warning && !string.Equals(d.Id, expectedWarning, StringComparison.Ordinal));
+            return new EmittedImage(pe.ToArray(), pdb.ToArray(), Path: null);
+        }
         string dir = DirectoryFor(input.AssemblyName! + "-emit"); Sources(input, dir);
         string path = Path.Combine(dir, input.AssemblyName + ".dll");
         File.WriteAllText(Path.Combine(dir, "emit-started.txt"), "Emit about to be called; result not yet known.");
@@ -1044,12 +1064,20 @@ public sealed class ZeroPrefixInitGenerationTests
             File.WriteAllText(Path.Combine(dir, "emit-result.txt"), "Success=" + result.Success);
             Assert.Equal(success, result.Success);
             if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error || d.Severity == DiagnosticSeverity.Warning && !string.Equals(d.Id, expectedWarning, StringComparison.Ordinal));
-            return path;
+            return new EmittedImage([], [], path);
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
     }
-    private static Assembly Load(AssemblyLoadContext load, string path)
-    { using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb); }
+    private static Assembly Load(AssemblyLoadContext load, EmittedImage image)
+    {
+        if (image.Path is not null)
+        {
+            using var pe = File.OpenRead(image.Path); using var pdb = File.OpenRead(Path.ChangeExtension(image.Path, ".pdb")); return load.LoadFromStream(pe, pdb);
+        }
+        using var peMem = new MemoryStream(image.PeBytes, writable: false);
+        using var pdbMem = new MemoryStream(image.PdbBytes, writable: false);
+        return load.LoadFromStream(peMem, pdbMem);
+    }
     private static IEnumerable<(OpCode Op, MethodBase Target)> Edges(MethodInfo method)
     {
         var bytes = method.GetMethodBody()?.GetILAsByteArray(); if (bytes is null) yield break;

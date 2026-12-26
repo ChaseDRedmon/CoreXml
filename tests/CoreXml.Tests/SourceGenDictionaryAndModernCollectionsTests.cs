@@ -384,17 +384,7 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-    private static readonly MetadataReference[] s_references = BuildMetadataReferences();
-
-    private static MetadataReference[] BuildMetadataReferences()
-    {
-        var paths = new HashSet<string>(StringComparer.Ordinal);
-        string tpa = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
-        foreach (string p in tpa.Split(Path.PathSeparator))
-            paths.Add(p);
-        paths.Add(typeof(XmlSerializerOptions).Assembly.Location);
-        return paths.Select(p => MetadataReference.CreateFromFile(p)).ToArray();
-    }
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_references = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     private sealed class DelegateKeyPolicy(Func<string, string> convert) : XmlNamingPolicy
     {
@@ -1880,13 +1870,7 @@ public sealed class SourceGenDictionaryAndModernCollectionsTests
             }
             """;
 
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        MetadataReference[] bclOnlyRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var bclOnlyRefs = CoreXml.TestSupport.RoslynTestReferences.WithoutCore;
 
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
         var coreComp = CSharpCompilation.Create(

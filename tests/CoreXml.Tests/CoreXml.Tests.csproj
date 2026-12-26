@@ -18,14 +18,13 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/CoreXml/CoreXml.csproj" />
+    <ProjectReference Include="../CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
     <ProjectReference Include="../../tools/XmlConformance/XmlConformance.csproj" />
     <ProjectReference Include="../../tools/XmlParserAudit/XmlParserAudit.csproj" />
     <Compile Include="../../benchmarks/CoreXml.Benchmarks/BdnThroughput.cs" Link="Benchmarking/BdnThroughput.cs" />
     <Compile Include="../../benchmarks/CoreXml.Benchmarks/BclDocument.cs" Link="Benchmarking/BclDocument.cs" />
     <Compile Include="../../src/CoreXml.SourceGeneration/Emitter/SourceWriter.cs" Link="SourceGeneration/SourceWriter.cs" />
     <ProjectReference Include="../../src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
-    <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
-    <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
     <!-- Original corpus remains a local, untracked fixture pending redistribution review. -->
     <EmbeddedResource Include="../../artifacts/w3c-20130923.zip" LogicalName="W3cCorpus.Original.zip"
                       Condition="Exists('../../artifacts/w3c-20130923.zip')" />
@@ -49,6 +48,7 @@
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Consumer.cs" Link="EntryIdentity.Consumer.cs" LogicalName="EntryIdentity.Consumer.cs" />
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />
     <EmbeddedResource Include="../CoreXml.EntryIdentityConsumers/expected.json" Link="EntryIdentity.expected.json" LogicalName="EntryIdentity.expected.json" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="5.12.0" Condition="'$(TargetFramework)' == 'net11.0'" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />

@@ -13,7 +13,7 @@ namespace CoreXml.Tests;
 
 public sealed class NullableAnnotationGenerationTests
 {
-    private static readonly MetadataReference[] References=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(p=> !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal)).Select(p=>MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
     private static CSharpCompilation Compile(string name,string source,IEnumerable<MetadataReference>? references=null)=>CSharpCompilation.Create(name,[CSharpSyntaxTree.ParseText(source,new CSharpParseOptions(LanguageVersion.Latest))],references??References,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,nullableContextOptions:NullableContextOptions.Enable));
     private static (Compilation Output,GeneratorDriverRunResult Run) Generate(string source,IEnumerable<MetadataReference>? references=null){var input=Compile("NullableAnnotationProbe",source,references);GeneratorDriver driver=CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()],parseOptions:new CSharpParseOptions(LanguageVersion.Latest));driver=driver.RunGeneratorsAndUpdateCompilation(input,out var output,out _);return(output,driver.GetRunResult());}
     private static byte[] Emit(Compilation output){using var pe=new MemoryStream();var result=output.Emit(pe);Assert.True(result.Success,string.Join("\n",result.Diagnostics));Assert.DoesNotContain(result.Diagnostics,d=>d.Severity>=DiagnosticSeverity.Warning);return pe.ToArray();}

@@ -8,6 +8,7 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -19,8 +20,7 @@ namespace CoreXml.Tests;
 public sealed class KnownNamingPolicyGenerationTests
 {
     private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> Refs = RoslynTestReferences.Full;
     private const string Globals = "global using System;global using System.Collections.Generic;global using CoreXml;global using CoreXml.Serialization;";
     private const string Models = "[XmlRoot(\"model\")]public class Model{[XmlAttribute(\"id\")]public int Id{get;set;}[XmlElement(\"MyMap\")]public Dictionary<string,int> Map{get;set;}=new();}";
     private const string Healthy = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H:XmlSerializerContext{}";
@@ -43,8 +43,22 @@ public sealed class KnownNamingPolicyGenerationTests
         File.WriteAllText(Path.Combine(dir, "references.txt"), string.Join("\n", input.References.Select(r => r.Display)));
         File.WriteAllText(Path.Combine(dir, "options.txt"), "OptimizationLevel=Release; DebugInformationFormat=PortablePdb");
     }
-    private static string Emit(Compilation compilation, bool success = true)
+    private readonly record struct EmittedImage(byte[] PeBytes, byte[] PdbBytes, string? Path)
     {
+        public MetadataReference ToReference(MetadataReferenceProperties properties = default) =>
+            Path is not null ? MetadataReference.CreateFromFile(Path, properties) : MetadataReference.CreateFromImage(PeBytes, properties);
+    }
+    private static EmittedImage Emit(Compilation compilation, bool success = true)
+    {
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            using var pe = new MemoryStream();
+            using var pdb = new MemoryStream();
+            Microsoft.CodeAnalysis.Emit.EmitResult memResult = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            Assert.Equal(success, memResult.Success);
+            if (success) Assert.DoesNotContain(memResult.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            return new EmittedImage(pe.ToArray(), pdb.ToArray(), Path: null);
+        }
         string dir = DirectoryFor(compilation.AssemblyName!); Sources(compilation, dir);
         string path = Path.Combine(dir, compilation.AssemblyName + ".dll");
         Microsoft.CodeAnalysis.Emit.EmitResult result;
@@ -54,20 +68,30 @@ public sealed class KnownNamingPolicyGenerationTests
         File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
         Assert.Equal(success, result.Success);
         if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
-        return path; // Complete source, PE and portable PDB are closed on disk before reference creation/loading.
+        return new EmittedImage([], [], path); // Complete source, PE and portable PDB are closed on disk before reference creation/loading.
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
     {
-        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
+        string? dir = RoslynTestHarness.ArchiveImagesEnabled ? DirectoryFor(input.AssemblyName! + "-generator") : null;
+        if (dir is not null) Sources(input, dir);
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); var run = driver.GetRunResult();
-        foreach (var source in Assert.Single(run.Results).GeneratedSources) File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        if (dir is not null)
+        {
+            foreach (var source in Assert.Single(run.Results).GeneratedSources) File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        }
         Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
     }
-    private static Assembly Load(AssemblyLoadContext load, string path)
+    private static Assembly Load(AssemblyLoadContext load, EmittedImage image)
     {
-        using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb);
+        if (image.Path is not null)
+        {
+            using var pe = File.OpenRead(image.Path); using var pdb = File.OpenRead(Path.ChangeExtension(image.Path, ".pdb")); return load.LoadFromStream(pe, pdb);
+        }
+        using var peMem = new MemoryStream(image.PeBytes, writable: false);
+        using var pdbMem = new MemoryStream(image.PdbBytes, writable: false);
+        return load.LoadFromStream(peMem, pdbMem);
     }
 
     [Fact]
@@ -103,7 +127,7 @@ public sealed class KnownNamingPolicyGenerationTests
                 string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                 var bytes = Encoding.UTF8.GetBytes(source); if (baseline is null) baseline = bytes; else Assert.Equal(baseline, bytes);
                 Assert.DoesNotContain("DictionaryKeyPolicy =", source); Assert.DoesNotContain("CreateGeneratedOptions", source);
-                string image = Emit(output); var load = new AssemblyLoadContext("zero-policy", true);
+                EmittedImage image = Emit(output); var load = new AssemblyLoadContext("zero-policy", true);
                 try { var a = Load(load, image); var context = (XmlSerializerContext)Activator.CreateInstance(a.GetType("C", true)!)!; Assert.Null(context.Options.DictionaryKeyPolicy); }
                 finally { load.Unload(); }
             }
@@ -113,15 +137,15 @@ public sealed class KnownNamingPolicyGenerationTests
     [Fact]
     public void Five_singletons_execute_source_and_PE_metadata_in_both_modes_with_actual_options_and_independent_wire()
     {
-        string models = Emit(Input([Models]));
+        EmittedImage models = Emit(Input([Models]));
         // Expected strings are independent of ConvertName; root/member/attribute names stay untouched.
         string[] keys = ["myKey", "my_key", "MY_KEY", "my-key", "MY-KEY", "MyKey"];
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" }) for (int i = 0; i < Policies.Length; i++)
         {
-            var (output, run) = Generate(Input(imported ? [Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])] : [Models, Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+            var (output, run) = Generate(Input(imported ? [Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])] : [Models, Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])], imported ? Refs.Append(models.ToReference()) : Refs));
             Assert.Empty(run.Diagnostics);
             Assert.Contains("DictionaryKeyPolicy = global::CoreXml.XmlNamingPolicy." + Names[i + 1], Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
-            string image = Emit(output); var load = new AssemblyLoadContext("named-policy", true);
+            EmittedImage image = Emit(output); var load = new AssemblyLoadContext("named-policy", true);
             try
             {
                 Assembly? modelAssembly = imported ? Load(load, models) : null; var a = Load(load, image); modelAssembly ??= a;
@@ -180,7 +204,7 @@ public sealed class KnownNamingPolicyGenerationTests
             var (output, run) = Generate(Input([Models, Registration(mode, setting), Healthy]));
             Assert.NotEmpty(run.Diagnostics); Assert.All(run.Diagnostics, d => Assert.Equal("CXMLG005", d.Id));
             Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
-            string healthyImage = Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), Registration(mode, setting), StringComparison.Ordinal)).ToArray()));
+            EmittedImage healthyImage = Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), Registration(mode, setting), StringComparison.Ordinal)).ToArray()));
             var load = new AssemblyLoadContext("healthy-policy-sibling", true);
             try
             {
@@ -194,7 +218,7 @@ public sealed class KnownNamingPolicyGenerationTests
     }
 
     // Compile-only mutation of the actual Core, not a lookalike assembly or arbitrary static code.
-    private static string MutatedCore(string variant)
+    private static MetadataReference MutatedCore(string variant)
     {
         byte[] bytes = File.ReadAllBytes(Core); using var pe = new PEReader(new MemoryStream(bytes)); var md = pe.GetMetadataReader();
         if (string.Equals(variant, "enum", StringComparison.Ordinal))
@@ -210,9 +234,11 @@ public sealed class KnownNamingPolicyGenerationTests
             ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(offset));
             BinaryPrimitives.WriteUInt16LittleEndian(bytes.AsSpan(offset), (ushort)((flags & ~(int)MethodAttributes.MemberAccessMask) | (int)MethodAttributes.Private));
         }
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+            return MetadataReference.CreateFromImage(bytes);
         string dir = DirectoryFor("core-" + variant); File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), File.ReadAllBytes(Core));
         File.WriteAllText(Path.Combine(dir, "mutation.txt"), variant + ": compile-only Core metadata mutation; original portable PDB retained; never load this Core.");
-        string path = Path.Combine(dir, Path.GetFileName(Core)); File.WriteAllBytes(path, bytes); File.WriteAllBytes(Path.ChangeExtension(path, ".pdb"), File.ReadAllBytes(Path.ChangeExtension(Core, ".pdb"))); return path;
+        string path = Path.Combine(dir, Path.GetFileName(Core)); File.WriteAllBytes(path, bytes); File.WriteAllBytes(Path.ChangeExtension(path, ".pdb"), File.ReadAllBytes(Path.ChangeExtension(Core, ".pdb"))); return MetadataReference.CreateFromFile(path);
     }
 
     [Fact]
@@ -220,10 +246,10 @@ public sealed class KnownNamingPolicyGenerationTests
     {
         foreach (string variant in new[] { "selected", "unused", "setter", "enum" })
         {
-            string core = MutatedCore(variant);
+            MetadataReference core = MutatedCore(variant);
             foreach (string mode in new[] { "Default", "Metadata" })
             {
-                var refs = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(core));
+                var refs = RoslynTestReferences.WithCore(core);
                 var (output, run) = Generate(Input([Models, Registration(mode, string.Equals(variant, "enum", StringComparison.Ordinal) ? "(XmlKnownNamingPolicy)2" : "XmlKnownNamingPolicy.SnakeCaseLower"), Healthy], refs));
                 if (string.Equals(variant, "unused", StringComparison.Ordinal)) { Assert.Empty(run.Diagnostics); Assert.Equal(2, Assert.Single(run.Results).GeneratedSources.Length); Emit(output); }
                 else { Assert.Equal("CXMLG001", Assert.Single(run.Diagnostics).Id); Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false); }
@@ -236,8 +262,8 @@ public sealed class KnownNamingPolicyGenerationTests
     {
         foreach (string mode in new[] { "Default", "Metadata" }) foreach (string variant in new[] { "extraAlias", "policyShadow", "enumShadow", "aliasOnly" })
         {
-            var core = MetadataReference.CreateFromFile(Core, MetadataReferenceProperties.Assembly.WithAliases(["core"]));
-            var refs = (string.Equals(variant, "aliasOnly", StringComparison.Ordinal) ? Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)) : Refs).Append(core);
+            var core = RoslynTestReferences.GetCachedFileReference(Core).WithProperties(MetadataReferenceProperties.Assembly.WithAliases(["core"]));
+            var refs = (string.Equals(variant, "aliasOnly", StringComparison.Ordinal) ? RoslynTestReferences.WithoutCore : Refs).Append(core);
             string registration = Registration(mode, "XmlKnownNamingPolicy.SnakeCaseLower");
             string extra = string.Equals(variant, "policyShadow", StringComparison.Ordinal) ? "namespace CoreXml{public abstract class XmlNamingPolicy{public static XmlNamingPolicy SnakeCaseLower=>throw new Exception();}}" : string.Equals(variant, "enumShadow", StringComparison.Ordinal) ? "namespace CoreXml.Serialization{public enum XmlKnownNamingPolicy{Unspecified,CamelCase,SnakeCaseLower,SnakeCaseUpper,KebabCaseLower,KebabCaseUpper}}" : "";
             if (variant is "enumShadow" or "aliasOnly") registration = "extern alias core;" + registration.Replace("XmlKnownNamingPolicy.SnakeCaseLower", "core::CoreXml.Serialization.XmlKnownNamingPolicy.SnakeCaseLower", StringComparison.Ordinal);
@@ -246,7 +272,7 @@ public sealed class KnownNamingPolicyGenerationTests
             var (output, run) = Generate(input);
             if (string.Equals(variant, "extraAlias", StringComparison.Ordinal))
             {
-                Assert.Empty(run.Diagnostics); string image = Emit(output); var load = new AssemblyLoadContext("same-core-alias", true);
+                Assert.Empty(run.Diagnostics); EmittedImage image = Emit(output); var load = new AssemblyLoadContext("same-core-alias", true);
                 try { var a = Load(load, image); var c = (XmlSerializerContext)Activator.CreateInstance(a.GetType("C", true)!)!; Assert.Same(XmlNamingPolicy.SnakeCaseLower, c.Options.DictionaryKeyPolicy); }
                 finally { load.Unload(); }
             }
@@ -267,8 +293,8 @@ public sealed class KnownNamingPolicyGenerationTests
     [Fact]
     public void Distinct_defining_Core_anchor_prevents_generation_instead_of_selecting_by_spelling()
     {
-        string other = Emit(Input(["namespace CoreXml{public class XmlSerializer{}}"]));
-        var refs = Refs.Append(MetadataReference.CreateFromFile(other, MetadataReferenceProperties.Assembly.WithAliases(["other"])));
+        EmittedImage other = Emit(Input(["namespace CoreXml{public class XmlSerializer{}}"]));
+        var refs = Refs.Append(other.ToReference(MetadataReferenceProperties.Assembly.WithAliases(["other"])));
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (output, run) = Generate(Input([Models, Registration(mode, "XmlKnownNamingPolicy.SnakeCaseLower"), Healthy], refs));

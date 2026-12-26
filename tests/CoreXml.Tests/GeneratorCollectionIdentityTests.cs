@@ -1650,12 +1650,10 @@ public class GeneratorCollectionIdentityTests
 
 
 
-    private static readonly MetadataReference Core = MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
-        MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal)
-        .Select(p => MetadataReference.CreateFromFile(p, MetadataReferenceProperties.Assembly.WithAliases(["global", "framework"])))
-        .Append(Core).ToArray();
+    private static readonly MetadataReference Core = ((PortableExecutableReference)CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(XmlSerializerContext).Assembly.Location))
+        .WithAliases(["global", "core"]);
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References =
+        [.. CoreXml.TestSupport.RoslynTestReferences.WithoutCore.Select(r => ((PortableExecutableReference)r).WithAliases(["global", "framework"])), Core];
     private const string Registration = "extern alias core; [core::CoreXml.Serialization.XmlSerializable(typeof(Model))] public partial class Context : core::CoreXml.Serialization.XmlSerializerContext {}";
     private const string Payload = "public class Payload { public int Number {get;set;} }";
     private const string Namespace = "System.Collections.Generic.";

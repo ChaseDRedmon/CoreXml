@@ -264,10 +264,7 @@ public sealed class P18EnumDefaultArrayTests
             public partial class BadEnumContext : XmlSerializerContext;
             """;
         var tree = CSharpSyntaxTree.ParseText(source);
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Append(typeof(XmlSerializer).Assembly.Location)
-            .Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p));
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
         var compilation = CSharpCompilation.Create("GenDiagTest", [tree], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
         var driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);

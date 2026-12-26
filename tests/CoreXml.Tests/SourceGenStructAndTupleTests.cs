@@ -699,13 +699,7 @@ public sealed class SourceGenStructAndTupleTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-    private static readonly MetadataReference[] s_references =
-        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))
-        .Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_references = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     #region Direct Fast-Path Engagement, IXmlTypedFastPath<T> & Parity
 
@@ -1817,11 +1811,7 @@ public sealed class SourceGenStructAndTupleTests
             }
             """;
 
-        var tpaWithoutCore = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var tpaWithoutCore = CoreXml.TestSupport.RoslynTestReferences.WithoutCore;
 
         var mockComp = CSharpCompilation.Create(
             "CoreXml",

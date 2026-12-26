@@ -334,14 +334,7 @@ public partial class SgPreserveInitFastContext : XmlSerializerContext;
 
 public sealed class SourceGenFastPathEligibilityTests
 {
-    private static readonly string s_coreLoc = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] s_refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, s_coreLoc, StringComparison.Ordinal))
-        .Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(s_coreLoc))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     private static (string Xml, T RoundTripped) VerifyFullFastPathRoundTrip<T>(
         XmlSerializerContext context,

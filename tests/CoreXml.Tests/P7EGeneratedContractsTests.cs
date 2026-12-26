@@ -710,11 +710,7 @@ namespace CoreXml.Tests
                 """;
 
             var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
-            var baseRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-                .Split(Path.PathSeparator)
-                .Select(p => MetadataReference.CreateFromFile(p))
-                .Cast<MetadataReference>()
-                .ToList();
+            var baseRefs = CoreXml.TestSupport.RoslynTestReferences.Full.ToList();
 
             var importedComp = CSharpCompilation.Create(
                 "ImportedP7EModels",
@@ -833,11 +829,7 @@ namespace CoreXml.Tests
         public void Review_Regression_SourceGen_CompileTime_STXG002_Diagnostics()
         {
             var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
-            var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-                .Split(Path.PathSeparator)
-                .Select(p => MetadataReference.CreateFromFile(p))
-                .Cast<MetadataReference>()
-                .ToList();
+            var refs = CoreXml.TestSupport.RoslynTestReferences.Full.ToList();
             var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
 
             string[] rejectedSources =

@@ -119,11 +119,9 @@ public sealed class MemorySafetyInvariantsTests
             Assert.Contains(typeId, bannedIds);
         }
 
-        string[] trustedPaths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         var compilation = CSharpCompilation.Create(
             "BannedDocIdAudit",
-            references: trustedPaths.Distinct(StringComparer.Ordinal).Select(static p => MetadataReference.CreateFromFile(p)));
+            references: CoreXml.TestSupport.RoslynTestReferences.Full);
 
         var unresolvedIds = new List<string>();
         foreach (string bannedId in bannedIds)

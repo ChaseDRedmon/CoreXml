@@ -1153,14 +1153,7 @@ public sealed class SourceGenCliffsParityTests
             public partial class CliffSnapshotContext : XmlSerializerContext;
             """;
 
-        string coreLocation = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, coreLocation, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(coreLocation))
-            .ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         var compilation = CSharpCompilation.Create(
             "CliffSnapshotAssembly",

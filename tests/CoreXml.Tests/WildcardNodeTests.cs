@@ -580,12 +580,7 @@ public sealed class WildcardNodeTests
         Assert.DoesNotContain("((global::WildcardHolderBase)o).Extras", generated, StringComparison.Ordinal);
     }
 
-    private static readonly MetadataReference[] s_generatorReferences = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))
-        .Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_generatorReferences = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     private static (Compilation Output, GeneratorDriverRunResult Run) RunWildcardGenerator(string source)
     {

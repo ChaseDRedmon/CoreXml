@@ -369,13 +369,7 @@ public partial class SgNpcMetadataContext : XmlSerializerContext;
 
 public sealed class SourceGenNestedParameterizedCtorTests
 {
-    private static readonly MetadataReference[] s_references =
-        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))
-        .Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_references = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     private static T ReadViaCoreReader<T>(byte[] utf8, XmlSerializerContext ctx, bool expectFastPath = true)
     {

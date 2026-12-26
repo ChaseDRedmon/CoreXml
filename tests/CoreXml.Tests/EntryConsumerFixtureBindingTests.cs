@@ -9,12 +9,9 @@ namespace CoreXml.Tests;
 public class EntryConsumerFixtureBindingTests
 {
     private static readonly string CorePath = typeof(XmlSerializerContext).Assembly.Location;
-    private static readonly MetadataReference Core = MetadataReference.CreateFromFile(CorePath,
-        MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(path => !StringComparer.OrdinalIgnoreCase.Equals(Path.GetFullPath(path), Path.GetFullPath(CorePath)))
-        .Distinct(StringComparer.Ordinal)
-        .Select(path => MetadataReference.CreateFromFile(path)).Append(Core).ToArray();
+    private static readonly MetadataReference Core = ((PortableExecutableReference)CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(CorePath))
+        .WithAliases(["global", "core"]);
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.WithCore(Core);
 
     [Fact]
     public void Maintained_consumer_fixtures_bind_to_the_expected_owners()

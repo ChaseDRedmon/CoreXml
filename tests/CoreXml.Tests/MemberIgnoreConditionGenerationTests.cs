@@ -9,6 +9,7 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -19,8 +20,7 @@ namespace CoreXml.Tests;
 
 public sealed class MemberIgnoreConditionGenerationTests
 {
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> Refs = RoslynTestReferences.Full;
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.IO;global using System.Linq;global using System.Threading;global using System.Threading.Tasks;global using CoreXml;global using CoreXml.Serialization;";
     private const string Healthy = "public class Healthy{public int Value{get;set;}}[XmlSerializable(typeof(Healthy))]public partial class H:XmlSerializerContext{}";
     private const string Models = "[XmlRoot(\"n\")]public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never)]public string? Never{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int Default{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull)]public string? Null{get;set;}[XmlRequired,XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int Required{get;set;}[XmlIgnore]public object Always=>throw new Exception();} [XmlRoot(\"c\")]public class Args{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int Value{get;}public Args(int value){Value=value;}}";
@@ -30,24 +30,30 @@ public sealed class MemberIgnoreConditionGenerationTests
         new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release, nullableContextOptions: NullableContextOptions.Enable));
     private static byte[] Emit(Compilation compilation)
     {
-        var root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? Path.Combine(Path.GetTempPath(), "stx-member-condition-images");
-        var dir = Path.Combine(root, compilation.AssemblyName!); Directory.CreateDirectory(dir);
-        foreach (var pair in compilation.SyntaxTrees.Select((t, i) => (Tree: t, Index: i))) File.WriteAllText(Path.Combine(dir, "source-" + pair.Index + ".cs"), pair.Tree.ToString());
         using var pe = new MemoryStream(); using var pdb = new MemoryStream(); var result = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
-        File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
-        using (var f = new FileStream(Path.Combine(dir, "image.dll"), FileMode.CreateNew)) pe.WriteTo(f);
-        using (var f = new FileStream(Path.Combine(dir, "image.pdb"), FileMode.CreateNew)) pdb.WriteTo(f);
+        if (RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            var root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? Path.Combine(Path.GetTempPath(), "stx-member-condition-images");
+            var dir = Path.Combine(root, compilation.AssemblyName!); Directory.CreateDirectory(dir);
+            foreach (var pair in compilation.SyntaxTrees.Select((t, i) => (Tree: t, Index: i))) File.WriteAllText(Path.Combine(dir, "source-" + pair.Index + ".cs"), pair.Tree.ToString());
+            File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
+            using (var f = new FileStream(Path.Combine(dir, "image.dll"), FileMode.CreateNew)) pe.WriteTo(f);
+            using (var f = new FileStream(Path.Combine(dir, "image.pdb"), FileMode.CreateNew)) pdb.WriteTo(f);
+        }
         Assert.True(result.Success, string.Join("\n", result.Diagnostics)); Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
-        return pe.ToArray(); // Disk PE/PDB/source are retained BEFORE any invocation or metadata consumption.
+        return pe.ToArray(); // Disk PE/PDB/source are retained when STX_XML_ARCHIVE_TEST_IMAGES=1.
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
     {
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); var run = driver.GetRunResult();
-        var dir = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? Path.Combine(Path.GetTempPath(), "stx-member-condition-images"), input.AssemblyName!); Directory.CreateDirectory(dir);
-        foreach (var pair in input.SyntaxTrees.Select((tree, i) => (tree, i))) File.WriteAllText(Path.Combine(dir, "generator-input-" + pair.i + ".cs"), pair.tree.ToString());
-        foreach (var pair in run.Results.SelectMany(r => r.GeneratedSources).Select((source, i) => (source, i))) File.WriteAllText(Path.Combine(dir, "generator-output-" + pair.i + ".cs"), pair.source.SourceText.ToString());
-        File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        if (RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            var dir = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? Path.Combine(Path.GetTempPath(), "stx-member-condition-images"), input.AssemblyName!); Directory.CreateDirectory(dir);
+            foreach (var pair in input.SyntaxTrees.Select((tree, i) => (tree, i))) File.WriteAllText(Path.Combine(dir, "generator-input-" + pair.i + ".cs"), pair.tree.ToString());
+            foreach (var pair in run.Results.SelectMany(r => r.GeneratedSources).Select((source, i) => (source, i))) File.WriteAllText(Path.Combine(dir, "generator-output-" + pair.i + ".cs"), pair.source.SourceText.ToString());
+            File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        }
         Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
     }
 
@@ -118,11 +124,14 @@ public sealed class MemberIgnoreConditionGenerationTests
             var metadata = reader.GetMetadataReader(); int offset = reader.PEHeaders.MetadataStartOffset + metadata.GetTableMetadataOffset(TableIndex.MethodDef) + ((token & 0xffffff) - 1) * metadata.GetTableRowSize(TableIndex.MethodDef) + 6;
             var flags = BinaryPrimitives.ReadUInt16LittleEndian(hidden.AsSpan(offset)); BinaryPrimitives.WriteUInt16LittleEndian(hidden.AsSpan(offset), (ushort)((flags & ~(int)MethodAttributes.MemberAccessMask) | (int)MethodAttributes.Private));
         }
-        var archive = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? Path.Combine(Path.GetTempPath(), "stx-member-condition-images"), "core-hider-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(archive);
-        File.WriteAllBytes(Path.Combine(archive, "original-core.dll"), originalCore); File.WriteAllBytes(Path.Combine(archive, "private12-core.dll"), hidden); // Compile-only metadata; never invoked as a target Core.
+        if (RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            var archive = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? Path.Combine(Path.GetTempPath(), "stx-member-condition-images"), "core-hider-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(archive);
+            File.WriteAllBytes(Path.Combine(archive, "original-core.dll"), originalCore); File.WriteAllBytes(Path.Combine(archive, "private12-core.dll"), hidden); // Compile-only metadata; never invoked as a target Core.
+        }
         foreach (string mode in new[] { "Default", "Metadata" }) foreach (string variant in new[] { "genuine", "enumShadow", "private12", "unusedDelegates" })
         {
-            var refs = Refs.Where(r => !string.Equals(r.Display, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Append(string.Equals(variant, "private12", StringComparison.Ordinal) ? MetadataReference.CreateFromImage(hidden) : MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).Append(MetadataReference.CreateFromImage(models));
+            var refs = RoslynTestReferences.WithCore(string.Equals(variant, "private12", StringComparison.Ordinal) ? MetadataReference.CreateFromImage(hidden) : RoslynTestReferences.GetCachedFileReference(typeof(XmlSerializerOptions).Assembly.Location)).Add(MetadataReference.CreateFromImage(models));
             // Func/Action are target-typed and unspelled. System.Type is spelled in GetTypeInfo, so is not an unused-name control.
             string extra = string.Equals(variant, "enumShadow", StringComparison.Ordinal) ? "namespace CoreXml.Serialization{public enum XmlIgnoreCondition{Never=0,Always=1,WhenWritingDefault=2,WhenWritingNull=3}}" : string.Equals(variant, "unusedDelegates", StringComparison.Ordinal) ? "namespace System{public delegate R Func<T,R>(T value);public delegate R Func<T,U,R>(T first,U second);public delegate void Action<T,U>(T first,U second);}" : "";
             var registration = Registration(mode);

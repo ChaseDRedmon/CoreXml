@@ -4,6 +4,7 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -56,16 +57,38 @@ public sealed class GeneratedIdentifierCollisionTests
         public partial class CollideContext : XmlSerializerContext { }
         """;
 
-    private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = RoslynTestReferences.Full;
+
+    private static Assembly EmitAndLoad(AssemblyLoadContext load, Compilation output, string prefix)
+    {
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            using var peStream = new MemoryStream();
+            Assert.True(output.Emit(peStream).Success);
+            peStream.Position = 0;
+            return load.LoadFromStream(peStream);
+        }
+
+        string dir = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT")
+            ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root."),
+            prefix + "-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var pe = Path.Combine(dir, output.AssemblyName + ".dll");
+        var pdb = Path.ChangeExtension(pe, ".pdb");
+        using (var peStream = new FileStream(pe, FileMode.CreateNew))
+        using (var pdbStream = new FileStream(pdb, FileMode.CreateNew))
+            Assert.True(output.Emit(peStream, pdbStream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb)).Success);
+
+        using var peRead = File.OpenRead(pe);
+        using var pdbRead = File.OpenRead(pdb);
+        return load.LoadFromStream(peRead, pdbRead);
+    }
 
     [Fact]
     public void CollidingNamespaceBoundaryModels_CompileAndBindInBothDirections()
     {
-        MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
         var compilation = CSharpCompilation.Create("IdentCollision" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], references,
+            [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
@@ -74,22 +97,10 @@ public sealed class GeneratedIdentifierCollisionTests
         Assert.Null(Assert.Single(driver.GetRunResult().Results).Exception);
         Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning);
 
-        string dir = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT")
-            ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root."),
-            "ident-collision-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var pe = Path.Combine(dir, compilation.AssemblyName + ".dll");
-        var pdb = Path.ChangeExtension(pe, ".pdb");
-        using (var peStream = new FileStream(pe, FileMode.CreateNew))
-        using (var pdbStream = new FileStream(pdb, FileMode.CreateNew))
-            Assert.True(output.Emit(peStream, pdbStream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb)).Success);
-
         var load = new AssemblyLoadContext("ident-collision", true);
         try
         {
-            using var peRead = File.OpenRead(pe);
-            using var pdbRead = File.OpenRead(pdb);
-            var assembly = load.LoadFromStream(peRead, pdbRead);
+            var assembly = EmitAndLoad(load, output, "ident-collision");
             var contextType = assembly.GetType("CollideContext", true)!;
             var typeC = assembly.GetType("A_B.C", true)!;
             var typeBC = assembly.GetType("A.B_C", true)!;
@@ -134,33 +145,18 @@ public sealed class GeneratedIdentifierCollisionTests
     {
         // Member XML names are runtime literals, never identifier fragments — dotted, underscored and dashed
         // names in one model keep working unchanged.
-        MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
         var compilation = CSharpCompilation.Create("IdentMembers" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], references,
+            [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning);
 
-        string dir = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT")
-            ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root."),
-            "ident-members-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var pe = Path.Combine(dir, compilation.AssemblyName + ".dll");
-        var pdb = Path.ChangeExtension(pe, ".pdb");
-        using (var peStream = new FileStream(pe, FileMode.CreateNew))
-        using (var pdbStream = new FileStream(pdb, FileMode.CreateNew))
-            Assert.True(output.Emit(peStream, pdbStream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb)).Success);
-
         var load = new AssemblyLoadContext("ident-members", true);
         try
         {
-            using var peRead = File.OpenRead(pe);
-            using var pdbRead = File.OpenRead(pdb);
-            var assembly = load.LoadFromStream(peRead, pdbRead);
+            var assembly = EmitAndLoad(load, output, "ident-members");
             var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("CollideContext", true)!, [])!;
             var members = assembly.GetType("MemberNames", true)!;
             const string doc = "<MemberNames><A-B>1</A-B><A_B>2</A_B><A.B>3</A.B></MemberNames>";
@@ -181,33 +177,18 @@ public sealed class GeneratedIdentifierCollisionTests
     {
         // Review P3: the nested-member and collection-item identifier references (distinct derivation sites)
         // must also resolve the colliding types correctly, not just the top-level dispatch.
-        MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
         var compilation = CSharpCompilation.Create("IdentBag" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], references,
+            [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity >= DiagnosticSeverity.Warning);
 
-        string dir = Path.Combine(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT")
-            ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root."),
-            "ident-bag-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        var pe = Path.Combine(dir, compilation.AssemblyName + ".dll");
-        var pdb = Path.ChangeExtension(pe, ".pdb");
-        using (var peStream = new FileStream(pe, FileMode.CreateNew))
-        using (var pdbStream = new FileStream(pdb, FileMode.CreateNew))
-            Assert.True(output.Emit(peStream, pdbStream, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb)).Success);
-
         var load = new AssemblyLoadContext("ident-bag", true);
         try
         {
-            using var peRead = File.OpenRead(pe);
-            using var pdbRead = File.OpenRead(pdb);
-            var assembly = load.LoadFromStream(peRead, pdbRead);
+            var assembly = EmitAndLoad(load, output, "ident-bag");
             var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("CollideContext", true)!, [])!;
             var bagType = assembly.GetType("Bag", true)!;
             const string doc = "<Bag><Child><V>5</V></Child><Items><Item><V>7</V></Item></Items></Bag>";
