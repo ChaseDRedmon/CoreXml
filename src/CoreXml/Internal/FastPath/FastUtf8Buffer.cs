@@ -23,12 +23,14 @@ public ref struct FastUtf8Buffer
     private Span<byte> _span;
     private byte[]? _rented;
     private int _pos;
+    internal bool Declined;
 
     public FastUtf8Buffer(Span<byte> initialBuffer)
     {
         _span = initialBuffer;
         _rented = null;
         _pos = 0;
+        Declined = false;
     }
 
     public int Length

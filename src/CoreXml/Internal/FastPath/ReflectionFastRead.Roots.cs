@@ -29,6 +29,9 @@ internal static partial class ReflectionFastRead
         internal readonly bool RequiresDeferredMaterialization;
         internal readonly bool HasLeafConverters;
         internal readonly bool HasCaseInsensitiveCollisionInGraph;
+        internal readonly bool HasPolymorphismInGraph;
+        internal readonly bool IsCyclicGraph;
+        internal readonly bool HasDiscriminatorCaseInsensitiveCollision;
         internal readonly FastReadProp Prop;
         internal readonly RootCollectionFastReader? FastCollectionReader;
 
@@ -46,7 +49,10 @@ internal static partial class ReflectionFastRead
             RootCollectionFastReader? fastCollectionReader,
             bool requiresDeferredMaterialization = false,
             bool hasLeafConverters = false,
-            bool hasCaseInsensitiveCollisionInGraph = false)
+            bool hasCaseInsensitiveCollisionInGraph = false,
+            bool hasPolymorphismInGraph = false,
+            bool isCyclicGraph = false,
+            bool hasDiscriminatorCaseInsensitiveCollision = false)
         {
             IsScalar = isScalar;
             AllowNil = allowNil;
@@ -60,6 +66,9 @@ internal static partial class ReflectionFastRead
             RequiresDeferredMaterialization = requiresDeferredMaterialization;
             HasLeafConverters = hasLeafConverters;
             HasCaseInsensitiveCollisionInGraph = hasCaseInsensitiveCollisionInGraph;
+            HasPolymorphismInGraph = hasPolymorphismInGraph;
+            IsCyclicGraph = isCyclicGraph;
+            HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCaseInsensitiveCollision;
             Prop = prop;
             FastCollectionReader = fastCollectionReader;
         }
@@ -166,9 +175,9 @@ internal static partial class ReflectionFastRead
             return false;
         if (options.PreservesReferences && entry.HasIsReference)
             return false;
-        if (options.PropertyNameCaseInsensitive && entry.HasCaseInsensitiveCollisionInGraph)
+        if (options.PropertyNameCaseInsensitive && (entry.HasCaseInsensitiveCollisionInGraph || entry.HasDiscriminatorCaseInsensitiveCollision))
             return false;
-        if (options.MaxDepth < entry.RequiredMaxDepth)
+        if (options.MaxDepth < (entry.IsCyclicGraph ? 1 : entry.RequiredMaxDepth))
             return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !entry.ValidForFourthEdition)
             return false;
@@ -184,9 +193,7 @@ internal static partial class ReflectionFastRead
         value = null;
         if (utf8Xml.Length > options.MaxCharactersFromEntities && utf8Xml.IndexOf((byte)'&') >= 0)
             return false;
-        if (options.TypeDiscriminatorAttribute is not null && utf8Xml.IndexOf(":nil"u8) >= 0)
-            return false;
-        if (options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
+        if (!entry.HasPolymorphismInGraph && options.UseXsiTypeDiscriminator && ContainsPrefixedAttributeName(utf8Xml, ":type"u8))
             return false;
         if (options.PreservesReferences &&
             (ContainsPrefixedAttributeName(utf8Xml, ":Id"u8) || ContainsPrefixedAttributeName(utf8Xml, ":Ref"u8)))
@@ -197,6 +204,7 @@ internal static partial class ReflectionFastRead
         if (utf8Xml.IsEmpty || utf8Xml[0] != (byte)'<')
             return false;
 
+        FastDiscriminatorMode discMode = ReflectionFastCommon.GetDiscriminatorMode(options);
         var r = new FastXmlReader(
             utf8Xml,
             options.MaxDepth,
@@ -204,7 +212,10 @@ internal static partial class ReflectionFastRead
             propertyNameCaseInsensitive: options.PropertyNameCaseInsensitive,
             respectNullableAnnotations: options.RespectNullableAnnotations,
             applyDefaultValuesOnRead: options.ApplyDefaultValuesOnRead,
-            respectRequiredConstructorParameters: options.RespectRequiredConstructorParameters);
+            respectRequiredConstructorParameters: options.RespectRequiredConstructorParameters,
+            discriminatorMode: discMode,
+            discriminatorLocalUtf8: options.DiscriminatorLocalUtf8,
+            discriminatorNamespace: options.TypeDiscriminatorAttribute?.Namespace);
         ReadOnlySpan<byte> rawRootName = r.SkipRootOpenTag();
         if (!r.TryResolveElementTag(rawRootName, out ReadOnlySpan<byte> rootName, out string? rootNs))
             return false;
@@ -329,10 +340,13 @@ internal static partial class ReflectionFastRead
             isDictionary = true;
         }
 
-        bool optionsScoped = hasCustomConverters || options.UseCollectionPropertyNameAsItemName || options.PreserveInitOnlyPropertyDefaults;
+        bool optionsScoped = hasCustomConverters ||
+            options.UseCollectionPropertyNameAsItemName ||
+            options.PreserveInitOnlyPropertyDefaults ||
+            options.UsesNestedDiscriminator ||
+            options.InferClosedTypePolymorphism;
         bool canCacheBase = rootInfo is null &&
             options.PropertyNamingPolicy is null &&
-            !options.InferClosedTypePolymorphism &&
             options.FindConverter(returnType, rootInfo: null) is null;
         bool canCacheRootCol = canCacheBase && !optionsScoped;
         bool canCacheOptionsScopedRootCol = canCacheBase && optionsScoped && options.IsReadOnly &&
@@ -374,9 +388,9 @@ internal static partial class ReflectionFastRead
             return false;
         if (options.PreservesReferences && resolvedCol.HasIsReference)
             return false;
-        if (options.PropertyNameCaseInsensitive && resolvedCol.HasCaseInsensitiveCollisionInGraph)
+        if (options.PropertyNameCaseInsensitive && (resolvedCol.HasCaseInsensitiveCollisionInGraph || resolvedCol.HasDiscriminatorCaseInsensitiveCollision))
             return false;
-        if (options.MaxDepth < resolvedCol.RequiredMaxDepth)
+        if (options.MaxDepth < (resolvedCol.IsCyclicGraph ? 1 : resolvedCol.RequiredMaxDepth))
             return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !resolvedCol.ValidForFourthEdition)
             return false;
@@ -529,7 +543,7 @@ internal static partial class ReflectionFastRead
         bool allowNested = rootInfo is null
             ? ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true)
             : options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualItem, options))
             return null;
 
         XmlTypeInfo? childInfo;
@@ -550,20 +564,23 @@ internal static partial class ReflectionFastRead
         }
 
         // Never insert ephemeral/uncached XmlTypeInfo instances into s_optionsScopedReadPlans.
+        // Also never cache a polymorphic nested item plan under s_optionsScopedReadPlans (which keys by XmlTypeInfo
+        // and assumes isDocumentRoot=true for root polymorphic plans).
+        bool isPolyChild = childInfo.PolymorphicBase is not null;
         FastReadPlan? cp = forceDeferred
-            ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true)
-            : optionsScoped
-                ? (childInfoCached
-                    ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto)
-                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true))
+            ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true, isDocumentRoot: false)
+            : (optionsScoped || isPolyChild)
+                ? (childInfoCached && !isPolyChild
+                    ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, isDocumentRoot: false)
+                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, isDocumentRoot: false))
                 : (childInfoCached
-                    ? GetOrBuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto)
-                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false));
+                    ? GetOrBuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, isDocumentRoot: false)
+                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false, isDocumentRoot: false));
         if (cp is null)
             return null;
 
-        if (!cp.RequiresDeferredMaterialization && !actualItem.IsValueType && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
-            TryEnsureCompiledReader(cp);
+        if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported)
+            PrecompileChildReadPlanTree(cp);
 
         valid4e &= cp.ValidForFourthEdition;
         bool deferredRoot = forceDeferred ||
@@ -609,7 +626,10 @@ internal static partial class ReflectionFastRead
             fastCollectionReader: nestedFastReader,
             requiresDeferredMaterialization: deferredRoot,
             hasLeafConverters: cp.HasLeafConverters,
-            hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph);
+            hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph,
+            hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
+            isCyclicGraph: cp.IsCyclicGraph,
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection reader.")]

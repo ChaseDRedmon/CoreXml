@@ -34,6 +34,9 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasDictionaries;
         internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
+        internal readonly bool HasPolymorphismInGraph;
+        internal readonly bool IsCyclicGraph;
+        internal readonly bool HasDiscriminatorCaseInsensitiveCollision;
         internal readonly FastWriteProp Prop;
         internal readonly RootCollectionCompactWriter? CompactCollectionWriter;
         internal readonly PrefixBindingTable? RootPrefixes;
@@ -59,7 +62,10 @@ internal static partial class ReflectionFastWrite
             RootCollectionCompactWriter? compactCollectionWriter,
             PrefixBindingTable? rootPrefixes = null,
             bool hasDictionaries = false,
-            bool hasNonNullableStructProperty = false)
+            bool hasNonNullableStructProperty = false,
+            bool hasPolymorphismInGraph = false,
+            bool isCyclicGraph = false,
+            bool hasDiscriminatorCaseInsensitiveCollision = false)
         {
             IsScalar = isScalar;
             ValidForFourthEdition = valid4e;
@@ -74,6 +80,9 @@ internal static partial class ReflectionFastWrite
             HasDictionaries = hasDictionaries;
             HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
+            HasPolymorphismInGraph = hasPolymorphismInGraph;
+            IsCyclicGraph = isCyclicGraph;
+            HasDiscriminatorCaseInsensitiveCollision = hasDiscriminatorCaseInsensitiveCollision;
             Prop = prop;
             CompactCollectionWriter = compactCollectionWriter;
             RootPrefixes = rootPrefixes;
@@ -96,6 +105,7 @@ internal static partial class ReflectionFastWrite
     private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums, bool UseDcDto), FastRootWriteEntry?> s_rootScalarWriteCache = new();
     private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionWriteCache = new();
     private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionWriteCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_optionsScopedRootCollectionWriteCache = new();
     private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object> s_globalRootCollectionWriteCache = new();
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -255,7 +265,11 @@ internal static partial class ReflectionFastWrite
         FastRootWriteEntry entry, object? value, XmlSerializerOptions options, ref FastUtf8Buffer sb)
     {
         FastWriteProp p = entry.Prop;
-        var scope = new QNameWriteScope(entry.RootPrefixes, options.XmlEdition);
+        var scope = new QNameWriteScope(
+            entry.RootPrefixes,
+            options.XmlEdition,
+            xsiInScope: entry.RootPrefixes is not null && entry.RootPrefixes.XsiPrebound,
+            historyCount: entry.RootPrefixes?.History.Length ?? 1);
 
         if (entry.IsScalar && entry.RootPrefixes is { } rp)
         {
@@ -335,17 +349,17 @@ internal static partial class ReflectionFastWrite
         if (!options.WriteIndented && entry.CompactCollectionWriter is { } compactWriter)
         {
             compactWriter(p, value, ref sb, options, ignoreNull, ignoreDefault);
-            return true;
+            return !sb.Declined;
         }
 
         if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
         {
             WriteDictionaryProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault, ref scope);
-            return !scope.DeclinedCollision;
+            return !scope.DeclinedCollision && !sb.Declined;
         }
 
         WriteCollectionProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault, ref scope);
-        return !scope.DeclinedCollision;
+        return !scope.DeclinedCollision && !sb.Declined;
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -479,16 +493,29 @@ internal static partial class ReflectionFastWrite
             }
         }
 
+        bool needsOptionsScopedRootCol = options.UsesNestedDiscriminator ||
+            options.InferClosedTypePolymorphism ||
+            hasCustomConverters ||
+            options.UseCollectionPropertyNameAsItemName ||
+            options.PropertyNamingPolicy is not null ||
+            options.PreserveInitOnlyPropertyDefaults;
         bool canCacheRootCol = rootInfo is null &&
-            !hasCustomConverters &&
-            !options.UseCollectionPropertyNameAsItemName &&
+            !needsOptionsScopedRootCol &&
+            options.FindConverter(type, rootInfo: null) is null;
+        bool canCacheOptionsScopedRootCol = rootInfo is null &&
+            needsOptionsScopedRootCol &&
+            options.IsReadOnly &&
             options.PropertyNamingPolicy is null &&
-            !options.InferClosedTypePolymorphism &&
             !options.PreserveInitOnlyPropertyDefaults &&
             options.FindConverter(type, rootInfo: null) is null;
 
         FastRootWriteEntry? resolvedCol;
-        if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
+        if (canCacheOptionsScopedRootCol)
+        {
+            resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
+                s_optionsScopedRootCollectionWriteCache.GetOrCreateValue(options), type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto);
+        }
+        else if (canCacheRootCol && options.TypeInfoResolver is XmlSerializerContext ctx)
         {
             resolvedCol = GetOrBuildCachedRootCollectionWriteEntry(
                 s_contextRootCollectionWriteCache.GetOrCreateValue(ctx), type, colKind, elemType, isDictionary, options, hasDcEnum, hasDcDto);
@@ -520,7 +547,9 @@ internal static partial class ReflectionFastWrite
             return false;
         if ((resolvedCol.HasImmutableArray || resolvedCol.HasNonNullableStructProperty) && options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault)
             return false;
-        if (options.MaxDepth < resolvedCol.RequiredMaxDepth)
+        if (resolvedCol.HasDiscriminatorCaseInsensitiveCollision && options.PropertyNameCaseInsensitive)
+            return false;
+        if (options.MaxDepth < (resolvedCol.IsCyclicGraph ? 1 : resolvedCol.RequiredMaxDepth))
             return false;
         if (options.XmlEdition == Xml10Edition.Fourth && !resolvedCol.ValidForFourthEdition)
             return false;
@@ -682,7 +711,7 @@ internal static partial class ReflectionFastWrite
         bool allowNested = rootInfo is null
             ? ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true)
             : options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext;
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualItem, options))
             return null;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
@@ -691,15 +720,16 @@ internal static partial class ReflectionFastWrite
             cacheable = false;
             return null;
         }
-        bool optionsScoped = !cacheable || options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0;
+        bool optionsScoped = !cacheable || options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0 ||
+            options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism;
         FastWritePlan? cp = optionsScoped
-            ? BuildPlan(childInfo, options, allowNested: true, new HashSet<Type>(), prefixes: null, bodyDefaultNs: childInfo.RootName.Namespace, isRoot: true, prefixedMemo: new Dictionary<(XmlTypeInfo, string), FastWritePlan>(), useDcEnums, useDcDto, optionsScoped: true)
-            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
+            ? BuildPlanEntry(childInfo, options, allowNested: true, prefixes: null, bodyDefaultNs: itemNs, isDocumentRoot: false, useDcEnums, useDcDto, optionsScoped: true)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, session: null, useDcEnums, useDcDto, isDocumentRoot: false);
         if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
 
-        if (RuntimeFeature.IsDynamicCodeSupported && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
-            TryEnsureCompiledWriter(cp);
+        if (RuntimeFeature.IsDynamicCodeSupported)
+            PrecompileChildWritePlanTree(cp);
 
         valid4e &= cp.ValidForFourthEdition;
         var nestedProp = new FastWriteProp(
@@ -721,7 +751,8 @@ internal static partial class ReflectionFastWrite
             collectionKind: colKind,
             itemType: elemType);
 
-        RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported
+        RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported &&
+            !cp.IsCyclicGraph && !HasPolymorphicDeclinableCollisionRisk(cp)
             ? BindNestedRootCollectionWriter(colKind, actualItem, nullableItem)
             : null;
 
@@ -740,7 +771,10 @@ internal static partial class ReflectionFastWrite
             prop: nestedProp,
             compactCollectionWriter: nestedCompact,
             hasDictionaries: cp.HasDictionaries,
-            hasNonNullableStructProperty: cp.HasNonNullableStructProperty);
+            hasNonNullableStructProperty: cp.HasNonNullableStructProperty,
+            hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
+            isCyclicGraph: cp.IsCyclicGraph,
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar collection writer.")]

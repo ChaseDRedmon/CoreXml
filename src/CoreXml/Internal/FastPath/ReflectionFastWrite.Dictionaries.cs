@@ -148,12 +148,7 @@ internal static partial class ReflectionFastWrite
         Func<object, bool>? defaultValueTest,
         XmlSerializerOptions options,
         bool allowNested,
-        HashSet<Type> visiting,
-        PrefixBindingTable? prefixes,
-        Dictionary<(XmlTypeInfo, string), FastWritePlan>? prefixedMemo,
-        bool useDataContractEnums,
-        bool useDataContractDateTimeOffset,
-        bool optionsScoped,
+        PlanWriteBuildSession session,
         int baseDepth,
         int nestingDepth,
         ref bool valid4e,
@@ -174,6 +169,9 @@ internal static partial class ReflectionFastWrite
         ref bool hasDefaultValues,
         ref bool hasQNameAttributes,
         ref bool hasNonEmptyChildElementNamespaces,
+        ref bool hasPolymorphismInGraph,
+        ref bool isCyclicGraph,
+        ref bool hasDiscriminatorCiCollision,
         ref int requiredMaxDepth)
     {
         if (nestingDepth > MaxNestedWriteDictionaryValueDepth)
@@ -181,6 +179,10 @@ internal static partial class ReflectionFastWrite
         if (ignoreMode != FastMemberIgnoreMode.AlwaysOmit &&
             (!ReflectionFastCommon.TryFindNonFastElementConverter(valueType, options, out bool hasValConverter, allowNested) || hasValConverter))
             return null;
+
+        PrefixBindingTable? prefixes = session.Prefixes;
+        bool useDataContractEnums = session.UseDataContractEnums;
+        bool useDataContractDateTimeOffset = session.UseDataContractDateTimeOffset;
 
         CollectionShape? dictShape = TryGetWriteCollectionShapeSafe(options, dictType);
         if (dictShape is null || !dictShape.IsDictionary)
@@ -247,13 +249,13 @@ internal static partial class ReflectionFastWrite
         if (ReflectionFastCommon.TryClassifyCollectionType(valueType, out FastCollectionKind innerColKind, out Type innerElemType))
         {
             FastWriteProp? innerColProp = TryBuildInnerCollectionWriteProp(
-                valueType, innerColKind, innerElemType, xsiPrebound, options, allowNested, visiting,
-                prefixes, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped,
+                valueType, innerColKind, innerElemType, xsiPrebound, options, allowNested, session,
                 baseDepth + 2,
                 ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
                 ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
                 ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
-                ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces, ref requiredMaxDepth);
+                ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces,
+                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
             if (innerColProp is null)
                 return null;
 
@@ -298,13 +300,13 @@ internal static partial class ReflectionFastWrite
                 propName: "Value", propNs: string.Empty, propPrefix: string.Empty, dictDefaultNs: string.Empty,
                 litBase: 0, xsiPrebound: xsiPrebound, ignoreMode: FastMemberIgnoreMode.NeverIgnore,
                 isRequired: false, isGetNullable: true, hasDefaultValue: false, defaultValue: null, defaultValueTest: null,
-                options, allowNested, visiting, prefixes, prefixedMemo,
-                useDataContractEnums, useDataContractDateTimeOffset, optionsScoped,
+                options, allowNested, session,
                 baseDepth + 2, nestingDepth + 1,
                 ref valid4e, ref hasNamespaces, ref hasNestedChildren, ref hasCollections, ref hasDictionaries,
                 ref hasTextProp, ref allAutoProps, ref hasRequiredAttributes, ref hasExplicitNeverIgnoreCondition,
                 ref hasDateTimeOffset, ref hasEnums, ref hasIsReference, ref hasImmutableArray, ref hasNonNullableStructProp, ref hasLeafConverters,
-                ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces, ref requiredMaxDepth);
+                ref hasDefaultValues, ref hasQNameAttributes, ref hasNonEmptyChildElementNamespaces,
+                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision, ref requiredMaxDepth);
             if (innerDictProp is null)
                 return null;
 
@@ -341,7 +343,7 @@ internal static partial class ReflectionFastWrite
                 valueProp: innerDictProp);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualVal, options))
             return null;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualVal, options);
@@ -349,9 +351,9 @@ internal static partial class ReflectionFastWrite
             return null;
 
         // Inside <Entry><Value>, active default namespace is always "".
-        FastWritePlan? cp = (prefixes is not null || optionsScoped)
-            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, bodyDefaultNs: string.Empty, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped)
-            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
+        FastWritePlan? cp = (prefixes is not null || session.OptionsScoped || xsiPrebound || childInfo.PolymorphicBase is not null || session.PolymorphicDepth > 0)
+            ? BuildPlan(childInfo, options, allowNested: true, session, bodyDefaultNs: string.Empty, isDocumentRoot: false, xsiPrebound)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, session, useDataContractEnums, useDataContractDateTimeOffset, isDocumentRoot: false);
         if (cp is null)
             return null;
 
@@ -373,6 +375,9 @@ internal static partial class ReflectionFastWrite
         hasDefaultValues |= cp.HasDefaultValues;
         hasQNameAttributes |= cp.HasQNameAttributes;
         hasNonEmptyChildElementNamespaces |= cp.HasNonEmptyChildElementNamespaces;
+        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
+        isCyclicGraph |= cp.IsCyclicGraph;
+        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
         int objDepthNeeded = baseDepth + 1 + cp.RequiredMaxDepth;
         if (requiredMaxDepth < objDepthNeeded) requiredMaxDepth = objDepthNeeded;
 
@@ -415,12 +420,7 @@ internal static partial class ReflectionFastWrite
         bool xsiPrebound,
         XmlSerializerOptions options,
         bool allowNested,
-        HashSet<Type> visiting,
-        PrefixBindingTable? prefixes,
-        Dictionary<(XmlTypeInfo, string), FastWritePlan>? prefixedMemo,
-        bool useDataContractEnums,
-        bool useDataContractDateTimeOffset,
-        bool optionsScoped,
+        PlanWriteBuildSession session,
         int colBaseDepth,
         ref bool valid4e,
         ref bool hasNamespaces,
@@ -440,12 +440,19 @@ internal static partial class ReflectionFastWrite
         ref bool hasDefaultValues,
         ref bool hasQNameAttributes,
         ref bool hasNonEmptyChildElementNamespaces,
+        ref bool hasPolymorphismInGraph,
+        ref bool isCyclicGraph,
+        ref bool hasDiscriminatorCiCollision,
         ref int requiredMaxDepth)
     {
         if (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter, allowNested) || hasElemConverter)
             return null;
         if (colKind == FastCollectionKind.ImmutableArray)
             hasImmutableArray = true;
+
+        PrefixBindingTable? prefixes = session.Prefixes;
+        bool useDataContractEnums = session.UseDataContractEnums;
+        bool useDataContractDateTimeOffset = session.UseDataContractDateTimeOffset;
 
         string itemName = "Item";
         string itemNs = string.Empty;
@@ -516,16 +523,16 @@ internal static partial class ReflectionFastWrite
 
         if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
             return null;
-        if (!ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
+        if (!ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualItem, options))
             return null;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualItem, options);
         if (childInfo is null)
             return null;
 
-        FastWritePlan? cp = (prefixes is not null || optionsScoped)
-            ? BuildPlan(childInfo, options, allowNested: true, visiting, prefixes, itemChildDefaultNs, isRoot: false, prefixedMemo, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped)
-            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting, useDataContractEnums, useDataContractDateTimeOffset);
+        FastWritePlan? cp = (prefixes is not null || session.OptionsScoped || xsiPrebound || childInfo.PolymorphicBase is not null || session.PolymorphicDepth > 0)
+            ? BuildPlan(childInfo, options, allowNested: true, session, itemChildDefaultNs, isDocumentRoot: false, xsiPrebound)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, session, useDataContractEnums, useDataContractDateTimeOffset, isDocumentRoot: false);
         if (cp is null)
             return null;
 
@@ -547,6 +554,9 @@ internal static partial class ReflectionFastWrite
         hasDefaultValues |= cp.HasDefaultValues;
         hasQNameAttributes |= cp.HasQNameAttributes;
         hasNonEmptyChildElementNamespaces |= cp.HasNonEmptyChildElementNamespaces;
+        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
+        isCyclicGraph |= cp.IsCyclicGraph;
+        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
         int nestedDepthNeeded = colBaseDepth + cp.RequiredMaxDepth;
         if (requiredMaxDepth < nestedDepthNeeded) requiredMaxDepth = nestedDepthNeeded;
 
@@ -590,54 +600,66 @@ internal static partial class ReflectionFastWrite
         int dictDepth = depth + 1;
         int entryDepth = dictDepth + 1;
         int valueDepth = dictDepth + 2;
+        if (options is not null && dictDepth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         bool any = false;
+        int savedHistory = scope.HistoryCount;
+        if (depth >= 0)
+            scope.HistoryCount++;
 
-        if (dictObj is IDictionary nonGenericDict)
+        try
         {
-            foreach (DictionaryEntry entry in nonGenericDict)
+            if (dictObj is IDictionary nonGenericDict)
             {
-                string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: true, keyPolicy, ref seenKeys);
-                if (!any)
+                foreach (DictionaryEntry entry in nonGenericDict)
                 {
-                    if (indented && depth >= 0) AppendLayout(ref sb, options, dictDepth);
-                    WriteOpenTag(ref sb, p, sameNs);
-                    any = true;
+                    string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: true, keyPolicy, ref seenKeys);
+                    if (!any)
+                    {
+                        if (indented && depth >= 0) AppendLayout(ref sb, options, dictDepth);
+                        WriteOpenTag(ref sb, p, sameNs);
+                        any = true;
+                    }
+                    WriteDictionaryEntryInterpreted(
+                        p, attrKey, entry.Value, entryNeedsEmptyNs, entryDepth, valueDepth,
+                        options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                    if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
                 }
-                WriteDictionaryEntryInterpreted(
-                    p, attrKey, entry.Value, entryNeedsEmptyNs, entryDepth, valueDepth,
-                    options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
-                if (scope.DeclinedCollision) return true;
             }
-        }
-        else
-        {
-            foreach (DictionaryEntry entry in p.CollectionShape!.DictionaryEntries!(dictObj))
+            else
             {
-                string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: false, keyPolicy, ref seenKeys);
-                if (!any)
+                foreach (DictionaryEntry entry in p.CollectionShape!.DictionaryEntries!(dictObj))
                 {
-                    if (indented && depth >= 0) AppendLayout(ref sb, options, dictDepth);
-                    WriteOpenTag(ref sb, p, sameNs);
-                    any = true;
+                    string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: false, keyPolicy, ref seenKeys);
+                    if (!any)
+                    {
+                        if (indented && depth >= 0) AppendLayout(ref sb, options, dictDepth);
+                        WriteOpenTag(ref sb, p, sameNs);
+                        any = true;
+                    }
+                    WriteDictionaryEntryInterpreted(
+                        p, attrKey, entry.Value, entryNeedsEmptyNs, entryDepth, valueDepth,
+                        options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                    if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
                 }
-                WriteDictionaryEntryInterpreted(
-                    p, attrKey, entry.Value, entryNeedsEmptyNs, entryDepth, valueDepth,
-                    options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
-                if (scope.DeclinedCollision) return true;
             }
-        }
 
-        if (any)
-        {
-            if (indented) AppendLayout(ref sb, options, dictDepth);
-            sb.WriteBytes(p.CloseTag);
+            if (any)
+            {
+                if (indented) AppendLayout(ref sb, options, dictDepth);
+                sb.WriteBytes(p.CloseTag);
+            }
+            else
+            {
+                if (indented && depth >= 0) AppendLayout(ref sb, options, dictDepth);
+                sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            }
+            return true;
         }
-        else
+        finally
         {
-            if (indented && depth >= 0) AppendLayout(ref sb, options, dictDepth);
-            sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            scope.HistoryCount = savedHistory;
         }
-        return true;
     }
 
     private static void WriteDictionaryEntryInterpreted(
@@ -645,45 +667,60 @@ internal static partial class ReflectionFastWrite
         int entryDepth, int valueDepth, XmlSerializerOptions? options, bool indented,
         bool ignoreNull, bool ignoreDefault, ref FastUtf8Buffer sb, ref QNameWriteScope scope)
     {
-        if (indented) AppendLayout(ref sb, options, entryDepth);
-        WriteDictionaryEntryOpen(ref sb, attrKey, entryNeedsEmptyNs);
-
-        if (entryVal is null)
+        if (options is not null && entryDepth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        int savedHistory = scope.HistoryCount;
+        scope.HistoryCount++;
+        try
         {
+            if (indented) AppendLayout(ref sb, options, entryDepth);
+            WriteDictionaryEntryOpen(ref sb, attrKey, entryNeedsEmptyNs);
+
+            if (entryVal is null)
+            {
+                ValidateListItem(p.ItemType, entryVal);
+                if (options is not null && valueDepth >= options.MaxDepth)
+                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                if (indented) AppendLayout(ref sb, options, valueDepth);
+                sb.WriteBytes(p.XsiPrebound || scope.XsiInScope ? s_dictValueNilTagPrebound : s_dictValueNilTag);
+                if (indented) AppendLayout(ref sb, options, entryDepth);
+                sb.WriteBytes(s_dictEntryCloseTag);
+                return;
+            }
+
             ValidateListItem(p.ItemType, entryVal);
-            if (indented) AppendLayout(ref sb, options, valueDepth);
-            sb.WriteBytes(p.XsiPrebound ? s_dictValueNilTagPrebound : s_dictValueNilTag);
+
+            if (p.Kind == FastPropKind.ScalarDictionary)
+            {
+                if (options is not null && valueDepth >= options.MaxDepth)
+                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                if (indented) AppendLayout(ref sb, options, valueDepth);
+                WriteDictionaryScalarValueElement(p.Scalar, entryVal, valueDepth, options, indented, ref sb, ref scope);
+            }
+            else if (p.Kind == FastPropKind.NestedDictionary)
+            {
+                if (indented) AppendLayout(ref sb, options, valueDepth);
+                WriteNestedItem(p, p.ChildPlan!, entryVal, itemSameNs: true, itemDefaultNs: string.Empty,
+                    valueDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return; }
+            }
+            else // CollectionDictionary
+            {
+                FastWriteProp valProp = p.ValueProp!;
+                if (ReflectionFastCommon.IsDictionaryPropKind(valProp.Kind))
+                    WriteDictionaryProperty(valProp, entryVal, ref sb, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, ref scope);
+                else
+                    WriteCollectionProperty(valProp, entryVal, ref sb, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, ref scope);
+                if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return; }
+            }
+
             if (indented) AppendLayout(ref sb, options, entryDepth);
             sb.WriteBytes(s_dictEntryCloseTag);
-            return;
         }
-
-        ValidateListItem(p.ItemType, entryVal);
-
-        if (p.Kind == FastPropKind.ScalarDictionary)
+        finally
         {
-            if (indented) AppendLayout(ref sb, options, valueDepth);
-            WriteDictionaryScalarValueElement(p.Scalar, entryVal, valueDepth, options, indented, ref sb, ref scope);
+            scope.HistoryCount = savedHistory;
         }
-        else if (p.Kind == FastPropKind.NestedDictionary)
-        {
-            if (indented) AppendLayout(ref sb, options, valueDepth);
-            WriteNestedItem(p, p.ChildPlan!, entryVal, itemSameNs: true, itemDefaultNs: string.Empty,
-                valueDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
-            if (scope.DeclinedCollision) return;
-        }
-        else // CollectionDictionary
-        {
-            FastWriteProp valProp = p.ValueProp!;
-            if (ReflectionFastCommon.IsDictionaryPropKind(valProp.Kind))
-                WriteDictionaryProperty(valProp, entryVal, ref sb, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, ref scope);
-            else
-                WriteCollectionProperty(valProp, entryVal, ref sb, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, ref scope);
-            if (scope.DeclinedCollision) return;
-        }
-
-        if (indented) AppendLayout(ref sb, options, entryDepth);
-        sb.WriteBytes(s_dictEntryCloseTag);
     }
 
     private static void WriteDictionaryScalarValueElement(
@@ -1245,7 +1282,7 @@ internal static partial class ReflectionFastWrite
         XmlNamingPolicy? keyPolicy = options.DictionaryKeyPolicy;
         HashSet<string>? seenKeys = null;
         int valueDepth = depth + 3;
-        CompiledBodyWriter? childCompiled = childPlan.CompiledBody;
+        CompiledBodyWriter? childCompiled = childPlan.PolymorphicTable is null ? childPlan.CompiledBody : null;
         bool useCompiled = childCompiled is not null && childPlan.BodyDefaultNamespace.Length == 0 && !childPlan.HasAttributes && childPlan.TextProp is null;
         byte[] nilClose = GetDictEntryNilCloseBytes(entryNeedsEmptyNs, p.XsiPrebound);
 
@@ -1277,8 +1314,14 @@ internal static partial class ReflectionFastWrite
             return;
         }
 
-        var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        if (sb.Declined) return;
+        var scope = new QNameWriteScope(
+            childPlan.ActiveRootPrefixes,
+            options.XmlEdition,
+            xsiInScope: p.XsiPrebound,
+            historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, depth));
         WriteDictionaryProperty(p, dictObj, ref sb, parentNs, depth, options, indented: false, ignoreNull, ignoreDefault, ref scope);
+        if (scope.DeclinedCollision) sb.Declined = true;
     }
 
     private static void WriteCompactNestedDictEntry<TItem>(
@@ -1287,12 +1330,29 @@ internal static partial class ReflectionFastWrite
         XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault, XmlNamingPolicy? keyPolicy, ref HashSet<string>? seenKeys)
         where TItem : class
     {
+        if (sb.Declined) return;
         string key = keyPolicy is null ? rawKey : TransformDictionaryKey(rawKey, keyPolicy, ref seenKeys);
         if (item is null)
         {
             sb.WriteBytes(s_dictEntryKeyPrefix);
             if (key.Length != 0) FastXmlEscape.WriteValidatedAttribute(ref sb, key);
             sb.WriteBytes(nilClose);
+            return;
+        }
+        if (childPlan.PolymorphicTable is not null)
+        {
+            WriteDictionaryEntryOpen(ref sb, key, entryNeedsEmptyNs);
+            var polyScope = new QNameWriteScope(
+                childPlan.ActiveRootPrefixes,
+                options.XmlEdition,
+                xsiInScope: p.XsiPrebound,
+                historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, valueDepth - 1));
+            WritePolymorphicElementToBuffer(
+                childPlan, item, s_dictValueOpenPrefix, [], s_emptyNsDecl, s_dictValueCloseTag,
+                string.Empty, string.Empty, includeNsDecl: false, isRoot: false,
+                valueDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref polyScope);
+            if (polyScope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
+            sb.WriteBytes(s_dictEntryCloseTag);
             return;
         }
         if (item.GetType() != childPlan.Type)
@@ -1304,14 +1364,20 @@ internal static partial class ReflectionFastWrite
             sb.WriteBytes(entryNeedsEmptyNs ? s_dictEntryNsCloseValueOpen : s_dictEntryCloseValueOpen);
             int bodyStart = sb.Length;
             childCompiled!(childPlan, item, ref sb, string.Empty, valueDepth, options, ignoreNull, ignoreDefault);
+            if (sb.Declined) return;
             if (sb.Length > bodyStart) sb.WriteBytes(s_dictValueCloseEntryClose);
             else { sb.Length = bodyStart - 1; sb.Write(" /></Entry>"u8); }
             return;
         }
         WriteDictionaryEntryOpen(ref sb, key, entryNeedsEmptyNs);
-        var scope = new QNameWriteScope(childPlan.ActiveRootPrefixes, options.XmlEdition);
+        var scope = new QNameWriteScope(
+            childPlan.ActiveRootPrefixes,
+            options.XmlEdition,
+            xsiInScope: p.XsiPrebound,
+            historyCount: (childPlan.ActiveRootPrefixes?.History.Length ?? 1) + Math.Max(0, valueDepth - 1));
         WriteNestedItem(p, childPlan, item, itemSameNs: true, itemDefaultNs: string.Empty,
             valueDepth, options, indented: false, ignoreNull, ignoreDefault, ref sb, ref scope);
+        if (scope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
         sb.WriteBytes(s_dictEntryCloseTag);
     }
 
@@ -1484,8 +1550,11 @@ internal static partial class ReflectionFastWrite
 
     private static void WriteDictionaryToCoreWriter(
         FastWriteProp p, object dictObj, CoreXmlWriter writer, int depth,
-        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
+        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
     {
+        if (options is not null && depth + 1 >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         writer.WriteStartElement(p.Name, p.NamespaceUri);
         XmlNamingPolicy? keyPolicy = options?.DictionaryKeyPolicy;
         HashSet<string>? seenKeys = null;
@@ -1498,7 +1567,7 @@ internal static partial class ReflectionFastWrite
             foreach (DictionaryEntry entry in nonGenericDict)
             {
                 string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: true, keyPolicy, ref seenKeys);
-                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
         }
         else
@@ -1506,7 +1575,7 @@ internal static partial class ReflectionFastWrite
             foreach (DictionaryEntry entry in p.CollectionShape!.DictionaryEntries!(dictObj))
             {
                 string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: false, keyPolicy, ref seenKeys);
-                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
         }
         writer.WriteEndElement();
@@ -1515,13 +1584,18 @@ internal static partial class ReflectionFastWrite
     private static void WriteDictionaryEntryToCoreWriter(
         FastWriteProp p, string attrKey, object? entryVal, Type actualValType,
         CoreXmlWriter writer, int dictDepth, int valueDepth,
-        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
+        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        ref List<object>? activeCycles)
     {
+        if (options is not null && dictDepth + 1 >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         writer.WriteStartElement("Entry", string.Empty);
         CoreXmlFastHelper.WriteStringAttribute(writer, "key", attrKey);
         if (entryVal is null)
         {
             ValidateListItem(p.ItemType, entryVal);
+            if (options is not null && valueDepth >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
             CoreXmlFastHelper.WriteNilElement(writer, "Value", string.Empty);
         }
         else
@@ -1529,19 +1603,21 @@ internal static partial class ReflectionFastWrite
             ValidateListItem(p.ItemType, entryVal);
             if (p.Kind == FastPropKind.ScalarDictionary)
             {
+                if (options is not null && valueDepth >= options.MaxDepth)
+                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                 WriteScalarElementToCoreWriter(writer, "Value", string.Empty, p.Scalar, actualValType, entryVal, options);
             }
             else if (p.Kind == FastPropKind.NestedDictionary)
             {
-                WriteObjectToCoreWriter(p.ChildPlan!, "Value", string.Empty, entryVal, writer, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                WriteObjectToCoreWriter(p.ChildPlan!, "Value", string.Empty, entryVal, writer, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
             else
             {
                 FastWriteProp valProp = p.ValueProp!;
                 if (ReflectionFastCommon.IsDictionaryPropKind(valProp.Kind))
-                    WriteDictionaryToCoreWriter(valProp, entryVal, writer, dictDepth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                    WriteDictionaryToCoreWriter(valProp, entryVal, writer, dictDepth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
                 else
-                    WriteCollectionToCoreWriter(valProp, entryVal, writer, dictDepth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull);
+                    WriteCollectionToCoreWriter(valProp, entryVal, writer, dictDepth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
         }
         writer.WriteEndElement();
@@ -1564,19 +1640,54 @@ internal static partial class ReflectionFastWrite
         int dictDepth = depth + 1;
         int entryDepth = dictDepth + 1;
         int valueDepth = dictDepth + 2;
+        if (dictDepth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         bool any = false;
+        int savedHistory = scope.HistoryCount;
+        if (depth >= 0)
+            scope.HistoryCount++;
 
-        if (dictObj is IDictionary nonGenericDict)
+        try
         {
-            IDictionaryEnumerator enumerator = nonGenericDict.GetEnumerator();
-            try
+            if (dictObj is IDictionary nonGenericDict)
             {
-                while (enumerator.MoveNext())
+                IDictionaryEnumerator enumerator = nonGenericDict.GetEnumerator();
+                try
+                {
+                    while (enumerator.MoveNext())
+                    {
+                        if (stage.Sink.IsCompleted) return;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        DictionaryEntry entry = enumerator.Entry;
+                        string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: true, keyPolicy, ref seenKeys);
+                        if (!any)
+                        {
+                            WriteStreamingDictStart(stage, p, sameNs, depth, dictDepth, options, indented);
+                            any = true;
+                        }
+                        await WriteDictionaryEntryStreamingAsync(
+                            stage, p, attrKey, entry.Value, entryNeedsEmptyNs, entryDepth, valueDepth,
+                            options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                        if (stage.Sink.IsCompleted) return;
+                        if (stage.ShouldFlush)
+                        {
+                            await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
+                            if (stage.Sink.IsCompleted) return;
+                        }
+                    }
+                }
+                finally
+                {
+                    (enumerator as IDisposable)?.Dispose();
+                }
+            }
+            else
+            {
+                foreach (DictionaryEntry entry in p.CollectionShape!.DictionaryEntries!(dictObj))
                 {
                     if (stage.Sink.IsCompleted) return;
                     cancellationToken.ThrowIfCancellationRequested();
-                    DictionaryEntry entry = enumerator.Entry;
-                    string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: true, keyPolicy, ref seenKeys);
+                    string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: false, keyPolicy, ref seenKeys);
                     if (!any)
                     {
                         WriteStreamingDictStart(stage, p, sameNs, depth, dictDepth, options, indented);
@@ -1593,45 +1704,22 @@ internal static partial class ReflectionFastWrite
                     }
                 }
             }
-            finally
-            {
-                (enumerator as IDisposable)?.Dispose();
-            }
-        }
-        else
-        {
-            foreach (DictionaryEntry entry in p.CollectionShape!.DictionaryEntries!(dictObj))
-            {
-                if (stage.Sink.IsCompleted) return;
-                cancellationToken.ThrowIfCancellationRequested();
-                string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: false, keyPolicy, ref seenKeys);
-                if (!any)
-                {
-                    WriteStreamingDictStart(stage, p, sameNs, depth, dictDepth, options, indented);
-                    any = true;
-                }
-                await WriteDictionaryEntryStreamingAsync(
-                    stage, p, attrKey, entry.Value, entryNeedsEmptyNs, entryDepth, valueDepth,
-                    options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-                if (stage.Sink.IsCompleted) return;
-                if (stage.ShouldFlush)
-                {
-                    await stage.FlushIfThresholdAsync(cancellationToken).ConfigureAwait(false);
-                    if (stage.Sink.IsCompleted) return;
-                }
-            }
-        }
 
-        if (stage.Sink.IsCompleted) return;
-        if (any)
-        {
-            if (indented) WriteLayoutToStage(stage, options, dictDepth);
-            stage.WriteBytes(p.CloseTag);
+            if (stage.Sink.IsCompleted) return;
+            if (any)
+            {
+                if (indented) WriteLayoutToStage(stage, options, dictDepth);
+                stage.WriteBytes(p.CloseTag);
+            }
+            else
+            {
+                if (indented && depth >= 0) WriteLayoutToStage(stage, options, dictDepth);
+                stage.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            }
         }
-        else
+        finally
         {
-            if (indented && depth >= 0) WriteLayoutToStage(stage, options, dictDepth);
-            stage.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+            scope.HistoryCount = savedHistory;
         }
     }
 
@@ -1656,97 +1744,122 @@ internal static partial class ReflectionFastWrite
         int entryDepth, int valueDepth, XmlSerializerOptions options, bool indented,
         bool ignoreNull, bool ignoreDefault, QNameWriteScope scope, CancellationToken cancellationToken)
     {
-        if (indented) WriteLayoutToStage(stage, options, entryDepth);
-        WriteDictEntryOpenToStage(stage, attrKey, entryNeedsEmptyNs);
-
-        if (entryVal is null)
+        if (entryDepth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        int savedHistory = scope.HistoryCount;
+        scope.HistoryCount++;
+        try
         {
+            if (indented) WriteLayoutToStage(stage, options, entryDepth);
+            WriteDictEntryOpenToStage(stage, attrKey, entryNeedsEmptyNs);
+
+            if (entryVal is null)
+            {
+                ValidateListItem(p.ItemType, entryVal);
+                if (valueDepth >= options.MaxDepth)
+                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                if (indented) WriteLayoutToStage(stage, options, valueDepth);
+                stage.WriteBytes(p.XsiPrebound || scope.XsiInScope ? s_dictValueNilTagPrebound : s_dictValueNilTag);
+                if (indented) WriteLayoutToStage(stage, options, entryDepth);
+                stage.WriteBytes(s_dictEntryCloseTag);
+                return;
+            }
+
             ValidateListItem(p.ItemType, entryVal);
-            if (indented) WriteLayoutToStage(stage, options, valueDepth);
-            stage.WriteBytes(p.XsiPrebound ? s_dictValueNilTagPrebound : s_dictValueNilTag);
+
+            if (p.Kind == FastPropKind.ScalarDictionary)
+            {
+                if (valueDepth >= options.MaxDepth)
+                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                if (indented) WriteLayoutToStage(stage, options, valueDepth);
+                if (p.Scalar is FastScalarKind.String or FastScalarKind.Uri)
+                {
+                    string str = p.Scalar == FastScalarKind.String ? (string)entryVal : ((Uri)entryVal).OriginalString;
+                    if (str.Length == 0)
+                        stage.WriteBytes(s_dictValueEmptyTag);
+                    else if (str.Length > StreamingStringChunkChars)
+                        await WriteLargeStringElementAsync(stage, s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, sameNs: true, str, cancellationToken).ConfigureAwait(false);
+                    else
+                        WriteDictScalarValueToStage(stage, p.Scalar, entryVal, valueDepth, options, indented, ref scope);
+                }
+                else if (p.Scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.ArraySegmentByte)
+                {
+                    ReadOnlyMemory<byte> rom = p.Scalar == FastScalarKind.ByteArray
+                        ? (byte[])entryVal
+                        : p.Scalar == FastScalarKind.MemoryByte
+                            ? (Memory<byte>)entryVal
+                            : p.Scalar == FastScalarKind.ReadOnlyMemoryByte
+                                ? (ReadOnlyMemory<byte>)entryVal
+                                : ((ArraySegment<byte>)entryVal).AsMemory();
+                    if (rom.IsEmpty)
+                        stage.WriteBytes(s_dictValueEmptyTag);
+                    else if (rom.Length > StreamingBase64ChunkBytes)
+                        await WriteLargeBase64ElementAsync(stage, s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, sameNs: true, rom, cancellationToken).ConfigureAwait(false);
+                    else
+                        WriteDictScalarValueToStage(stage, p.Scalar, entryVal, valueDepth, options, indented, ref scope);
+                }
+                else if (p.Scalar == FastScalarKind.BigInteger && ((System.Numerics.BigInteger)entryVal).GetBitLength() > 12_000)
+                {
+                    await WriteLargeStringElementAsync(stage, s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, sameNs: true, ScalarExtended.FormatBigInteger((System.Numerics.BigInteger)entryVal), cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    WriteDictScalarValueToStage(stage, p.Scalar, entryVal, valueDepth, options, indented, ref scope);
+                }
+            }
+            else if (p.Kind == FastPropKind.NestedDictionary)
+            {
+                FastWritePlan child = p.ChildPlan!;
+                if (indented) WriteLayoutToStage(stage, options, valueDepth);
+                if (child.PolymorphicTable is not null)
+                {
+                    await WritePolymorphicElementStreamingAsync(
+                        stage, child, entryVal, s_dictValueOpenPrefix, [], s_emptyNsDecl, s_dictValueCloseTag,
+                        string.Empty, string.Empty, includeNsDecl: false, isRoot: false,
+                        valueDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    if (entryVal.GetType() != child.Type)
+                        XmlThrowHelper.ThrowPolymorphismNotSupported();
+                    if (CanWriteFlatSynchronously(child, entryVal, ref scope))
+                    {
+                        WriteFlatNestedElementToStage(stage, child, entryVal, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag,
+                            string.Empty, sameNs: true, valueDepth, options, indented, ignoreNull, ignoreDefault, ref scope);
+                    }
+                    else
+                    {
+                        await WriteNestedElementStreamingAsync(
+                            stage, child, entryVal, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag,
+                            string.Empty, sameNs: true, valueDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+            else
+            {
+                FastWriteProp valProp = p.ValueProp!;
+                if (ReflectionFastCommon.IsDictionaryPropKind(valProp.Kind))
+                {
+                    await WriteDictionaryStreamingAsync(stage, valProp, entryVal, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                }
+                else if (valProp.IsDerivedList(entryVal))
+                {
+                    await WriteDerivedListStreamingAsync(stage, valProp, (IEnumerable)entryVal, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, wrote: true, scope, cancellationToken).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteCollectionStreamingAsync(stage, valProp, entryVal, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            if (stage.Sink.IsCompleted) return;
             if (indented) WriteLayoutToStage(stage, options, entryDepth);
             stage.WriteBytes(s_dictEntryCloseTag);
-            return;
         }
-
-        ValidateListItem(p.ItemType, entryVal);
-
-        if (p.Kind == FastPropKind.ScalarDictionary)
+        finally
         {
-            if (indented) WriteLayoutToStage(stage, options, valueDepth);
-            if (p.Scalar is FastScalarKind.String or FastScalarKind.Uri)
-            {
-                string str = p.Scalar == FastScalarKind.String ? (string)entryVal : ((Uri)entryVal).OriginalString;
-                if (str.Length == 0)
-                    stage.WriteBytes(s_dictValueEmptyTag);
-                else if (str.Length > StreamingStringChunkChars)
-                    await WriteLargeStringElementAsync(stage, s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, sameNs: true, str, cancellationToken).ConfigureAwait(false);
-                else
-                    WriteDictScalarValueToStage(stage, p.Scalar, entryVal, valueDepth, options, indented, ref scope);
-            }
-            else if (p.Scalar is FastScalarKind.ByteArray or FastScalarKind.MemoryByte or FastScalarKind.ReadOnlyMemoryByte or FastScalarKind.ArraySegmentByte)
-            {
-                ReadOnlyMemory<byte> rom = p.Scalar == FastScalarKind.ByteArray
-                    ? (byte[])entryVal
-                    : p.Scalar == FastScalarKind.MemoryByte
-                        ? (Memory<byte>)entryVal
-                        : p.Scalar == FastScalarKind.ReadOnlyMemoryByte
-                            ? (ReadOnlyMemory<byte>)entryVal
-                            : ((ArraySegment<byte>)entryVal).AsMemory();
-                if (rom.IsEmpty)
-                    stage.WriteBytes(s_dictValueEmptyTag);
-                else if (rom.Length > StreamingBase64ChunkBytes)
-                    await WriteLargeBase64ElementAsync(stage, s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, sameNs: true, rom, cancellationToken).ConfigureAwait(false);
-                else
-                    WriteDictScalarValueToStage(stage, p.Scalar, entryVal, valueDepth, options, indented, ref scope);
-            }
-            else if (p.Scalar == FastScalarKind.BigInteger && ((System.Numerics.BigInteger)entryVal).GetBitLength() > 12_000)
-            {
-                await WriteLargeStringElementAsync(stage, s_dictValueOpenTag, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag, sameNs: true, ScalarExtended.FormatBigInteger((System.Numerics.BigInteger)entryVal), cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                WriteDictScalarValueToStage(stage, p.Scalar, entryVal, valueDepth, options, indented, ref scope);
-            }
+            scope.HistoryCount = savedHistory;
         }
-        else if (p.Kind == FastPropKind.NestedDictionary)
-        {
-            FastWritePlan child = p.ChildPlan!;
-            if (entryVal.GetType() != child.Type)
-                XmlThrowHelper.ThrowPolymorphismNotSupported();
-            if (indented) WriteLayoutToStage(stage, options, valueDepth);
-            if (CanWriteFlatSynchronously(child, entryVal))
-            {
-                WriteFlatNestedElementToStage(stage, child, entryVal, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag,
-                    string.Empty, sameNs: true, valueDepth, options, indented, ignoreNull, ignoreDefault, ref scope);
-            }
-            else
-            {
-                await WriteNestedElementStreamingAsync(
-                    stage, child, entryVal, s_dictValueOpenPrefix, s_emptyNsDecl, s_dictValueCloseTag,
-                    string.Empty, sameNs: true, valueDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-            }
-        }
-        else
-        {
-            FastWriteProp valProp = p.ValueProp!;
-            if (ReflectionFastCommon.IsDictionaryPropKind(valProp.Kind))
-            {
-                await WriteDictionaryStreamingAsync(stage, valProp, entryVal, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-            }
-            else if (valProp.IsDerivedList(entryVal))
-            {
-                await WriteDerivedListStreamingAsync(stage, valProp, (IEnumerable)entryVal, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, wrote: true, scope, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                await WriteCollectionStreamingAsync(stage, valProp, entryVal, string.Empty, entryDepth, options, indented, ignoreNull, ignoreDefault, scope, cancellationToken).ConfigureAwait(false);
-            }
-        }
-
-        if (stage.Sink.IsCompleted) return;
-        if (indented) WriteLayoutToStage(stage, options, entryDepth);
-        stage.WriteBytes(s_dictEntryCloseTag);
     }
 
     private static void WriteDictEntryOpenToStage(StreamingStage stage, string attrKey, bool entryNeedsEmptyNs)
@@ -1883,18 +1996,48 @@ internal static partial class ReflectionFastWrite
             bool hasDefVals = false;
             bool hasQNameAttr = false;
             bool hasNonEmptyChildNs = false;
+            bool hasPolyInGraph = false;
+            bool isCyclic = false;
+            bool hasDiscCiCol = false;
             int reqDepth = 3;
-            bool optionsScoped = options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0;
+            bool optionsScoped = options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0 ||
+                options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism;
+            var session = new PlanWriteBuildSession(prefixes: null, useDcEnums, useDcDto, optionsScoped);
             FastWriteProp? dictProp = TryBuildDictionaryWriteProp(
                 type, dictKind, valType, static o => o, autoProp: null, clrField: null,
                 rootName, rootNs, string.Empty, rootNs, 0, xsiPrebound: false, FastMemberIgnoreMode.NeverIgnore,
                 isRequired: false, isGetNullable: true, hasDefaultValue: false, defaultValue: null, defaultValueTest: null,
-                options, allowNested, new HashSet<Type>(), prefixes: null, prefixedMemo: null,
-                useDcEnums, useDcDto, optionsScoped, baseDepth: 1, nestingDepth: 0,
+                options, allowNested, session, baseDepth: 1, nestingDepth: 0,
                 ref valid4e, ref hasNs, ref hasNested, ref hasCols, ref hasDicts, ref hasText, ref allAuto,
                 ref hasReqAttr, ref hasExpNever, ref hasDto, ref hasEnums, ref hasIsRef, ref hasImmArr, ref hasNonNullStruct,
-                ref hasLeafConv, ref hasDefVals, ref hasQNameAttr, ref hasNonEmptyChildNs, ref reqDepth);
-            if (dictProp is null || (hasQNameAttr && hasNonEmptyChildNs))
+                ref hasLeafConv, ref hasDefVals, ref hasQNameAttr, ref hasNonEmptyChildNs,
+                ref hasPolyInGraph, ref isCyclic, ref hasDiscCiCol, ref reqDepth);
+            if (dictProp is null)
+                return null;
+            if (session.HasCycles)
+            {
+                session.PropagateCycles();
+                isCyclic = true;
+                for (int i = 0; i < session.AllPlans.Count; i++)
+                {
+                    FastWritePlan sp = session.AllPlans[i];
+                    valid4e &= sp.ValidForFourthEdition;
+                    hasDto |= sp.HasDateTimeOffset;
+                    hasEnums |= sp.HasEnums;
+                    hasIsRef |= sp.HasIsReference;
+                    hasImmArr |= sp.HasImmutableArray;
+                    hasNonNullStruct |= sp.HasNonNullableStructProperty;
+                    hasText |= sp.HasTextProp;
+                    allAuto &= sp.AllAutoProperties;
+                    hasReqAttr |= sp.HasRequiredAttributes;
+                    hasLeafConv |= sp.HasLeafConverters;
+                    hasQNameAttr |= sp.HasQNameAttributes;
+                    hasNonEmptyChildNs |= sp.HasNonEmptyChildElementNamespaces;
+                    hasPolyInGraph |= sp.HasPolymorphismInGraph;
+                    hasDiscCiCol |= sp.HasDiscriminatorCaseInsensitiveCollision;
+                }
+            }
+            if (hasQNameAttr && hasNonEmptyChildNs)
                 return null;
 
             return new FastRootWriteEntry(
@@ -1912,10 +2055,13 @@ internal static partial class ReflectionFastWrite
                 prop: dictProp,
                 compactCollectionWriter: null,
                 hasDictionaries: true,
-                hasNonNullableStructProperty: hasNonNullStruct);
+                hasNonNullableStructProperty: hasNonNullStruct,
+                hasPolymorphismInGraph: hasPolyInGraph,
+                isCyclicGraph: isCyclic,
+                hasDiscriminatorCaseInsensitiveCollision: hasDiscCiCol);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualVal, options))
             return null;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(actualVal, options);
@@ -1924,15 +2070,16 @@ internal static partial class ReflectionFastWrite
             cacheable = false;
             return null;
         }
-        bool childOptionsScoped = options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0;
+        bool childOptionsScoped = options.UseCollectionPropertyNameAsItemName || options.Converters.Count > 0 ||
+            options.UsesNestedDiscriminator || options.InferClosedTypePolymorphism;
         FastWritePlan? cp = childOptionsScoped
-            ? BuildPlan(childInfo, options, allowNested: true, new HashSet<Type>(), prefixes: null, bodyDefaultNs: string.Empty, isRoot: false, prefixedMemo: new Dictionary<(XmlTypeInfo, string), FastWritePlan>(), useDcEnums, useDcDto, optionsScoped: true)
-            : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
+            ? BuildPlanEntry(childInfo, options, allowNested: true, prefixes: null, bodyDefaultNs: string.Empty, isDocumentRoot: false, useDcEnums, useDcDto, optionsScoped: true)
+            : GetOrBuildPlan(childInfo, options, allowNested: true, session: null, useDcEnums, useDcDto, isDocumentRoot: false);
         if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
 
-        if (RuntimeFeature.IsDynamicCodeSupported && !cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
-            TryEnsureCompiledWriter(cp);
+        if (RuntimeFeature.IsDynamicCodeSupported)
+            PrecompileChildWritePlanTree(cp);
 
         valid4e &= cp.ValidForFourthEdition;
         var nestedDictProp = new FastWriteProp(
@@ -1955,7 +2102,8 @@ internal static partial class ReflectionFastWrite
             itemType: valType,
             collectionShape: dictShape);
 
-        RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported
+        RootCollectionCompactWriter? nestedCompact = RuntimeFeature.IsDynamicCodeSupported &&
+            !cp.IsCyclicGraph && !HasPolymorphicDeclinableCollisionRisk(cp)
             ? BindNestedRootDictionaryWriter(actualVal, nullableVal)
             : null;
 
@@ -1974,7 +2122,10 @@ internal static partial class ReflectionFastWrite
             prop: nestedDictProp,
             compactCollectionWriter: nestedCompact,
             hasDictionaries: true,
-            hasNonNullableStructProperty: cp.HasNonNullableStructProperty);
+            hasNonNullableStructProperty: cp.HasNonNullableStructProperty,
+            hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
+            isCyclicGraph: cp.IsCyclicGraph,
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
     }
 
     [RequiresDynamicCode("Binds closed generic root scalar dictionary writer.")]

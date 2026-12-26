@@ -124,6 +124,14 @@ public ref partial struct FastXmlReader
             if (equals < 0) continue;
             if (name.Contains((byte)':') || name.SequenceEqual("xmlns"u8))
                 continue;
+            if (_consumedDiscriminatorDepth == _scopeDepth &&
+                _consumedDiscriminatorMode == FastDiscriminatorMode.Custom &&
+                string.IsNullOrEmpty(_consumedDiscriminatorNamespace) &&
+                _consumedDiscriminatorLocalUtf8 is { } discLocal &&
+                name.SequenceEqual(discLocal))
+            {
+                continue;
+            }
             int v = SkipWhitespace(equals + 1, _attrEnd);
             if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
             {
@@ -174,6 +182,8 @@ public ref partial struct FastXmlReader
                 if (local.SequenceEqual("nil"u8)) continue;
                 if (allowXsiType && local.SequenceEqual("type"u8)) continue;
             }
+            if (_consumedDiscriminatorDepth == _scopeDepth && IsConsumedPrefixedDiscriminator(prefix, local, prefixLookup))
+                continue;
             return true;
         }
         return false;
@@ -194,11 +204,30 @@ public ref partial struct FastXmlReader
             if (name.SequenceEqual("xmlns"u8) || Utf8XmlLexical.IsPrefixedNamespaceDeclarationName(name))
                 continue;
             int colon = name.IndexOf((byte)':');
-            if (colon > 0 && _activeXsiCount > 0 && prefixLookup is { } lookup &&
-                name.Slice(colon + 1).SequenceEqual("nil"u8) &&
-                IsXsiPrefix(lookup, name.Slice(0, colon)))
+            if (colon < 0)
             {
-                continue;
+                if (_consumedDiscriminatorDepth == _scopeDepth &&
+                    _consumedDiscriminatorMode == FastDiscriminatorMode.Custom &&
+                    string.IsNullOrEmpty(_consumedDiscriminatorNamespace) &&
+                    _consumedDiscriminatorLocalUtf8 is { } discLocal &&
+                    name.SequenceEqual(discLocal))
+                {
+                    continue;
+                }
+                return true;
+            }
+            if (colon > 0)
+            {
+                ReadOnlySpan<byte> pfx = name.Slice(0, colon);
+                ReadOnlySpan<byte> loc = name.Slice(colon + 1);
+                if (_activeXsiCount > 0 && prefixLookup is { } lookup &&
+                    loc.SequenceEqual("nil"u8) &&
+                    IsXsiPrefix(lookup, pfx))
+                {
+                    continue;
+                }
+                if (_consumedDiscriminatorDepth == _scopeDepth && IsConsumedPrefixedDiscriminator(pfx, loc, prefixLookup))
+                    continue;
             }
             return true;
         }
@@ -250,7 +279,15 @@ public ref partial struct FastXmlReader
                                 StructuralError = true;
                                 return false;
                             }
-                            if (isNil) return true;
+                            if (isNil)
+                            {
+                                if (DiscriminatorMode != FastDiscriminatorMode.None && HasForbiddenNilDiscriminator(isPolymorphicRoot: false))
+                                {
+                                    StructuralError = true;
+                                    return false;
+                                }
+                                return true;
+                            }
                         }
                     }
                 }
@@ -509,10 +546,12 @@ public ref partial struct FastXmlReader
         int maxDepth = _maxDepth > 0 ? _maxDepth : 64;
         if (++_scopeDepth > maxDepth)
             return TruncatedOpenTag();
+        _consumedDiscriminatorDepth = 0;
         bool hasDefaultNs = false;
         bool hasPrefixedNs = false;
+        int prefixedAttrCount = 0;
         int prefixEntryStart = _prefixUriCount;
-        bool hasAttrs = _attrEnd > _attrStart && ValidateAttributeRegion(out hasDefaultNs, out hasPrefixedNs);
+        bool hasAttrs = _attrEnd > _attrStart && ValidateAttributeRegion(out hasDefaultNs, out hasPrefixedNs, out prefixedAttrCount);
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
@@ -532,6 +571,8 @@ public ref partial struct FastXmlReader
         }
         if (hasPrefixedNs && !StructuralError)
             PushXsiPrefixes(prefixEntryStart);
+        if (prefixedAttrCount >= 2 && !StructuralError)
+            ValidatePrefixedAttributeExpandedDuplicates(prefixedAttrCount);
         return name;
     }
 
@@ -1026,11 +1067,12 @@ public ref partial struct FastXmlReader
         return false;
     }
 
-    private bool ValidateAttributeRegion(out bool hasDefaultNs, out bool hasPrefixedNs)
+    private bool ValidateAttributeRegion(out bool hasDefaultNs, out bool hasPrefixedNs, out int prefixedAttrCount)
     {
         const int MaxAttributesPerTag = 256;
         hasDefaultNs = false;
         hasPrefixedNs = false;
+        prefixedAttrCount = 0;
         // Pass one (only if 'xmlns:' appears in the attribute region): collect this tag's own declared prefixes.
         int i = _attrStart;
         if (_bytes.Slice(_attrStart, _attrEnd - _attrStart).IndexOf("xmlns:"u8) >= 0)
@@ -1072,7 +1114,6 @@ public ref partial struct FastXmlReader
         ulong seenBloom = 0;
         HashSet<string>? dupSet = null;
         bool anyToken = false;
-        int prefixedCount = 0;
         int attrCount = 0;
         i = _attrStart;
         while (i < _attrEnd)
@@ -1133,7 +1174,7 @@ public ref partial struct FastXmlReader
                     if (!prefixBytes.SequenceEqual("xml"u8))
                     {
                         if (!StructuralError && !IsPrefixInScope(prefixBytes)) StructuralError = true;
-                        if (++prefixedCount >= 2) StructuralError = true;
+                        prefixedAttrCount++;
                     }
                 }
             }
@@ -1209,8 +1250,89 @@ public ref partial struct FastXmlReader
             }
             i = next;
         }
-        if (prefixedCount >= 2) StructuralError = true;
         return hasNonNamespace;
+    }
+
+    private void ValidatePrefixedAttributeExpandedDuplicates(int prefixedAttrCount)
+    {
+        int i = _attrStart;
+        if (prefixedAttrCount == 2)
+        {
+            string? firstUri = null;
+            int firstLocalStart = 0;
+            int firstLocalLen = 0;
+            while (i < _attrEnd)
+            {
+                i = SkipWhitespace(i, _attrEnd);
+                if (i >= _attrEnd) break;
+                int tokenStart = i;
+                int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+                i = next;
+                if (equals < 0 || Utf8XmlLexical.IsNamespaceDeclarationName(name))
+                    continue;
+                int colon = name.IndexOf((byte)':');
+                if (colon <= 0)
+                    continue;
+                ReadOnlySpan<byte> prefixBytes = name.Slice(0, colon);
+                if (prefixBytes.SequenceEqual("xml"u8))
+                    continue;
+                if (!TryLookupPrefix(prefixBytes, out string? uri) || string.IsNullOrEmpty(uri))
+                {
+                    StructuralError = true;
+                    return;
+                }
+                int localStart = tokenStart + colon + 1;
+                int localLen = name.Length - colon - 1;
+                if (firstUri is null)
+                {
+                    firstUri = uri;
+                    firstLocalStart = localStart;
+                    firstLocalLen = localLen;
+                }
+                else
+                {
+                    if (localLen == firstLocalLen &&
+                        string.Equals(uri, firstUri, StringComparison.Ordinal) &&
+                        _bytes.Slice(firstLocalStart, firstLocalLen).SequenceEqual(_bytes.Slice(localStart, localLen)))
+                    {
+                        StructuralError = true;
+                    }
+                    return;
+                }
+            }
+            return;
+        }
+
+        var seenExpanded = new HashSet<(string Uri, string Local)>(prefixedAttrCount);
+        while (i < _attrEnd)
+        {
+            i = SkipWhitespace(i, _attrEnd);
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out ReadOnlySpan<byte> name, out int equals);
+            i = next;
+            if (equals < 0 || Utf8XmlLexical.IsNamespaceDeclarationName(name))
+                continue;
+            int colon = name.IndexOf((byte)':');
+            if (colon <= 0)
+                continue;
+            ReadOnlySpan<byte> prefixBytes = name.Slice(0, colon);
+            if (prefixBytes.SequenceEqual("xml"u8))
+                continue;
+            if (!TryLookupPrefix(prefixBytes, out string? uri) || string.IsNullOrEmpty(uri))
+            {
+                StructuralError = true;
+                return;
+            }
+            ReadOnlySpan<byte> localBytes = name.Slice(colon + 1);
+            string local = Ascii.IsValid(localBytes)
+                ? Encoding.Latin1.GetString(localBytes)
+                : Encoding.UTF8.GetString(localBytes);
+            if (!seenExpanded.Add((uri, local)))
+            {
+                StructuralError = true;
+                return;
+            }
+        }
     }
 
     private static bool IsValidFourthEditionUtf8NCName(ReadOnlySpan<byte> utf8) =>

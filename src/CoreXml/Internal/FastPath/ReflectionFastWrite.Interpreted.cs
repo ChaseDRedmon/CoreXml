@@ -14,11 +14,18 @@ internal static partial class ReflectionFastWrite
 {
     private static bool TryWriteRoot(FastWritePlan plan, object value, XmlSerializerOptions options, ref FastUtf8Buffer sb)
     {
+        if (plan.PolymorphicTable is not null)
+            return TryWritePolymorphicRoot(plan, value, options, ref sb);
+
         bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
         bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
         bool indented = options.WriteIndented;
         bool respectNullable = options.RespectNullableAnnotations;
-        var scope = new QNameWriteScope(plan.ActiveRootPrefixes, options.XmlEdition);
+        var scope = new QNameWriteScope(
+            plan.ActiveRootPrefixes,
+            options.XmlEdition,
+            xsiInScope: plan.XsiPrebound,
+            historyCount: plan.ActiveRootPrefixes?.History.Length ?? 1);
         int attrSynIdx = 0;
 
         if (plan.TextProp is { } tp)
@@ -52,7 +59,7 @@ internal static partial class ReflectionFastWrite
             int tagEnd = sb.Length;
             sb.WriteByte((byte)'>');
             WriteBodyDispatch(plan, value, ref sb, plan.BodyDefaultNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault, ref scope);
-            if (scope.DeclinedCollision) return false;
+            if (scope.DeclinedCollision || sb.Declined) return false;
             if (sb.Length > tagEnd + 1) sb.WriteBytes(plan.RootCloseTag);
             else { sb.Length = tagEnd; sb.Write(" />"u8); }
             return true;
@@ -61,7 +68,7 @@ internal static partial class ReflectionFastWrite
         sb.WriteBytes(plan.RootOpenTag);
         int bodyStart = sb.Length;
         WriteBodyDispatch(plan, value, ref sb, plan.BodyDefaultNamespace, depth: 0, options, indented, ignoreNull, ignoreDefault, ref scope);
-        if (scope.DeclinedCollision) return false;
+        if (scope.DeclinedCollision || sb.Declined) return false;
         if (sb.Length > bodyStart) sb.WriteBytes(plan.RootCloseTag);
         else { sb.Length = bodyStart - 1; sb.Write(" />"u8); }
         return true;
@@ -72,7 +79,10 @@ internal static partial class ReflectionFastWrite
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, ref QNameWriteScope scope)
     {
         if (!indented &&
+            !plan.IsCyclicGraph &&
+            plan.PolymorphicTable is null &&
             !scope.HasSyntheticBindings &&
+            (!scope.XsiInScope || plan.XsiPrebound) &&
             !(plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) &&
             options is not null &&
             string.Equals(parentNs, plan.BodyDefaultNamespace, StringComparison.Ordinal) &&
@@ -103,18 +113,29 @@ internal static partial class ReflectionFastWrite
         if (value.GetType() != plan.Type)
             XmlThrowHelper.ThrowPolymorphismNotSupported();
 
-        bool wrote = false;
-        FastWriteProp[] elems = plan.Elements;
-        for (int i = 0; i < elems.Length; i++)
+        bool trackCycle = plan.IsCyclicGraph && !plan.Type.IsValueType && plan.HasNonScalarMembers;
+        if (trackCycle)
+            scope.PushActiveCycleRef(value);
+        try
         {
-            FastWriteProp p = elems[i];
-            object? member = p.Getter(value);
-            if (WriteSingleElementInterpreted(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope))
-                wrote = true;
-            if (scope.DeclinedCollision) return;
-        }
+            bool wrote = false;
+            FastWriteProp[] elems = plan.Elements;
+            for (int i = 0; i < elems.Length; i++)
+            {
+                FastWriteProp p = elems[i];
+                object? member = p.Getter(value);
+                if (WriteSingleElementInterpreted(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope))
+                    wrote = true;
+                if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return; }
+            }
 
-        if (indented && wrote) AppendLayout(ref sb, options, depth);
+            if (indented && wrote) AppendLayout(ref sb, options, depth);
+        }
+        finally
+        {
+            if (trackCycle)
+                scope.PopActiveCycleRef();
+        }
     }
 
     private static bool WriteSingleElementInterpreted(
@@ -136,16 +157,31 @@ internal static partial class ReflectionFastWrite
                     ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
                     return false;
                 default:
+                    if (options is not null && depth + 1 >= options.MaxDepth)
+                        ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                     if (indented) AppendLayout(ref sb, options, depth + 1);
-                    sb.WriteBytes(p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
+                    bool nilSameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                    WriteNilTagScoped(ref sb, p, nilSameNs, ref scope);
                     return true;
             }
         }
+
+        if (scope.HasSyntheticBindings && p.HasPrefix && scope.IsPrefixShadowed(p.PropPrefix, p.NamespaceUri))
+        {
+            scope.DeclinedCollision = true;
+            sb.Declined = true;
+            return true;
+        }
+
+        string? dynPfx = scope.HasSyntheticBindings && !p.HasPrefix && p.NamespaceUri.Length != 0
+            ? scope.TryLookupNonEmptyPrefix(p.NamespaceUri)
+            : null;
 
         if (p.Kind == FastPropKind.LeafConverter)
         {
             if (p.ShouldOmitNonNull(member, ignoreDefault))
                 return false;
+            if (dynPfx is not null) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
             if (indented) AppendLayout(ref sb, options, depth + 1);
             FastConverterBridge.WriteLeafWithConverter(
                 ref sb, p.LeafConverter!, member, p.MemberType, p.Name, p.NamespaceUri, parentNs, depth + 1, options ?? XmlSerializer.DefaultOptions);
@@ -158,7 +194,14 @@ internal static partial class ReflectionFastWrite
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType);
             if (p.ShouldOmitNonNull(member, ignoreDefault))
                 return false;
+            if (options is not null && depth + 1 >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
             if (indented) AppendLayout(ref sb, options, depth + 1);
+            if (dynPfx is not null)
+            {
+                WriteDynamicPrefixedScalarElement(p, dynPfx, member, ref sb, ref scope, parentNs, depth + 1, options, indented);
+                return true;
+            }
             bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
             WriteScalarElementInterpreted(p, sameNs, member, ref sb, ref scope, parentNs, depth + 1, options, indented);
             return true;
@@ -169,46 +212,72 @@ internal static partial class ReflectionFastWrite
             if ((p.HasDefaultValue || p.DefaultValueTest is not null) && p.ShouldOmitNonNull(member, ignoreDefault))
                 return false;
             FastWritePlan child = p.ChildPlan!;
+            if (child.PolymorphicTable is not null)
+            {
+                if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+                if (indented) AppendLayout(ref sb, options, depth + 1);
+                bool polySameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+                string polyDefaultNs = dynPfx is not null || p.HasPrefix ? parentNs : p.NamespaceUri;
+                byte[] polyOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+                byte[] polyCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
+                WritePolymorphicElementToBuffer(
+                    child, member, polyOpenPrefix, [], p.NsDecl, polyCloseTag,
+                    p.NamespaceUri, polyDefaultNs, includeNsDecl: !polySameNs, isRoot: false,
+                    depth + 1, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                return true;
+            }
             if (!p.IsPureDirect && !child.Type.IsInstanceOfType(member))
                 ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
             if (member.GetType() != child.Type)
                 XmlThrowHelper.ThrowPolymorphismNotSupported();
+            if (options is not null && depth + 1 >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
             if (indented) AppendLayout(ref sb, options, depth + 1);
-            bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-            string childDefaultNs = p.HasPrefix ? parentNs : p.NamespaceUri;
+            bool sameNs = dynPfx is not null || p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
+            string childDefaultNs = dynPfx is not null || p.HasPrefix ? parentNs : p.NamespaceUri;
+            byte[] elemOpenPrefix = dynPfx is not null ? Encoding.UTF8.GetBytes("<" + dynPfx + ":" + p.Name) : p.OpenPrefix;
+            byte[] elemCloseTag = dynPfx is not null ? Encoding.UTF8.GetBytes("</" + dynPfx + ":" + p.Name + ">") : p.CloseTag;
             bool respectNullable = options is not null && options.RespectNullableAnnotations;
             int savedSyn = scope.SyntheticCount;
-            int attrSynIdx = 0;
-            sb.WriteBytes(p.OpenPrefix);
-            if (child.HasAttributes)
+            int savedHistory = scope.HistoryCount;
+            scope.HistoryCount++;
+            try
             {
-                WriteAttributes(child, member, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref scope, ref attrSynIdx);
-                if (scope.DeclinedCollision) { scope.RestoreSyntheticCount(savedSyn); return true; }
-            }
-            if (child.TextProp is { } childTp)
-            {
-                if (ReflectionFastCommon.IsQualifiedNameScalar(childTp.Scalar))
+                int attrSynIdx = 0;
+                sb.WriteBytes(elemOpenPrefix);
+                if (child.HasAttributes)
                 {
-                    if (WriteQualifiedNameTextPropOrSelfClose(childTp, member, p.NsDecl, !sameNs, childDefaultNs, ref sb, respectNullable, ref scope, ref attrSynIdx))
-                        sb.WriteBytes(p.CloseTag);
-                    scope.RestoreSyntheticCount(savedSyn);
+                    WriteAttributes(child, member, ref sb, childDefaultNs, ignoreDefault, respectNullable, ref scope, ref attrSynIdx);
+                    if (scope.DeclinedCollision) return true;
+                }
+                if (child.TextProp is { } childTp)
+                {
+                    if (ReflectionFastCommon.IsQualifiedNameScalar(childTp.Scalar))
+                    {
+                        if (WriteQualifiedNameTextPropOrSelfClose(childTp, member, p.NsDecl, !sameNs, childDefaultNs, ref sb, respectNullable, ref scope, ref attrSynIdx))
+                            sb.WriteBytes(elemCloseTag);
+                        return true;
+                    }
+                    if (!sameNs) sb.WriteBytes(p.NsDecl);
+                    if (WriteTextPropOrSelfClose(childTp, member, ref sb, respectNullable))
+                        sb.WriteBytes(elemCloseTag);
                     return true;
                 }
                 if (!sameNs) sb.WriteBytes(p.NsDecl);
-                if (WriteTextPropOrSelfClose(childTp, member, ref sb, respectNullable))
-                    sb.WriteBytes(p.CloseTag);
-                scope.RestoreSyntheticCount(savedSyn);
+                int tagEnd = sb.Length;
+                sb.WriteByte((byte)'>');
+                WriteBodyDispatch(child, member, ref sb, childDefaultNs, depth + 1, options, indented, ignoreNull, ignoreDefault, ref scope);
+                if (scope.DeclinedCollision || sb.Declined) { sb.Declined = true; return true; }
+                if (sb.Length > tagEnd + 1) sb.WriteBytes(elemCloseTag);
+                else { sb.Length = tagEnd; sb.Write(" />"u8); }
                 return true;
             }
-            if (!sameNs) sb.WriteBytes(p.NsDecl);
-            int tagEnd = sb.Length;
-            sb.WriteByte((byte)'>');
-            WriteBodyDispatch(child, member, ref sb, childDefaultNs, depth + 1, options, indented, ignoreNull, ignoreDefault, ref scope);
-            scope.RestoreSyntheticCount(savedSyn);
-            if (scope.DeclinedCollision) return true;
-            if (sb.Length > tagEnd + 1) sb.WriteBytes(p.CloseTag);
-            else { sb.Length = tagEnd; sb.Write(" />"u8); }
-            return true;
+            finally
+            {
+                scope.RestoreSyntheticCount(savedSyn);
+                scope.HistoryCount = savedHistory;
+            }
         }
 
         // Collections & Dictionaries
@@ -216,6 +285,7 @@ internal static partial class ReflectionFastWrite
             return false;
         if (!p.IsPureDirect && !p.MemberType.IsInstanceOfType(member))
             ThrowHelper.ThrowValueNotAssignable(p.MemberType, "value");
+        if (dynPfx is not null) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
         if (ReflectionFastCommon.IsDictionaryPropKind(p.Kind))
             return WriteDictionaryProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
         return WriteCollectionProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
@@ -224,16 +294,111 @@ internal static partial class ReflectionFastWrite
     private static bool WriteCollectionProperty(FastWriteProp p, object collectionObj, ref FastUtf8Buffer sb, string parentNs,
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, ref QNameWriteScope scope)
     {
+        if (scope.HasSyntheticBindings &&
+            ((!p.ItemHasPrefix && p.ItemNamespace.Length != 0 && scope.TryLookupNonEmptyPrefix(p.ItemNamespace) is not null) ||
+             (p.ItemHasPrefix && scope.IsPrefixShadowed(p.ItemPrefix, p.ItemNamespace))))
+        {
+            scope.DeclinedCollision = true;
+            sb.Declined = true;
+            return true;
+        }
         bool sameNs = p.HasPrefix || string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
         string containerDefaultNs = p.IsUnwrapped ? parentNs : (p.HasPrefix ? parentNs : p.NamespaceUri);
         bool itemSameNs = p.IsUnwrapped ? sameNs : (p.ItemHasPrefix || string.Equals(p.ItemNamespace, containerDefaultNs, StringComparison.Ordinal));
         string itemDefaultNs = p.ItemHasPrefix ? containerDefaultNs : p.ItemNamespace;
 
-        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
+        if (!p.IsUnwrapped && options is not null && depth + 1 >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+
+        int savedHistory = scope.HistoryCount;
+        if (!p.IsUnwrapped && depth >= 0)
+            scope.HistoryCount++;
+
+        try
         {
-            var arr = (Array)collectionObj;
-            int count = arr.Length;
-            if (count == 0)
+            if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
+            {
+                var arr = (Array)collectionObj;
+                int count = arr.Length;
+                if (count == 0)
+                {
+                    if (p.IsUnwrapped) return false;
+                    if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
+                    sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                    return true;
+                }
+                if (!p.IsUnwrapped)
+                {
+                    if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
+                    WriteOpenTag(ref sb, p, sameNs);
+                }
+                int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+                if (p.Kind == FastPropKind.ScalarArray)
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (indented) AppendLayout(ref sb, options, itemDepth);
+                        WriteScalarItem(p, arr.GetValue(i), itemSameNs, itemDefaultNs, itemDepth, options, indented, ref sb, ref scope);
+                    }
+                }
+                else
+                {
+                    FastWritePlan child = p.ChildPlan!;
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (indented) AppendLayout(ref sb, options, itemDepth);
+                        WriteNestedItem(p, child, arr.GetValue(i), itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                        if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
+                    }
+                }
+                if (!p.IsUnwrapped)
+                {
+                    if (indented) AppendLayout(ref sb, options, depth + 1);
+                    sb.WriteBytes(p.CloseTag);
+                }
+                return true;
+            }
+
+            // ScalarList or NestedList
+            if (p.IsDerivedList(collectionObj))
+            {
+                Type itemType = p.ItemType;
+                bool any = false;
+                foreach (object? item in (IEnumerable)collectionObj)
+                {
+                    ValidateListItem(itemType, item);
+                    if (!any && !p.IsUnwrapped)
+                    {
+                        if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
+                        WriteOpenTag(ref sb, p, sameNs);
+                    }
+                    any = true;
+                    int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+                    if (indented) AppendLayout(ref sb, options, itemDepth);
+                    if (p.Kind == FastPropKind.ScalarList)
+                        WriteScalarItem(p, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ref sb, ref scope);
+                    else
+                    {
+                        WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                        if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
+                    }
+                }
+                if (p.IsUnwrapped) return any;
+                if (any)
+                {
+                    if (indented) AppendLayout(ref sb, options, depth + 1);
+                    sb.WriteBytes(p.CloseTag);
+                }
+                else
+                {
+                    if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
+                    sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                }
+                return true;
+            }
+            var list = (IList)collectionObj;
+            int listCount = list.Count;
+            if (listCount == 0)
             {
                 if (p.IsUnwrapped) return false;
                 if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
@@ -245,23 +410,23 @@ internal static partial class ReflectionFastWrite
                 if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
                 WriteOpenTag(ref sb, p, sameNs);
             }
-            int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
-            if (p.Kind == FastPropKind.ScalarArray)
+            int listItemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
+            if (p.Kind == FastPropKind.ScalarList)
             {
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < listCount; i++)
                 {
-                    if (indented) AppendLayout(ref sb, options, itemDepth);
-                    WriteScalarItem(p, arr.GetValue(i), itemSameNs, itemDefaultNs, itemDepth, options, indented, ref sb, ref scope);
+                    if (indented) AppendLayout(ref sb, options, listItemDepth);
+                    WriteScalarItem(p, list[i], itemSameNs, itemDefaultNs, listItemDepth, options, indented, ref sb, ref scope);
                 }
             }
             else
             {
                 FastWritePlan child = p.ChildPlan!;
-                for (int i = 0; i < count; i++)
+                for (int i = 0; i < listCount; i++)
                 {
-                    if (indented) AppendLayout(ref sb, options, itemDepth);
-                    WriteNestedItem(p, child, arr.GetValue(i), itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
-                    if (scope.DeclinedCollision) return true;
+                    if (indented) AppendLayout(ref sb, options, listItemDepth);
+                    WriteNestedItem(p, child, list[i], itemSameNs, itemDefaultNs, listItemDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
+                    if (scope.DeclinedCollision || sb.Declined) { scope.DeclinedCollision = true; sb.Declined = true; return true; }
                 }
             }
             if (!p.IsUnwrapped)
@@ -271,83 +436,10 @@ internal static partial class ReflectionFastWrite
             }
             return true;
         }
-
-        // ScalarList or NestedList
-        if (p.IsDerivedList(collectionObj))
+        finally
         {
-            Type itemType = p.ItemType;
-            bool any = false;
-            foreach (object? item in (IEnumerable)collectionObj)
-            {
-                ValidateListItem(itemType, item);
-                if (!any && !p.IsUnwrapped)
-                {
-                    if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
-                    WriteOpenTag(ref sb, p, sameNs);
-                }
-                any = true;
-                int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
-                if (indented) AppendLayout(ref sb, options, itemDepth);
-                if (p.Kind == FastPropKind.ScalarList)
-                    WriteScalarItem(p, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ref sb, ref scope);
-                else
-                {
-                    WriteNestedItem(p, p.ChildPlan!, item, itemSameNs, itemDefaultNs, itemDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
-                    if (scope.DeclinedCollision) return true;
-                }
-            }
-            if (p.IsUnwrapped) return any;
-            if (any)
-            {
-                if (indented) AppendLayout(ref sb, options, depth + 1);
-                sb.WriteBytes(p.CloseTag);
-            }
-            else
-            {
-                if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
-                sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
-            }
-            return true;
+            scope.HistoryCount = savedHistory;
         }
-        var list = (IList)collectionObj;
-        int listCount = list.Count;
-        if (listCount == 0)
-        {
-            if (p.IsUnwrapped) return false;
-            if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
-            sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
-            return true;
-        }
-        if (!p.IsUnwrapped)
-        {
-            if (indented && depth >= 0) AppendLayout(ref sb, options, depth + 1);
-            WriteOpenTag(ref sb, p, sameNs);
-        }
-        int listItemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
-        if (p.Kind == FastPropKind.ScalarList)
-        {
-            for (int i = 0; i < listCount; i++)
-            {
-                if (indented) AppendLayout(ref sb, options, listItemDepth);
-                WriteScalarItem(p, list[i], itemSameNs, itemDefaultNs, listItemDepth, options, indented, ref sb, ref scope);
-            }
-        }
-        else
-        {
-            FastWritePlan child = p.ChildPlan!;
-            for (int i = 0; i < listCount; i++)
-            {
-                if (indented) AppendLayout(ref sb, options, listItemDepth);
-                WriteNestedItem(p, child, list[i], itemSameNs, itemDefaultNs, listItemDepth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
-                if (scope.DeclinedCollision) return true;
-            }
-        }
-        if (!p.IsUnwrapped)
-        {
-            if (indented) AppendLayout(ref sb, options, depth + 1);
-            sb.WriteBytes(p.CloseTag);
-        }
-        return true;
     }
 
     private static void WriteScalarElementInterpreted(
@@ -396,9 +488,11 @@ internal static partial class ReflectionFastWrite
         FastWriteProp p, object? item, bool itemSameNs, string itemDefaultNs,
         int itemDepth, XmlSerializerOptions? options, bool indented, ref FastUtf8Buffer sb, ref QNameWriteScope scope)
     {
+        if (options is not null && itemDepth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         if (item is null)
         {
-            sb.WriteBytes(itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag);
+            WriteItemNilTagScoped(ref sb, p, itemSameNs, ref scope);
             return;
         }
         if (ReflectionFastCommon.IsQualifiedNameScalar(p.Scalar))
@@ -445,43 +539,62 @@ internal static partial class ReflectionFastWrite
     {
         if (item is null)
         {
-            sb.WriteBytes(itemSameNs ? p.ItemNilTag : p.ItemNilWithNsTag);
+            if (options is not null && depth >= options.MaxDepth)
+                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            WriteItemNilTagScoped(ref sb, p, itemSameNs, ref scope);
+            return;
+        }
+        if (child.PolymorphicTable is not null)
+        {
+            WritePolymorphicElementToBuffer(
+                child, item, p.ItemOpenPrefix, [], p.ItemNsDecl, p.ItemCloseTag,
+                p.ItemNamespace, itemDefaultNs, includeNsDecl: !itemSameNs, isRoot: false,
+                depth, options, indented, ignoreNull, ignoreDefault, ref sb, ref scope);
             return;
         }
         if (item.GetType() != child.Type)
             XmlThrowHelper.ThrowPolymorphismNotSupported();
+        if (options is not null && depth >= options.MaxDepth)
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         bool respectNullable = options is not null && options.RespectNullableAnnotations;
         int savedSyn = scope.SyntheticCount;
-        int attrSynIdx = 0;
-        sb.WriteBytes(p.ItemOpenPrefix);
-        if (child.HasAttributes)
+        int savedHistory = scope.HistoryCount;
+        scope.HistoryCount++;
+        try
         {
-            WriteAttributes(child, item, ref sb, itemDefaultNs, ignoreDefault, respectNullable, ref scope, ref attrSynIdx);
-            if (scope.DeclinedCollision) { scope.RestoreSyntheticCount(savedSyn); return; }
-        }
-        if (child.TextProp is { } childTp)
-        {
-            if (ReflectionFastCommon.IsQualifiedNameScalar(childTp.Scalar))
+            int attrSynIdx = 0;
+            sb.WriteBytes(p.ItemOpenPrefix);
+            if (child.HasAttributes)
             {
-                if (WriteQualifiedNameTextPropOrSelfClose(childTp, item, p.ItemNsDecl, !itemSameNs, itemDefaultNs, ref sb, respectNullable, ref scope, ref attrSynIdx))
+                WriteAttributes(child, item, ref sb, itemDefaultNs, ignoreDefault, respectNullable, ref scope, ref attrSynIdx);
+                if (scope.DeclinedCollision) return;
+            }
+            if (child.TextProp is { } childTp)
+            {
+                if (ReflectionFastCommon.IsQualifiedNameScalar(childTp.Scalar))
+                {
+                    if (WriteQualifiedNameTextPropOrSelfClose(childTp, item, p.ItemNsDecl, !itemSameNs, itemDefaultNs, ref sb, respectNullable, ref scope, ref attrSynIdx))
+                        sb.WriteBytes(p.ItemCloseTag);
+                    return;
+                }
+                if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
+                if (WriteTextPropOrSelfClose(childTp, item, ref sb, respectNullable))
                     sb.WriteBytes(p.ItemCloseTag);
-                scope.RestoreSyntheticCount(savedSyn);
                 return;
             }
             if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
-            if (WriteTextPropOrSelfClose(childTp, item, ref sb, respectNullable))
-                sb.WriteBytes(p.ItemCloseTag);
-            scope.RestoreSyntheticCount(savedSyn);
-            return;
+            int tagEnd = sb.Length;
+            sb.WriteByte((byte)'>');
+            WriteBodyDispatch(child, item, ref sb, itemDefaultNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
+            if (scope.DeclinedCollision || sb.Declined) { sb.Declined = true; return; }
+            if (sb.Length > tagEnd + 1) sb.WriteBytes(p.ItemCloseTag);
+            else { sb.Length = tagEnd; sb.Write(" />"u8); }
         }
-        if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
-        int tagEnd = sb.Length;
-        sb.WriteByte((byte)'>');
-        WriteBodyDispatch(child, item, ref sb, itemDefaultNs, depth, options, indented, ignoreNull, ignoreDefault, ref scope);
-        scope.RestoreSyntheticCount(savedSyn);
-        if (scope.DeclinedCollision) return;
-        if (sb.Length > tagEnd + 1) sb.WriteBytes(p.ItemCloseTag);
-        else { sb.Length = tagEnd; sb.Write(" />"u8); }
+        finally
+        {
+            scope.RestoreSyntheticCount(savedSyn);
+            scope.HistoryCount = savedHistory;
+        }
     }
 
     internal static bool WriteTextPropOrSelfClose(FastWriteAttr tp, object instance, ref FastUtf8Buffer sb, bool respectNullable = false)
@@ -674,6 +787,7 @@ internal static partial class ReflectionFastWrite
                     if (plan.HasNonEmptyChildElementNamespaces && plan.Elements.Length > 0)
                     {
                         scope.DeclinedCollision = true;
+                        sb.Declined = true;
                         return;
                     }
                     pfx = scope.AllocateSyntheticPrefix(ref attrSynIdx);

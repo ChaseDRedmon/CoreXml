@@ -102,6 +102,21 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool ReadObjectDispatch(FastReadPlan plan, ref FastXmlReader r, out object? result)
     {
+        if (plan.PolymorphicTable is not null)
+        {
+            if (!TryResolvePolymorphicReadPlan(plan, ref r, out FastReadPlan? selected))
+            {
+                result = null;
+                return false;
+            }
+            plan = selected!;
+        }
+        else if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())
+        {
+            result = null;
+            return false;
+        }
+
         if (!plan.RequiresDeferredMaterialization)
         {
             CompiledObjectReader? compiled = plan.CompiledReader;
@@ -526,6 +541,17 @@ internal static partial class ReflectionFastRead
     private static bool ReadPendingObject(FastReadPlan plan, ref FastXmlReader r, out PendingObject? pending)
     {
         pending = null;
+        if (plan.PolymorphicTable is not null)
+        {
+            if (!TryResolvePolymorphicReadPlan(plan, ref r, out FastReadPlan? selected))
+                return false;
+            plan = selected!;
+        }
+        else if (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute())
+        {
+            return false;
+        }
+
         bool disallow = plan.EffectiveDisallow(in r);
         bool ignoreCase = r.PropertyNameCaseInsensitive;
         if (!plan.HasAttributes)

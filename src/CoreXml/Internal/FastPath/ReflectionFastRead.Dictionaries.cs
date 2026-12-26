@@ -69,7 +69,10 @@ internal static partial class ReflectionFastRead
         ref bool hasDisallowInGraph,
         ref bool requiresDeferredMaterialization,
         ref bool hasLeafConverters,
-        ref bool hasCaseInsensitiveCollision)
+        ref bool hasCaseInsensitiveCollision,
+        ref bool hasPolymorphismInGraph,
+        ref bool isCyclicGraph,
+        ref bool hasDiscriminatorCiCollision)
     {
         if (nestingDepth > MaxNestedDictionaryValueDepth)
             return null;
@@ -131,7 +134,8 @@ internal static partial class ReflectionFastRead
                 baseDepth + 2,
                 ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
                 ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
-                ref hasLeafConverters, ref hasCaseInsensitiveCollision);
+                ref hasLeafConverters, ref hasCaseInsensitiveCollision,
+                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision);
             if (innerColProp is null)
                 return null;
 
@@ -169,7 +173,8 @@ internal static partial class ReflectionFastRead
                 baseDepth + 2, nestingDepth + 1,
                 ref valid4e, ref requiredMaxDepth, ref hasNestedChildren, ref hasDateTimeOffset, ref hasEnums,
                 ref hasIsReference, ref hasDisallowInGraph, ref requiresDeferredMaterialization,
-                ref hasLeafConverters, ref hasCaseInsensitiveCollision);
+                ref hasLeafConverters, ref hasCaseInsensitiveCollision,
+                ref hasPolymorphismInGraph, ref isCyclicGraph, ref hasDiscriminatorCiCollision);
             if (innerDictProp is null)
                 return null;
 
@@ -197,7 +202,7 @@ internal static partial class ReflectionFastRead
                 valueProp: innerDictProp);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualVal, options))
             return null;
 
         FastReadPlan? cp = ResolveChildPlan(actualVal, options, session);
@@ -213,6 +218,9 @@ internal static partial class ReflectionFastRead
         requiresDeferredMaterialization |= cp.RequiresDeferredMaterialization;
         hasLeafConverters |= cp.HasLeafConverters;
         hasCaseInsensitiveCollision |= cp.HasCaseInsensitiveCollisionInGraph;
+        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
+        isCyclicGraph |= cp.IsCyclicGraph;
+        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
         int objDepthNeeded = baseDepth + 1 + cp.RequiredMaxDepth;
         if (requiredMaxDepth < objDepthNeeded) requiredMaxDepth = objDepthNeeded;
 
@@ -258,7 +266,10 @@ internal static partial class ReflectionFastRead
         ref bool hasDisallowInGraph,
         ref bool requiresDeferredMaterialization,
         ref bool hasLeafConverters,
-        ref bool hasCaseInsensitiveCollision)
+        ref bool hasCaseInsensitiveCollision,
+        ref bool hasPolymorphismInGraph,
+        ref bool isCyclicGraph,
+        ref bool hasDiscriminatorCiCollision)
     {
         if (!ReflectionFastCommon.TryFindNonFastElementConverter(elemType, options, out bool hasElemConverter, allowNested) || hasElemConverter)
             return null;
@@ -319,7 +330,7 @@ internal static partial class ReflectionFastRead
 
         if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem))
             return null;
-        if (!ReflectionFastCommon.IsEligibleNestedObjectType(actualItem, options))
+        if (!ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualItem, options))
             return null;
 
         FastReadPlan? cp = ResolveChildPlan(actualItem, options, session);
@@ -339,6 +350,9 @@ internal static partial class ReflectionFastRead
         requiresDeferredMaterialization |= cp.RequiresDeferredMaterialization;
         hasLeafConverters |= cp.HasLeafConverters;
         hasCaseInsensitiveCollision |= cp.HasCaseInsensitiveCollisionInGraph;
+        hasPolymorphismInGraph |= cp.HasPolymorphismInGraph;
+        isCyclicGraph |= cp.IsCyclicGraph;
+        hasDiscriminatorCiCollision |= cp.HasDiscriminatorCaseInsensitiveCollision;
         int nestedDepthNeeded = colBaseDepth + cp.RequiredMaxDepth;
         if (requiredMaxDepth < nestedDepthNeeded) requiredMaxDepth = nestedDepthNeeded;
 
@@ -701,6 +715,7 @@ internal static partial class ReflectionFastRead
                     {
                         if (p.ItemType.IsValueType && !p.IsNullableValueType)
                             CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
+                        ValidateCoreReaderNilDiscriminator(reader, options, isPolymorphicRoot: false);
                         CoreXmlFastHelper.ConsumeNilElement(reader);
                         entryVal = null;
                     }
@@ -1326,7 +1341,8 @@ internal static partial class ReflectionFastRead
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || (r.HasAttributes && r.IsNilElement()) || r.StructuralError)
+            if (!TryReadDictionaryValueStart(ref r) || (r.HasAttributes && r.IsNilElement()) || r.StructuralError ||
+                (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
             {
                 result = null;
                 return false;
@@ -1396,7 +1412,8 @@ internal static partial class ReflectionFastRead
                 }
                 item = null;
             }
-            else if (r.StructuralError)
+            else if (r.StructuralError ||
+                     (r.DiscriminatorMode == FastDiscriminatorMode.XsiType && r.HasAttributes && r.HasXsiTypeAttribute()))
             {
                 result = null;
                 return false;
@@ -1533,6 +1550,9 @@ internal static partial class ReflectionFastRead
             bool reqDeferred = !RuntimeFeature.IsDynamicCodeSupported || forceDeferred;
             bool hasLeafConv = false;
             bool hasCiCollision = false;
+            bool hasPolyInGraph = false;
+            bool isCyclic = false;
+            bool hasDiscCiCol = false;
             var session = new PlanBuildSession(useDcEnums, useDcDto, optionsScoped, forceDeferred);
             FastReadProp? dictProp = TryBuildDictionaryReadProp(
                 returnType, dictKind, valType, rootName, rootNs,
@@ -1541,26 +1561,28 @@ internal static partial class ReflectionFastRead
                 options, allowNested, session,
                 baseDepth: 1, nestingDepth: 0,
                 ref valid4e, ref reqDepth, ref hasNested, ref hasDto, ref hasEnums,
-                ref hasIsRef, ref hasDisallow, ref reqDeferred, ref hasLeafConv, ref hasCiCollision);
+                ref hasIsRef, ref hasDisallow, ref reqDeferred, ref hasLeafConv, ref hasCiCollision,
+                ref hasPolyInGraph, ref isCyclic, ref hasDiscCiCol);
             if (dictProp is null)
                 return null;
 
             if (session.HasCycles)
             {
                 session.PropagateCycles();
-                for (FastReadProp? cur = dictProp.ValueProp; cur is not null; cur = cur.ValueProp)
+                isCyclic = true;
+                for (int i = 0; i < session.AllPlans.Count; i++)
                 {
-                    if (cur.ChildPlan is { } leafPlan)
-                    {
-                        valid4e &= leafPlan.ValidForFourthEdition;
-                        hasDto |= leafPlan.HasDateTimeOffset;
-                        hasEnums |= leafPlan.HasEnums;
-                        hasIsRef |= leafPlan.HasIsReference;
-                        hasDisallow |= leafPlan.HasDisallowInGraph;
-                        reqDeferred |= leafPlan.RequiresDeferredMaterialization;
-                        hasLeafConv |= leafPlan.HasLeafConverters;
-                        hasCiCollision |= leafPlan.HasCaseInsensitiveCollisionInGraph;
-                    }
+                    FastReadPlan sp = session.AllPlans[i];
+                    valid4e &= sp.ValidForFourthEdition;
+                    hasDto |= sp.HasDateTimeOffset;
+                    hasEnums |= sp.HasEnums;
+                    hasIsRef |= sp.HasIsReference;
+                    hasDisallow |= sp.HasDisallowInGraph;
+                    reqDeferred |= sp.RequiresDeferredMaterialization;
+                    hasLeafConv |= sp.HasLeafConverters;
+                    hasCiCollision |= sp.HasCaseInsensitiveCollisionInGraph;
+                    hasPolyInGraph |= sp.HasPolymorphismInGraph;
+                    hasDiscCiCol |= sp.HasDiscriminatorCaseInsensitiveCollision;
                 }
             }
 
@@ -1578,10 +1600,13 @@ internal static partial class ReflectionFastRead
                 fastCollectionReader: reqDeferred ? null : static (FastReadProp p, ref FastXmlReader r, out object? res) => TryReadDictionaryWithShape(p, ref r, out res),
                 requiresDeferredMaterialization: reqDeferred,
                 hasLeafConverters: hasLeafConv,
-                hasCaseInsensitiveCollisionInGraph: hasCiCollision);
+                hasCaseInsensitiveCollisionInGraph: hasCiCollision,
+                hasPolymorphismInGraph: hasPolyInGraph,
+                isCyclicGraph: isCyclic,
+                hasDiscriminatorCaseInsensitiveCollision: hasDiscCiCol);
         }
 
-        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectType(actualVal, options))
+        if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualVal, options))
             return null;
 
         XmlTypeInfo? childInfo;
@@ -1602,20 +1627,23 @@ internal static partial class ReflectionFastRead
         }
 
         // Never insert ephemeral/uncached XmlTypeInfo instances into s_optionsScopedReadPlans.
+        // Also never cache a root-dictionary nested plan under optionsScoped=true if childInfo is polymorphic
+        // (because s_optionsScopedReadPlans keys by XmlTypeInfo and assumes isDocumentRoot=true for polymorphic roots!).
+        bool isPolyChild = childInfo.PolymorphicBase is not null;
         FastReadPlan? cp = forceDeferred
-            ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true)
-            : optionsScoped
-                ? (childInfoCached
-                    ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto)
-                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true))
+            ? BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, forceDeferred: true, isDocumentRoot: false)
+            : (optionsScoped || isPolyChild)
+                ? (childInfoCached && !isPolyChild
+                    ? GetOrBuildOptionsScopedPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, isDocumentRoot: false)
+                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: true, isDocumentRoot: false))
                 : (childInfoCached
-                    ? GetOrBuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto)
-                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false));
+                    ? GetOrBuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, isDocumentRoot: false)
+                    : BuildPlan(childInfo, options, allowNested: true, useDcEnums, useDcDto, optionsScoped: false, isDocumentRoot: false));
         if (cp is null)
             return null;
 
-        if (!cp.RequiresDeferredMaterialization && !actualVal.IsValueType && RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
-            TryEnsureCompiledReader(cp);
+        if (!cp.RequiresDeferredMaterialization && RuntimeFeature.IsDynamicCodeSupported)
+            PrecompileChildReadPlanTree(cp);
 
         valid4e &= cp.ValidForFourthEdition;
         bool deferredRoot = forceDeferred || cp.RequiresDeferredMaterialization || !RuntimeFeature.IsDynamicCodeSupported;
@@ -1656,7 +1684,10 @@ internal static partial class ReflectionFastRead
             fastCollectionReader: nestedReader,
             requiresDeferredMaterialization: deferredRoot,
             hasLeafConverters: cp.HasLeafConverters,
-            hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph);
+            hasCaseInsensitiveCollisionInGraph: cp.HasCaseInsensitiveCollisionInGraph,
+            hasPolymorphismInGraph: cp.HasPolymorphismInGraph,
+            isCyclicGraph: cp.IsCyclicGraph,
+            hasDiscriminatorCaseInsensitiveCollision: cp.HasDiscriminatorCaseInsensitiveCollision);
     }
 
     private static object FinalizeTypedDictionaryRoot<TValue>(FastCollectionKind kind, Dictionary<string, TValue> dict) => kind switch
