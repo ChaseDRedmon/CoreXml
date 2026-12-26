@@ -4,8 +4,10 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -31,6 +33,12 @@ internal static partial class ReflectionFastWrite
         internal readonly bool AllAutoProperties;
         internal readonly FastWriteProp Prop;
         internal readonly RootCollectionCompactWriter? CompactCollectionWriter;
+        internal readonly PrefixBindingTable? RootPrefixes;
+        internal readonly byte[]? PrefixedRootOpenPrefix;
+        internal readonly byte[]? PrefixedRootHoistedDecls;
+        internal readonly byte[]? PrefixedRootDeferredDecl;
+        internal readonly byte[]? PrefixedRootCloseTag;
+        internal readonly byte[]? PrefixedRootNilAttrs;
 
         internal FastRootWriteEntry(
             bool isScalar,
@@ -45,7 +53,8 @@ internal static partial class ReflectionFastWrite
             bool hasTextProp,
             bool allAutoProperties,
             FastWriteProp prop,
-            RootCollectionCompactWriter? compactCollectionWriter)
+            RootCollectionCompactWriter? compactCollectionWriter,
+            PrefixBindingTable? rootPrefixes = null)
         {
             IsScalar = isScalar;
             ValidForFourthEdition = valid4e;
@@ -60,6 +69,20 @@ internal static partial class ReflectionFastWrite
             AllAutoProperties = allAutoProperties;
             Prop = prop;
             CompactCollectionWriter = compactCollectionWriter;
+            RootPrefixes = rootPrefixes;
+            if (rootPrefixes is not null)
+            {
+                string rootQName = rootPrefixes.RootStartPrefix.Length != 0
+                    ? rootPrefixes.RootStartPrefix + ":" + prop.Name
+                    : prop.Name;
+                PrefixedRootOpenPrefix = Encoding.UTF8.GetBytes("<" + rootQName);
+                PrefixedRootHoistedDecls = rootPrefixes.RootHoistedDecls.Length == 0 ? [] : Encoding.UTF8.GetBytes(rootPrefixes.RootHoistedDecls);
+                PrefixedRootDeferredDecl = rootPrefixes.RootDeferredDecl.Length == 0 ? [] : Encoding.UTF8.GetBytes(rootPrefixes.RootDeferredDecl);
+                PrefixedRootCloseTag = Encoding.UTF8.GetBytes("</" + rootQName + ">");
+                PrefixedRootNilAttrs = Encoding.UTF8.GetBytes(rootPrefixes.XsiPrebound
+                    ? " xsi:nil=\"true\""
+                    : " xsi:nil=\"true\" xmlns:xsi=\"" + XsiNamespace + "\"");
+            }
         }
     }
 
@@ -103,7 +126,8 @@ internal static partial class ReflectionFastWrite
         var sb = new FastUtf8Buffer(init);
         try
         {
-            WriteRootScalarOrCollection(entry!, value, options, ref sb);
+            if (!TryWriteRootScalarOrCollection(entry!, value, options, ref sb))
+                return false;
             bytes = sb.ToArray();
             return true;
         }
@@ -127,7 +151,8 @@ internal static partial class ReflectionFastWrite
         var sb = new FastUtf8Buffer(init);
         try
         {
-            WriteRootScalarOrCollection(entry!, value, options, ref sb);
+            if (!TryWriteRootScalarOrCollection(entry!, value, options, ref sb))
+                return false;
             xml = sb.ToUtf16String();
             return true;
         }
@@ -152,7 +177,8 @@ internal static partial class ReflectionFastWrite
         var sb = new FastUtf8Buffer(init);
         try
         {
-            WriteRootScalarOrCollection(entry, value, options, ref sb);
+            if (!TryWriteRootScalarOrCollection(entry, value, options, ref sb))
+                return false;
             stream.Write(sb.WrittenSpan);
             return true;
         }
@@ -182,7 +208,8 @@ internal static partial class ReflectionFastWrite
         var sb = new FastUtf8Buffer(destSpan);
         try
         {
-            WriteRootScalarOrCollection(entry!, value, options, ref sb);
+            if (!TryWriteRootScalarOrCollection(entry!, value, options, ref sb))
+                return false;
             if (!sb.HasGrown)
                 destination.Advance(sb.Length);
             else
@@ -203,7 +230,8 @@ internal static partial class ReflectionFastWrite
         var sb = new FastUtf8Buffer(fallbackStorage.AsSpan());
         try
         {
-            WriteRootScalarOrCollection(entry, value, options, ref sb);
+            if (!TryWriteRootScalarOrCollection(entry, value, options, ref sb))
+                return false;
             sb.CopyTo(destination);
             return true;
         }
@@ -213,21 +241,83 @@ internal static partial class ReflectionFastWrite
         }
     }
 
-    private static void WriteRootScalarOrCollection(
+    private static bool TryWriteRootScalarOrCollection(
         FastRootWriteEntry entry, object? value, XmlSerializerOptions options, ref FastUtf8Buffer sb)
     {
         FastWriteProp p = entry.Prop;
+        var scope = new QNameWriteScope(entry.RootPrefixes, options.XmlEdition);
+
+        if (entry.IsScalar && entry.RootPrefixes is { } rp)
+        {
+            sb.WriteBytes(entry.PrefixedRootOpenPrefix!);
+            if (entry.PrefixedRootHoistedDecls!.Length != 0) sb.WriteBytes(entry.PrefixedRootHoistedDecls);
+            if (value is null)
+            {
+                sb.WriteBytes(entry.PrefixedRootNilAttrs!);
+                if (entry.PrefixedRootDeferredDecl!.Length != 0) sb.WriteBytes(entry.PrefixedRootDeferredDecl);
+                sb.Write(" />"u8);
+                return true;
+            }
+            if (ReflectionFastCommon.IsQualifiedNameScalar(p.Scalar))
+            {
+                UnpackQualifiedName(value, out string localName, out string ns, out bool isEmpty);
+                if (isEmpty)
+                {
+                    if (entry.PrefixedRootDeferredDecl!.Length != 0) sb.WriteBytes(entry.PrefixedRootDeferredDecl);
+                    sb.Write(" />"u8);
+                    return true;
+                }
+                FastUtf8Buffer.ValidateQualifiedNameForWrite(localName, ns, scope.Edition);
+                string? qPfx = scope.TryLookupPrefix(ns, rp.RootDefaultNamespace);
+                if (qPfx is null)
+                {
+                    int synIdx = 0;
+                    qPfx = scope.AllocateSyntheticPrefix(ref synIdx);
+                    sb.Write(" xmlns:"u8);
+                    sb.WriteUtf8Name(qPfx);
+                    sb.Write("=\""u8);
+                    FastXmlEscape.WriteAttribute(ref sb, ns);
+                    sb.WriteByte((byte)'"');
+                }
+                if (entry.PrefixedRootDeferredDecl!.Length != 0) sb.WriteBytes(entry.PrefixedRootDeferredDecl);
+                sb.WriteByte((byte)'>');
+                if (qPfx.Length != 0)
+                {
+                    sb.WriteUtf8Name(qPfx);
+                    sb.WriteByte((byte)':');
+                }
+                sb.WriteUtf8Name(localName);
+                sb.WriteBytes(entry.PrefixedRootCloseTag!);
+                return true;
+            }
+            if (entry.PrefixedRootDeferredDecl!.Length != 0) sb.WriteBytes(entry.PrefixedRootDeferredDecl);
+            int tagEnd = sb.Length;
+            sb.WriteByte((byte)'>');
+            int bodyStart = sb.Length;
+            WriteScalarValue(p.Scalar, value, ref sb);
+            if (sb.Length > bodyStart)
+            {
+                sb.WriteBytes(entry.PrefixedRootCloseTag!);
+            }
+            else
+            {
+                sb.Length = tagEnd;
+                sb.Write(" />"u8);
+            }
+            return true;
+        }
+
         bool sameNs = p.NamespaceUri.Length == 0;
         if (value is null)
         {
             sb.WriteBytes(sameNs ? p.NilTag : p.NilWithNsTag);
-            return;
+            return true;
         }
 
         if (entry.IsScalar)
         {
-            WriteScalarElementInterpreted(p, sameNs, value, ref sb, parentNs: p.NamespaceUri, depth: 0, options: options, indented: options.WriteIndented);
-            return;
+            WriteScalarElementInterpreted(p, sameNs, value, ref sb, ref scope, parentNs: p.NamespaceUri, depth: 0, options: options, indented: options.WriteIndented);
+            return !scope.DeclinedCollision;
         }
 
         bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
@@ -235,10 +325,11 @@ internal static partial class ReflectionFastWrite
         if (!options.WriteIndented && entry.CompactCollectionWriter is { } compactWriter)
         {
             compactWriter(p, value, ref sb, options, ignoreNull, ignoreDefault);
-            return;
+            return true;
         }
 
-        WriteCollectionProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault);
+        WriteCollectionProperty(p, value, ref sb, parentNs: string.Empty, depth: -1, options, indented: options.WriteIndented, ignoreNull, ignoreDefault, ref scope);
+        return !scope.DeclinedCollision;
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -255,7 +346,7 @@ internal static partial class ReflectionFastWrite
         if (!ReflectionFastCommon.CanUseFastWriteOptions(
                 options,
                 allowDataContractModes: true,
-                rejectNamespacePrefixes: true,
+                rejectNamespacePrefixes: false,
                 out bool hasDcDto,
                 out bool hasDcEnum,
                 out bool hasCustomConverters))
@@ -273,11 +364,27 @@ internal static partial class ReflectionFastWrite
         {
             if (hasCustomConverters)
                 return false;
-            if (value is not null && value.GetType() != actualType)
+            if (value is not null &&
+                value.GetType() != actualType &&
+                !(actualType == typeof(IPAddress) && value is IPAddress && value.GetType().IsNested && value.GetType().DeclaringType == typeof(IPAddress)))
+            {
                 return false;
+            }
 
             FastRootWriteEntry? resolvedScalar;
-            if (rootInfo is null)
+            if (options.HasNamespacePrefixes)
+            {
+                if (rootScalar == FastScalarKind.DataContractDateTimeOffset)
+                    return false;
+                if (options.FrozenNamespaces is not { Count: > 0 } frozenNs)
+                    return false;
+                if (rootInfo is null &&
+                    (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext) ||
+                     ReflectionFastCommon.HasDisallowedRootConverter(type, options, rootInfo: null, rootScalar)))
+                    return false;
+                resolvedScalar = BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo, hasDcEnum, hasDcDto, frozenNs);
+            }
+            else if (rootInfo is null)
             {
                 if (options.TypeInfoResolver is not (null or ReflectionXmlTypeInfoResolver or DataContractXmlTypeInfoResolver or XmlSerializerContext))
                     return false;
@@ -286,11 +393,11 @@ internal static partial class ReflectionFastWrite
                 bool isDc = options.TypeInfoResolver is IDataContractMetadataProvider;
                 resolvedScalar = s_rootScalarWriteCache.GetOrAdd(
                     (type, isDc, hasDcEnum, hasDcDto),
-                    _ => BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo: null, hasDcEnum, hasDcDto));
+                    _ => BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo: null, hasDcEnum, hasDcDto, frozenNs: null));
             }
             else
             {
-                resolvedScalar = BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo, hasDcEnum, hasDcDto);
+                resolvedScalar = BuildRootScalarWriteEntry(type, actualType, rootScalar, options, rootInfo, hasDcEnum, hasDcDto, frozenNs: null);
             }
 
             if (resolvedScalar is null)
@@ -302,6 +409,9 @@ internal static partial class ReflectionFastWrite
             entry = resolvedScalar;
             return true;
         }
+
+        if (options.HasNamespacePrefixes)
+            return false;
 
         if (Scalar.IsSupported(type) || Scalar.IsSupported(actualType))
             return false;
@@ -389,12 +499,21 @@ internal static partial class ReflectionFastWrite
         XmlSerializerOptions options,
         XmlTypeInfo? rootInfo,
         bool useDcEnums,
-        bool useDcDto)
+        bool useDcDto,
+        XmlSerializerNamespaces? frozenNs)
     {
         if (!ReflectionFastCommon.TryResolveFastRootScalarOrCollectionName(
                 type, options, rootInfo, isWrite: true, out string rootName, out string rootNs, out bool valid4e, scalarKind))
         {
             return null;
+        }
+
+        PrefixBindingTable? rootPrefixes = null;
+        if (frozenNs is not null)
+        {
+            rootPrefixes = PrefixBindingTable.TryCreate(frozenNs, rootNs);
+            if (rootPrefixes is null) return null;
+            valid4e &= rootPrefixes.ValidForFourthEdition;
         }
 
         bool isNullable = Nullable.GetUnderlyingType(type) is not null;
@@ -430,7 +549,8 @@ internal static partial class ReflectionFastWrite
             hasTextProp: false,
             allAutoProperties: true,
             prop: prop,
-            compactCollectionWriter: null);
+            compactCollectionWriter: null,
+            rootPrefixes: rootPrefixes);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -534,7 +654,7 @@ internal static partial class ReflectionFastWrite
         FastWritePlan? cp = optionsScoped
             ? BuildPlan(childInfo, options, allowNested: true, new HashSet<Type>(), prefixes: null, bodyDefaultNs: childInfo.RootName.Namespace, isRoot: true, prefixedMemo: new Dictionary<(XmlTypeInfo, string), FastWritePlan>(), useDcEnums, useDcDto, optionsScoped: true)
             : GetOrBuildPlan(childInfo, options, allowNested: true, visiting: null, useDcEnums, useDcDto);
-        if (cp is null)
+        if (cp is null || (cp.HasQNameAttributes && cp.HasNonEmptyChildElementNamespaces))
             return null;
 
         if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref cp.CompilationState) == 0)
@@ -629,6 +749,20 @@ internal static partial class ReflectionFastWrite
                 _ => static (p, v, ref sb, _, _, _) => WriteVersionSequenceElementHelper(ref sb, (IEnumerable<Version?>)v, p, string.Empty, ignoreNull: false),
             };
         }
+        if (ReflectionFastCommon.IsReferenceScalar(itemScalar))
+        {
+            string refMethodName = colKind switch
+            {
+                FastCollectionKind.Array => nameof(WriteRootRefScalarArray),
+                FastCollectionKind.ExactList => nameof(WriteRootRefScalarList),
+                FastCollectionKind.ImmutableArray => nameof(WriteRootRefScalarImmutableArray),
+                _ => nameof(WriteRootRefScalarSequence),
+            };
+            return typeof(ReflectionFastWrite)
+                .GetMethod(refMethodName, BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(actualItem)
+                .CreateDelegate<RootCollectionCompactWriter>();
+        }
 
         if (!actualItem.IsValueType)
             return null;
@@ -670,6 +804,22 @@ internal static partial class ReflectionFastWrite
             .MakeGenericMethod(elemType)
             .CreateDelegate<RootCollectionCompactWriter>();
     }
+
+    private static void WriteRootRefScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where T : class =>
+        WriteRefScalarArrayElementHelper(ref sb, (T?[])v, plan: null, p, string.Empty, options, ignoreNull: false);
+
+    private static void WriteRootRefScalarList<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where T : class =>
+        WriteRefScalarListElementHelper(ref sb, (List<T?>)v, plan: null, p, string.Empty, options, ignoreNull: false);
+
+    private static void WriteRootRefScalarImmutableArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where T : class =>
+        WriteRefScalarImmutableArrayElementHelper(ref sb, (ImmutableArray<T?>)v, plan: null, p, string.Empty, options, ignoreNull: false);
+
+    private static void WriteRootRefScalarSequence<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
+        where T : class =>
+        WriteRefScalarSequenceElementHelper(ref sb, (IEnumerable<T?>)v, plan: null, p, string.Empty, options, ignoreNull: false);
 
     private static void WriteRootScalarArray<T>(FastWriteProp p, object v, ref FastUtf8Buffer sb, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault)
         where T : struct =>

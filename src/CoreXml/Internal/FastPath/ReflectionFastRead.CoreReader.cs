@@ -1,6 +1,8 @@
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Xml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -100,7 +102,7 @@ internal static partial class ReflectionFastRead
                             if ((seenMask & bit) != 0)
                                 CoreXmlFastHelper.ThrowDuplicateMember(reader);
                             seenMask |= bit;
-                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType);
+                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType, reader, options);
                             a.Setter!(instance, parsed);
                             break;
                         }
@@ -125,12 +127,16 @@ internal static partial class ReflectionFastRead
             {
                 textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth));
             }
+            else if (ReflectionFastCommon.IsQualifiedNameScalar(tp.Scalar))
+            {
+                textVal = ReadQualifiedNameTextFromCoreReader(reader, tp.MemberType, currentDepth, maxDepth, options);
+            }
             else
             {
                 string raw = CoreXmlFastHelper.ReadTextElementString(reader, currentDepth, maxDepth);
                 textVal = raw.Length == 0 && tp.IsNullableValueType
                     ? null
-                    : ParseScalarFromString(raw, tp.Scalar, tp.MemberType);
+                    : ParseScalarFromString(raw, tp.Scalar, tp.MemberType, reader, options);
             }
             if (textVal is null && options.RespectNullableAnnotations && !tp.IsSetNullable)
                 CoreXmlFastHelper.ThrowError(reader, $"Member '{tp.Name}' does not allow a null input.");
@@ -282,7 +288,7 @@ internal static partial class ReflectionFastRead
                             if ((seenMask & bit) != 0)
                                 CoreXmlFastHelper.ThrowDuplicateMember(reader);
                             seenMask |= bit;
-                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType);
+                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.MemberType, reader, options);
                             if (a.ParamSlot >= 0)
                                 args[a.ParamSlot] = parsed;
                             else
@@ -310,12 +316,16 @@ internal static partial class ReflectionFastRead
             {
                 textVal = new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadTextElementBase64(reader, currentDepth, maxDepth));
             }
+            else if (ReflectionFastCommon.IsQualifiedNameScalar(tp.Scalar))
+            {
+                textVal = ReadQualifiedNameTextFromCoreReader(reader, tp.MemberType, currentDepth, maxDepth, options);
+            }
             else
             {
                 string raw = CoreXmlFastHelper.ReadTextElementString(reader, currentDepth, maxDepth);
                 textVal = raw.Length == 0 && tp.IsNullableValueType
                     ? null
-                    : ParseScalarFromString(raw, tp.Scalar, tp.MemberType);
+                    : ParseScalarFromString(raw, tp.Scalar, tp.MemberType, reader, options);
             }
             if (textVal is null && options.RespectNullableAnnotations && !tp.IsSetNullable)
                 CoreXmlFastHelper.ThrowError(reader, $"Member '{tp.Name}' does not allow a null input.");
@@ -582,8 +592,119 @@ internal static partial class ReflectionFastRead
         FastScalarKind.ReadOnlyMemoryByte => new ReadOnlyMemory<byte>(CoreXmlFastHelper.ReadElementBase64(reader)),
         FastScalarKind.DataContractEnum => ParseDataContractEnumFromCoreReader(reader, CoreXmlFastHelper.ReadElementString(reader), targetType),
         FastScalarKind.DataContractDateTimeOffset => ReadDataContractDateTimeOffsetFromCoreReader(reader, options),
+        FastScalarKind.XmlQualifiedName or FastScalarKind.XmlExpandedName => ReadQualifiedNameElementFromCoreReader(reader, targetType, options),
         _ => CoreXmlFastHelper.ReadElementScalar(reader, targetType),
     };
+
+    private static object ReadQualifiedNameElementFromCoreReader(CoreXmlReader reader, Type targetType, XmlSerializerOptions options)
+    {
+        CoreXmlFastHelper.ValidateScalarAttributes(reader);
+        Type actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (reader.IsEmptyElement)
+        {
+            reader.ReadStartElement();
+            return actualType == typeof(XmlExpandedName) ? Scalar.EmptyExpandedName : XmlQualifiedName.Empty;
+        }
+        reader.ReadStartElement();
+        string? single = null;
+        StringBuilder? combined = null;
+        while (reader.NodeType != CoreXmlNodeType.EndElement)
+        {
+            if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
+            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            {
+                string chunk = reader.Value;
+                if (single is null) single = chunk;
+                else (combined ??= new StringBuilder(single)).Append(chunk);
+            }
+            else if (reader.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction))
+            {
+                CoreXmlFastHelper.ThrowError(reader, "A scalar element cannot contain child elements.");
+            }
+            if (!reader.Read())
+                CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
+        }
+        // Resolve the QName while positioned on EndElement so element-local xmlns:* declarations remain in scope.
+        string text = combined?.ToString() ?? single ?? string.Empty;
+        object parsed = ParseQualifiedNameFromCoreReader(text, targetType, reader, options);
+        reader.ReadEndElement();
+        return parsed;
+    }
+
+    private static object ReadQualifiedNameTextFromCoreReader(CoreXmlReader reader, Type targetType, int elementDepth, int maxDepth, XmlSerializerOptions options)
+    {
+        Type actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        if (empty)
+            return actualType == typeof(XmlExpandedName) ? Scalar.EmptyExpandedName : XmlQualifiedName.Empty;
+
+        string? first = null;
+        StringBuilder? sb = null;
+        while (reader.NodeType != CoreXmlNodeType.EndElement)
+        {
+            if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
+            if (reader.NodeType == CoreXmlNodeType.Element)
+            {
+                XmlSerializer.SkipBounded(reader, elementDepth + 1, maxDepth);
+                continue;
+            }
+            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            {
+                string part = reader.Value;
+                if (first is null) first = part;
+                else (sb ??= new StringBuilder(first)).Append(part);
+            }
+            if (!reader.Read())
+                CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
+        }
+        string text = sb is not null ? sb.ToString() : (first ?? string.Empty);
+        object parsed = ParseQualifiedNameFromCoreReader(text, targetType, reader, options);
+        reader.ReadEndElement();
+        return parsed;
+    }
+
+    private static object ParseQualifiedNameFromCoreReader(string lexical, Type targetType, CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        ReadOnlySpan<char> trimmed = lexical.AsSpan().Trim(" \t\r\n");
+        Type actualType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+        if (trimmed.IsEmpty)
+            return actualType == typeof(XmlExpandedName) ? Scalar.EmptyExpandedName : XmlQualifiedName.Empty;
+
+        int colon = trimmed.IndexOf(':');
+        string local;
+        string ns;
+        if (colon >= 0)
+        {
+            ReadOnlySpan<char> prefixSpan = trimmed[..colon];
+            ReadOnlySpan<char> localSpan = trimmed[(colon + 1)..];
+            if (!XmlName.IsValidNCName(prefixSpan, options.XmlEdition) ||
+                !XmlName.IsValidNCName(localSpan, options.XmlEdition))
+            {
+                CoreXmlFastHelper.ThrowError(reader, "The XML value is not a valid XML qualified name.");
+            }
+            string prefix = prefixSpan.ToString();
+            if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
+                CoreXmlFastHelper.ThrowError(reader, "The reserved 'xmlns' prefix cannot be used in an XML qualified name.");
+            string? resolved = reader.LookupNamespace(prefix);
+            if (string.IsNullOrEmpty(resolved))
+                CoreXmlFastHelper.ThrowError(reader, "Undeclared XML namespace prefix in qualified name.");
+            ns = resolved!;
+            local = localSpan.ToString();
+        }
+        else
+        {
+            if (!XmlName.IsValidNCName(trimmed, options.XmlEdition))
+                CoreXmlFastHelper.ThrowError(reader, "The XML value is not a valid XML qualified name.");
+            ns = reader.LookupNamespace(string.Empty) ?? string.Empty;
+            local = trimmed.Length == lexical.Length ? lexical : trimmed.ToString();
+        }
+        return actualType == typeof(XmlExpandedName)
+            ? new XmlExpandedName(local, ns)
+            : new XmlQualifiedName(local, ns);
+    }
 
     private static DateTimeOffset ReadDataContractDateTimeOffsetFromCoreReader(CoreXmlReader reader, XmlSerializerOptions options)
     {
@@ -592,9 +713,10 @@ internal static partial class ReflectionFastRead
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static object ParseScalarFromString(string text, FastScalarKind kind, Type targetType) =>
+    private static object ParseScalarFromString(string text, FastScalarKind kind, Type targetType, CoreXmlReader reader, XmlSerializerOptions options) =>
         kind == FastScalarKind.String ? text
         : kind == FastScalarKind.DataContractEnum ? ParseDataContractEnumString(text, targetType)
+        : ReflectionFastCommon.IsQualifiedNameScalar(kind) ? ParseQualifiedNameFromCoreReader(text, targetType, reader, options)
         : Scalar.Parse(text, targetType);
 
     private static object ParseDataContractEnumFromCoreReader(CoreXmlReader reader, string text, Type targetType)

@@ -1,6 +1,11 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Xml;
 using CoreXml.Serialization.Metadata;
 
 namespace CoreXml.Internal;
@@ -505,7 +510,7 @@ internal static partial class ReflectionFastRead
                         if (field is null || !field.IsInitOnly) return false;
                         Type? dt = field.DeclaringType;
                         if (dt is null) return false;
-                        if (dt == typeof(string) || IsPureValueOrScalarType(dt)) break;
+                        if (dt == typeof(string) || dt == typeof(XmlQualifiedName) || dt == typeof(IPAddress) || IsPureValueOrScalarType(dt)) break;
                         if (dt.IsGenericType &&
                             dt.GetGenericTypeDefinition() == typeof(System.Collections.Immutable.ImmutableArray<>) &&
                             string.Equals(field.Name, "Empty", StringComparison.Ordinal))
@@ -550,6 +555,10 @@ internal static partial class ReflectionFastRead
                         if (target.DeclaringType is { IsGenericType: true } gdt &&
                             (gdt.GetGenericTypeDefinition() == typeof(Memory<>) || gdt.GetGenericTypeDefinition() == typeof(ReadOnlyMemory<>)) &&
                             string.Equals(target.Name, "get_Empty", StringComparison.Ordinal))
+                            break;
+                        if ((target.DeclaringType == typeof(CultureInfo) && string.Equals(target.Name, "get_InvariantCulture", StringComparison.Ordinal)) ||
+                            (target.DeclaringType == typeof(TimeZoneInfo) && string.Equals(target.Name, "get_Utc", StringComparison.Ordinal)) ||
+                            (target.DeclaringType == typeof(BigInteger) && string.Equals(target.Name, "get_Zero", StringComparison.Ordinal)))
                             break;
                         return false;
                     }
@@ -608,7 +617,7 @@ internal static partial class ReflectionFastRead
         if (dt.IsGenericType)
         {
             Type gtd = dt.GetGenericTypeDefinition();
-            return gtd == typeof(Memory<>) || gtd == typeof(ReadOnlyMemory<>) || gtd == typeof(Nullable<>);
+            return gtd == typeof(Memory<>) || gtd == typeof(ReadOnlyMemory<>) || gtd == typeof(ArraySegment<>) || gtd == typeof(Nullable<>);
         }
         return dt == typeof(decimal) ||
                dt == typeof(DateTime) ||
@@ -621,6 +630,11 @@ internal static partial class ReflectionFastRead
                dt == typeof(Int128) ||
                dt == typeof(UInt128) ||
                dt == typeof(Half) ||
+               dt == typeof(BigInteger) ||
+               dt == typeof(Rune) ||
+               dt == typeof(IPNetwork) ||
+               dt == typeof(Complex) ||
+               dt == typeof(XmlExpandedName) ||
                Platform.NumericCompat.IsExtendedNumeric(dt);
     }
 

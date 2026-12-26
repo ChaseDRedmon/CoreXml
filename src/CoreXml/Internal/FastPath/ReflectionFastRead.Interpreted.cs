@@ -2,7 +2,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Xml;
 using CoreXml.Internal.Platform;
 
 namespace CoreXml.Internal;
@@ -153,7 +157,7 @@ internal static partial class ReflectionFastRead
                 if ((seenMask & bit) != 0) return false;
                 string raw = r.DecodeAttributeValue(rawVal);
                 if (r.StructuralError) return false;
-                if (!TryParseScalarText(a.Scalar, a.ActualType, raw, out object? parsed)) return false;
+                if (!TryParseScalarText(a.Scalar, a.ActualType, raw, ref r, out object? parsed)) return false;
                 a.Setter!(obj, parsed);
                 seenMask |= bit;
             }
@@ -254,7 +258,7 @@ internal static partial class ReflectionFastRead
                 ulong bit = 1UL << a.PropIndex;
                 if ((seenMask & bit) != 0) return false;
                 string raw = r.DecodeAttributeValue(rawVal);
-                if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, out object? parsed))
+                if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, ref r, out object? parsed))
                     return false;
                 if (a.ParamSlot >= 0)
                     args[a.ParamSlot] = parsed;
@@ -471,7 +475,7 @@ internal static partial class ReflectionFastRead
                 ulong bit = 1UL << a.PropIndex;
                 if ((seenMask & bit) != 0) return false;
                 string raw = r.DecodeAttributeValue(rawVal);
-                if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, out object? parsed))
+                if (r.StructuralError || !TryParseScalarText(a.Scalar, a.ActualType, raw, ref r, out object? parsed))
                     return false;
                 if (a.ParamSlot >= 0)
                     args![a.ParamSlot] = parsed;
@@ -1105,6 +1109,42 @@ internal static partial class ReflectionFastRead
             }
             return false;
         }
+        if (kind == FastScalarKind.CultureInfo)
+        {
+            if (r.TryReadCultureInfo(out CultureInfo? ci))
+            {
+                value = ci;
+                return true;
+            }
+            return false;
+        }
+        if (kind == FastScalarKind.ArraySegmentByte)
+        {
+            if (r.TryReadArraySegmentByte(out ArraySegment<byte> seg))
+            {
+                value = seg;
+                return true;
+            }
+            return false;
+        }
+        if (kind == FastScalarKind.XmlQualifiedName)
+        {
+            if (r.TryReadQualifiedName(out XmlQualifiedName? qn))
+            {
+                value = qn;
+                return true;
+            }
+            return false;
+        }
+        if (kind == FastScalarKind.XmlExpandedName)
+        {
+            if (r.TryReadExpandedName(out XmlExpandedName? en))
+            {
+                value = en;
+                return true;
+            }
+            return false;
+        }
         if (kind == FastScalarKind.ExtendedEnum)
             return r.TryReadExtendedEnumBoxed(actualType, out value);
         if (kind == FastScalarKind.DataContractEnum)
@@ -1136,16 +1176,23 @@ internal static partial class ReflectionFastRead
             case FastScalarKind.DateOnly: if (r.TryReadDateOnly(out DateOnly dOnly)) { value = dOnly; return true; } return false;
             case FastScalarKind.TimeOnly: if (r.TryReadTimeOnly(out TimeOnly tOnly)) { value = tOnly; return true; } return false;
             case FastScalarKind.Version: if (r.TryReadVersion(out Version? ver)) { value = ver; return true; } return false;
+            case FastScalarKind.BigInteger: if (r.TryReadBigInteger(out BigInteger bi)) { value = bi; return true; } return false;
+            case FastScalarKind.Rune: if (r.TryReadRune(out Rune rn)) { value = rn; return true; } return false;
+            case FastScalarKind.IPAddress: if (r.TryReadIPAddress(out IPAddress? ip)) { value = ip; return true; } return false;
+            case FastScalarKind.IPNetwork: if (r.TryReadIPNetwork(out IPNetwork net)) { value = net; return true; } return false;
+            case FastScalarKind.IPEndPoint: if (r.TryReadIPEndPoint(out IPEndPoint? ep)) { value = ep; return true; } return false;
+            case FastScalarKind.TimeZoneInfo: if (r.TryReadTimeZoneInfo(out TimeZoneInfo? tz)) { value = tz; return true; } return false;
+            case FastScalarKind.Complex: if (r.TryReadComplex(out Complex cx)) { value = cx; return true; } return false;
             case FastScalarKind.ExtendedNumeric: return r.TryReadExtendedNumericBoxed(actualType, out value);
             case FastScalarKind.Enum: return r.TryReadEnumBoxed(actualType, out value);
             default:
                 string text = r.ReadText();
                 if (r.StructuralError) return false;
-                return TryParseScalarText(kind, actualType, text, out value);
+                return TryParseScalarText(kind, actualType, text, ref r, out value);
         }
     }
 
-    private static bool TryParseScalarText(FastScalarKind kind, Type actualType, string text, out object? value)
+    private static bool TryParseScalarText(FastScalarKind kind, Type actualType, string text, ref FastXmlReader r, out object? value)
     {
         value = null;
         switch (kind)
@@ -1216,6 +1263,39 @@ internal static partial class ReflectionFastRead
                 catch (UriFormatException) { return false; }
             case FastScalarKind.Version:
                 if (Version.TryParse(text, out Version? ver)) { value = ver; return true; }
+                return false;
+            case FastScalarKind.BigInteger:
+                if (FastScalar.TryParseBigInteger(text, out BigInteger bi)) { value = bi; return true; }
+                return false;
+            case FastScalarKind.Rune:
+                if (FastScalar.TryParseRune(text, out Rune rn)) { value = rn; return true; }
+                return false;
+            case FastScalarKind.IPAddress:
+                if (FastScalar.TryParseIPAddress(text, out IPAddress? ip)) { value = ip; return true; }
+                return false;
+            case FastScalarKind.IPNetwork:
+                if (FastScalar.TryParseIPNetwork(text, out IPNetwork net)) { value = net; return true; }
+                return false;
+            case FastScalarKind.IPEndPoint:
+                if (FastScalar.TryParseIPEndPoint(text, out IPEndPoint? ep)) { value = ep; return true; }
+                return false;
+            case FastScalarKind.TimeZoneInfo:
+                if (FastScalar.TryParseTimeZoneInfo(text, out TimeZoneInfo? tz)) { value = tz; return true; }
+                return false;
+            case FastScalarKind.CultureInfo:
+                if (FastScalar.TryParseCultureInfo(text, out CultureInfo? ci)) { value = ci; return true; }
+                return false;
+            case FastScalarKind.Complex:
+                if (FastScalar.TryParseComplex(text, out Complex cx)) { value = cx; return true; }
+                return false;
+            case FastScalarKind.ArraySegmentByte:
+                if (FastScalar.TryParseArraySegmentByte(text, out ArraySegment<byte> seg)) { value = seg; return true; }
+                return false;
+            case FastScalarKind.XmlQualifiedName:
+                if (r.TryParseQualifiedNameInScope(text, out XmlQualifiedName? qn)) { value = qn; return true; }
+                return false;
+            case FastScalarKind.XmlExpandedName:
+                if (r.TryParseExpandedNameInScope(text, out XmlExpandedName? en)) { value = en; return true; }
                 return false;
             case FastScalarKind.Enum:
                 return Scalar.TryParseEnumText(text, actualType, out value);

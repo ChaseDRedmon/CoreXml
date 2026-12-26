@@ -2,10 +2,14 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.ComponentModel;
 using System.Globalization;
+using System.Net;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Xml;
 using CoreXml.Internal.Platform;
+using CoreXml.Serialization;
 
 namespace CoreXml.Internal;
 
@@ -88,6 +92,13 @@ public ref struct FastUtf8Buffer
         WriteBase64(memory.Span);
         if (MemoryMarshal.TryGetMemoryManager<byte, MemoryManager<byte>>(memory, out MemoryManager<byte>? manager))
             GC.KeepAlive(manager);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteBase64(ArraySegment<byte> segment)
+    {
+        if (segment.Count == 0) return;
+        WriteBase64(segment.AsSpan());
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
@@ -381,6 +392,309 @@ public ref struct FastUtf8Buffer
         while (!value.TryFormat(_span.Slice(_pos), out written))
             Grow(48);
         _pos += written;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(BigInteger value)
+    {
+        Span<byte> dst = GetSpan(64);
+        if (ScalarExtended.TryFormatBigIntegerAsciiUtf8(value, dst, out int written))
+        {
+            _pos += written;
+            return;
+        }
+        string formatted = ScalarExtended.FormatBigInteger(value);
+        Span<byte> fullDst = GetSpan(formatted.Length);
+        Ascii.FromUtf16(formatted, fullDst, out int asciiWritten);
+        _pos += asciiWritten;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void WriteFormat(Rune value) => WriteFormat(value, isAttribute: false);
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(Rune value, bool isAttribute)
+    {
+        int scalar = value.Value;
+        if (!Utf8XmlPrimitives.IsXmlChar(scalar))
+            ThrowHelper.ThrowXmlProcessingException("The Rune value is not a valid XML 1.0 character.");
+
+        switch (scalar)
+        {
+            case '&': Write("&amp;"u8); return;
+            case '<': Write("&lt;"u8); return;
+            case '>': Write("&gt;"u8); return;
+            case '\r': Write("&#xD;"u8); return;
+            case '"' when isAttribute: Write("&quot;"u8); return;
+            case '\n' when isAttribute: Write("&#xA;"u8); return;
+            case '\t' when isAttribute: Write("&#x9;"u8); return;
+        }
+
+        if (scalar < 0x80)
+        {
+            WriteByte((byte)scalar);
+            return;
+        }
+
+        Span<byte> dst = GetSpan(4);
+        _pos += value.EncodeToUtf8(dst);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(IPAddress value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        int hint = ScalarExtended.MaxIPAddressLength;
+        int written;
+        while (!ScalarExtended.TryFormatIPAddressAsciiUtf8(value, _span.Slice(_pos), out written))
+        {
+            Grow(hint);
+            hint = Math.Min(hint * 2, 1024);
+        }
+        _pos += written;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(IPNetwork value)
+    {
+        int hint = ScalarExtended.MaxIPNetworkLength;
+        int written;
+        while (!ScalarExtended.TryFormatIPNetworkAsciiUtf8(value, _span.Slice(_pos), out written))
+        {
+            Grow(hint);
+            hint = Math.Min(hint * 2, 1024);
+        }
+        _pos += written;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(IPEndPoint value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        int hint = ScalarExtended.MaxIPEndPointLength;
+        int written;
+        while (!ScalarExtended.TryFormatIPEndPointAsciiUtf8(value, _span.Slice(_pos), out written))
+        {
+            Grow(hint);
+            hint = Math.Min(hint * 2, 1024);
+        }
+        _pos += written;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void WriteFormat(TimeZoneInfo value) => WriteFormat(value, isAttribute: false);
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(TimeZoneInfo value, bool isAttribute)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string id = ScalarExtended.FormatTimeZoneInfo(value);
+        if (id.Length == 0) return;
+        if (isAttribute) FastXmlEscape.WriteValidatedAttribute(ref this, id);
+        else FastXmlEscape.WriteValidatedText(ref this, id);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void WriteFormat(CultureInfo value) => WriteFormat(value, isAttribute: false);
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(CultureInfo value, bool isAttribute)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        string name = ScalarExtended.FormatCultureInfo(value);
+        if (name.Length == 0) return;
+        if (isAttribute) FastXmlEscape.WriteValidatedAttribute(ref this, name);
+        else FastXmlEscape.WriteValidatedText(ref this, name);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteFormat(Complex value)
+    {
+        int hint = ScalarExtended.MaxComplexLength;
+        int written;
+        while (!ScalarExtended.TryFormatComplexAsciiUtf8(value, _span.Slice(_pos), out written))
+        {
+            Grow(hint);
+            hint = Math.Min(hint * 2, 1024);
+        }
+        _pos += written;
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteQualifiedNameElement(
+        ReadOnlySpan<byte> openPrefix,
+        ReadOnlySpan<byte> nsDecl,
+        ReadOnlySpan<byte> closeTag,
+        ReadOnlySpan<byte> emptyTag,
+        XmlQualifiedName value,
+        string activeDefaultNamespace,
+        XmlSerializerNamespaces? activeNamespaces = null,
+        Xml10Edition edition = Xml10Edition.Fifth)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        WriteQualifiedNameElementCore(
+            openPrefix, nsDecl, closeTag, emptyTag,
+            value.Name, value.Namespace, value.IsEmpty,
+            activeDefaultNamespace ?? string.Empty, activeNamespaces, edition);
+    }
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public void WriteExpandedNameElement(
+        ReadOnlySpan<byte> openPrefix,
+        ReadOnlySpan<byte> nsDecl,
+        ReadOnlySpan<byte> closeTag,
+        ReadOnlySpan<byte> emptyTag,
+        XmlExpandedName value,
+        string activeDefaultNamespace,
+        XmlSerializerNamespaces? activeNamespaces = null,
+        Xml10Edition edition = Xml10Edition.Fifth)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        WriteQualifiedNameElementCore(
+            openPrefix, nsDecl, closeTag, emptyTag,
+            value.Name, value.Namespace, value.IsEmpty,
+            activeDefaultNamespace ?? string.Empty, activeNamespaces, edition);
+    }
+
+    internal static void ValidateQualifiedNameForWrite(string localName, string ns, Xml10Edition edition)
+    {
+        if (localName.Length == 0)
+            ThrowHelper.ThrowArgumentException("A qualified name with a non-empty namespace must have a non-empty local name.", nameof(localName));
+        if (!XmlName.IsValidNCName(localName, edition))
+            ThrowHelper.ThrowArgumentException($"'{localName}' is not a valid XML NCName.", nameof(localName));
+        if (string.Equals(ns, ReflectionFastCommon.XmlnsNamespace, StringComparison.Ordinal))
+            ThrowHelper.ThrowArgumentException("The reserved xmlns namespace URI cannot qualify an XML qualified name.", nameof(ns));
+        if (ns.Length != 0)
+            XmlSerializerNamespaces.ValidateXmlCharacters(ns, nameof(ns));
+    }
+
+    internal void WriteUtf8Name(string name)
+    {
+        if (name.Length == 0) return;
+        if (Ascii.IsValid(name))
+        {
+            Span<byte> asciiDst = GetSpan(name.Length);
+            Ascii.FromUtf16(name, asciiDst, out int written);
+            _pos += written;
+            return;
+        }
+        int byteCount = Encoding.UTF8.GetByteCount(name);
+        Span<byte> dst = GetSpan(byteCount);
+        _pos += Encoding.UTF8.GetBytes(name, dst);
+    }
+
+    private void WriteQualifiedNameElementCore(
+        ReadOnlySpan<byte> openPrefix,
+        ReadOnlySpan<byte> nsDecl,
+        ReadOnlySpan<byte> closeTag,
+        ReadOnlySpan<byte> emptyTag,
+        string localName,
+        string ns,
+        bool isEmpty,
+        string activeDefaultNamespace,
+        XmlSerializerNamespaces? activeNamespaces,
+        Xml10Edition edition)
+    {
+        if (isEmpty)
+        {
+            Write(emptyTag);
+            return;
+        }
+
+        ValidateQualifiedNameForWrite(localName, ns, edition);
+
+        string? prefix;
+        string? syntheticPrefix = null;
+        if (ns.Length == 0)
+        {
+            prefix = string.Empty;
+        }
+        else if (string.Equals(ns, ReflectionFastCommon.XmlNamespace, StringComparison.Ordinal))
+        {
+            prefix = "xml";
+        }
+        else
+        {
+            prefix = ResolvePrefixFromNamespaces(ns, activeDefaultNamespace, activeNamespaces);
+            if (prefix is null)
+            {
+                int synIdx = 0;
+                while (true)
+                {
+                    synIdx = checked(synIdx + 1);
+                    string candidate = "q" + synIdx.ToString(CultureInfo.InvariantCulture);
+                    if (activeNamespaces is not null && activeNamespaces.TryGetNamespace(candidate, out _))
+                        continue;
+                    prefix = candidate;
+                    syntheticPrefix = candidate;
+                    break;
+                }
+            }
+        }
+
+        Write(openPrefix);
+        if (syntheticPrefix is not null)
+        {
+            Write(" xmlns:"u8);
+            WriteUtf8Name(syntheticPrefix);
+            Write("=\""u8);
+            FastXmlEscape.WriteAttribute(ref this, ns);
+            WriteByte((byte)'"');
+        }
+        if (!nsDecl.IsEmpty)
+            Write(nsDecl);
+        WriteByte((byte)'>');
+        if (prefix.Length != 0)
+        {
+            WriteUtf8Name(prefix);
+            WriteByte((byte)':');
+        }
+        WriteUtf8Name(localName);
+        Write(closeTag);
+    }
+
+    private static string? ResolvePrefixFromNamespaces(
+        string ns,
+        string activeDefaultNamespace,
+        XmlSerializerNamespaces? activeNamespaces)
+    {
+        if (activeNamespaces is { Count: > 0 })
+        {
+            ReadOnlySpan<KeyValuePair<string, string>> entries = activeNamespaces.AsSpan();
+            string? declaredDefault = null;
+            for (int i = entries.Length - 1; i >= 0; i--)
+            {
+                if (entries[i].Key.Length == 0)
+                {
+                    declaredDefault = entries[i].Value;
+                    break;
+                }
+            }
+            bool defaultChanged = declaredDefault is not null
+                ? !string.Equals(activeDefaultNamespace, declaredDefault, StringComparison.Ordinal)
+                : activeDefaultNamespace.Length != 0;
+            if (defaultChanged && activeDefaultNamespace.Length != 0 &&
+                string.Equals(ns, activeDefaultNamespace, StringComparison.Ordinal))
+            {
+                return string.Empty;
+            }
+            bool sawEmpty = defaultChanged;
+            for (int i = entries.Length - 1; i >= 0; i--)
+            {
+                string pfx = entries[i].Key;
+                bool visible = pfx.Length != 0 || !sawEmpty;
+                if (pfx.Length == 0) sawEmpty = true;
+                if (string.Equals(entries[i].Value, ns, StringComparison.Ordinal))
+                    return visible ? pfx : null;
+            }
+            return null;
+        }
+        return activeDefaultNamespace.Length != 0 && string.Equals(ns, activeDefaultNamespace, StringComparison.Ordinal)
+            ? string.Empty
+            : null;
     }
 
     [EditorBrowsable(EditorBrowsableState.Never)]
