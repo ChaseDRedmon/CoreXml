@@ -188,7 +188,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed,
         HashSet<INamedTypeSymbol>? closedGenericAllowed,
         bool preserveInitOnly,
-        int contextPropertyNamingPolicy = 0)
+        int contextPropertyNamingPolicy = 0,
+        INamedTypeSymbol? contextType = null)
     {
         var includedFields = IncludedFields(coreAssembly, model);
         if (includedFields.Length == 0)
@@ -232,7 +233,7 @@ public sealed partial class XmlSerializerGenerator
             bool fieldTypeHasConverter = UnwrapNullable(field.Type) is INamedTypeSymbol fieldTypeNamed &&
                 FindDirectAttributeOrSubclass(coreAssembly, fieldTypeNamed, ConverterAttr) is not null;
             if ((fieldTypeHasConverter || !CanEmitOpaqueElement(coreAssembly, module, binding, field.Type)) &&
-                !ValidateType(coreAssembly, module, binding, field.Type, diagnostics, validated, out string? typeReason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                !ValidateType(coreAssembly, module, binding, field.Type, diagnostics, validated, out string? typeReason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
             {
                 return $"field '{field.Name}': {typeReason}";
             }

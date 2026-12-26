@@ -586,10 +586,13 @@ public sealed class GeneratorTests
     }
 
     [Fact]
-    public void Byte_memory_struct_root_generation_remains_unsupported()
+    public void Byte_memory_struct_root_generation_emits_cleanly()
     {
-        var (_, run) = Generate("", "global::System.Memory<byte>");
-        Assert.Equal("CXMLG002", Assert.Single(run.Diagnostics).Id);
+        var (output, run) = Generate("", "global::System.Memory<byte>");
+        Assert.Empty(run.Diagnostics);
+        using var pe = new MemoryStream();
+        var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
     }
 
     [Fact]
@@ -2663,9 +2666,17 @@ public sealed class GeneratorTests
     }
 
     [Fact]
-    public void Array_registration_is_rejected_rather_than_silently_ignored()
+    public void Array_registration_accepts_sz_array_and_rejects_multidimensional_array()
     {
-        var (_, run) = Generate("public class Model { }", "Model[]");
+        var (szOutput, szRun) = Generate("public class Model { }", "Model[]");
+        Assert.Empty(szRun.Diagnostics);
+        using (var pe = new MemoryStream())
+        {
+            var emitted = szOutput.Emit(pe);
+            Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+        }
+
+        var (_, run) = Generate("public class Model { }", "Model[,]");
         Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "CXMLG001", StringComparison.Ordinal));
         var diagnostic = Assert.Single(run.Diagnostics);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity); Assert.Equal("CoreXml", diagnostic.Descriptor.Category);
@@ -2938,7 +2949,7 @@ public sealed class GeneratorTests
     [Fact]
     public void Mode_validation_preserves_registration_shape_naming_and_explicit_transitive_names()
     {
-        var (_, wrong) = GenerateSources(ModeModels, ModeRegistration("1").Replace("typeof(Model)", "typeof(Model[])", StringComparison.Ordinal));
+        var (_, wrong) = GenerateSources(ModeModels, ModeRegistration("1").Replace("typeof(Model)", "typeof(Model[,])", StringComparison.Ordinal));
         Assert.Contains(wrong.Diagnostics, d => string.Equals(d.Id, "CXMLG001", StringComparison.Ordinal)); Assert.Null(Assert.Single(wrong.Results).Exception);
         var (_, conflicting) = GenerateSources(ModeModels, ModeSettings("1"), ModeRegistration("0"), ModeRegistration("1", false).Replace("Entry", "Other", StringComparison.Ordinal));
         Assert.Contains(conflicting.Diagnostics, d => string.Equals(d.Id, "CXMLG003", StringComparison.Ordinal)); Assert.Empty(Assert.Single(conflicting.Results).GeneratedSources);

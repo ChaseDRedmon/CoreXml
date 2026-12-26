@@ -15,7 +15,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed,
         List<INamedTypeSymbol> models,
         Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
-        HashSet<INamedTypeSymbol> closedGenericAllowed)
+        HashSet<INamedTypeSymbol> closedGenericAllowed,
+        INamedTypeSymbol? contextType = null)
     {
         if (collections.ContainsKey(model)) return;
         models.Add(model);
@@ -40,15 +41,15 @@ public sealed partial class XmlSerializerGenerator
         {
             if (model.IsGenericType)
             {
-                if (IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) || IsNonRegularGeneric(coreAssembly, module, model))
+                if (IsOpenGeneric(model) || !IsAccessibleTypeTree(model, contextType) || IsNonRegularGeneric(coreAssembly, module, model))
                     return;
                 closedGenericAllowed.Add(model);
             }
-            AddPolymorphicDerivedModels(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed);
+            AddPolymorphicDerivedModels(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed, contextType);
         }
         if (model.IsGenericType && !closedGenericAllowed.Contains(model))
         {
-            if (isEnumerableModel || IsOpenGeneric(model) || !IsPubliclyVisibleTypeTree(model) || IsNonRegularGeneric(coreAssembly, module, model))
+            if (isEnumerableModel || IsOpenGeneric(model) || !IsAccessibleTypeTree(model, contextType) || IsNonRegularGeneric(coreAssembly, module, model))
                 return;
             closedGenericAllowed.Add(model);
         }
@@ -62,7 +63,7 @@ public sealed partial class XmlSerializerGenerator
                     for (int bIdx = 0; bIdx < choicePlan.Branches.Length; bIdx++)
                     {
                         foreach (var nested in ObjectTypes(coreAssembly, module, choicePlan.Branches[bIdx].BranchType, collections[model], contextInferClosed))
-                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                     }
                     continue;
                 }
@@ -76,14 +77,14 @@ public sealed partial class XmlSerializerGenerator
                 else
                 {
                     foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model], contextInferClosed))
-                        AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                        AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                 }
                 for (int r = 0; r < pf.ArrayItemRules.Length; r++)
                 {
                     if (pf.ArrayItemRules[r].ItemType is { } ruleType)
                     {
                         foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
-                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                     }
                 }
             }
@@ -91,11 +92,11 @@ public sealed partial class XmlSerializerGenerator
             if (FindDirectAttributeOrSubclass(coreAssembly, field, ConverterAttr) is null)
             {
                 foreach (var nested in ObjectTypes(coreAssembly, module, field.Type, collections[model], contextInferClosed))
-                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                 foreach (var rule in GetMemberArrayItemRules(coreAssembly, field))
                     if (rule.ItemType is { } ruleType)
                         foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
-                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
             }
         foreach (var field in IncludedFields(coreAssembly, model))
             if (FindDirectAttributeOrSubclass(coreAssembly, field, ConverterAttr) is null)
@@ -107,16 +108,16 @@ public sealed partial class XmlSerializerGenerator
                     for (int bIdx = 0; bIdx < fieldChoicePlan.Branches.Length; bIdx++)
                     {
                         foreach (var nested in ObjectTypes(coreAssembly, module, fieldChoicePlan.Branches[bIdx].BranchType, collections[model], contextInferClosed))
-                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                     }
                     continue;
                 }
                 foreach (var nested in ObjectTypes(coreAssembly, module, field.Type, collections[model], contextInferClosed))
-                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                 foreach (var rule in GetMemberArrayItemRules(coreAssembly, field))
                     if (rule.ItemType is { } ruleType)
                         foreach (var nested in ObjectTypes(coreAssembly, module, ruleType, collections[model], contextInferClosed))
-                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                            AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
             }
         var mixedMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers;
         for (int mIdx = 0; mIdx < mixedMembers.Length; mIdx++)
@@ -126,7 +127,7 @@ public sealed partial class XmlSerializerGenerator
                 for (int bIdx = 0; bIdx < mixedBranches.Length; bIdx++)
                 {
                     foreach (var nested in ObjectTypes(coreAssembly, module, mixedBranches[bIdx].BranchType, collections[model], contextInferClosed))
-                        AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
+                        AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed, contextType);
                 }
             }
         }
@@ -143,7 +144,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed = false,
         HashSet<INamedTypeSymbol>? closedGenericAllowed = null,
         bool preserveInitOnly = false,
-        int contextPropertyNamingPolicy = 0)
+        int contextPropertyNamingPolicy = 0,
+        INamedTypeSymbol? contextType = null)
     {
         if (!validated.Add(model) && !structural) return true;
         if (ValidateWildcardMembers(coreAssembly, module, model, contextPropertyNamingPolicy) is { } wildcardError)
@@ -236,7 +238,7 @@ public sealed partial class XmlSerializerGenerator
         else if (!structural && ((model.TypeKind != TypeKind.Class && !allowAbstractOrInterface) ||
             (model.IsAbstract && !allowAbstractOrInterface) ||
             (model.IsGenericType && !allowClosedGeneric) ||
-            !IsPubliclyVisibleTypeTree(model)))
+            !IsAccessibleTypeTree(model, contextType)))
             reason = "only public, nonnested, nongeneric concrete classes are supported";
         else if (!structural && !allowAbstractOrInterface && parameterized is null && directCtor is null)
             reason = model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public && IsErrorObsolete(c))
@@ -279,7 +281,12 @@ public sealed partial class XmlSerializerGenerator
                     var creation = GetCreationHandling(coreAssembly, property);
                     if (creation is not (null or 0 or 1))
                     { reason = $"property '{property.Name}' has an invalid creation policy"; break; }
-                    if (creation == 1 && (condition is 1 or 5 || parameterized is not null ||
+                    bool isPropRequired = Find(coreAssembly, property, Required) is not null ||
+                        (preserveInitOnly && property.IsRequired) ||
+                        (parameterized is not null && !SetsRequiredMembers(parameterized) && property.IsRequired);
+                    int? effCondition = GetEffectivePropertyIgnoreCondition(coreAssembly, model, property,
+                        string.Equals(GetKind(coreAssembly, property), "Text", StringComparison.Ordinal), isPropRequired, typeIgnoreCondition);
+                    if (creation == 1 && (effCondition is 1 or 5 || parameterized is not null ||
 !string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal) ||
                         property.Type is not INamedTypeSymbol list || !IsFrameworkType(module, list.OriginalDefinition, "System.Collections.Generic.List`1") ||
                         list.TypeArguments.Length != 1 || list.TypeArguments[0].SpecialType != SpecialType.System_Int32))
@@ -293,8 +300,9 @@ public sealed partial class XmlSerializerGenerator
                         condition == 3 && !property.Type.IsReferenceType && property.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
                     { reason = $"property '{property.Name}' does not support this XmlIgnore write condition"; break; }
                     bool bound = ConstructorBound(parameterized, property);
-                    if (condition == 5 && (Find(coreAssembly, property, Required) is not null || (preserveInitOnly && property.IsRequired) || bound ||
-                        parameterized is not null && Initializers(coreAssembly, model, parameterized, preserveInitOnly).Contains(property, SymbolEqualityComparer.Default)))
+                    if ((condition == 5 && (Find(coreAssembly, property, Required) is not null || (preserveInitOnly && property.IsRequired))) ||
+                        (effCondition == 5 && (bound ||
+                            (parameterized is not null && Initializers(coreAssembly, model, parameterized, preserveInitOnly).Contains(property, SymbolEqualityComparer.Default)))))
                     { reason = $"property '{property.Name}' cannot ignore required or creator-associated input"; break; }
                     if (!bound && parameterized is null && property.SetMethod?.IsInitOnly == true && !(preserveInitOnly && HasWritableSetter(coreAssembly, property)))
                     { reason = $"property '{property.Name}' is init-only"; break; }
@@ -339,13 +347,13 @@ public sealed partial class XmlSerializerGenerator
                             ITypeSymbol bType = propChoicePlan.Branches[bIdx].BranchType;
                             if (!CanEmitType(binding, bType))
                             { reason = $"property '{property.Name}' choice branch type '{bType}' cannot be emitted"; break; }
-                            if (!ValidateType(coreAssembly, module, binding, bType, diagnostics, validated, out string? bReason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                            if (!ValidateType(coreAssembly, module, binding, bType, diagnostics, validated, out string? bReason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
                             { reason = $"property '{property.Name}' choice branch '{propChoicePlan.Branches[bIdx].Name}': {bReason}"; break; }
                         }
                         if (reason is not null) break;
                         continue;
                     }
-                    if (ValidateArrayAndItemRules(coreAssembly, module, binding, property, GetKind(coreAssembly, property) ?? "", diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy) is { } arrErr)
+                    if (ValidateArrayAndItemRules(coreAssembly, module, binding, property, GetKind(coreAssembly, property) ?? "", diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType) is { } arrErr)
                     { reason = arrErr; break; }
                     if (HasLevel0TypedArrayItemRules(PropertyFactsCache.Get(property, coreAssembly)))
                     {
@@ -356,10 +364,10 @@ public sealed partial class XmlSerializerGenerator
                     bool propTypeHasConverter = UnwrapNullable(property.Type) is INamedTypeSymbol propTypeNamed &&
                         FindDirectAttributeOrSubclass(coreAssembly, propTypeNamed, ConverterAttr) is not null;
                     if (!propTypeHasConverter && string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal) && CanEmitOpaqueElement(coreAssembly, module, binding, property.Type)) continue;
-                    if (!ValidateType(coreAssembly, module, binding, property.Type, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy)) { reason = $"property '{property.Name}': {reason}"; break; }
+                    if (!ValidateType(coreAssembly, module, binding, property.Type, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
             if (reason is null) reason = ValidateFields(coreAssembly, binding, model, parameterized);
-            if (reason is null) reason = ValidateIncludedFields(coreAssembly, module, binding, model, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+            if (reason is null) reason = ValidateIncludedFields(coreAssembly, module, binding, model, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
             if (reason is null)
             {
                 var seenChoiceIdTargets = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -381,6 +389,8 @@ public sealed partial class XmlSerializerGenerator
                     int? fIgnoreCond = GetFieldIgnoreCondition(coreAssembly, f, typeIgnoreCondition, out string? fIgnoreErr);
                     if (fIgnoreErr is not null) { reason = fIgnoreErr; break; }
                     if (fIgnoreCond == 1) continue;
+                    if (fIgnoreCond == 3 && !f.Type.IsReferenceType && f.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                    { reason = $"field '{f.Name}' does not support this XmlIgnore write condition"; break; }
                     _ = ResolveConverterInstantiationExpression(coreAssembly, binding, f, f.Type, out _, out string? fConvErr);
                     if (fConvErr is not null) { reason = $"field '{f.Name}': {fConvErr}"; break; }
                     if (HasDefaultValueAttr(f))
@@ -411,14 +421,14 @@ public sealed partial class XmlSerializerGenerator
                             for (int bIdx = 0; bIdx < fChoicePlan.Branches.Length; bIdx++)
                             {
                                 ITypeSymbol bType = fChoicePlan.Branches[bIdx].BranchType;
-                                if (!CanEmitType(binding, bType) || !ValidateType(coreAssembly, module, binding, bType, diagnostics, validated, out _, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                                if (!CanEmitType(binding, bType) || !ValidateType(coreAssembly, module, binding, bType, diagnostics, validated, out _, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
                                 { reason = $"field '{f.Name}' choice branch type '{bType}' is unsupported"; break; }
                             }
                             if (reason is not null) break;
                             continue;
                         }
                     }
-                    if (ValidateFieldArrayAndItemRules(coreAssembly, module, binding, f, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy) is { } fArrErr)
+                    if (ValidateFieldArrayAndItemRules(coreAssembly, module, binding, f, diagnostics, validated, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType) is { } fArrErr)
                     { reason = fArrErr; break; }
                 }
             }
@@ -459,7 +469,7 @@ public sealed partial class XmlSerializerGenerator
                         diagnostics.Report(UnsupportedModel, entry.DerivedType.Locations.FirstOrDefault(), entry.DerivedType.ToDisplayString(), derivedPolyReason, entry.DerivedType);
                         return false;
                     }
-                    if (!Validate(coreAssembly, module, binding, entry.DerivedType, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                    if (!Validate(coreAssembly, module, binding, entry.DerivedType, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
                         return false;
                 }
             }
@@ -714,12 +724,81 @@ public sealed partial class XmlSerializerGenerator
                 if (!field.IsStatic) yield return field;
     }
 
-    private static bool ValidateType(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, out string? reason, bool contextInferClosed = false, HashSet<INamedTypeSymbol>? closedGenericAllowed = null, bool preserveInitOnly = false, int contextPropertyNamingPolicy = 0)
+    private static bool ValidateRootEntry(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        (SemanticModel Model, int Position) binding,
+        ITypeSymbol rootType,
+        DiagnosticBag diagnostics,
+        HashSet<INamedTypeSymbol> validated,
+        bool contextInferClosed,
+        HashSet<INamedTypeSymbol> closedGenericAllowed,
+        bool preserveInitOnly,
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol contextType)
+    {
+        if (!IsAccessibleTypeTree(rootType, contextType))
+        {
+            diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                rootType.ToDisplayString(), "root type is not accessible from the serializer context");
+            return false;
+        }
+        if (!CanEmitType(binding, rootType))
+        {
+            diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                rootType.ToDisplayString(), "root type cannot be emitted with the expected globally bound identity");
+            return false;
+        }
+        var info = CoreAssemblyCache.Get(coreAssembly).GetType("CoreXml.Serialization.Metadata.XmlTypeInfo`1");
+        if (info is null || !CanEmitType(binding, info.Construct(rootType)) ||
+            !CanEmitCoreType(coreAssembly, binding, "CoreXml.Serialization.Metadata.XmlTypeInfo") ||
+            !CanEmitCoreType(coreAssembly, binding, "CoreXml.Serialization.Metadata.XmlPropertyInfo"))
+        {
+            diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                rootType.ToDisplayString(), "root metadata cannot be emitted with the expected globally bound identities");
+            return false;
+        }
+
+        ITypeSymbol unwrapped = UnwrapNullable(coreAssembly, rootType);
+        if (unwrapped is INamedTypeSymbol rootEnum && rootEnum.TypeKind == TypeKind.Enum)
+        {
+            if (ValidateEnumType(coreAssembly, rootEnum) is { } enumError)
+            {
+                diagnostics.Report(InvalidEnumWireName, rootEnum.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                    rootEnum.ToDisplayString(), enumError, rootEnum);
+                return false;
+            }
+            return true;
+        }
+
+        if (TryClassifyFastCollection(coreAssembly, module, rootType, out _, out var itemType))
+        {
+            if (rootType is INamedTypeSymbol namedCol && !CanEmitCollection(binding, namedCol, itemType))
+            {
+                diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                    rootType.ToDisplayString(), "collection type or its preservation target cannot be emitted with the expected globally bound identity");
+                return false;
+            }
+            if (!ValidateType(coreAssembly, module, binding, itemType, diagnostics, validated, out string? itemReason,
+                contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
+            {
+                if (itemReason is not null && UnwrapNullable(coreAssembly, itemType) is not INamedTypeSymbol { TypeKind: TypeKind.Enum })
+                {
+                    diagnostics.Report(UnsupportedModel, rootType.Locations.FirstOrDefault() ?? contextType.Locations.FirstOrDefault(),
+                        rootType.ToDisplayString(), itemReason);
+                }
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool ValidateType(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, out string? reason, bool contextInferClosed = false, HashSet<INamedTypeSymbol>? closedGenericAllowed = null, bool preserveInitOnly = false, int contextPropertyNamingPolicy = 0, INamedTypeSymbol? contextType = null)
     {
         reason = null;
         ITypeSymbol unwrappedPre = UnwrapNullable(type);
         if (unwrappedPre is INamedTypeSymbol convNamed && FindDirectAttributeOrSubclass(coreAssembly, convNamed, ConverterAttr) is not null)
-            return Validate(coreAssembly, module, binding, convNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+            return Validate(coreAssembly, module, binding, convNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
         if (IsScalar(coreAssembly, type) || IsStreamType(type))
         {
             if (IsStreamType(type))
@@ -730,6 +809,11 @@ public sealed partial class XmlSerializerGenerator
             }
             if (unwrappedPre is INamedTypeSymbol enumNamed && enumNamed.TypeKind == TypeKind.Enum)
             {
+                if (!IsAccessibleTypeTree(enumNamed, contextType))
+                {
+                    reason = $"enum type '{enumNamed}' is not accessible from the serializer context";
+                    return false;
+                }
                 if (ValidateEnumType(coreAssembly, enumNamed) is { } enumError)
                 {
                     diagnostics.Report(InvalidEnumWireName, enumNamed.Locations.FirstOrDefault(), enumNamed.ToDisplayString(), enumError, enumNamed);
@@ -746,7 +830,7 @@ public sealed partial class XmlSerializerGenerator
             if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
             bool elemHasConv = UnwrapNullable(array.ElementType) is INamedTypeSymbol elemConvNamed && FindDirectAttributeOrSubclass(coreAssembly, elemConvNamed, ConverterAttr) is not null;
             if (!elemHasConv && CanEmitOpaqueElement(coreAssembly, module, binding, array.ElementType)) return true;
-            return ValidateType(coreAssembly, module, binding, array.ElementType, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+            return ValidateType(coreAssembly, module, binding, array.ElementType, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
         if (TryCollection(module, type, out var item, out var unsupported))
         {
@@ -754,7 +838,7 @@ public sealed partial class XmlSerializerGenerator
             { reason = $"collection type '{type}' or its preservation target cannot be emitted with the expected globally bound identity"; return false; }
             bool itemHasConv = UnwrapNullable(item!) is INamedTypeSymbol itemConvNamed && FindDirectAttributeOrSubclass(coreAssembly, itemConvNamed, ConverterAttr) is not null;
             if (!itemHasConv && CanEmitOpaqueElement(coreAssembly, module, binding, item!)) return true;
-            return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+            return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
         if (TryAsyncEnumerable(module, type, out var asyncItem))
         {
@@ -762,22 +846,22 @@ public sealed partial class XmlSerializerGenerator
             { reason = $"async enumerable type '{type}' cannot be emitted with the expected globally bound identity"; return false; }
             bool itemHasConv = UnwrapNullable(asyncItem!) is INamedTypeSymbol itemConvNamed && FindDirectAttributeOrSubclass(coreAssembly, itemConvNamed, ConverterAttr) is not null;
             if (!itemHasConv && CanEmitOpaqueElement(coreAssembly, module, binding, asyncItem!)) return true;
-            return ValidateType(coreAssembly, module, binding, asyncItem!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+            return ValidateType(coreAssembly, module, binding, asyncItem!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
         }
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         ITypeSymbol unwrappedType = UnwrapNullable(type);
         if (unwrappedType is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
-            return Validate(coreAssembly, module, binding, unionNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
-        if (type is INamedTypeSymbol polyNamed && polyNamed.DeclaredAccessibility == Accessibility.Public &&
+            return Validate(coreAssembly, module, binding, unionNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
+        if (type is INamedTypeSymbol polyNamed && IsAccessibleTypeTree(polyNamed, contextType) &&
             IsPolymorphicCandidate(coreAssembly, module, polyNamed, contextInferClosed))
-            return Validate(coreAssembly, module, binding, polyNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
-        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
+            return Validate(coreAssembly, module, binding, polyNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
+        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class } named || !IsAccessibleTypeTree(named, contextType))
         { reason = $"unsupported type '{type}'"; return false; }
         var scalarConstructor = ScalarConstructor(coreAssembly, module, named, out reason, preserveInitOnly);
         if (reason is not null) return false;
         if (scalarConstructor is not null)
         { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
-        return Validate(coreAssembly, module, binding, named, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+        return Validate(coreAssembly, module, binding, named, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType);
     }
 
     private static bool ScalarHierarchy(INamedTypeSymbol model)

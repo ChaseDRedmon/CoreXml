@@ -212,12 +212,13 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy, bool allowExtendedNumerics = false)
+    private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy, bool allowExtendedNumerics = false, bool allowFastNamingAndIgnore = false)
     {
-        if (contextPropertyNamingPolicy != 0) return true;
+        if (!allowFastNamingAndIgnore && contextPropertyNamingPolicy != 0) return true;
         if (TryAsyncEnumerable(module, model, out _)) return true;
-        if (FindDirectAttributeOrSubclass(coreAssembly, model, NamingPolicyAttr) is not null) return true;
-        if (GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
+        if (FindDirectAttributeOrSubclass(coreAssembly, model, NamingPolicyAttr) is not null &&
+            (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, model, out _) is null)) return true;
+        if (!allowFastNamingAndIgnore && GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
         if (FindDirectAttributeOrSubclass(coreAssembly, model, ConverterAttr) is not null) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers.Length > 0) return true;
@@ -226,7 +227,8 @@ public sealed partial class XmlSerializerGenerator
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasChoiceProperties) return true;
         foreach (var p in ReadableProperties(coreAssembly, model))
         {
-            if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null) return true;
+            if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null &&
+                (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, p, out _) is null)) return true;
             if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null) return true;
             if (HasDefaultValueAttr(p)) return true;
             if (HasComplexArrayRules(PropertyFactsCache.Get(p, coreAssembly))) return true;
@@ -234,9 +236,10 @@ public sealed partial class XmlSerializerGenerator
         }
         foreach (var f in AllMappedFields(coreAssembly, model))
         {
-            if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null) return true;
+            if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null &&
+                (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, f, out _) is null)) return true;
             if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null) return true;
-            if (FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
+            if (!allowFastNamingAndIgnore && FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
             if (HasDefaultValueAttr(f)) return true;
             if (!GetFieldArrayNullability(coreAssembly, f)) return true;
             var fRules = GetMemberArrayItemRules(coreAssembly, f);

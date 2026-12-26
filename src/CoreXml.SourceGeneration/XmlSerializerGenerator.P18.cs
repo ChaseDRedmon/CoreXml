@@ -170,6 +170,14 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
+    private static SortedSet<string> CollectRootTypeEnums(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol rootType)
+    {
+        var enumTypes = new SortedSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        CollectReachableEnums(coreAssembly, module, rootType, enumTypes, visited);
+        return enumTypes;
+    }
+
     private static SortedSet<string> CollectModelEnums(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model)
     {
         var enumTypes = new SortedSet<string>(StringComparer.Ordinal);
@@ -446,7 +454,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed,
         HashSet<INamedTypeSymbol>? closedGenericAllowed,
         bool preserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType = null)
     {
         bool hasArray = TryGetFieldArrayInfo(coreAssembly, f, out _, out _, out bool isNullable, out bool hasDual);
         if (hasDual)
@@ -482,7 +491,7 @@ public sealed partial class XmlSerializerGenerator
                 if (!CanEmitType(binding, r.ItemType))
                     return $"field '{f.Name}' XmlArrayItem type '{r.ItemType}' cannot be emitted";
                 if (!ValidateType(coreAssembly, module, binding, r.ItemType, diagnostics, validated, out string? itemReason,
-                    contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                    contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
                     return itemReason ?? $"field '{f.Name}' has unsupported XmlArrayItem type '{r.ItemType}'";
             }
         }
@@ -500,7 +509,8 @@ public sealed partial class XmlSerializerGenerator
         bool contextInferClosed,
         HashSet<INamedTypeSymbol>? closedGenericAllowed,
         bool preserveInitOnly,
-        int contextPropertyNamingPolicy)
+        int contextPropertyNamingPolicy,
+        INamedTypeSymbol? contextType = null)
     {
         var pf = PropertyFactsCache.Get(p, coreAssembly);
         if (pf.HasDualArrayAttribute)
@@ -558,7 +568,7 @@ public sealed partial class XmlSerializerGenerator
                 if (!CanEmitType(binding, r.ItemType))
                     return $"property '{p.Name}' XmlArrayItem type '{r.ItemType}' cannot be emitted";
                 if (!ValidateType(coreAssembly, module, binding, r.ItemType, diagnostics, validated, out string? itemReason,
-                    contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
+                    contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy, contextType))
                     return itemReason ?? $"property '{p.Name}' has unsupported XmlArrayItem type '{r.ItemType}'";
             }
         }
