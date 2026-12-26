@@ -221,7 +221,8 @@ internal sealed class SourceWriter
 
     public SourceWriter WriteIndented([InterpolatedStringHandlerArgument("")] ref LineHandler handler)
     {
-        _ = handler;
+        if (!handler.Indented)
+            WriteIndent();
         return this;
     }
 
@@ -245,7 +246,7 @@ internal sealed class SourceWriter
 
     public SourceWriter Append(int value)
     {
-        _sb.Append(value.ToString(CultureInfo.InvariantCulture));
+        AppendSpanFormattable(value);
         return this;
     }
 
@@ -288,7 +289,19 @@ internal sealed class SourceWriter
         private char _element0;
     }
 
-    private void AppendFormattedValue<T>(T value)
+    private void AppendSpanFormattable<T>(T value) where T : ISpanFormattable
+    {
+        CharBuffer64 storage = default;
+        Span<char> stackBuf = storage;
+        if (value.TryFormat(stackBuf, out int written, default, CultureInfo.InvariantCulture))
+        {
+            _sb.Append(stackBuf[..written]);
+            return;
+        }
+        _sb.Append(value.ToString(null, CultureInfo.InvariantCulture));
+    }
+
+    private void AppendFormattedValue<T>(T value, bool indentOnContent, ref bool indented)
     {
         if (value is null)
             return;
@@ -298,39 +311,85 @@ internal sealed class SourceWriter
             Span<char> stackBuf = storage;
             if (spanFormattable.TryFormat(stackBuf, out int written, default, CultureInfo.InvariantCulture))
             {
+                if (written == 0)
+                    return;
+                if (indentOnContent && !indented)
+                {
+                    WriteIndent();
+                    indented = true;
+                }
                 _sb.Append(stackBuf[..written]);
                 return;
             }
         }
-        if (value is IFormattable formattable)
-        {
-            _sb.Append(formattable.ToString(null, CultureInfo.InvariantCulture));
+        string? formatted = value is IFormattable formattable
+            ? formattable.ToString(null, CultureInfo.InvariantCulture)
+            : value.ToString();
+        if (string.IsNullOrEmpty(formatted))
             return;
+        if (indentOnContent && !indented)
+        {
+            WriteIndent();
+            indented = true;
         }
-        _sb.Append(value.ToString());
+        _sb.Append(formatted);
     }
 
     [InterpolatedStringHandler]
-    internal readonly ref struct LineHandler
+    internal ref struct LineHandler
     {
         private readonly SourceWriter _writer;
+        private bool _indented;
+
+        internal readonly bool Indented => _indented;
 
         public LineHandler(int literalLength, int formattedCount, SourceWriter writer)
         {
+            _ = literalLength;
+            _ = formattedCount;
             _writer = writer;
-            if (literalLength > 0 || formattedCount > 0)
-                writer.WriteIndent();
+            _indented = false;
         }
 
-        public void AppendLiteral(string value) => _writer._sb.Append(value);
-        public void AppendFormatted(string? value) { if (value is not null) _writer._sb.Append(value); }
-        public void AppendFormatted(ReadOnlySpan<char> value) => _writer._sb.Append(value);
-        public void AppendFormatted(char value) => _writer._sb.Append(value);
-        public void AppendFormatted(int value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted(long value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted(uint value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted(ulong value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted<T>(T value) => _writer.AppendFormattedValue(value);
+        private void EnsureIndent()
+        {
+            if (!_indented)
+            {
+                _writer.WriteIndent();
+                _indented = true;
+            }
+        }
+
+        public void AppendLiteral(string value)
+        {
+            if (value.Length == 0)
+                return;
+            EnsureIndent();
+            _writer._sb.Append(value);
+        }
+
+        public void AppendFormatted(string? value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return;
+            EnsureIndent();
+            _writer._sb.Append(value);
+        }
+
+        public void AppendFormatted(ReadOnlySpan<char> value)
+        {
+            if (value.IsEmpty)
+                return;
+            EnsureIndent();
+            _writer._sb.Append(value);
+        }
+
+        public void AppendFormatted(char value) { EnsureIndent(); _writer._sb.Append(value); }
+        public void AppendFormatted(int value) { EnsureIndent(); _writer.AppendSpanFormattable(value); }
+        public void AppendFormatted(long value) { EnsureIndent(); _writer.AppendSpanFormattable(value); }
+        public void AppendFormatted(uint value) { EnsureIndent(); _writer.AppendSpanFormattable(value); }
+        public void AppendFormatted(ulong value) { EnsureIndent(); _writer.AppendSpanFormattable(value); }
+        public void AppendFormatted<T>(T value) => _writer.AppendFormattedValue(value, indentOnContent: true, ref _indented);
     }
 
     [InterpolatedStringHandler]
@@ -349,11 +408,15 @@ internal sealed class SourceWriter
         public void AppendFormatted(string? value) { if (value is not null) _writer._sb.Append(value); }
         public void AppendFormatted(ReadOnlySpan<char> value) => _writer._sb.Append(value);
         public void AppendFormatted(char value) => _writer._sb.Append(value);
-        public void AppendFormatted(int value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted(long value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted(uint value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted(ulong value) => _writer._sb.Append(value.ToString(CultureInfo.InvariantCulture));
-        public void AppendFormatted<T>(T value) => _writer.AppendFormattedValue(value);
+        public void AppendFormatted(int value) => _writer.AppendSpanFormattable(value);
+        public void AppendFormatted(long value) => _writer.AppendSpanFormattable(value);
+        public void AppendFormatted(uint value) => _writer.AppendSpanFormattable(value);
+        public void AppendFormatted(ulong value) => _writer.AppendSpanFormattable(value);
+        public void AppendFormatted<T>(T value)
+        {
+            bool indented = false;
+            _writer.AppendFormattedValue(value, indentOnContent: false, ref indented);
+        }
     }
 
     internal enum ScopeKind : byte
