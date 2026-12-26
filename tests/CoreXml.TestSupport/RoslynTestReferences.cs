@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Microsoft.CodeAnalysis;
 
@@ -13,21 +14,26 @@ public static class RoslynTestReferences
 {
     public static string CoreAssemblyLocation { get; } = typeof(XmlSerializerOptions).Assembly.Location;
 
-    private static readonly Lazy<MetadataReference[]> s_withoutCore = new(BuildWithoutCore);
-    private static readonly Lazy<MetadataReference[]> s_full = new(() => [.. s_withoutCore.Value, CreateFileReference(CoreAssemblyLocation)]);
+    private static readonly Lazy<ImmutableArray<MetadataReference>> s_withoutCore = new(BuildWithoutCore);
+    private static readonly Lazy<ImmutableArray<MetadataReference>> s_full = new(() => [.. s_withoutCore.Value, GetCachedFileReference(CoreAssemblyLocation)]);
     private static readonly ConcurrentDictionary<string, MetadataReference> s_fileReferences = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<FileDigestKey, string> s_sha256Cache = new();
 
-    public static MetadataReference[] WithoutCore => s_withoutCore.Value;
+    public static ImmutableArray<MetadataReference> WithoutCore => s_withoutCore.Value;
 
-    public static MetadataReference[] Full => s_full.Value;
+    public static ImmutableArray<MetadataReference> Full => s_full.Value;
 
-    public static MetadataReference[] WithCore(MetadataReference coreReference) =>
+    public static ImmutableArray<MetadataReference> WithCore(MetadataReference coreReference) =>
         [.. s_withoutCore.Value, coreReference];
 
-    public static MetadataReference[] WithExtra(params MetadataReference[] extra) =>
+    public static ImmutableArray<MetadataReference> WithExtra(params MetadataReference[] extra) =>
         [.. s_full.Value, .. extra];
 
+    /// <summary>
+    /// Returns a process-wide cached file-based <see cref="MetadataReference"/> for <paramref name="path"/>.
+    /// Intended for immutable BCL, SDK, and project output assemblies only — do not pass mutable
+    /// temporary PE paths whose contents may be overwritten at the same path during the process lifetime.
+    /// </summary>
     public static MetadataReference GetCachedFileReference(string path) =>
         s_fileReferences.GetOrAdd(Path.GetFullPath(path), CreateFileReference);
 
@@ -45,16 +51,17 @@ public static class RoslynTestReferences
             Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(k.FullPath))));
     }
 
-    private static MetadataReference[] BuildWithoutCore()
+    private static ImmutableArray<MetadataReference> BuildWithoutCore()
     {
         string corePath = Path.GetFullPath(CoreAssemblyLocation);
         string tpa = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         return tpa
             .Split(Path.PathSeparator)
+            .Select(Path.GetFullPath)
             .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(Path.GetFullPath(p), corePath, StringComparison.Ordinal))
+            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
             .Select(GetCachedFileReference)
-            .ToArray();
+            .ToImmutableArray();
     }
 
     private static MetadataReference CreateFileReference(string fullPath) =>

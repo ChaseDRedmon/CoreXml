@@ -1804,13 +1804,7 @@ public sealed class SourceGenChoicesAndUnionsTests
             }
             """;
 
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        MetadataReference[] refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Select(static p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath))
-            .ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         var parseOptions = new CSharpParseOptions(langVersion);
         var compilation = CSharpCompilation.Create(
@@ -1992,13 +1986,7 @@ public sealed class SourceGenChoicesAndUnionsTests
             }
             """;
 
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        MetadataReference[] bclOnlyRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
-            .Select(static p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var bclOnlyRefs = CoreXml.TestSupport.RoslynTestReferences.WithoutCore;
 
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
         var coreComp = CSharpCompilation.Create(
@@ -2478,13 +2466,7 @@ public sealed class SourceGenChoicesAndUnionsTests
             }
             """;
 
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        MetadataReference[] bclOnlyRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
-            .Select(static p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var bclOnlyRefs = CoreXml.TestSupport.RoslynTestReferences.WithoutCore;
 
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
         var coreComp = CSharpCompilation.Create(

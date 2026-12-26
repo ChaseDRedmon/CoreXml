@@ -63,11 +63,14 @@ public static class RoslynTestHarness
 
     public static EmitResult EmitToFile(Compilation compilation, string outputPath, string? pdbPath = null)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+        if (Path.GetDirectoryName(Path.GetFullPath(outputPath)) is { Length: > 0 } outputDir)
+            Directory.CreateDirectory(outputDir);
         using var peStream = File.Create(outputPath);
         if (pdbPath is null)
             return compilation.Emit(peStream);
 
+        if (Path.GetDirectoryName(Path.GetFullPath(pdbPath)) is { Length: > 0 } pdbDir)
+            Directory.CreateDirectory(pdbDir);
         using var pdbStream = File.Create(pdbPath);
         return compilation.Emit(peStream, pdbStream);
     }

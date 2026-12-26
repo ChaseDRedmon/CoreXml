@@ -364,10 +364,7 @@ public sealed class FastPathMilestoneS1Tests
     [Fact]
     public void GeneratedSource_HasZeroXmlConvertAndXmlExceptionReferences()
     {
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         const string src = """
             #nullable enable
@@ -477,10 +474,7 @@ public sealed class FastPathMilestoneS1Tests
     [Fact]
     public void IncrementalGenerator_CachesContextOutputAcrossUnrelatedEdits()
     {
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         const string modelCs = """
             #nullable enable
@@ -652,10 +646,7 @@ public sealed class FastPathMilestoneS1Tests
     [Fact]
     public void Gate2_CSharp10Fallback_EmitsCompilableNonU8FastPath()
     {
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         const string src = """
             #nullable enable
@@ -921,10 +912,7 @@ public sealed class FastPathMilestoneS1Tests
     [Fact]
     public void Gate2_IncrementalGenerator_OptionsOnlyDiagnosticStabilityAcrossUnrelatedEdits()
     {
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         const string optsOnlyCs = """
             #nullable enable

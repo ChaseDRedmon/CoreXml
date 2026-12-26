@@ -327,24 +327,12 @@ public partial class SgModernScalarsDataContractContext : XmlSerializerContext;
 
 public sealed class SourceGenModernScalarsAndQNameTests
 {
-    private static readonly MetadataReference[] s_references = BuildReferences();
-
-    private static MetadataReference[] BuildReferences()
-    {
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        return ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath))
-            .ToArray();
-    }
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_references = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     private static (Compilation Output, string Generated) RunGeneratorStrictZeroWarnings(
         string source,
         LanguageVersion language = LanguageVersion.Latest,
-        MetadataReference[]? references = null)
+        IEnumerable<MetadataReference>? references = null)
     {
         var parseOptions = new CSharpParseOptions(language);
         var compilation = CSharpCompilation.Create(
@@ -1894,13 +1882,7 @@ public sealed class SourceGenModernScalarsAndQNameTests
             }
             """;
 
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        MetadataReference[] bclOnlyRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var bclOnlyRefs = CoreXml.TestSupport.RoslynTestReferences.WithoutCore;
 
         var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
         var coreComp = CSharpCompilation.Create(

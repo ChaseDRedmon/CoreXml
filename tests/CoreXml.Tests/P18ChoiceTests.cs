@@ -442,10 +442,7 @@ public sealed class P18ChoiceTests
             """;
 
         var tree = CSharpSyntaxTree.ParseText(src);
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Append(typeof(XmlSerializer).Assembly.Location)
-            .Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p));
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
         var compilation = CSharpCompilation.Create("BadChoiceTest", [tree], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var driver = CSharpGeneratorDriver.Create(new CoreXml.SourceGeneration.XmlSerializerGenerator()).RunGenerators(compilation);
         var diagnostics = driver.GetRunResult().Diagnostics;

@@ -67,11 +67,7 @@ public sealed class SourceWriterTests
         Assert.Equal(0, w.Indentation);
         string code = w.ToString();
 
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var refs = CoreXml.TestSupport.RoslynTestReferences.Full;
 
         var compilation = CSharpCompilation.Create(
             "SourceWriterTestAsm",

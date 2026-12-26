@@ -13,11 +13,7 @@ namespace CoreXml.Tests;
 
 public sealed class P30MediumCoreSecurityTests
 {
-    private static readonly MetadataReference[] s_references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator)
-        .Select(static p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location))
-        .ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_references = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     // --- M-02 (#918): Unix spill file mode 0600 ---
 

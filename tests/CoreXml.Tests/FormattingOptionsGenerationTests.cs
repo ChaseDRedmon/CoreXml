@@ -11,6 +11,7 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
@@ -32,8 +33,7 @@ public sealed class FormattingOptionsGenerationTests
     { this.character = character; this.size = size; N = newline; }
     private string Pad(int depth) => new(character, checked(size * depth));
     private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> Refs = RoslynTestReferences.Full;
     private const string Globals = "global using System;global using System.Collections.Generic;global using CoreXml;global using CoreXml.Serialization;";
     // Registered roots are ordinary public nonnested nongeneric classes, never standalone dictionaries/scalars.
     private const string Models = """
@@ -59,17 +59,17 @@ public sealed class FormattingOptionsGenerationTests
 
     private void Source_and_imported_PE_both_modes_execute_all_eighteen_routes_defaults_supplied_options_and_opaque_preserve()
     {
-        string models = Emit(Input([Models])); // Closed whole-source/PE/PDB archive before MetadataReference or load.
+        EmittedImage models = Emit(Input([Models])); // In-memory by default; closed whole-source/PE/PDB archive when STX_XML_ARCHIVE_TEST_IMAGES=1.
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var input = Input(imported ? [Registration(mode, Controls)] : [Models, Registration(mode, Controls)], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs);
+            var input = Input(imported ? [Registration(mode, Controls)] : [Models, Registration(mode, Controls)], imported ? Refs.Append(models.ToReference()) : Refs);
             var (output, run) = Generate(input); Assert.Empty(run.Diagnostics);
             string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
             Assert.Contains("IndentCharacter = " + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(character, true), generated);
             Assert.Contains("IndentSize = " + size.ToString(System.Globalization.CultureInfo.InvariantCulture), generated);
             Assert.Contains("NewLine = " + Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(N, true), generated);
             Assert.Contains("WriteIndented = true", generated); Assert.Contains("XmlTypeInfo<global::LayoutModel>", generated);
-            string image = Emit(output); var load = new AssemblyLoadContext("safe-layout-" + mode, true);
+            EmittedImage image = Emit(output); var load = new AssemblyLoadContext("safe-layout-" + mode, true);
             try
             {
                 Assembly? modelAssembly = imported ? Load(load, models) : null;
@@ -182,7 +182,7 @@ public sealed class FormattingOptionsGenerationTests
             ("IndentSize=2", "IndentSize = 2"), ("IndentSize=127", "IndentSize = 127"),
             ("NewLine=\"\\n\"", "NewLine = \"\\n\""), ("NewLine=\"\\r\\n\"", "NewLine = \"\\r\\n\""),
             ("NewLine=\"\\r\\n\",IndentSize=0,IndentCharacter='\\t'", "IndentCharacter = '\\t', IndentSize = 0, NewLine = \"\\r\\n\"")];
-        string models = Emit(Input([Models]));
+        EmittedImage models = Emit(Input([Models]));
         var culture = System.Globalization.CultureInfo.CurrentCulture;
         try
         {
@@ -195,7 +195,7 @@ public sealed class FormattingOptionsGenerationTests
                     string controls = reverse ? string.Join(",", item.Input.Split(',').Reverse()) : item.Input;
                     // Existing assignments precede all three new controls regardless of named-argument order.
                     string registration = Registration(mode, "," + controls + ",MaxDepth=8,IgnoreNullValues=true");
-                    var (output, run) = Generate(Input(imported ? [registration] : [Models, registration], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs)); Assert.Empty(run.Diagnostics);
+                    var (output, run) = Generate(Input(imported ? [registration] : [Models, registration], imported ? Refs.Append(models.ToReference()) : Refs)); Assert.Empty(run.Diagnostics);
                     string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                     Assert.Contains("CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, MaxDepth = 8, " + item.Expected + " };", generated);
                     byte[] bytes = Encoding.UTF8.GetBytes(generated); if (prior is not null) Assert.Equal(prior, bytes); prior = bytes;
@@ -212,7 +212,7 @@ public sealed class FormattingOptionsGenerationTests
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (output, run) = Generate(Input([Models, Registration(mode, ",IndentCharacter='\\t',IndentSize=127,NewLine=\"\\r\\n\"")]));
-            Assert.Empty(run.Diagnostics); string image = Emit(output); var load = new AssemblyLoadContext("format-authority", true);
+            Assert.Empty(run.Diagnostics); EmittedImage image = Emit(output); var load = new AssemblyLoadContext("format-authority", true);
             try
             {
                 var assembly = Load(load, image); Type type = assembly.GetType("LayoutContext", true)!, model = assembly.GetType("LayoutModel", true)!;
@@ -250,12 +250,12 @@ public sealed class FormattingOptionsGenerationTests
         string[] arguments = ["IndentCharacter='x'", "IndentCharacter='\\0'", "IndentCharacter='\\n'", "IndentCharacter='\\r'",
             "IndentSize=-1", "IndentSize=128", "IndentSize=int.MinValue", "IndentSize=int.MaxValue",
             "NewLine=null", "NewLine=\"\"", "NewLine=\"\\r\"", "NewLine=\"x\""];
-        string models = Emit(Input([Models]));
+        EmittedImage models = Emit(Input([Models]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" }) foreach (string argument in arguments)
         {
             string bad = Registration(mode, "," + argument).Replace("WriteIndented=true", "WriteIndented=false", StringComparison.Ordinal);
             string alone = "[XmlSourceGenerationOptions(WriteIndented=false," + argument + ")]public class Alone{}";
-            var (output, run) = Generate(Input(imported ? [bad, alone, Healthy] : [Models, bad, alone, Healthy], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));
+            var (output, run) = Generate(Input(imported ? [bad, alone, Healthy] : [Models, bad, alone, Healthy], imported ? Refs.Append(models.ToReference()) : Refs));
             Assert.Equal(2, run.Diagnostics.Length);
             string name = argument[..argument.IndexOf('=')];
             string expected = name switch { "IndentCharacter" => "a space or horizontal tab character constant", "IndentSize" => "an integer constant from 0 through 127", _ => "a non-null LF or CRLF string constant" };
@@ -307,19 +307,19 @@ public sealed class FormattingOptionsGenerationTests
     [Fact]
     public void Represented_genuine_Core_properties_reject_wrong_accessors_types_owners_but_unused_siblings_do_not_poison()
     {
-        string models = Emit(Input([Models]));
+        EmittedImage models = Emit(Input([Models]));
         foreach (string name in new[] { "IndentCharacter", "IndentSize", "NewLine" })
         foreach (Type owner in new[] { typeof(XmlSerializerOptions), typeof(XmlSourceGenerationOptionsAttribute) })
         foreach (string mutation in new[] { "get-private", "set-private", "get-static", "set-static", "property-type", "get-type", "set-type", "owner-private", "set-init" })
         {
-            string altered = MutateCore(owner, name, mutation);
+            MetadataReference altered = MutateCore(owner, name, mutation);
             foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
             {
                 string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
                 // A malformed DTO type still has a represented, compilable attribute constant of its altered type.
                 if (owner == typeof(XmlSourceGenerationOptionsAttribute) && string.Equals(mutation, "property-type", StringComparison.Ordinal)) argument = name + "=true";
-                var references = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered));
-                if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
+                var references = RoslynTestReferences.WithCore(altered);
+                if (imported) references = references.Add(models.ToReference());
                 var (output, run) = Generate(Input(imported ? [Registration(mode, "," + argument), Healthy] : [Models, Registration(mode, "," + argument), Healthy], references));
                 AssertMutation(output, altered, owner, name, mutation);
                 if (owner == typeof(XmlSourceGenerationOptionsAttribute) && string.Equals(mutation, "owner-private", StringComparison.Ordinal))
@@ -336,8 +336,7 @@ public sealed class FormattingOptionsGenerationTests
                     Assert.Equal(new[] { attribute.Name.Span }.Concat(attribute.ArgumentList!.Arguments
                         .Select(a => a.NameEquals!.Name.Span)), errors.Select(d => d.Location.SourceSpan));
 
-                    var core = (IAssemblySymbol)output.GetAssemblyOrModuleSymbol(
-                        output.References.Single(r => string.Equals(r.Display, altered, StringComparison.Ordinal)))!;
+                    var core = (IAssemblySymbol)output.GetAssemblyOrModuleSymbol(altered)!;
                     Assert.DoesNotContain(output.GetTypeByMetadataName("LayoutContext")!.GetAttributes()
                         .Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass,
                             core.GetTypeByMetadataName(owner.FullName!)))
@@ -359,7 +358,7 @@ public sealed class FormattingOptionsGenerationTests
             if (mutation is "get-private" or "set-private")
             {
                 string sibling = string.Equals(name, "NewLine", StringComparison.Ordinal) ? "IndentSize=0" : "NewLine=\"\\n\"";
-                var (omitted, omittedRun) = Generate(Input([Models, Registration("Default", "," + sibling)], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered))));
+                var (omitted, omittedRun) = Generate(Input([Models, Registration("Default", "," + sibling)], RoslynTestReferences.WithCore(altered)));
                 Assert.Empty(omittedRun.Diagnostics); Assert.Single(Assert.Single(omittedRun.Results).GeneratedSources); Emit(omitted);
             }
         }
@@ -371,11 +370,11 @@ public sealed class FormattingOptionsGenerationTests
         foreach (string name in new[] { "IndentCharacter", "IndentSize", "NewLine" })
         foreach (string mutation in new[] { "property-ref", "property-indexer", "set-ref" })
         {
-            string altered = MutateCore(typeof(XmlSerializerOptions), name, mutation);
+            MetadataReference altered = MutateCore(typeof(XmlSerializerOptions), name, mutation);
             string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
             foreach (string mode in new[] { "Default", "Metadata" })
             {
-                var (output, run) = Generate(Input([Models, Registration(mode, "," + argument), Healthy], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered))));
+                var (output, run) = Generate(Input([Models, Registration(mode, "," + argument), Healthy], RoslynTestReferences.WithCore(altered)));
                 AssertMutation(output, altered, typeof(XmlSerializerOptions), name, mutation);
                 Assert.Equal("CXMLG001", Assert.Single(run.Diagnostics).Id);
                 Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
@@ -389,11 +388,11 @@ public sealed class FormattingOptionsGenerationTests
         foreach (string mode in new[] { "Default", "Metadata" }) foreach (string name in new[] { "IndentCharacter", "IndentSize", "NewLine" })
         {
             string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
-            var alias = MetadataReference.CreateFromFile(Core, MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
-            var (positive, positiveRun) = Generate(Input([Models, Registration(mode, "," + argument)], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(alias)));
+            var alias = RoslynTestReferences.GetCachedFileReference(Core).WithProperties(MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
+            var (positive, positiveRun) = Generate(Input([Models, Registration(mode, "," + argument)], RoslynTestReferences.WithCore(alias)));
             Assert.Empty(positiveRun.Diagnostics); AssertFormattingSymbols(positive, positiveRun); Emit(positive);
             string hidden = "extern alias core;[core::CoreXml.Serialization.XmlSourceGenerationOptions(" + argument + ")][core::CoreXml.Serialization.XmlSerializable(typeof(LayoutModel))]public partial class LayoutContext():core::CoreXml.Serialization.XmlSerializerContext{}";
-            var (aliasOnly, rejected) = Generate(Input([Models, hidden], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(alias.WithAliases(["core"])), "global using System;global using System.Collections.Generic;"));
+            var (aliasOnly, rejected) = Generate(Input([Models, hidden], RoslynTestReferences.WithCore(alias.WithProperties(alias.Properties.WithAliases(["core"]))), "global using System;global using System.Collections.Generic;"));
             Assert.Equal("CXMLG001", Assert.Single(rejected.Diagnostics).Id); Assert.Empty(Assert.Single(rejected.Results).GeneratedSources); Emit(aliasOnly, success: false);
             const string healthyPrimary = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H():XmlSerializerContext{}";
             const string hider = "namespace CoreXml{public class XmlSerializerOptions{}}";
@@ -402,19 +401,19 @@ public sealed class FormattingOptionsGenerationTests
             Assert.Contains("partial class H", Assert.Single(Assert.Single(shadowRun.Results).GeneratedSources).SourceText.ToString()); Emit(shadow, success: false);
             const string dtoHider = "namespace CoreXml.Serialization{public class XmlSourceGenerationOptionsAttribute:System.Attribute{}}";
             string genuine = "extern alias core;" + Registration(mode, "," + argument).Replace("[XmlSourceGenerationOptions", "[core::CoreXml.Serialization.XmlSourceGenerationOptions", StringComparison.Ordinal);
-            var (dtoShadow, dtoRun) = Generate(Input([Models, genuine, dtoHider, healthyPrimary], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(alias)));
+            var (dtoShadow, dtoRun) = Generate(Input([Models, genuine, dtoHider, healthyPrimary], RoslynTestReferences.WithCore(alias)));
             Assert.Equal("CXMLG001", Assert.Single(dtoRun.Diagnostics).Id);
             Assert.Contains("partial class H", Assert.Single(Assert.Single(dtoRun.Results).GeneratedSources).SourceText.ToString()); Emit(dtoShadow, success: false);
         }
-        string other = Emit(Input(["namespace CoreXml{public class XmlSerializer{}}"]));
-        var (wrongOutput, wrongCore) = Generate(Input([Models, Registration("Default", ",IndentSize=0")], Refs.Append(MetadataReference.CreateFromFile(other, MetadataReferenceProperties.Assembly.WithAliases(["other"])))));
+        EmittedImage other = Emit(Input(["namespace CoreXml{public class XmlSerializer{}}"]));
+        var (wrongOutput, wrongCore) = Generate(Input([Models, Registration("Default", ",IndentSize=0")], Refs.Append(other.ToReference(MetadataReferenceProperties.Assembly.WithAliases(["other"])))));
         // Preserve the existing ambiguous anchor behavior; do not broaden generator admission.
         Assert.Empty(wrongCore.Diagnostics); Assert.Empty(Assert.Single(wrongCore.Results).GeneratedSources); Emit(wrongOutput, success: false);
     }
 
-    private static void AssertMutation(Compilation output, string altered, Type owner, string name, string mutation)
+    private static void AssertMutation(Compilation output, MetadataReference altered, Type owner, string name, string mutation)
     {
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => string.Equals(r.Display, altered, StringComparison.Ordinal))));
+        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => ReferenceEquals(r, altered))));
         var type = core.GetTypeByMetadataName(owner.FullName!)!;
         var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(type.GetMembers(name)));
         switch (mutation)
@@ -435,13 +434,17 @@ public sealed class FormattingOptionsGenerationTests
         }
     }
 
-    private static string MutateCore(Type owner, string name, string mutation)
+    private static MetadataReference MutateCore(Type owner, string name, string mutation)
     {
-        string dir = DirectoryFor("format-core-" + owner.Name + "-" + name + "-" + mutation);
+        string? dir = RoslynTestHarness.ArchiveImagesEnabled ? DirectoryFor("format-core-" + owner.Name + "-" + name + "-" + mutation) : null;
         byte[] original = File.ReadAllBytes(Core), image = (byte[])original.Clone();
-        File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), original);
-        string symbols = Path.ChangeExtension(Core, ".pdb"); File.Copy(symbols, Path.Combine(dir, "original-core.pdb"));
-        string path = Path.Combine(dir, "altered-core.dll");
+        string symbols = Path.ChangeExtension(Core, ".pdb");
+        string? path = dir is not null ? Path.Combine(dir, "altered-core.dll") : null;
+        if (dir is not null)
+        {
+            File.WriteAllBytes(Path.Combine(dir, "original-core.dll"), original);
+            File.Copy(symbols, Path.Combine(dir, "original-core.pdb"));
+        }
         try
         {
         using (var pe = new PEReader(new MemoryStream(image)))
@@ -550,13 +553,16 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
             }
         }
         }
-        catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
+        catch (Exception error) { if (dir is not null) File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
         finally
         {
-            File.WriteAllBytes(path, image); File.Copy(symbols, Path.ChangeExtension(path, ".pdb"));
-            File.WriteAllText(Path.Combine(dir, "mutation.txt"), owner.FullName + "." + name + ":" + mutation + "\noriginal=" + Hash(Core) + "\naltered=" + Hash(path) + "\ncompile-only; never load altered Core");
+            if (dir is not null && path is not null)
+            {
+                File.WriteAllBytes(path, image); File.Copy(symbols, Path.ChangeExtension(path, ".pdb"));
+                File.WriteAllText(Path.Combine(dir, "mutation.txt"), owner.FullName + "." + name + ":" + mutation + "\noriginal=" + Hash(Core) + "\naltered=" + Hash(path) + "\ncompile-only; never load altered Core");
+            }
         }
-        return path;
+        return path is not null ? MetadataReference.CreateFromFile(path) : MetadataReference.CreateFromImage(image);
     }
 
     private static void AssertFormattingSymbols(Compilation output, GeneratorDriverRunResult run)
@@ -619,13 +625,13 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
     [Fact]
     public void Omitted_controls_preserve_the_entire_old_generated_file_bytes_in_both_modes()
     {
-        string models = Emit(Input([Models]));
+        EmittedImage models = Emit(Input([Models]));
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var (output, run) = Generate(Input(imported ? [Registration(mode)] : [Models, Registration(mode)], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs)); Assert.Empty(run.Diagnostics);
+            var (output, run) = Generate(Input(imported ? [Registration(mode)] : [Models, Registration(mode)], imported ? Refs.Append(models.ToReference()) : Refs)); Assert.Empty(run.Diagnostics);
             byte[] actual = Encoding.UTF8.GetBytes(Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
             string expected = string.Equals(mode, "Metadata", StringComparison.Ordinal) ? OldGeneratedMetadata : OldGenerated;
-            Assert.Equal(Encoding.UTF8.GetBytes(expected), actual); string image = Emit(output);
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), actual); EmittedImage image = Emit(output);
             var load = new AssemblyLoadContext("format-omitted", true);
             try
             {
@@ -646,7 +652,12 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
         string root = Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT") ?? throw new InvalidOperationException("Set STX_XML_TEST_IMAGE_ROOT to a fresh exclusive artifact root.");
         string dir = Path.Combine(root, name + "-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(dir); return dir;
     }
-    private static string Hash(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+    private readonly record struct EmittedImage(byte[] PeBytes, byte[] PdbBytes, string? Path)
+    {
+        public MetadataReference ToReference(MetadataReferenceProperties properties = default) =>
+            Path is not null ? MetadataReference.CreateFromFile(Path, properties) : MetadataReference.CreateFromImage(PeBytes, properties);
+    }
+    private static string Hash(string path) => RoslynTestReferences.GetCachedSha256(path);
     private static void Sources(Compilation compilation, string dir)
     {
         foreach (var pair in compilation.SyntaxTrees.Select((tree, i) => (tree, i)))
@@ -676,22 +687,35 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
     {
-        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
+        string? dir = RoslynTestHarness.ArchiveImagesEnabled ? DirectoryFor(input.AssemblyName! + "-generator") : null;
+        if (dir is not null) Sources(input, dir);
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         try
         {
             driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics); var run = driver.GetRunResult();
-            foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
-                File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
-            File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
-            File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            if (dir is not null)
+            {
+                foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
+                    File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+                File.WriteAllText(Path.Combine(dir, "generator-diagnostics.txt"), string.Join("\n", run.Diagnostics.Concat(diagnostics)));
+                File.WriteAllText(Path.Combine(dir, "compiler-diagnostics.txt"), string.Join("\n", output.GetDiagnostics()));
+                File.WriteAllText(Path.Combine(dir, "generator-exceptions.txt"), string.Join("\n", run.Results.Select(r => r.Exception?.ToString())));
+            }
             Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
         }
-        catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
+        catch (Exception error) { if (dir is not null) File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }
     }
-    private static string Emit(Compilation compilation, bool success = true)
+    private static EmittedImage Emit(Compilation compilation, bool success = true)
     {
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            using var pe = new MemoryStream();
+            using var pdb = new MemoryStream();
+            EmitResult memResult = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            Assert.Equal(success, memResult.Success);
+            if (success) Assert.DoesNotContain(memResult.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            return new EmittedImage(pe.ToArray(), pdb.ToArray(), Path: null);
+        }
         string dir = DirectoryFor(compilation.AssemblyName! + "-emit"); Sources(compilation, dir);
         string path = Path.Combine(dir, compilation.AssemblyName + ".dll");
         EmitResult result;
@@ -701,10 +725,18 @@ string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter)
         File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
         Assert.Equal(success, result.Success);
         if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
-        return path; // No metadata reference, load or invocation precedes closed source/generated-text/PE/PDB files.
+        return new EmittedImage([], [], path); // No metadata reference, load or invocation precedes closed source/generated-text/PE/PDB files.
     }
-    private static Assembly Load(AssemblyLoadContext load, string path)
-    { using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb); }
+    private static Assembly Load(AssemblyLoadContext load, EmittedImage image)
+    {
+        if (image.Path is not null)
+        {
+            using var pe = File.OpenRead(image.Path); using var pdb = File.OpenRead(Path.ChangeExtension(image.Path, ".pdb")); return load.LoadFromStream(pe, pdb);
+        }
+        using var peMem = new MemoryStream(image.PeBytes, writable: false);
+        using var pdbMem = new MemoryStream(image.PdbBytes, writable: false);
+        return load.LoadFromStream(peMem, pdbMem);
+    }
     private sealed class PayloadConverter(Type payload) : XmlConverter
     {
         public int Writes; public readonly List<XmlSerializerOptions> Options = [];

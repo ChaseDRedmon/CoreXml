@@ -7,17 +7,8 @@ namespace CoreXml.Tests;
 
 public sealed class GeneratorIncrementalCachingTests
 {
-    private static MetadataReference[] CreateMetadataReferences()
-    {
-        string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        return ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Distinct(StringComparer.Ordinal)
-            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .Append(MetadataReference.CreateFromFile(corePath))
-            .ToArray();
-    }
+    private static System.Collections.Immutable.ImmutableArray<MetadataReference> CreateMetadataReferences() =>
+        CoreXml.TestSupport.RoslynTestReferences.Full;
 
     [Fact]
     public void HealthyContext_UnrelatedEdit_CachesSourceOutputWithoutRegeneration()

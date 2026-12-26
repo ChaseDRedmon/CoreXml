@@ -13,10 +13,9 @@ namespace CoreXml.Tests;
 
 public sealed class IgnoreConditionGenerationTests
 {
-    private static readonly PortableExecutableReference Core = MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
-        MetadataReferenceProperties.Assembly.WithAliases(["global", "xml"]));
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-        .Where(p => !string.Equals(p, Core.FilePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(Core).ToArray();
+    private static readonly PortableExecutableReference Core = ((PortableExecutableReference)CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(XmlSerializerContext).Assembly.Location))
+        .WithAliases(["global", "xml"]);
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.WithCore(Core);
     private const string Header = "extern alias xml;using System;using XS=xml::CoreXml.Serialization;";
     private const string Model = "public class Model{public int Zero{get;set;}public int? Maybe{get;set;}=0;public string? Name{get;set;}public Memory<byte> Buffer{get;set;}}";
     private const string Good = "public class HealthyModel{}[XS.XmlSerializable(typeof(HealthyModel))]public partial class Healthy:XS.XmlSerializerContext{}";

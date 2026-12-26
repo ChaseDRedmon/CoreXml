@@ -17,25 +17,28 @@ public sealed class StrongNameSigningTests
 
     private static MetadataReference[] BuildConsumerReferences()
     {
-        string tpa = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!;
         var refs = new List<MetadataReference>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string path in tpa.Split(Path.PathSeparator))
+        foreach (MetadataReference reference in CoreXml.TestSupport.RoslynTestReferences.WithoutCore)
         {
+            string? path = reference.Display;
+            if (path is null)
+                continue;
+
             string fileName = Path.GetFileName(path);
             if ((fileName.StartsWith("System.", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(fileName, "netstandard.dll", StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(fileName, "mscorlib.dll", StringComparison.OrdinalIgnoreCase)) &&
                 seen.Add(path))
             {
-                refs.Add(MetadataReference.CreateFromFile(path));
+                refs.Add(reference);
             }
         }
 
-        string coreXmlPath = typeof(XmlSerializer).Assembly.Location;
+        string coreXmlPath = Path.GetFullPath(CoreXml.TestSupport.RoslynTestReferences.CoreAssemblyLocation);
         if (seen.Add(coreXmlPath))
-            refs.Add(MetadataReference.CreateFromFile(coreXmlPath));
+            refs.Add(CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(coreXmlPath));
 
         return refs.ToArray();
     }

@@ -391,11 +391,7 @@ public sealed class FastPathNamespaceValidationTests
             """;
 
         SyntaxTree tree = CSharpSyntaxTree.ParseText(source);
-        IEnumerable<MetadataReference> refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Append(typeof(S).Assembly.Location)
-            .Distinct(StringComparer.Ordinal)
-            .Select(p => MetadataReference.CreateFromFile(p));
+        IEnumerable<MetadataReference> refs = CoreXml.TestSupport.RoslynTestReferences.Full;
         var compilation = CSharpCompilation.Create("GenNsTest", [tree], refs, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
         GeneratorDriver driver = CSharpGeneratorDriver.Create(generator).RunGenerators(compilation);

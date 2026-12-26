@@ -681,11 +681,7 @@ namespace CoreXml.Tests
         public void SourceGen_P7F_CompileTime_Diagnostics_And_ImportedPe_Verification()
         {
             var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
-            var baseRefs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-                .Split(Path.PathSeparator)
-                .Select(p => MetadataReference.CreateFromFile(p))
-                .Cast<MetadataReference>()
-                .ToList();
+            var baseRefs = CoreXml.TestSupport.RoslynTestReferences.Full.ToList();
             var generator = new CoreXml.SourceGeneration.XmlSerializerGenerator();
 
             // Negative compile-time cases preserve healthy sibling context

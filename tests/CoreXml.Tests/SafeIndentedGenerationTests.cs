@@ -5,6 +5,7 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
+using CoreXml.TestSupport;
 using System.Xml;
 using System.Xml.Linq;
 using Microsoft.CodeAnalysis;
@@ -18,9 +19,7 @@ namespace CoreXml.Tests;
 public sealed class SafeIndentedGenerationTests
 {
     private static readonly string N = Environment.NewLine;
-    private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
-        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> Refs = RoslynTestReferences.Full;
     private const string Globals = "global using System;global using System.Collections.Generic;global using CoreXml;global using CoreXml.Serialization;";
     // Registered roots are ordinary public nonnested nongeneric classes, never standalone dictionaries/scalars.
     private const string Models = """
@@ -39,14 +38,14 @@ public sealed class SafeIndentedGenerationTests
     [Fact]
     public void Source_and_imported_PE_both_modes_execute_all_eighteen_routes_defaults_supplied_options_and_opaque_preserve()
     {
-        string models = Emit(Input([Models])); // Closed whole-source/PE/PDB archive before MetadataReference or load.
+        EmittedImage models = Emit(Input([Models])); // In-memory by default; closed whole-source/PE/PDB archive when STX_XML_ARCHIVE_TEST_IMAGES=1.
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var input = Input(imported ? [Registration(mode)] : [Models, Registration(mode)], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs);
+            var input = Input(imported ? [Registration(mode)] : [Models, Registration(mode)], imported ? Refs.Append(models.ToReference()) : Refs);
             var (output, run) = Generate(input); Assert.Empty(run.Diagnostics);
             string generated = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
             Assert.Contains("WriteIndented = true", generated); Assert.Contains("XmlTypeInfo<global::LayoutModel>", generated);
-            string image = Emit(output); var load = new AssemblyLoadContext("safe-layout-" + mode, true);
+            EmittedImage image = Emit(output); var load = new AssemblyLoadContext("safe-layout-" + mode, true);
             try
             {
                 Assembly? modelAssembly = imported ? Load(load, models) : null;
@@ -149,18 +148,36 @@ public sealed class SafeIndentedGenerationTests
         File.WriteAllText(Path.Combine(dir, "references.txt"), string.Join("\n", compilation.References.Select(r => r.Display)));
         File.WriteAllText(Path.Combine(dir, "options.txt"), "OptimizationLevel=Release; NullableContextOptions=Enable; DebugInformationFormat=PortablePdb");
     }
+    private readonly record struct EmittedImage(byte[] PeBytes, byte[] PdbBytes, string? Path)
+    {
+        public MetadataReference ToReference() =>
+            Path is not null ? MetadataReference.CreateFromFile(Path) : MetadataReference.CreateFromImage(PeBytes);
+    }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
     {
-        string dir = DirectoryFor(input.AssemblyName! + "-generator"); Sources(input, dir);
+        string? dir = RoslynTestHarness.ArchiveImagesEnabled ? DirectoryFor(input.AssemblyName! + "-generator") : null;
+        if (dir is not null) Sources(input, dir);
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
         driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _); var run = driver.GetRunResult();
-        foreach (var source in Assert.Single(run.Results).GeneratedSources)
-            File.WriteAllText(Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
-        File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        if (dir is not null)
+        {
+            foreach (var source in Assert.Single(run.Results).GeneratedSources)
+                File.WriteAllText(System.IO.Path.Combine(dir, source.HintName), source.SourceText.ToString(), new UTF8Encoding(false));
+            File.WriteAllText(System.IO.Path.Combine(dir, "diagnostics.txt"), string.Join("\n", run.Diagnostics));
+        }
         Assert.Null(Assert.Single(run.Results).Exception); return (output, run);
     }
-    private static string Emit(Compilation compilation, bool success = true)
+    private static EmittedImage Emit(Compilation compilation, bool success = true)
     {
+        if (!RoslynTestHarness.ArchiveImagesEnabled)
+        {
+            using var pe = new MemoryStream();
+            using var pdb = new MemoryStream();
+            EmitResult memResult = compilation.Emit(pe, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
+            Assert.Equal(success, memResult.Success);
+            if (success) Assert.DoesNotContain(memResult.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
+            return new EmittedImage(pe.ToArray(), pdb.ToArray(), Path: null);
+        }
         string dir = DirectoryFor(compilation.AssemblyName! + "-emit"); Sources(compilation, dir);
         string path = Path.Combine(dir, compilation.AssemblyName + ".dll");
         EmitResult result;
@@ -170,10 +187,19 @@ public sealed class SafeIndentedGenerationTests
         File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
         Assert.Equal(success, result.Success);
         if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity >= DiagnosticSeverity.Warning);
-        return path; // No metadata reference, load or invocation precedes closed source/generated-text/PE/PDB files.
+        return new EmittedImage([], [], path); // No metadata reference, load or invocation precedes closed source/generated-text/PE/PDB files.
     }
-    private static Assembly Load(AssemblyLoadContext load, string path)
-    { using var pe = File.OpenRead(path); using var pdb = File.OpenRead(Path.ChangeExtension(path, ".pdb")); return load.LoadFromStream(pe, pdb); }
+    private static Assembly Load(AssemblyLoadContext load, EmittedImage image)
+    {
+        if (image.Path is not null)
+        {
+            using var pe = File.OpenRead(image.Path); using var pdb = File.OpenRead(Path.ChangeExtension(image.Path, ".pdb"));
+            return load.LoadFromStream(pe, pdb);
+        }
+        using var peMem = new MemoryStream(image.PeBytes, writable: false);
+        using var pdbMem = new MemoryStream(image.PdbBytes, writable: false);
+        return load.LoadFromStream(peMem, pdbMem);
+    }
     private sealed class PayloadConverter(Type payload) : XmlConverter
     {
         public int Writes; public readonly List<XmlSerializerOptions> Options = [];

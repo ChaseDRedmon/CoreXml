@@ -14,11 +14,9 @@ namespace CoreXml.Tests;
 
 public class GeneratorCollectionPreservationIdentityTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal)
-        .Select(p => MetadataReference.CreateFromFile(p, MetadataReferenceProperties.Assembly.WithAliases(["global", "framework"])))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
-            MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]))).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References =
+        [.. CoreXml.TestSupport.RoslynTestReferences.WithoutCore.Select(r => ((PortableExecutableReference)r).WithAliases(["global", "framework"])),
+         ((PortableExecutableReference)CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(XmlSerializerContext).Assembly.Location)).WithAliases(["global", "core"])];
     private const string Namespace = "System.Collections.Generic.";
 
     [Fact]

@@ -87,10 +87,7 @@ public sealed class FastPathEscapeTableTests
             [XmlSerializable(typeof(EscapeTableModel))]
             public partial class EscapeTableCtx : XmlSerializerContext;
             """;
-        string core = typeof(XmlSerializerOptions).Assembly.Location;
-        MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal).Where(p => !string.Equals(p, core, StringComparison.Ordinal))
-            .Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(core)).ToArray();
+        var references = CoreXml.TestSupport.RoslynTestReferences.Full;
         var compilation = CSharpCompilation.Create("EscapeTable" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, path: "input.cs", encoding: Encoding.UTF8)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));

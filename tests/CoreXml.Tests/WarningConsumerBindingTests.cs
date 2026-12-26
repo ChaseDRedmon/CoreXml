@@ -15,10 +15,8 @@ public sealed class WarningConsumerBindingTests
         using var input = typeof(WarningConsumerBindingTests).Assembly.GetManifestResourceStream("WarningConsumers.Negative.cs")!;
         using var reader = new StreamReader(input);
         var tree = CSharpSyntaxTree.ParseText(reader.ReadToEnd(), new CSharpParseOptions(LanguageVersion.CSharp14));
-        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Append(typeof(XmlSerializerContext).Assembly.Location).Distinct(StringComparer.Ordinal);
         var compilation = CSharpCompilation.Create("WarningBindings", [tree],
-            paths.Select(p => MetadataReference.CreateFromFile(p)),
+            CoreXml.TestSupport.RoslynTestReferences.Full,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
         Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
         var model = compilation.GetSemanticModel(tree);

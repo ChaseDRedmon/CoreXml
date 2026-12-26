@@ -11,9 +11,7 @@ namespace CoreXml.Tests;
 
 public sealed class GeneratedContextDefaultTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     [Fact]
     public void Concurrent_first_access_publishes_one_context_not_models()

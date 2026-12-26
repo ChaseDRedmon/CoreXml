@@ -9,11 +9,9 @@ namespace CoreXml.Tests;
 
 public class GeneratorEntryIdentityTests
 {
-    private static readonly MetadataReference Core = MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
-        MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))
-        .Select(p => MetadataReference.CreateFromFile(p)).Append(Core).ToArray();
+    private static readonly PortableExecutableReference Core = ((PortableExecutableReference)CoreXml.TestSupport.RoslynTestReferences.GetCachedFileReference(typeof(XmlSerializerContext).Assembly.Location))
+        .WithAliases(["global", "core"]);
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.WithCore(Core);
     private const string Anchor = "CoreXml.XmlSerializer";
     private const string Prefix = "CoreXml.Serialization.";
     private const string Model = "public class Model { public int Value {get;set;} }";

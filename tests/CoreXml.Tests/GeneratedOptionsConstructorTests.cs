@@ -15,9 +15,7 @@ namespace CoreXml.Tests;
 
 public sealed class GeneratedOptionsConstructorTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     [Fact]
     public void Implicit_zero_is_preserved_and_options_constructor_is_public_nullable_and_generated()

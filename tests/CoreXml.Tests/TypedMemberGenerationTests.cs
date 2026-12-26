@@ -12,8 +12,7 @@ namespace CoreXml.Tests;
 
 public sealed class TypedMemberGenerationTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-        .Where(p => !string.Equals(p, typeof(XmlPropertyInfo).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlPropertyInfo).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
     private const string Header = "using System;using CoreXml;using CoreXml.Serialization;using CoreXml.Serialization.Metadata;";
     private const string Models = "public struct Token:IEquatable<Token>{public int N;public static int Equalities;public bool Equals(Token v){Equalities++;return N==0&&v.N==7;}}public class Box{public Token Value{get;set;}}";
     private const string Factory = "public static class Owner{public static XmlTypeInfo<Box> Create()=>new(\"n\",()=>new(),new[]{XmlPropertyInfo.Create<Token>(\"v\",o=>((Box)o).Value,(o,v)=>((Box)o).Value=v)});}";

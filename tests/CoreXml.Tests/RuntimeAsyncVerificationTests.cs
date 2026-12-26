@@ -119,12 +119,9 @@ public sealed partial class RuntimeAsyncVerificationTests
             }
             """;
 
-        var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator)
-            .Select(p => MetadataReference.CreateFromFile(p))
-            .ToArray();
+        var references = RoslynTestReferences.Full;
 
-        static byte[] CompileProbe(string name, string source, MetadataReference[] refs)
+        static byte[] CompileProbe(string name, string source, System.Collections.Immutable.ImmutableArray<MetadataReference> refs)
         {
             var compilation = CSharpCompilation.Create(
                 name,

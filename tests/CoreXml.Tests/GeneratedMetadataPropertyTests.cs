@@ -13,9 +13,7 @@ namespace CoreXml.Tests;
 
 public sealed class GeneratedMetadataPropertyTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Select(p => MetadataReference.CreateFromFile(p))
-        .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
 
     [Fact]
     public void Existing_attribute_base_constructor_and_typed_metadata_factory_contracts_coexist()

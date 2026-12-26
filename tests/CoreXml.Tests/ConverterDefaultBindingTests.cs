@@ -6,8 +6,7 @@ using Xunit;
 namespace CoreXml.Tests;
 public sealed class ConverterDefaultBindingTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-        .Where(p => !string.Equals(p, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
+    private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;
     private const string Models = """
         using System;using System.Xml;using CoreXml;using CoreXml.Serialization;
         public struct Value:IEquatable<Value>{public int N;public static int EqualsCalls;public bool Equals(Value v){EqualsCalls++;return N==0&&v.N==7;}}
