@@ -1016,6 +1016,122 @@ internal sealed class CoreAssemblyCache
                    HasPublicProp(expType, "Namespace");
         });
 
+    private static bool HasPublicIntCountProperty(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named) return false;
+        if (HasDirectPublicIntCount(named)) return true;
+        foreach (var iface in named.AllInterfaces)
+        {
+            if (HasDirectPublicIntCount(iface)) return true;
+        }
+        for (var cur = named.BaseType; cur is not null; cur = cur.BaseType)
+        {
+            if (HasDirectPublicIntCount(cur)) return true;
+        }
+        return false;
+
+        static bool HasDirectPublicIntCount(INamedTypeSymbol t) =>
+            t.GetMembers("Count").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && !p.IsIndexer &&
+                p.DeclaredAccessibility == Accessibility.Public &&
+                p.Type.SpecialType == SpecialType.System_Int32 &&
+                p.GetMethod is { IsStatic: false, DeclaredAccessibility: Accessibility.Public });
+    }
+
+    public bool CanEmitUnionClassifiersOptionGuard =>
+        GetCapability("CanEmitUnionClassifiersOptionGuard", static asm =>
+        {
+            var cache = Get(asm);
+            if (cache.GetType("CoreXml.XmlSerializerOptions") is not INamedTypeSymbol optType) return false;
+            return optType.GetMembers("UnionClassifiers").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && !p.IsIndexer && p.DeclaredAccessibility == Accessibility.Public &&
+                p.GetMethod is { IsStatic: false, DeclaredAccessibility: Accessibility.Public } &&
+                HasPublicIntCountProperty(p.Type));
+        });
+
+    public bool CanEmitTrySkipElement =>
+        GetCapability("CanEmitTrySkipElement", static asm =>
+        {
+            var reader = Get(asm).GetType("CoreXml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            return readerType.GetMembers("TrySkipElement").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 1 &&
+                m.Parameters[0].Type is INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments.Length: 1 } span &&
+                BindingCache.HasMetadataName(span.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        });
+
+    public bool CanEmitUnionFastWrite =>
+        GetCapability("CanEmitUnionFastWrite", static asm =>
+        {
+            var cache = Get(asm);
+            return cache.CanEmitPolymorphicFastWrite && cache.CanEmitUnionClassifiersOptionGuard;
+        });
+
+    public bool CanEmitUnionFastRead =>
+        GetCapability("CanEmitUnionFastRead", static asm =>
+        {
+            var cache = Get(asm);
+            if (!cache.CanEmitPolymorphicFastRead || !cache.CanEmitTrySkipElement || !cache.CanEmitUnionClassifiersOptionGuard)
+                return false;
+            if (cache.GetType("CoreXml.Internal.FastXmlReader") is not INamedTypeSymbol readerType) return false;
+
+            return readerType.GetMembers("TryReadUnionDiscriminatorAttribute").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 4 &&
+                m.Parameters[0].RefKind == RefKind.None && m.Parameters[0].Type.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters[1].RefKind == RefKind.None && m.Parameters[1].Type is IArrayTypeSymbol { IsSZArray: true, ElementType.SpecialType: SpecialType.System_Byte } &&
+                m.Parameters[2].RefKind == RefKind.None && m.Parameters[2].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[3].RefKind == RefKind.Out && m.Parameters[3].Type.SpecialType == SpecialType.System_String);
+        });
+
+    public bool CanEmitChoiceFastWrite =>
+        GetCapability("CanEmitChoiceFastWrite", static asm =>
+        {
+            var cache = Get(asm);
+            if (!cache.CanEmitPolymorphicFastWrite) return false;
+            var propInfo = cache.GetType("CoreXml.Serialization.Metadata.XmlPropertyInfo");
+            return propInfo is INamedTypeSymbol propInfoType &&
+                propInfoType.GetMembers("WithChoice").OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public);
+        });
+
+    public bool CanEmitChoiceFastRead =>
+        GetCapability("CanEmitChoiceFastRead", static asm =>
+        {
+            var cache = Get(asm);
+            if (!cache.CanEmitPolymorphicFastRead || !cache.CanEmitTrySkipElement) return false;
+            var propInfo = cache.GetType("CoreXml.Serialization.Metadata.XmlPropertyInfo");
+            return propInfo is INamedTypeSymbol propInfoType &&
+                propInfoType.GetMembers("WithChoice").OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public);
+        });
+
+    public bool CanEmitComplexArrayFastWrite =>
+        GetCapability("CanEmitComplexArrayFastWrite", static asm =>
+        {
+            var cache = Get(asm);
+            if (!cache.CanEmitPolymorphicFastWrite) return false;
+            var propInfo = cache.GetType("CoreXml.Serialization.Metadata.XmlPropertyInfo");
+            return propInfo is INamedTypeSymbol propInfoType &&
+                propInfoType.GetMembers("WithCollectionNullability").OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public);
+        });
+
+    public bool CanEmitComplexArrayFastRead =>
+        GetCapability("CanEmitComplexArrayFastRead", static asm =>
+        {
+            var cache = Get(asm);
+            if (!cache.CanEmitPolymorphicFastRead || !cache.CanEmitTrySkipElement) return false;
+            var propInfo = cache.GetType("CoreXml.Serialization.Metadata.XmlPropertyInfo");
+            return propInfo is INamedTypeSymbol propInfoType &&
+                propInfoType.GetMembers("WithCollectionNullability").OfType<IMethodSymbol>().Any(m =>
+                    !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public);
+        });
+
     public bool IsByteMemoryDefinition(INamedTypeSymbol originalDefinition)
     {
         if (originalDefinition.ContainingType is not null ||

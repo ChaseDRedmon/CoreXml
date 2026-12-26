@@ -95,6 +95,10 @@ internal static partial class AotGateProgram
     private static readonly GatePolyMetadataContext s_polyXsiMetaCtx = new(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
     private static readonly GatePolyDefaultContext s_polyCustomCtx = new(new XmlSerializerOptions { TypeDiscriminatorAttribute = new("kind", "urn:stx:aot-poly-disc") });
     private static readonly GatePolyMetadataContext s_polyCustomMetaCtx = new(new XmlSerializerOptions { TypeDiscriminatorAttribute = new("kind", "urn:stx:aot-poly-disc") });
+#if NET11_0_OR_GREATER
+    private static readonly GateChoicesUnionsDefaultContext s_unionXsiCtx = new(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
+    private static readonly GateChoicesUnionsMetadataContext s_unionXsiMetaCtx = new(new XmlSerializerOptions { UseXsiTypeDiscriminator = true });
+#endif
     private static readonly XmlNamespaceContext s_catalogNs = new XmlNamespaceContext().AddNamespace("d", "urn:stx:cat");
     private static readonly XmlXPathExpression s_xpathFilterExpr = XmlXPathExpression.Compile("//d:item[@price > 5]", s_catalogNs);
     private static readonly XmlXPathExpression s_xpathSumExpr = XmlXPathExpression.Compile("sum(//d:item/@price)", s_catalogNs);
@@ -124,6 +128,7 @@ internal static partial class AotGateProgram
             await VerifyNestedParameterizedRecordsFastPathAsync();
             await VerifyStructsAndTuplesFastPathAsync();
             await VerifyPolymorphicFastPathAsync();
+            await VerifyChoicesAndUnionsFastPathAsync();
             await VerifyPolymorphismAndConverterAsync();
             await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
@@ -1055,6 +1060,158 @@ internal static partial class AotGateProgram
                 actual.ByKey["nil"] is null &&
                 actual.Delivery is GatePolyExpress { Code: "EXP-9", Days: 2 },
             $"{stage}: polymorphic canvas mismatch");
+    }
+
+    private static async Task VerifyChoicesAndUnionsFastPathAsync()
+    {
+        var defCtx = GateChoicesUnionsDefaultContext.Default;
+        var metaCtx = GateChoicesUnionsMetadataContext.Default;
+
+        // 1. Choice properties ([XmlElement(typeof(...))] + [XmlChoiceIdentifier], single + collection)
+        var choiceDoc = new GateChoiceEnvelope
+        {
+            Id = "AOT-1353",
+            Payload = new GateChoiceCard { Last4 = "4242", Limit = 2500.50m },
+            Endpoint = "555-0199",
+            EndpointKind = GateChoiceKind.Fax,
+            Entries = [new GateChoiceCard { Last4 = "1111", Limit = 100m }, 42, "note"],
+            ContactValues = ["a@b.test", "555-0100"],
+            ContactKinds = [GateContactChoiceKind.ContactEmail, GateContactChoiceKind.ContactPhone],
+        };
+        await VerifyGateChoiceOrUnionAllSinksAsync(choiceDoc, defCtx, metaCtx, "choice-envelope", static (back, stage) =>
+        {
+            Require(string.Equals(back.Id, "AOT-1353", StringComparison.Ordinal) &&
+                    back.Payload is GateChoiceCard { Last4: "4242", Limit: 2500.50m } &&
+                    string.Equals(back.Endpoint, "555-0199", StringComparison.Ordinal) &&
+                    back.EndpointKind == GateChoiceKind.Fax &&
+                    back.Entries is { Length: 3 } && back.Entries[0] is GateChoiceCard { Last4: "1111" } &&
+                    back.Entries[1] is 42 && string.Equals(back.Entries[2] as string, "note", StringComparison.Ordinal) &&
+                    back.ContactValues is { Count: 2 } && back.ContactKinds is [GateContactChoiceKind.ContactEmail, GateContactChoiceKind.ContactPhone],
+                $"{stage}: choice envelope mismatch");
+        });
+
+        // 2. Heterogeneous [XmlArrayItem(typeof(...))] + jagged NestingLevel + [XmlArray(IsNullable=false)]
+        var arrDoc = new GateHeteroArrayDoc
+        {
+            Items = [new GateChoiceCard { Last4 = "9999", Limit = 9m }, 7, "ok", null],
+            SkipNulls = ["keep", null, 5],
+            NoNil = null,
+            Matrix = [[1, "two", null], [3]],
+        };
+        await VerifyGateChoiceOrUnionAllSinksAsync(arrDoc, defCtx, metaCtx, "hetero-array", static (back, stage) =>
+        {
+            Require(back.Items is { Length: 4 } && back.Items[0] is GateChoiceCard { Last4: "9999" } &&
+                    back.Items[1] is 7 && string.Equals(back.Items[2] as string, "ok", StringComparison.Ordinal) &&
+                    back.Items[3] is null &&
+                    back.SkipNulls is { Length: 2 } && string.Equals(back.SkipNulls[0] as string, "keep", StringComparison.Ordinal) &&
+                    back.SkipNulls[1] is 5 && back.NoNil is null &&
+                    back.Matrix is { Length: 2 } && back.Matrix[0] is [1, "two", null] && back.Matrix[1] is [3],
+                $"{stage}: hetero array mismatch");
+        });
+
+#if NET11_0_OR_GREATER
+        // 3. C# 15 [Union] / [XmlUnion] direct UTF-8 fast path + IXmlTypedFastPath<TUnion> / <TUnion?> under NativeAOT!
+        Require(defCtx is CoreXml.Internal.IXmlTypedFastPath<GateFastPetUnion> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<GateFastPetUnion?> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<GateFastDiscPetUnion> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<GateFastExprUnion> &&
+                defCtx is CoreXml.Internal.IXmlTypedFastPath<GateFastBoxingFreeUnion>,
+            "Union AOT context missing IXmlTypedFastPath<TUnion>");
+
+        var uPet = new GateFastPetUnion(new GateCat { Name = "AotUnionCat", Lives = 9 });
+        await VerifyGateChoiceOrUnionAllSinksAsync(uPet, defCtx, metaCtx, "union-tagged", static (back, stage) =>
+            Require(back.Value is GateCat { Name: "AotUnionCat", Lives: 9 }, $"{stage}: tagged union mismatch"));
+
+        GateFastPetUnion? uNull = null;
+        byte[] uNullUtf8 = Serializer.SerializeToUtf8Bytes(uNull, defCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(uNullUtf8), Serializer.Serialize(uNull, metaCtx), StringComparison.Ordinal) &&
+                Serializer.Deserialize<GateFastPetUnion?>(uNullUtf8.AsSpan(), defCtx) is null,
+            "Nullable<TUnionStruct> null AOT fast path mismatch");
+
+        // DiscriminatorAttribute: default stx:type + xsi:type + custom discriminator
+        var discVal = new GateFastDiscPetUnion(new GateDog { Breed = "AotShiba" });
+        await VerifyGateChoiceOrUnionAllSinksAsync(discVal, defCtx, metaCtx, "union-disc-stx", static (back, stage) =>
+            Require(back.Value is GateDog { Breed: "AotShiba" }, $"{stage}: disc stx union mismatch"));
+
+        await VerifyGateChoiceOrUnionAllSinksAsync(discVal, s_unionXsiCtx, s_unionXsiMetaCtx, "union-disc-xsi", static (back, stage) =>
+            Require(back.Value is GateDog { Breed: "AotShiba" }, $"{stage}: disc xsi union mismatch"));
+
+        var customDisc = new GateFastCustomDiscUnion(new GateCat { Name = "CustomDisc", Lives = 8 });
+        await VerifyGateChoiceOrUnionAllSinksAsync(customDisc, defCtx, metaCtx, "union-disc-custom", static (back, stage) =>
+            Require(back.Value is GateCat { Name: "CustomDisc", Lives: 8 }, $"{stage}: custom disc union mismatch"));
+
+        // Cyclic union AST
+        var ast = new GateFastExprUnion(new GateFastExprAdd
+        {
+            Left = new GateFastExprUnion(new GateFastExprLit { Value = 10 }),
+            Right = new GateFastExprUnion(new GateFastExprAdd
+            {
+                Left = new GateFastExprUnion(new GateFastExprLit { Value = 20 }),
+                Right = new GateFastExprUnion(new GateFastExprLit { Value = 12 }),
+            }),
+        });
+        await VerifyGateChoiceOrUnionAllSinksAsync(ast, defCtx, metaCtx, "union-cyclic-ast", static (back, stage) =>
+            Require(back.Value is GateFastExprAdd { Left.Value: GateFastExprLit { Value: 10 }, Right.Value: GateFastExprAdd { Right.Value: GateFastExprLit { Value: 12 } } },
+                $"{stage}: cyclic union AST mismatch"));
+
+        // Boxing-free custom [Union] struct (zero-boxing IBufferWriter + ReadOnlySpan)
+        var bf = new GateFastBoxingFreeUnion(777);
+        var bfBuf = new ArrayBufferWriter<byte>(128);
+        Serializer.Serialize(bfBuf, bf, defCtx);
+        Require(string.Equals(Encoding.UTF8.GetString(bfBuf.WrittenSpan), Serializer.Serialize(bf, metaCtx), StringComparison.Ordinal) &&
+                Serializer.Deserialize<GateFastBoxingFreeUnion>(bfBuf.WrittenSpan, defCtx).TryGetValue(out int bfNum) && bfNum == 777,
+            "Boxing-free [Union] struct AOT fast path mismatch");
+#endif
+
+        Console.WriteLine("  OK choices (+ [XmlChoiceIdentifier]), heterogeneous [XmlArrayItem], and C# [Union]/[XmlUnion] AOT fast paths");
+    }
+
+    private static async Task VerifyGateChoiceOrUnionAllSinksAsync<T>(
+        T value,
+        XmlSerializerContext fastCtx,
+        XmlSerializerContext metaCtx,
+        string label,
+        Action<T, string> verify)
+    {
+        Require(fastCtx.TrySerialize(typeof(T), value, out byte[]? utf8) && utf8 is not null, $"{label}: TrySerialize(byte[]) declined");
+        string xml = Encoding.UTF8.GetString(utf8!);
+        Require(string.Equals(xml, Serializer.Serialize(value, metaCtx), StringComparison.Ordinal), $"{label}: FastWrite vs Metadata mismatch");
+
+        var abw = new ArrayBufferWriter<byte>(256);
+        Require(fastCtx.TrySerialize(typeof(T), value, abw) && abw.WrittenSpan.SequenceEqual(utf8!), $"{label}: IBufferWriter mismatch");
+
+        using (var ms = new MemoryStream())
+        {
+            Require(fastCtx.TrySerialize(typeof(T), value, ms) && ms.ToArray().AsSpan().SequenceEqual(utf8!), $"{label}: Stream mismatch");
+        }
+
+        var cwBuf = new ArrayBufferWriter<byte>(256);
+        using (var cw = new GateUtf8CoreXmlWriter(cwBuf))
+        {
+            Require(fastCtx.TrySerialize(typeof(T), value, cw), $"{label}: CoreXmlWriter declined");
+            cw.Flush();
+        }
+        verify(Serializer.Deserialize<T>(cwBuf.WrittenSpan, fastCtx)!, $"{label}-core-writer");
+
+        Require(fastCtx.TryDeserialize(typeof(T), utf8!, out object? fastObj) && fastObj is T, $"{label}: TryDeserialize(span) declined");
+        verify((T)fastObj!, $"{label}-fast-read");
+
+        using (CoreXmlReader cr = fastCtx.Options.CreateReader(new StringReader(xml)))
+        {
+            cr.MoveToContent();
+            Require(fastCtx.TryDeserialize(typeof(T), cr, out object? coreObj) && coreObj is T, $"{label}: CoreXmlReader declined");
+            verify((T)coreObj!, $"{label}-core-reader");
+        }
+
+        var pipe = new Pipe();
+        Require(fastCtx.TrySerializeAsync(typeof(T), value, pipe.Writer, CancellationToken.None, out Task? pipeTask) && pipeTask is not null,
+            $"{label}: PipeWriter declined");
+        await pipeTask!;
+        await pipe.Writer.CompleteAsync();
+        T? pipeBack = await Serializer.DeserializeAsync<T>(pipe.Reader, fastCtx);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null, $"{label}: async pipe returned null");
+        verify(pipeBack!, $"{label}-pipe");
     }
 
     private static void AssertGateRecOrderEqual(GateRecOrder expected, GateRecOrder actual, string stage)
@@ -3208,6 +3365,140 @@ public partial class GateClosedDefaultContext : XmlSerializerContext;
 public partial class GateClosedMetadataContext : XmlSerializerContext;
 #pragma warning restore CXML2051
 #endif
+
+public enum GateChoiceKind
+{
+    Phone,
+    Email,
+    [XmlEnum("fax-num")]
+    Fax,
+}
+
+public enum GateContactChoiceKind
+{
+    ContactPhone,
+    ContactEmail,
+    [XmlEnum("contact-fax")]
+    ContactFax,
+}
+
+public sealed class GateChoiceCard
+{
+    [XmlAttribute("last4")]
+    public string Last4 { get; set; } = string.Empty;
+    public decimal Limit { get; set; }
+}
+
+public sealed class GateChoiceEnvelope
+{
+    public string Id { get; set; } = string.Empty;
+
+    [XmlElement("Card", typeof(GateChoiceCard))]
+    [XmlElement("Num", typeof(int))]
+    public object? Payload { get; set; }
+
+    [XmlElement("Phone", typeof(string))]
+    [XmlElement("Email", typeof(string))]
+    [XmlElement("fax-num", typeof(string))]
+    [XmlChoiceIdentifier(nameof(EndpointKind))]
+    public string? Endpoint { get; set; }
+
+    public GateChoiceKind EndpointKind { get; set; }
+
+    [XmlElement("CardItem", typeof(GateChoiceCard))]
+    [XmlElement("NumItem", typeof(int))]
+    [XmlElement("TextItem", typeof(string))]
+    public object?[]? Entries { get; set; }
+
+    [XmlElement("ContactPhone", typeof(string))]
+    [XmlElement("ContactEmail", typeof(string))]
+    [XmlElement("contact-fax", typeof(string))]
+    [XmlChoiceIdentifier(nameof(ContactKinds))]
+    public List<string>? ContactValues { get; set; }
+
+    public List<GateContactChoiceKind>? ContactKinds { get; set; }
+}
+
+public sealed class GateHeteroArrayDoc
+{
+    [XmlArray("Items")]
+    [XmlArrayItem("Card", typeof(GateChoiceCard))]
+    [XmlArrayItem("Num", typeof(int))]
+    [XmlArrayItem("Text", typeof(string), IsNullable = true)]
+    public object?[]? Items { get; set; }
+
+    [XmlArray("SkipNulls")]
+    [XmlArrayItem("Text", typeof(string), IsNullable = false)]
+    [XmlArrayItem("Num", typeof(int), IsNullable = false)]
+    public object?[]? SkipNulls { get; set; }
+
+    [XmlArray("NoNil", IsNullable = false)]
+    [XmlArrayItem("V", typeof(int))]
+    public int[]? NoNil { get; set; }
+
+    [XmlArray("Matrix")]
+    [XmlArrayItem("Row", NestingLevel = 0)]
+    [XmlArrayItem("N", typeof(int), NestingLevel = 1, IsNullable = false)]
+    [XmlArrayItem("S", typeof(string), NestingLevel = 1, IsNullable = true)]
+    public object?[][]? Matrix { get; set; }
+}
+
+#if NET11_0_OR_GREATER
+public union GateFastPetUnion(GateCat, GateDog, int);
+
+[XmlUnion(Representation = XmlUnionRepresentation.DiscriminatorAttribute)]
+public union GateFastDiscPetUnion(GateCat, GateDog, int);
+
+[XmlUnion(Representation = XmlUnionRepresentation.DiscriminatorAttribute, DiscriminatorAttributeName = "kind", DiscriminatorNamespace = "urn:stx:aot-union-disc")]
+public union GateFastCustomDiscUnion(GateCat, GateDog);
+
+public sealed class GateFastExprLit { public int Value { get; set; } }
+public sealed class GateFastExprAdd { public GateFastExprUnion Left { get; set; } public GateFastExprUnion Right { get; set; } }
+public union GateFastExprUnion(GateFastExprLit, GateFastExprAdd);
+
+[Union]
+[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Auto)]
+public readonly struct GateFastBoxingFreeUnion
+{
+    private readonly byte _tag;
+    private readonly int _i;
+    private readonly string? _s;
+
+    public GateFastBoxingFreeUnion(int value) { _tag = 1; _i = value; _s = null; }
+    public GateFastBoxingFreeUnion(string value) { _tag = 2; _i = 0; _s = value; }
+
+    public bool HasValue => _tag != 0;
+    public object? Value => _tag switch { 1 => _i, 2 => _s, _ => null };
+    public bool TryGetValue(out int value) { if (_tag == 1) { value = _i; return true; } value = default; return false; }
+    public bool TryGetValue(out string value) { if (_tag == 2) { value = _s!; return true; } value = default!; return false; }
+}
+#endif
+
+[XmlSerializable(typeof(GateChoiceEnvelope))]
+[XmlSerializable(typeof(GateHeteroArrayDoc))]
+#if NET11_0_OR_GREATER
+[XmlSerializable(typeof(GateFastPetUnion))]
+[XmlSerializable(typeof(GateFastPetUnion?))]
+[XmlSerializable(typeof(GateFastDiscPetUnion))]
+[XmlSerializable(typeof(GateFastCustomDiscUnion))]
+[XmlSerializable(typeof(GateFastExprUnion))]
+[XmlSerializable(typeof(GateFastBoxingFreeUnion))]
+#endif
+public partial class GateChoicesUnionsDefaultContext : XmlSerializerContext;
+
+#pragma warning disable CXML2051 // Explicitly verifies Metadata-mode parity under NativeAOT for choices, heterogeneous arrays, and C# 15 unions.
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(GateChoiceEnvelope))]
+[XmlSerializable(typeof(GateHeteroArrayDoc))]
+#if NET11_0_OR_GREATER
+[XmlSerializable(typeof(GateFastPetUnion))]
+[XmlSerializable(typeof(GateFastDiscPetUnion))]
+[XmlSerializable(typeof(GateFastCustomDiscUnion))]
+[XmlSerializable(typeof(GateFastExprUnion))]
+[XmlSerializable(typeof(GateFastBoxingFreeUnion))]
+#endif
+public partial class GateChoicesUnionsMetadataContext : XmlSerializerContext;
+#pragma warning restore CXML2051
 
 internal sealed class GateUtf8CoreXmlWriter(IBufferWriter<byte> sink) : CoreXmlWriter
 {

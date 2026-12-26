@@ -27,6 +27,7 @@ public sealed partial class XmlSerializerGenerator
         public ITypeSymbol BranchType { get; } = branchType;
         public string? IdentifierMemberFqn { get; } = identifierMemberFqn;
         public bool IsUnwrapped { get; } = isUnwrapped;
+        public bool IsNullable => !BranchType.IsValueType || IsNullableValueType(BranchType);
     }
 
     internal sealed class GeneratedChoicePlan(

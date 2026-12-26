@@ -563,7 +563,8 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         }
         bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
         var polyPlans = BuildPolymorphicPlanMap(coreAssembly, module, compilation, fastCandidateModels, structuralRequests, contextInferClosed);
-        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans);
+        var unionPlans = BuildUnionPlanMap(coreAssembly, module, fastCandidateModels, structuralRequests);
+        var readModels = ComputeReadSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans);
         HashSet<INamedTypeSymbol> cyclicWriteModels;
         List<INamedTypeSymbol> writeModels;
         if (providerShadowed)
@@ -573,19 +574,19 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         }
         else
         {
-            writeModels = ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, cyclicWriteModels: out cyclicWriteModels);
+            writeModels = ComputeWriteSupportedModels(coreAssembly, module, fastCandidateModels, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, contextType: type, polyPlans: polyPlans, unionPlans: unionPlans, cyclicWriteModels: out cyclicWriteModels);
         }
         var readModelSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         var writeModelSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         var fastReadRoots = ComputeFastReadRootEntries(coreAssembly, module, rootEntries, rootRequests, readModelSet, type);
         var fastWriteRoots = providerShadowed
             ? new List<ITypeSymbol>()
-            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type, polyPlans: polyPlans, cyclicWriteModels: cyclicWriteModels);
+            : ComputeFastWriteRootEntries(coreAssembly, module, rootEntries, rootRequests, writeModelSet, contextPreserveInitOnly, contextPropertyNamingPolicy, type, polyPlans: polyPlans, cyclicWriteModels: cyclicWriteModels, unionPlans: unionPlans);
         bool supportsUtf8Literals = ctx.SemanticModel.SyntaxTree.Options is CSharpParseOptions parseOptions &&
             parseOptions.LanguageVersion >= LanguageVersion.CSharp11;
         string? editionGuard = null;
         if (CanBindEditionContract(coreAssembly, binding) &&
-            HasFifthEditionOnlyNames(coreAssembly, readModels.Concat(writeModels).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPropertyNamingPolicy, fastReadRoots.Concat(fastWriteRoots).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default), polyPlans))
+            HasFifthEditionOnlyNames(coreAssembly, module, readModels.Concat(writeModels).Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPropertyNamingPolicy, fastReadRoots.Concat(fastWriteRoots).Distinct<ITypeSymbol>(SymbolEqualityComparer.Default), polyPlans, unionPlans))
         {
             bool configuredFourth = settings.SelectMany(s => s.NamedArguments)
                 .Any(a => string.Equals(a.Key, "XmlEdition", StringComparison.Ordinal) && a.Value.Value is int ed && ed == 4);
@@ -593,7 +594,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 ? "Options.XmlEdition == global::CoreXml.Xml10Edition.Fourth || "
                 : "Options.XmlEdition != global::CoreXml.Xml10Edition.Fifth || ";
         }
-        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, rootEntries, names, defaults, collections, rootCollections, structuralRequests, handlers, readModels, writeModels, fastReadRoots, fastWriteRoots, rootRequests, supportsUtf8Literals, editionGuard, polyPlans, cancellationToken);
+        var source = Generate(coreAssembly, module, compilation, binding, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy, type, models, rootEntries, names, defaults, collections, rootCollections, structuralRequests, handlers, readModels, writeModels, fastReadRoots, fastWriteRoots, rootRequests, supportsUtf8Literals, editionGuard, polyPlans, unionPlans, cancellationToken);
         return new ContextResult(SafeHint(type), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
@@ -636,10 +637,20 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         }
     }
 
-    private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IEnumerable<INamedTypeSymbol> models, int contextPropertyNamingPolicy = 0, IEnumerable<ITypeSymbol>? rootEntries = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null)
+    private static bool HasFifthEditionOnlyNames(IAssemblySymbol coreAssembly, IModuleSymbol module, IEnumerable<INamedTypeSymbol> models, int contextPropertyNamingPolicy = 0, IEnumerable<ITypeSymbol>? rootEntries = null, Dictionary<INamedTypeSymbol, PolymorphicPlan>? polyPlans = null, Dictionary<INamedTypeSymbol, UnionPlanSpec>? unionPlans = null)
     {
         foreach (var m in models)
         {
+            if (unionPlans is not null && unionPlans.TryGetValue(m, out var up))
+            {
+                if (!XmlNameCharacters.IsFourthEditionNCName(up.RootName)) return true;
+                if (up.DiscriminatorAttributeName is { } discName && !XmlNameCharacters.IsFourthEditionNCName(discName)) return true;
+                for (int ci = 0; ci < up.Cases.Length; ci++)
+                {
+                    if (!XmlNameCharacters.IsFourthEditionNCName(up.Cases[ci].XmlName)) return true;
+                }
+                continue;
+            }
             if (!XmlNameCharacters.IsFourthEditionNCName(GetFastRoot(coreAssembly, m))) return true;
             if (polyPlans is not null && polyPlans.TryGetValue(m, out var pp))
             {
@@ -650,26 +661,60 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 }
             }
             if (IsAbstractOrInterface(m)) continue;
-            foreach (var p in Properties(m))
+            foreach (var p in ReadableProperties(coreAssembly, m))
             {
                 var kind = GetKind(coreAssembly, p);
                 if (kind is null or "Text") continue;
+                if (string.Equals(kind, "Element", StringComparison.Ordinal) &&
+                    TryAnalyzeChoice(coreAssembly, module, m, p, p.Type, out var cp, out _) && cp is not null)
+                {
+                    for (int bi = 0; bi < cp.Branches.Length; bi++)
+                        if (!XmlNameCharacters.IsFourthEditionNCName(cp.Branches[bi].Name)) return true;
+                    continue;
+                }
                 if (!XmlNameCharacters.IsFourthEditionNCName(ResolveGeneratedPropertyName(coreAssembly, m, p, contextPropertyNamingPolicy))) return true;
                 if (GetArrayItem(coreAssembly, p, out var arrayItemName, out _) &&
                     arrayItemName is not null &&
                     !XmlNameCharacters.IsFourthEditionNCName(arrayItemName))
                     return true;
+                if (string.Equals(kind, "Element", StringComparison.Ordinal))
+                {
+                    var rules = PropertyFactsCache.Get(p, coreAssembly).ArrayItemRules;
+                    for (int ri = 0; ri < rules.Length; ri++)
+                    {
+                        var r = rules[ri];
+                        string? rn = r.ElementName ?? (r.ItemType is not null ? ResolveSymbolArrayItemDefaultName(coreAssembly, module, r.ItemType) : null);
+                        if (rn is not null && !XmlNameCharacters.IsFourthEditionNCName(rn)) return true;
+                    }
+                }
             }
             int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, m, out _);
             foreach (var f in GetFastFieldsForModel(coreAssembly, m))
             {
                 if (!IsGenericValueTupleMetadataName(m) && GetFieldIgnoreCondition(coreAssembly, f, typeIgnore, out _) == 1) continue;
+                if (!IsGenericValueTupleMetadataName(m) && IsExplicitlyIncludedField(coreAssembly, f) &&
+                    TryAnalyzeChoice(coreAssembly, module, m, f, f.Type, out var fcp, out _) && fcp is not null)
+                {
+                    for (int bi = 0; bi < fcp.Branches.Length; bi++)
+                        if (!XmlNameCharacters.IsFourthEditionNCName(fcp.Branches[bi].Name)) return true;
+                    continue;
+                }
                 bool isInc = IsGenericValueTupleMetadataName(m) || IsExplicitlyIncludedField(coreAssembly, f);
                 if (!XmlNameCharacters.IsFourthEditionNCName(ResolveGeneratedFieldName(coreAssembly, m, f, isIncluded: isInc, contextPropertyNamingPolicy))) return true;
                 if (!IsGenericValueTupleMetadataName(m) && GetFieldArrayItem(coreAssembly, f, out var fItemName, out _) &&
                     fItemName is not null &&
                     !XmlNameCharacters.IsFourthEditionNCName(fItemName))
                     return true;
+                if (!IsGenericValueTupleMetadataName(m))
+                {
+                    var rules = GetMemberArrayItemRules(coreAssembly, f);
+                    for (int ri = 0; ri < rules.Length; ri++)
+                    {
+                        var r = rules[ri];
+                        string? rn = r.ElementName ?? (r.ItemType is not null ? ResolveSymbolArrayItemDefaultName(coreAssembly, module, r.ItemType) : null);
+                        if (rn is not null && !XmlNameCharacters.IsFourthEditionNCName(rn)) return true;
+                    }
+                }
             }
         }
         if (rootEntries is not null)

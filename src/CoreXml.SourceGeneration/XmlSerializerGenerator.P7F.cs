@@ -340,7 +340,9 @@ public sealed partial class XmlSerializerGenerator
         bool allowExtendedNumerics = false,
         bool allowFastNamingAndIgnore = false,
         bool allowLeafConverters = false,
-        bool allowFastDefaultValues = false)
+        bool allowFastDefaultValues = false,
+        bool allowChoices = false,
+        bool allowComplexArrayRules = false)
     {
         if (!allowFastNamingAndIgnore && contextPropertyNamingPolicy != 0) return true;
         if (TryAsyncEnumerable(module, model, out _)) return true;
@@ -352,14 +354,17 @@ public sealed partial class XmlSerializerGenerator
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).NamespaceDeclarationsMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).MixedContentMembers.Length > 0) return true;
         if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).WildcardMembers.Length > 0) return true;
-        if (ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasChoiceProperties) return true;
+        if (!allowChoices && ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasChoiceProperties) return true;
         foreach (var p in ReadableProperties(coreAssembly, model))
         {
             if (FindDirectAttributeOrSubclass(coreAssembly, p, NamingPolicyAttr) is not null &&
                 (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, p, out _) is null)) return true;
             var pf = PropertyFactsCache.Get(p, coreAssembly);
-            if (HasComplexArrayRules(pf)) return true;
-            bool isLeafConv = allowLeafConverters &&
+            if (!allowComplexArrayRules && HasComplexArrayRules(pf)) return true;
+            GeneratedChoicePlan? pChoicePlan = null;
+            bool isChoiceProp = allowChoices && string.Equals(pf.Kind, "Element", StringComparison.Ordinal) &&
+                TryAnalyzeChoice(coreAssembly, module, model, p, p.Type, out pChoicePlan, out _) && pChoicePlan is not null;
+            bool isLeafConv = !isChoiceProp && allowLeafConverters &&
                 string.Equals(pf.Kind, "Element", StringComparison.Ordinal) &&
                 !pf.IsUnwrapped &&
                 !pf.HasArrayItem &&
@@ -367,7 +372,24 @@ public sealed partial class XmlSerializerGenerator
                 IsEligibleFastLeafConverterMember(coreAssembly, p, p.Type);
             if (FindDirectAttributeOrSubclass(coreAssembly, p, ConverterAttr) is not null && !isLeafConv) return true;
             if (HasDefaultValueAttr(p) && (!allowFastDefaultValues || !TryResolveFastDefaultValue(coreAssembly, p, p.Type, out _))) return true;
-            if (!isLeafConv && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            if (!isLeafConv && !isChoiceProp && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, p.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            if (isChoiceProp && pChoicePlan is not null)
+            {
+                for (int bi = 0; bi < pChoicePlan.Branches.Length; bi++)
+                {
+                    if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, pChoicePlan.Branches[bi].BranchType, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
+            if (allowComplexArrayRules && pf.ArrayItemRules.Length > 0)
+            {
+                for (int ri = 0; ri < pf.ArrayItemRules.Length; ri++)
+                {
+                    if (pf.ArrayItemRules[ri].ItemType is { } rItem &&
+                        TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, rItem, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
         }
         int? typeIgnore = GetTypeIgnoreCondition(coreAssembly, model, out _);
         foreach (var f in AllMappedFields(coreAssembly, model))
@@ -376,16 +398,36 @@ public sealed partial class XmlSerializerGenerator
             if (FindDirectAttributeOrSubclass(coreAssembly, f, NamingPolicyAttr) is not null &&
                 (!allowFastNamingAndIgnore || GetKnownNamingPolicyAttribute(coreAssembly, f, out _) is null)) return true;
             if (!allowFastNamingAndIgnore && FindDirectAttributeOrSubclass(coreAssembly, f, Ignore) is not null) return true;
-            if (!GetFieldArrayNullability(coreAssembly, f)) return true;
+            if (!allowComplexArrayRules && !GetFieldArrayNullability(coreAssembly, f)) return true;
             var fRules = GetMemberArrayItemRules(coreAssembly, f);
-            if (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0))) return true;
-            bool isFieldLeafConv = allowLeafConverters &&
+            if (!allowComplexArrayRules && (fRules.Length > 1 || (fRules.Length == 1 && (fRules[0].ItemType is not null || !fRules[0].IsNullable || fRules[0].NestingLevel != 0)))) return true;
+            GeneratedChoicePlan? fChoicePlan = null;
+            bool isChoiceField = allowChoices && IsExplicitlyIncludedField(coreAssembly, f) &&
+                TryAnalyzeChoice(coreAssembly, module, model, f, f.Type, out fChoicePlan, out _) && fChoicePlan is not null;
+            bool isFieldLeafConv = !isChoiceField && allowLeafConverters &&
                 fRules.Length == 0 &&
                 !TryAsyncEnumerable(module, f.Type, out _) &&
                 IsEligibleFastLeafConverterMember(coreAssembly, f, f.Type);
             if (FindDirectAttributeOrSubclass(coreAssembly, f, ConverterAttr) is not null && !isFieldLeafConv) return true;
             if (HasDefaultValueAttr(f) && (!allowFastDefaultValues || !TryResolveFastDefaultValue(coreAssembly, f, f.Type, out _))) return true;
-            if (!isFieldLeafConv && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            if (!isFieldLeafConv && !isChoiceField && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, f.Type, allowExtendedNumerics: allowExtendedNumerics)) return true;
+            if (isChoiceField && fChoicePlan is not null)
+            {
+                for (int bi = 0; bi < fChoicePlan.Branches.Length; bi++)
+                {
+                    if (TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, fChoicePlan.Branches[bi].BranchType, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
+            if (allowComplexArrayRules && fRules.Length > 0)
+            {
+                for (int ri = 0; ri < fRules.Length; ri++)
+                {
+                    if (fRules[ri].ItemType is { } rItem &&
+                        TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, rItem, allowExtendedNumerics: allowExtendedNumerics))
+                        return true;
+                }
+            }
         }
         return false;
     }

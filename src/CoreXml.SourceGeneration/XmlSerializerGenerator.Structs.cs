@@ -364,12 +364,24 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static bool IsFastEligibleModelKind(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model) =>
-        model.TypeKind is TypeKind.Class or TypeKind.Interface || IsSupportedStructModel(coreAssembly, module, model);
+        model.TypeKind is TypeKind.Class or TypeKind.Interface || IsSupportedStructModel(coreAssembly, module, model) || IsCSharpUnion(module, model);
 
     private static bool HasNonReadOnlyStructGetter(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
         if (model.TypeKind != TypeKind.Struct || model.IsReadOnly)
             return false;
+        bool hasChoice = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasChoiceProperties;
+        if (hasChoice)
+        {
+            foreach (var p in model.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (p.IsStatic || p.IsIndexer)
+                    continue;
+                if (p.GetMethod is { IsReadOnly: false })
+                    return true;
+            }
+            return false;
+        }
         foreach (var p in ReadableProperties(coreAssembly, model))
         {
             if (GetKind(coreAssembly, p) is null)
@@ -549,7 +561,8 @@ public sealed partial class XmlSerializerGenerator
                 return true;
             if (isRead && f.IsReadOnly)
                 return true;
-            if (TryGetFieldArrayInfo(coreAssembly, f, out _, out _, out _, out _))
+            if (TryGetFieldArrayInfo(coreAssembly, f, out _, out _, out _, out _) &&
+                !(isRead ? CoreAssemblyCache.Get(coreAssembly).CanEmitComplexArrayFastRead : CoreAssemblyCache.Get(coreAssembly).CanEmitComplexArrayFastWrite))
                 return true;
         }
         return false;
