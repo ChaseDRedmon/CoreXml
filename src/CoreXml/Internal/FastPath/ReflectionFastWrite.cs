@@ -527,6 +527,7 @@ internal static partial class ReflectionFastWrite
         internal bool HasDiscriminatorCaseInsensitiveCollision;
         internal bool HasDeclinableCollisionRisk;
         internal bool HasChoiceOrArrayItemRules;
+        internal bool CanUseCompiledBodyDirect => !IsCyclicGraph && !HasChoiceOrArrayItemRules && !(HasQNameAttributes && HasNonEmptyChildElementNamespaces);
         internal bool HasNonScalarMembers => HasNestedChildren || HasCollections || HasDictionaries || HasChoiceOrArrayItemRules;
         internal readonly PrefixBindingTable? ActiveRootPrefixes;
         internal bool CanPrecompute => AllAutoProperties && !HasRequiredAttributes && !HasLeafConverters && !IsCyclicGraph;
@@ -1091,6 +1092,7 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TrySerializeToBytes<T>(in T value, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out byte[]? bytes)
     {
         if (!typeof(T).IsValueType)
@@ -1174,6 +1176,7 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TrySerializeToString<T>(in T value, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out string? xml)
     {
         if (!typeof(T).IsValueType)
@@ -1259,6 +1262,7 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool TrySerializeToStream<T>(Stream stream, in T value, XmlSerializerOptions options,
         XmlTypeInfo? rootInfo, bool allowCollections = true)
     {
@@ -2028,7 +2032,40 @@ internal static partial class ReflectionFastWrite
             !ReflectionFastCommon.CanUseFastWriteOptions(options, allowDataContractModes: true, rejectNamespacePrefixes: false, out bool hasDataContractDateTimeOffsetConverter, out bool hasDataContractEnumConverter, out bool hasCustomConverters))
             return false;
 
-        Type? nullableUnderlying = Nullable.GetUnderlyingType(type);
+        // Fast-cache short-circuit for already-warmed concrete reference types under simple options:
+        // avoids Nullable.GetUnderlyingType, IsInstanceOfType, GetCollection, FindConverter, and GetTypeInfoCore lookups.
+        if (rootInfo is null &&
+            !type.IsValueType &&
+            value.GetType() == type &&
+            options.Converters.Count == 0 &&
+            !options.HasNamespacePrefixes &&
+            !options.UseCollectionPropertyNameAsItemName &&
+            !options.InferClosedTypePolymorphism &&
+            !options.UsesNestedDiscriminator &&
+            options.UnionClassifiers.Count == 0 &&
+            options.TryGetCachedTypeInfo(type, out XmlTypeInfo? cachedInfo) &&
+            Volatile.Read(ref cachedInfo.FastWritePlan) is FastWritePlan cachedPlan &&
+            cachedInfo.Converter is null &&
+            cachedInfo.PolymorphicBase is null &&
+            !cachedInfo.IsUnion &&
+            cachedInfo.SerializeHandler is null &&
+            !cachedInfo.HasCallbacks &&
+            !cachedInfo.HasOverflowMembers &&
+            !cachedInfo.HasMixedContent &&
+            !cachedPlan.HasDeclinableCollisionRisk &&
+            IsCompatibleCachedWritePlan(cachedPlan, options, hasDataContractEnumConverter, hasDataContractDateTimeOffsetConverter))
+        {
+            bool allowNestedFast = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true);
+            if (!(cachedPlan.HasDictionaries && options.DictionaryKeyPolicy is not null &&
+                  cachedPlan.HasQNameAttributes && cachedPlan.HasNonEmptyChildElementNamespaces) &&
+                ReflectionFastCommon.CanUseFastWritePlan(cachedPlan, options, allowNestedFast, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter))
+            {
+                plan = cachedPlan;
+                return true;
+            }
+        }
+
+        Type? nullableUnderlying = type.IsValueType ? Nullable.GetUnderlyingType(type) : null;
         Type actualType = nullableUnderlying ?? type;
         if (nullableUnderlying is not null)
         {
@@ -2038,7 +2075,8 @@ internal static partial class ReflectionFastWrite
                 return false;
         }
 
-        if (!actualType.IsInstanceOfType(value) || !ReflectionFastCommon.IsEligibleFastObjectOrPolymorphicType(actualType, options))
+        if ((value.GetType() != actualType && !actualType.IsInstanceOfType(value)) ||
+            !ReflectionFastCommon.IsEligibleFastObjectOrPolymorphicType(actualType, options))
             return false;
 
         return TryGetEligiblePlanCore(actualType, value, options, rootInfo, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter, hasCustomConverters, out plan);

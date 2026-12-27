@@ -51,6 +51,7 @@ CoreXml.Internal.FastXmlReader.TryReadDateOnly(out System.DateOnly value) -> boo
 CoreXml.Internal.FastXmlReader.TryReadDictionaryEntryKey(out string? key, bool disallowUnmapped = false) -> bool
 CoreXml.Internal.FastXmlReader.TryReadExpandedName(out CoreXml.XmlExpandedName? value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadExtendedNumeric<T>(out T value) -> bool
+CoreXml.Internal.FastXmlReader.TryReadFastDictionaryEntryOpenTag(out string? key) -> bool
 CoreXml.Internal.FastXmlReader.TryReadHalf(out System.Half value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadHexBinary(out CoreXml.XmlHexBinary value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadIPAddress(out System.Net.IPAddress? value) -> bool
@@ -63,6 +64,8 @@ CoreXml.Internal.FastXmlReader.TryReadQualifiedName(out System.Xml.XmlQualifiedN
 CoreXml.Internal.FastXmlReader.TryReadReadOnlyMemoryByte(out System.ReadOnlyMemory<byte> value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadRune(out System.Text.Rune value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadSByte(out sbyte value) -> bool
+CoreXml.Internal.FastXmlReader.TryReadSimpleDictionaryEntryCloseTag() -> bool
+CoreXml.Internal.FastXmlReader.TryReadSimpleDictionaryValueOpenTag() -> bool
 CoreXml.Internal.FastXmlReader.TryReadTimeOnly(out System.TimeOnly value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadTimeSpan(out System.TimeSpan value) -> bool
 CoreXml.Internal.FastXmlReader.TryReadTimeZoneInfo(out System.TimeZoneInfo? value) -> bool

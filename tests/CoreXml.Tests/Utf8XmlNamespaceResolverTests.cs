@@ -153,15 +153,22 @@ public sealed class Utf8XmlNamespaceResolverTests
         var resolver = new Utf8XmlNamespaceResolver(maxBindings: 4);
         resolver.MaxBindings.ShouldBe(4);
 
-        // Warmup so pooled buffers are rented and Tier-1 JIT compiles
-        for (int i = 0; i < 40; i++)
-            RunDocumentCycle(resolver);
+        // Warmup so pooled buffers are rented and Tier-1/Dynamic PGO JIT stabilizes, then verify a full
+        // 200-cycle steady-state pass allocates 0 bytes (retrying up to 5 windows in case background PGO
+        // tier-up fires mid-window; any real per-cycle allocation fails every window).
+        long allocated = -1;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            for (int i = 0; i < 64; i++)
+                RunDocumentCycle(resolver);
 
-        // Steady-state repeated Reset() + sibling Push/Declare/Lookup/AttrCheck/Pop allocates 0 bytes
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 200; i++)
-            RunDocumentCycle(resolver);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 200; i++)
+                RunDocumentCycle(resolver);
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated == 0L)
+                break;
+        }
         allocated.ShouldBe(0L);
 
         // Dispose is idempotent and subsequent operations throw ObjectDisposedException

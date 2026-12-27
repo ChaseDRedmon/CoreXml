@@ -22,6 +22,25 @@ internal static partial class ReflectionFastWrite
         bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
         bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
         bool indented = options.WriteIndented;
+
+        // Direct compiled-body fast path: skips QNameWriteScope initialization and multi-flag dispatch
+        // for plain element-only models once compiled.
+        if (!plan.HasAttributes &&
+            plan.TextProp is null &&
+            !indented &&
+            plan.CanUseCompiledBodyDirect &&
+            (!options.IgnoreNullValues || plan.AllAutoProperties) &&
+            plan.CompiledBody is { } directCompiled)
+        {
+            sb.WriteBytes(plan.RootOpenTag);
+            int directBodyStart = sb.Length;
+            directCompiled(plan, value, ref sb, plan.BodyDefaultNamespace, depth: 0, options, ignoreNull, ignoreDefault);
+            if (sb.Declined) return false;
+            if (sb.Length > directBodyStart) sb.WriteBytes(plan.RootCloseTag);
+            else { sb.Length = directBodyStart - 1; sb.Write(" />"u8); }
+            return true;
+        }
+
         bool respectNullable = options.RespectNullableAnnotations;
         var scope = new QNameWriteScope(
             plan.ActiveRootPrefixes,
@@ -81,13 +100,11 @@ internal static partial class ReflectionFastWrite
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, ref QNameWriteScope scope)
     {
         if (!indented &&
-            !plan.IsCyclicGraph &&
+            plan.CanUseCompiledBodyDirect &&
             plan.PolymorphicTable is null &&
             plan.UnionTable is null &&
-            !plan.HasChoiceOrArrayItemRules &&
             !scope.HasSyntheticBindings &&
             (!scope.XsiInScope || plan.XsiPrebound) &&
-            !(plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces) &&
             options is not null &&
             string.Equals(parentNs, plan.BodyDefaultNamespace, StringComparison.Ordinal) &&
             (!options.IgnoreNullValues || plan.AllAutoProperties))

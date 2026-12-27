@@ -210,27 +210,44 @@ internal static class Utf8XmlPrimitives
 
     private static bool TryTranscodeUtf8WithAsciiPrefix(ReadOnlySpan<byte> bytes, int asciiPrefixLength, out string text)
     {
+        if (bytes.Length <= 64)
+        {
+            StackBuffer64<char> smallStorage = default;
+            return TryTranscodeUtf8WithAsciiPrefixInto(bytes, asciiPrefixLength, smallStorage.AsSpan(), out text);
+        }
+        return TryTranscodeUtf8WithAsciiPrefixLarge(bytes, asciiPrefixLength, out text);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryTranscodeUtf8WithAsciiPrefixLarge(ReadOnlySpan<byte> bytes, int asciiPrefixLength, out string text)
+    {
         char[]? rented = bytes.Length > 512 ? ArrayPool<char>.Shared.Rent(bytes.Length) : null;
         StackBuffer512<char> dstStorage = default;
         Span<char> dst = rented is not null ? rented.AsSpan(0, bytes.Length) : dstStorage.AsSpan();
         try
         {
-            if (asciiPrefixLength > 0)
-                Ascii.ToUtf16(bytes[..asciiPrefixLength], dst, out _);
-            if (Utf8.ToUtf16(bytes[asciiPrefixLength..], dst[asciiPrefixLength..], out _, out int tailChars, replaceInvalidSequences: false) != OperationStatus.Done)
-            {
-                text = string.Empty;
-                return false;
-            }
-            int totalChars = asciiPrefixLength + tailChars;
-            text = totalChars == 0 ? string.Empty : new string(dst[..totalChars]);
-            return true;
+            return TryTranscodeUtf8WithAsciiPrefixInto(bytes, asciiPrefixLength, dst, out text);
         }
         finally
         {
             if (rented is not null)
                 ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryTranscodeUtf8WithAsciiPrefixInto(ReadOnlySpan<byte> bytes, int asciiPrefixLength, Span<char> dst, out string text)
+    {
+        if (asciiPrefixLength > 0)
+            Ascii.ToUtf16(bytes[..asciiPrefixLength], dst, out _);
+        if (Utf8.ToUtf16(bytes[asciiPrefixLength..], dst[asciiPrefixLength..], out _, out int tailChars, replaceInvalidSequences: false) != OperationStatus.Done)
+        {
+            text = string.Empty;
+            return false;
+        }
+        int totalChars = asciiPrefixLength + tailChars;
+        text = totalChars == 0 ? string.Empty : new string(dst[..totalChars]);
+        return true;
     }
 
     internal static bool TryDecodePredefinedEntity(ReadOnlySpan<byte> body, out char ch)
@@ -413,7 +430,8 @@ internal static class Utf8XmlPrimitives
         int firstSpecial,
         bool isAttribute,
         bool rejectCdataClose,
-        out string value)
+        out string value,
+        bool rejectLt = false)
     {
         if ((uint)firstSpecial >= (uint)utf8.Length)
         {
@@ -427,13 +445,18 @@ internal static class Utf8XmlPrimitives
             value = string.Empty;
             return false;
         }
+        if (rejectLt && stopByte == (byte)'<')
+        {
+            value = string.Empty;
+            return false;
+        }
 
         // Fast non-ASCII path when there are no entities, CRs, attribute whitespace, or CDATA ']]>' triggers.
         if (stopByte >= 0x80)
         {
             ReadOnlySpan<byte> tail = utf8[firstSpecial..];
             bool hasUnescapeTrigger = isAttribute
-                ? XmlByteScan.IndexOfAttributeSpecial(tail) >= 0
+                ? (XmlByteScan.IndexOfAttributeSpecial(tail) >= 0 || (rejectLt && tail.IndexOf((byte)'<') >= 0))
                 : (rejectCdataClose
                     ? tail.IndexOfAny((byte)'&', (byte)'\r', (byte)']') >= 0
                     : tail.IndexOfAny((byte)'&', (byte)'\r') >= 0);
@@ -448,15 +471,21 @@ internal static class Utf8XmlPrimitives
             }
         }
 
-        return TryDecodeAndUnescapeXmlUtf8Core(utf8, firstSpecial, isAttribute, rejectCdataClose, out value);
+        if (utf8.Length <= 32)
+        {
+            StackBuffer32<char> smallStorage = default;
+            return TryDecodeAndUnescapeXmlUtf8Into(utf8, firstSpecial, isAttribute, rejectCdataClose, rejectLt, smallStorage.AsSpan(), out value);
+        }
+        return TryDecodeAndUnescapeXmlUtf8Large(utf8, firstSpecial, isAttribute, rejectCdataClose, rejectLt, out value);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool TryDecodeAndUnescapeXmlUtf8Core(
+    private static bool TryDecodeAndUnescapeXmlUtf8Large(
         ReadOnlySpan<byte> utf8,
         int firstSpecial,
         bool isAttribute,
         bool rejectCdataClose,
+        bool rejectLt,
         out string value)
     {
         char[]? rented = utf8.Length > 256 ? ArrayPool<char>.Shared.Rent(utf8.Length) : null;
@@ -464,182 +493,204 @@ internal static class Utf8XmlPrimitives
         Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : destStorage.AsSpan();
         try
         {
-            if (firstSpecial > 0)
-                Ascii.ToUtf16(utf8[..firstSpecial], dest, out _);
-            int written = firstSpecial;
-            int i = firstSpecial;
-            SearchValues<byte> safeSet = isAttribute
-                ? SafeAttributeAscii
-                : (rejectCdataClose ? SafeElementNoCdataAscii : SafeElementAscii);
-
-            while (i < utf8.Length)
-            {
-                // Inline up to 16 safe ASCII bytes so dense entity runs avoid per-entity SearchValues/Ascii.ToUtf16 overhead.
-                int asciiRun = 0;
-                if (!isAttribute)
-                {
-                    while (i < utf8.Length && asciiRun < 16)
-                    {
-                        byte c = utf8[i];
-                        if (c >= 0x20 && c <= 0x7F)
-                        {
-                            if (c == (byte)'&') break;
-                            if (rejectCdataClose && c == (byte)']' && i + 2 < utf8.Length && utf8[i + 1] == (byte)']' && utf8[i + 2] == (byte)'>')
-                            {
-                                value = string.Empty;
-                                return false;
-                            }
-                            dest[written++] = (char)c;
-                            i++;
-                            asciiRun++;
-                            continue;
-                        }
-                        if (c is (byte)'\n' or (byte)'\t')
-                        {
-                            dest[written++] = (char)c;
-                            i++;
-                            asciiRun++;
-                            continue;
-                        }
-                        break;
-                    }
-                }
-                else
-                {
-                    while (i < utf8.Length && asciiRun < 16)
-                    {
-                        byte c = utf8[i];
-                        if (c >= 0x20 && c <= 0x7F && c != (byte)'&')
-                        {
-                            dest[written++] = (char)c;
-                            i++;
-                            asciiRun++;
-                            continue;
-                        }
-                        break;
-                    }
-                }
-
-                if (asciiRun == 16)
-                {
-                    if (utf8.Length - i < 16)
-                        continue;
-                    ReadOnlySpan<byte> rest = utf8[i..];
-                    int bulk = rest.IndexOfAnyExcept(safeSet);
-                    if (bulk < 0) bulk = rest.Length;
-                    if (bulk > 0)
-                    {
-                        Ascii.ToUtf16(rest[..bulk], dest[written..], out _);
-                        written += bulk;
-                        i += bulk;
-                    }
-                }
-
-                if (i >= utf8.Length) break;
-
-                byte b = utf8[i];
-                if (b == (byte)'&')
-                {
-                    ReadOnlySpan<byte> rem = utf8[(i + 1)..];
-                    if (rem.Length >= 4)
-                    {
-                        uint u32 = BinaryPrimitives.ReadUInt32LittleEndian(rem);
-                        if (u32 == 0x3B706D61u) // "amp;"
-                        {
-                            dest[written++] = '&';
-                            i += 5;
-                            continue;
-                        }
-                        if ((u32 & 0x00FFFFFFu) == 0x003B746Cu) // "lt;"
-                        {
-                            dest[written++] = '<';
-                            i += 4;
-                            continue;
-                        }
-                        if ((u32 & 0x00FFFFFFu) == 0x003B7467u) // "gt;"
-                        {
-                            dest[written++] = '>';
-                            i += 4;
-                            continue;
-                        }
-                        if (rem.Length >= 5 && rem[4] == (byte)';')
-                        {
-                            if (u32 == 0x746F7571u) // "quot;"
-                            {
-                                dest[written++] = '"';
-                                i += 6;
-                                continue;
-                            }
-                            if (u32 == 0x736F7061u) // "apos;"
-                            {
-                                dest[written++] = '\'';
-                                i += 6;
-                                continue;
-                            }
-                        }
-                    }
-                    else if (rem.Length == 3 && rem[2] == (byte)';' && rem[1] == (byte)'t')
-                    {
-                        if (rem[0] == (byte)'l') { dest[written++] = '<'; i += 4; continue; }
-                        if (rem[0] == (byte)'g') { dest[written++] = '>'; i += 4; continue; }
-                    }
-
-                    int semiRel = rem.IndexOf((byte)';');
-                    if (semiRel < 0 || !TryAppendEntity(rem[..semiRel], dest, ref written))
-                    {
-                        value = string.Empty;
-                        return false;
-                    }
-                    i += 2 + semiRel;
-                }
-                else if (b == (byte)']')
-                {
-                    if (rejectCdataClose && i + 2 < utf8.Length && utf8[i + 1] == (byte)']' && utf8[i + 2] == (byte)'>')
-                    {
-                        value = string.Empty;
-                        return false;
-                    }
-                    dest[written++] = ']';
-                    i++;
-                }
-                else if (b == (byte)'\r')
-                {
-                    dest[written++] = isAttribute ? ' ' : '\n';
-                    i += (i + 1 < utf8.Length && utf8[i + 1] == (byte)'\n') ? 2 : 1;
-                }
-                else if (b is (byte)'\n' or (byte)'\t')
-                {
-                    dest[written++] = isAttribute ? ' ' : (char)b;
-                    i++;
-                }
-                else if (b >= 0x80)
-                {
-                    if (Rune.DecodeFromUtf8(utf8[i..], out Rune rune, out int consumed) != OperationStatus.Done ||
-                        !IsXmlChar(rune.Value))
-                    {
-                        value = string.Empty;
-                        return false;
-                    }
-                    if (rune.Value <= 0xFFFF)
-                        dest[written++] = (char)rune.Value;
-                    else
-                        written += rune.EncodeToUtf16(dest[written..]);
-                    i += consumed;
-                }
-                else
-                {
-                    value = string.Empty;
-                    return false;
-                }
-            }
-
-            value = written == 0 ? string.Empty : new string(dest[..written]);
-            return true;
+            return TryDecodeAndUnescapeXmlUtf8Into(utf8, firstSpecial, isAttribute, rejectCdataClose, rejectLt, dest, out value);
         }
         finally
         {
             if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
         }
+    }
+
+    private static bool TryDecodeAndUnescapeXmlUtf8Into(
+        ReadOnlySpan<byte> utf8,
+        int firstSpecial,
+        bool isAttribute,
+        bool rejectCdataClose,
+        bool rejectLt,
+        Span<char> dest,
+        out string value)
+    {
+        if (firstSpecial > 0)
+            Ascii.ToUtf16(utf8[..firstSpecial], dest, out _);
+        int written = firstSpecial;
+        int i = firstSpecial;
+        SearchValues<byte> safeSet = isAttribute
+            ? SafeAttributeAscii
+            : (rejectCdataClose ? SafeElementNoCdataAscii : SafeElementAscii);
+
+        while (i < utf8.Length)
+        {
+            // Inline up to 16 safe ASCII bytes so dense entity runs avoid per-entity SearchValues/Ascii.ToUtf16 overhead.
+            int asciiRun = 0;
+            if (!isAttribute)
+            {
+                while (i < utf8.Length && asciiRun < 16)
+                {
+                    byte c = utf8[i];
+                    if (c >= 0x20 && c <= 0x7F)
+                    {
+                        if (c == (byte)'&') break;
+                        if (rejectCdataClose && c == (byte)']' && i + 2 < utf8.Length && utf8[i + 1] == (byte)']' && utf8[i + 2] == (byte)'>')
+                        {
+                            value = string.Empty;
+                            return false;
+                        }
+                        dest[written++] = (char)c;
+                        i++;
+                        asciiRun++;
+                        continue;
+                    }
+                    if (c is (byte)'\n' or (byte)'\t')
+                    {
+                        dest[written++] = (char)c;
+                        i++;
+                        asciiRun++;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            else
+            {
+                while (i < utf8.Length && asciiRun < 16)
+                {
+                    byte c = utf8[i];
+                    if (c >= 0x20 && c <= 0x7F && c != (byte)'&')
+                    {
+                        if (rejectLt && c == (byte)'<')
+                        {
+                            value = string.Empty;
+                            return false;
+                        }
+                        dest[written++] = (char)c;
+                        i++;
+                        asciiRun++;
+                        continue;
+                    }
+                    break;
+                }
+            }
+
+            if (asciiRun == 16)
+            {
+                if (utf8.Length - i < 16)
+                    continue;
+                ReadOnlySpan<byte> rest = utf8[i..];
+                int bulk = rest.IndexOfAnyExcept(safeSet);
+                if (bulk < 0) bulk = rest.Length;
+                if (bulk > 0)
+                {
+                    if (rejectLt && rest[..bulk].IndexOf((byte)'<') >= 0)
+                    {
+                        value = string.Empty;
+                        return false;
+                    }
+                    Ascii.ToUtf16(rest[..bulk], dest[written..], out _);
+                    written += bulk;
+                    i += bulk;
+                }
+            }
+
+            if (i >= utf8.Length) break;
+
+            byte b = utf8[i];
+            if (b == (byte)'&')
+            {
+                ReadOnlySpan<byte> rem = utf8[(i + 1)..];
+                if (rem.Length >= 4)
+                {
+                    uint u32 = BinaryPrimitives.ReadUInt32LittleEndian(rem);
+                    if (u32 == 0x3B706D61u) // "amp;"
+                    {
+                        dest[written++] = '&';
+                        i += 5;
+                        continue;
+                    }
+                    if ((u32 & 0x00FFFFFFu) == 0x003B746Cu) // "lt;"
+                    {
+                        dest[written++] = '<';
+                        i += 4;
+                        continue;
+                    }
+                    if ((u32 & 0x00FFFFFFu) == 0x003B7467u) // "gt;"
+                    {
+                        dest[written++] = '>';
+                        i += 4;
+                        continue;
+                    }
+                    if (rem.Length >= 5 && rem[4] == (byte)';')
+                    {
+                        if (u32 == 0x746F7571u) // "quot;"
+                        {
+                            dest[written++] = '"';
+                            i += 6;
+                            continue;
+                        }
+                        if (u32 == 0x736F7061u) // "apos;"
+                        {
+                            dest[written++] = '\'';
+                            i += 6;
+                            continue;
+                        }
+                    }
+                }
+                else if (rem.Length == 3 && rem[2] == (byte)';' && rem[1] == (byte)'t')
+                {
+                    if (rem[0] == (byte)'l') { dest[written++] = '<'; i += 4; continue; }
+                    if (rem[0] == (byte)'g') { dest[written++] = '>'; i += 4; continue; }
+                }
+
+                int semiRel = rem.IndexOf((byte)';');
+                if (semiRel < 0 || !TryAppendEntity(rem[..semiRel], dest, ref written))
+                {
+                    value = string.Empty;
+                    return false;
+                }
+                i += 2 + semiRel;
+            }
+            else if (b == (byte)']')
+            {
+                if (rejectCdataClose && i + 2 < utf8.Length && utf8[i + 1] == (byte)']' && utf8[i + 2] == (byte)'>')
+                {
+                    value = string.Empty;
+                    return false;
+                }
+                dest[written++] = ']';
+                i++;
+            }
+            else if (b == (byte)'\r')
+            {
+                dest[written++] = isAttribute ? ' ' : '\n';
+                i += (i + 1 < utf8.Length && utf8[i + 1] == (byte)'\n') ? 2 : 1;
+            }
+            else if (b is (byte)'\n' or (byte)'\t')
+            {
+                dest[written++] = isAttribute ? ' ' : (char)b;
+                i++;
+            }
+            else if (b >= 0x80)
+            {
+                if (Rune.DecodeFromUtf8(utf8[i..], out Rune rune, out int consumed) != OperationStatus.Done ||
+                    !IsXmlChar(rune.Value))
+                {
+                    value = string.Empty;
+                    return false;
+                }
+                if (rune.Value <= 0xFFFF)
+                    dest[written++] = (char)rune.Value;
+                else
+                    written += rune.EncodeToUtf16(dest[written..]);
+                i += consumed;
+            }
+            else
+            {
+                value = string.Empty;
+                return false;
+            }
+        }
+
+        value = written == 0 ? string.Empty : new string(dest[..written]);
+        return true;
     }
 
     /// <summary>

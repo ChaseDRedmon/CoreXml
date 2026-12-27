@@ -4396,29 +4396,63 @@ public sealed partial class XmlSerializerGenerator
 
             void EmitLoop()
             {
+                bool canFastDictTags = CoreAssemblyCache.Get(coreAssembly).CanEmitFastDictionaryEntryTags;
                 using (w.While("true"))
                 {
-                    using (w.If("!r.NextTag(out var __et)"))
+                    if (canFastDictTags)
                     {
-                        w.WriteLine($"if (__et.Length == 0 || r.StructuralError) {failStmt}");
-                        w.WriteLine("return __dict;");
-                    }
-                    if (canResolveTag)
-                        w.WriteLine($"if (!r.TryResolveElementTag(__et, out var __etLocal, out var __etNs)) {failStmt}");
-                    string etTagVar = canResolveTag ? "__etLocal" : "__et";
-                    string etNsVar = canResolveTag ? "__etNs" : "r.NamespaceUri";
-                    string etPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-                    w.WriteLine($"if (!{TagEqualsExpr(etTagVar, "Entry", supportsUtf8Literals)}{etPfxGuard} || {etNsVar} != null) {failStmt}");
-                    w.WriteLine($"if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? __key, __disallowOpt)) {failStmt}");
-                    w.WriteLine($"if (__dict.ContainsKey(__key)) {failStmt}");
+                        using (w.If("!r.TryReadFastDictionaryEntryOpenTag(out string? __key)"))
+                        {
+                            using (w.If("!r.NextTag(out var __et)"))
+                            {
+                                w.WriteLine($"if (__et.Length == 0 || r.StructuralError) {failStmt}");
+                                w.WriteLine("return __dict;");
+                            }
+                            if (canResolveTag)
+                                w.WriteLine($"if (!r.TryResolveElementTag(__et, out var __etLocal, out var __etNs)) {failStmt}");
+                            string etTagVar = canResolveTag ? "__etLocal" : "__et";
+                            string etNsVar = canResolveTag ? "__etNs" : "r.NamespaceUri";
+                            string etPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                            w.WriteLine($"if (!{TagEqualsExpr(etTagVar, "Entry", supportsUtf8Literals)}{etPfxGuard} || {etNsVar} != null) {failStmt}");
+                            w.WriteLine($"if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out __key, __disallowOpt)) {failStmt}");
+                        }
+                        w.WriteLine($"if (__dict.ContainsKey(__key)) {failStmt}");
 
-                    w.WriteLine($"if (!r.NextTag(out var __vt)) {failStmt}");
-                    if (canResolveTag)
-                        w.WriteLine($"if (!r.TryResolveElementTag(__vt, out var __vtLocal, out var __vtNs)) {failStmt}");
-                    string vtTagVar = canResolveTag ? "__vtLocal" : "__vt";
-                    string vtNsVar = canResolveTag ? "__vtNs" : "r.NamespaceUri";
-                    string vtPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
-                    w.WriteLine($"if (!{TagEqualsExpr(vtTagVar, "Value", supportsUtf8Literals)}{vtPfxGuard} || {vtNsVar} != null) {failStmt}");
+                        using (w.If("!r.TryReadSimpleDictionaryValueOpenTag()"))
+                        {
+                            w.WriteLine($"if (!r.NextTag(out var __vt)) {failStmt}");
+                            if (canResolveTag)
+                                w.WriteLine($"if (!r.TryResolveElementTag(__vt, out var __vtLocal, out var __vtNs)) {failStmt}");
+                            string vtTagVar = canResolveTag ? "__vtLocal" : "__vt";
+                            string vtNsVar = canResolveTag ? "__vtNs" : "r.NamespaceUri";
+                            string vtPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                            w.WriteLine($"if (!{TagEqualsExpr(vtTagVar, "Value", supportsUtf8Literals)}{vtPfxGuard} || {vtNsVar} != null) {failStmt}");
+                        }
+                    }
+                    else
+                    {
+                        using (w.If("!r.NextTag(out var __et)"))
+                        {
+                            w.WriteLine($"if (__et.Length == 0 || r.StructuralError) {failStmt}");
+                            w.WriteLine("return __dict;");
+                        }
+                        if (canResolveTag)
+                            w.WriteLine($"if (!r.TryResolveElementTag(__et, out var __etLocal, out var __etNs)) {failStmt}");
+                        string etTagVar = canResolveTag ? "__etLocal" : "__et";
+                        string etNsVar = canResolveTag ? "__etNs" : "r.NamespaceUri";
+                        string etPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                        w.WriteLine($"if (!{TagEqualsExpr(etTagVar, "Entry", supportsUtf8Literals)}{etPfxGuard} || {etNsVar} != null) {failStmt}");
+                        w.WriteLine($"if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? __key, __disallowOpt)) {failStmt}");
+                        w.WriteLine($"if (__dict.ContainsKey(__key)) {failStmt}");
+
+                        w.WriteLine($"if (!r.NextTag(out var __vt)) {failStmt}");
+                        if (canResolveTag)
+                            w.WriteLine($"if (!r.TryResolveElementTag(__vt, out var __vtLocal, out var __vtNs)) {failStmt}");
+                        string vtTagVar = canResolveTag ? "__vtLocal" : "__vt";
+                        string vtNsVar = canResolveTag ? "__vtNs" : "r.NamespaceUri";
+                        string vtPfxGuard = canResolveTag ? "" : " || r.HasNamespacePrefix";
+                        w.WriteLine($"if (!{TagEqualsExpr(vtTagVar, "Value", supportsUtf8Literals)}{vtPfxGuard} || {vtNsVar} != null) {failStmt}");
+                    }
 
                     if (plan.InnerDictPlan is { } innerDict)
                     {
@@ -4560,7 +4594,10 @@ public sealed partial class XmlSerializerGenerator
                         }
                     }
 
-                    w.WriteLine($"if (r.NextTag(out var __eEnd) || __eEnd.Length == 0 || r.StructuralError) {failStmt}");
+                    if (canFastDictTags)
+                        w.WriteLine($"if (!r.TryReadSimpleDictionaryEntryCloseTag() && (r.NextTag(out var __eEnd) || __eEnd.Length == 0 || r.StructuralError)) {failStmt}");
+                    else
+                        w.WriteLine($"if (r.NextTag(out var __eEnd) || __eEnd.Length == 0 || r.StructuralError) {failStmt}");
                 }
             }
         }
