@@ -3,7 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -37,7 +39,7 @@ public sealed class SecurityQualificationTests : IDisposable
         _rsa.Dispose();
     }
 
-    [Fact]
+    [Test]
     public void W3cExcC14n_SpecVectors_MatchCanonicalBytesAndSha256()
     {
         // W3C Exc-C14N 1.0 §2.2: only visibly utilized namespace declarations are emitted on subtree root
@@ -65,7 +67,7 @@ public sealed class SecurityQualificationTests : IDisposable
         const string expected =
             "<n1:Sub xmlns:a=\"http://m.example\" xmlns:b=\"http://z.example\" xmlns:n1=\"http://b.example\" Id=\"target-1\" z=\"0\" a:attr=\"1\" b:attr=\"2\">line1\n<Empty></Empty></n1:Sub>";
 
-        Assert.Equal(expected, Encoding.UTF8.GetString(canonical));
+        Encoding.UTF8.GetString(canonical).ShouldBe(expected);
 
         byte[] streamedDigest = Utf8Canonicalizer.ComputeDigest(
             utf8,
@@ -76,7 +78,7 @@ public sealed class SecurityQualificationTests : IDisposable
                 TargetSelector = targetSelector,
             });
 
-        Assert.Equal(SHA256.HashData(Encoding.UTF8.GetBytes(expected)), streamedDigest);
+        streamedDigest.ShouldBe(SHA256.HashData(Encoding.UTF8.GetBytes(expected)));
 
         // InclusiveNamespaces PrefixList with unused prefix forces its declaration onto subtree root.
         byte[] withPrefixList = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
@@ -88,20 +90,20 @@ public sealed class SecurityQualificationTests : IDisposable
                 InclusiveNamespacePrefixes = ["unused"],
             });
 
-        Assert.Contains("xmlns:unused=\"http://unused.example\"", Encoding.UTF8.GetString(withPrefixList), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(withPrefixList).ShouldContain("xmlns:unused=\"http://unused.example\"",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void UnsupportedCases_RemainDistinctFromPassedCases_AndFailClosed()
     {
         // 1. Canonical XML 1.1 with Exclusive C14N PrefixList fails closed (profile mismatch)
-        var c14n11Ex = Assert.Throws<XmlSecurityException>(() =>
+        var c14n11Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             Utf8Canonicalizer.ComputeDigest("<Doc/>"u8, XmlDigestAlgorithm.Sha256, new XmlCanonicalizationOptions
             {
                 Algorithm = XmlCanonicalizationAlgorithm.InclusiveC14n11WithoutComments,
                 InclusiveNamespacePrefixes = ["p"],
             }));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, c14n11Ex.FailureKind);
+        c14n11Ex.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         XmlTargetSelector docSelector = XmlTargetSelector.ForIdentifiedElement(
             new XmlExpandedName("Doc"),
@@ -120,9 +122,9 @@ public sealed class SecurityQualificationTests : IDisposable
             "<ds:DigestValue>AAAAAAAAAAAAAAAAAAAAAAAAAAA=</ds:DigestValue></ds:Reference>" +
             "</ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature></Doc>");
 
-        var sigEx = Assert.Throws<XmlSecurityException>(() =>
+        var sigEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(sha1Sig, docSelector, _trustPolicy));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, sigEx.FailureKind);
+        sigEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 3. Forbidden XSLT transform rejected
         byte[] xsltSig = Encoding.UTF8.GetBytes(
@@ -136,9 +138,9 @@ public sealed class SecurityQualificationTests : IDisposable
             "<ds:DigestValue>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</ds:DigestValue></ds:Reference>" +
             "</ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature></Doc>");
 
-        var xsltEx = Assert.Throws<XmlSecurityException>(() =>
+        var xsltEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEnvelopedSignature.Verify(xsltSig, docSelector, _trustPolicy));
-        Assert.True(xsltEx.FailureKind is XmlSecurityFailureKind.UnsupportedAlgorithm or XmlSecurityFailureKind.ProfileMismatch);
+        (xsltEx.FailureKind is XmlSecurityFailureKind.UnsupportedAlgorithm or XmlSecurityFailureKind.ProfileMismatch).ShouldBeTrue();
 
         // 4a. Legacy AES-128-CBC content encryption rejected independently
         byte[] cbcEnc = Encoding.UTF8.GetBytes(
@@ -153,9 +155,9 @@ public sealed class SecurityQualificationTests : IDisposable
             "</xenc:EncryptedKey></ds:KeyInfo>" +
             "<xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>");
 
-        var cbcEx = Assert.Throws<XmlSecurityException>(() =>
+        var cbcEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(cbcEnc, XmlTargetSelector.WholeDocument, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, cbcEx.FailureKind);
+        cbcEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 4b. Legacy RSAES-PKCS1-v1_5 key transport rejected independently
         byte[] rsa15Enc = Encoding.UTF8.GetBytes(
@@ -167,9 +169,9 @@ public sealed class SecurityQualificationTests : IDisposable
             "</xenc:EncryptedKey></ds:KeyInfo>" +
             "<xenc:CipherData><xenc:CipherValue>AAAA</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData>");
 
-        var rsa15Ex = Assert.Throws<XmlSecurityException>(() =>
+        var rsa15Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(rsa15Enc, XmlTargetSelector.WholeDocument, _decryptionResolver));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, rsa15Ex.FailureKind);
+        rsa15Ex.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // 5. External http:// Reference URI rejected (no network access ever attempted)
         byte[] externalRef = Encoding.UTF8.GetBytes(
@@ -182,19 +184,19 @@ public sealed class SecurityQualificationTests : IDisposable
             "<ds:DigestValue>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</ds:DigestValue></ds:Reference>" +
             "</ds:SignedInfo><ds:SignatureValue>AAAA</ds:SignatureValue></ds:Signature></Doc>");
 
-        var extEx = Assert.Throws<XmlSecurityException>(() =>
+        var extEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(externalRef, XmlTargetSelector.WholeDocument, XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, extEx.FailureKind);
+        extEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // 6. DTD / entity expansion rejected immediately
         byte[] dtdXml = Encoding.UTF8.GetBytes(
             "<!DOCTYPE doc [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><doc>&xxe;</doc>");
-        var dtdEx = Assert.Throws<XmlSecurityException>(() =>
+        var dtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(dtdXml, XmlTargetSelector.WholeDocument));
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, dtdEx.FailureKind);
+        dtdEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
     }
 
-    [Fact]
+    [Test]
     public async Task BoundedDeterministicFuzzing_AllEntryPoints_TerminateSafelyWithNoLeaksOrCrashes()
     {
         const string secretSentinel = "P16-SECRET-CLINICAL-SENTINEL-987654321";
@@ -270,7 +272,7 @@ public sealed class SecurityQualificationTests : IDisposable
                     _trustPolicy,
                     verifyOptions);
                 // Any mutation that still verifies MUST yield the exact byte-for-byte original canonical payload.
-                Assert.Equal(expectedEnvelopedCanonical, verified.ToUtf8Bytes());
+                verified.ToUtf8Bytes().ShouldBe(expectedEnvelopedCanonical);
                 mutatedSigAccepted++;
             }
             catch (XmlSecurityException)
@@ -278,12 +280,12 @@ public sealed class SecurityQualificationTests : IDisposable
                 // Expected fail-closed outcome.
             }
 
-            Assert.Equal(snapshot, mutated);
+            mutated.ShouldBe(snapshot);
         }
 
         // Under Exc-C14N without comments, a few random comment injections or unsigned <KeyInfo> byte mutations
         // can legally verify while producing the exact byte-for-byte original canonical payload asserted above.
-        Assert.True(mutatedSigAccepted <= 10, $"Expected nearly all mutated enveloped signatures to fail, but {mutatedSigAccepted} succeeded.");
+        (mutatedSigAccepted <= 10).ShouldBeTrue($"Expected nearly all mutated enveloped signatures to fail, but {mutatedSigAccepted} succeeded.");
 
         // 2. Mutated encrypted XML (120 deterministic cases: exact plaintext equality or zero leakage)
         for (int i = 0; i < 120; i++)
@@ -298,35 +300,35 @@ public sealed class SecurityQualificationTests : IDisposable
                     XmlTargetSelector.WholeDocument,
                     _decryptionResolver,
                     decOptions);
-                Assert.Equal(basePlaintext, dec.ToDecryptedUtf8Bytes());
+                dec.ToDecryptedUtf8Bytes().ShouldBe(basePlaintext);
                 mutatedDecAccepted++;
             }
             catch (XmlSecurityException ex)
             {
                 // Full exception string (type, message, inner details) must never leak plaintext.
-                Assert.DoesNotContain(secretSentinel, ex.ToString(), StringComparison.Ordinal);
+                ex.ToString().ShouldNotContain(secretSentinel,Shouldly.Case.Sensitive);
             }
 
-            Assert.Equal(snapshot, mutated);
+            mutated.ShouldBe(snapshot);
         }
 
         // Whole-document mutations may hit unauthenticated KeyInfo/X509Certificate hint bytes;
         // every accepted case above already proved exact byte-for-byte basePlaintext equality.
-        Assert.True(mutatedDecAccepted < 30, $"Expected most mutated encrypted payloads to fail, but {mutatedDecAccepted} succeeded.");
+        (mutatedDecAccepted < 30).ShouldBeTrue($"Expected most mutated encrypted payloads to fail, but {mutatedDecAccepted} succeeded.");
 
         // 2b. Targeted ciphertext/wrapped-key mutations inside <xenc:CipherValue> MUST fail closed 100% of the time (0 accepted).
         string encXmlText = Encoding.UTF8.GetString(validEncrypted);
         int cvStart = encXmlText.LastIndexOf("<xenc:CipherValue>", StringComparison.Ordinal) + "<xenc:CipherValue>".Length;
         int cvEnd = encXmlText.LastIndexOf("</xenc:CipherValue>", StringComparison.Ordinal);
-        Assert.True(cvStart > 0 && cvEnd > cvStart);
+        (cvStart > 0 && cvEnd > cvStart).ShouldBeTrue();
         for (int i = 0; i < 40; i++)
         {
             byte[] copy = (byte[])validEncrypted.Clone();
             int pos = cvStart + rng.Next(cvEnd - cvStart);
             copy[pos] = copy[pos] == (byte)'A' ? (byte)'B' : (byte)'A';
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 XmlEncryption.Decrypt(copy, XmlTargetSelector.WholeDocument, _decryptionResolver, decOptions));
-            Assert.DoesNotContain(secretSentinel, ex.ToString(), StringComparison.Ordinal);
+            ex.ToString().ShouldNotContain(secretSentinel,Shouldly.Case.Sensitive);
         }
 
         // 3. Mutated enveloping signatures through async verification path (60 deterministic cases)
@@ -343,8 +345,8 @@ public sealed class SecurityQualificationTests : IDisposable
                     XmlEnvelopingObjectKind.CanonicalizedXml,
                     _trustPolicy,
                     verifyOptions);
-                Assert.Single(verified.References);
-                Assert.Equal(expectedEnvelopingCanonical, verified.References[0].XmlSelection!.ToUtf8Bytes());
+                verified.References.ShouldHaveSingleItem();
+                verified.References[0].XmlSelection!.ToUtf8Bytes().ShouldBe(expectedEnvelopingCanonical);
                 mutatedEnvelopingAccepted++;
             }
             catch (XmlSecurityException)
@@ -352,10 +354,10 @@ public sealed class SecurityQualificationTests : IDisposable
                 // Expected fail-closed outcome.
             }
 
-            Assert.Equal(snapshot, mutated);
+            mutated.ShouldBe(snapshot);
         }
 
-        Assert.True(mutatedEnvelopingAccepted <= 5, $"Expected nearly all mutated enveloping signatures to fail, but {mutatedEnvelopingAccepted} succeeded.");
+        (mutatedEnvelopingAccepted <= 5).ShouldBeTrue($"Expected nearly all mutated enveloping signatures to fail, but {mutatedEnvelopingAccepted} succeeded.");
 
         // 4. Deterministic limit/UTF-8 violations MUST throw; random hostile bytes must terminate cleanly
         for (int i = 0; i < 100; i++)
@@ -364,9 +366,9 @@ public sealed class SecurityQualificationTests : IDisposable
             if (i % 4 is 0 or 1 or 2)
             {
                 // Depth > 32, attributes > 32, and invalid UTF-8 sequences MUST fail closed deterministically.
-                Assert.Throws<XmlSecurityException>(() =>
+                ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                     XmlSecurityPreflight.Analyze(junk, XmlTargetSelector.WholeDocument, limits: limits));
-                Assert.Throws<XmlSecurityException>(() =>
+                ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                     Utf8Canonicalizer.ComputeDigest(junk, XmlDigestAlgorithm.Sha256, c14nOptions));
             }
             else
@@ -394,7 +396,7 @@ public sealed class SecurityQualificationTests : IDisposable
         long heapAfter = GC.GetTotalMemory(forceFullCollection: true);
         long heapGrowthBytes = Math.Max(0, heapAfter - heapBefore);
         // Bounded memory check: 400 adversarial fuzz iterations must not retain > 16 MiB on the managed heap.
-        Assert.True(heapGrowthBytes < 16L * 1024 * 1024, $"Unexpected heap retention after bounded fuzzing: {heapGrowthBytes} B");
+        (heapGrowthBytes < 16L * 1024 * 1024).ShouldBeTrue($"Unexpected heap retention after bounded fuzzing: {heapGrowthBytes} B");
     }
 
     private static byte[] MutateDeterministically(byte[] source, Random rng, int iteration)
@@ -484,7 +486,7 @@ public sealed class SecurityQualificationTests : IDisposable
         return randomBytes;
     }
 
-    [Fact]
+    [Test]
     public void EnvelopedAndStreamingSignatures_ThrowImmediately_WhenPreCanceled()
     {
         byte[] payload = "<Record xmlns=\"urn:example:qual\" Id=\"rec-1\"><Data>ok</Data></Record>"u8.ToArray();
@@ -499,17 +501,17 @@ public sealed class SecurityQualificationTests : IDisposable
         cts.Cancel();
         CancellationToken ct = cts.Token;
 
-        Assert.ThrowsAny<OperationCanceledException>(() => XmlEnvelopedSignature.Sign(payload, recordSelector, signingCreds, cancellationToken: ct));
-        Assert.ThrowsAny<OperationCanceledException>(() => XmlEnvelopedSignature.Verify(validSigned, recordSelector, _trustPolicy, cancellationToken: ct));
-        Assert.ThrowsAny<OperationCanceledException>(() => XmlStreamingSignature.SignEnvelopingXml(payload, "obj-1", signingCreds, cancellationToken: ct));
-        Assert.ThrowsAny<OperationCanceledException>(() => XmlStreamingSignature.VerifyMultiReference(
+        Should.Throw<OperationCanceledException>(() => XmlEnvelopedSignature.Sign(payload, recordSelector, signingCreds, cancellationToken: ct));
+        Should.Throw<OperationCanceledException>(() => XmlEnvelopedSignature.Verify(validSigned, recordSelector, _trustPolicy, cancellationToken: ct));
+        Should.Throw<OperationCanceledException>(() => XmlStreamingSignature.SignEnvelopingXml(payload, "obj-1", signingCreds, cancellationToken: ct));
+        Should.Throw<OperationCanceledException>(() => XmlStreamingSignature.VerifyMultiReference(
             validEnveloping,
             [XmlExpectedReference.ForEnvelopingXmlObject("obj-1")],
             expectedSignatureParent: null,
             _trustPolicy,
             new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopingRsaSha256ExcC14nV1 },
             ct));
-        Assert.ThrowsAny<OperationCanceledException>(() => XmlStreamingSignature.VerifyDetached(
+        Should.Throw<OperationCanceledException>(() => XmlStreamingSignature.VerifyDetached(
             validEnveloping,
             [XmlDetachedResource.FromBinary("urn:example:bin", payload)],
             _trustPolicy,

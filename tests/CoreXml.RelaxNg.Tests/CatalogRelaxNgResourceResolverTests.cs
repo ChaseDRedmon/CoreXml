@@ -3,7 +3,9 @@ using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.RelaxNg.Tests;
 
@@ -31,7 +33,7 @@ public sealed class CatalogRelaxNgResourceResolverTests
         </grammar>
         """;
 
-    [Fact]
+    [Test]
     public void VirtualContainer_ResolvesUri_System_AndBaseUriCombined()
     {
         const string catalogXml = """
@@ -56,7 +58,7 @@ public sealed class CatalogRelaxNgResourceResolverTests
                 };
             });
 
-        Assert.True(resolver.Resolver.IsVirtual);
+        resolver.Resolver.IsVirtual.ShouldBeTrue();
 
         // Relative href combined with BaseUri resolves via <uri>
         RelaxNgSchema compiled = RelaxNgSchema.CompileXml(
@@ -66,24 +68,24 @@ public sealed class CatalogRelaxNgResourceResolverTests
                 BaseUri = "http://example.invalid/rng/main.rng",
                 ResourceResolver = resolver,
             });
-        Assert.True(compiled.Validate("<item xmlns=\"urn:test:cat\" id=\"42\">ok</item>").IsValid);
-        Assert.False(compiled.Validate("<item xmlns=\"urn:test:cat\" id=\"0\">bad</item>").IsValid);
+        compiled.Validate("<item xmlns=\"urn:test:cat\" id=\"42\">ok</item>").IsValid.ShouldBeTrue();
+        compiled.Validate("<item xmlns=\"urn:test:cat\" id=\"0\">bad</item>").IsValid.ShouldBeFalse();
 
         // Falls through to <system> when <uri> is NotMapped
         RelaxNgSchema compiledSys = RelaxNgSchema.CompileXml(
             MainRng("urn:example:sys-part"),
             new RelaxNgCompilationOptions { ResourceResolver = resolver });
-        Assert.True(compiledSys.Validate("<item xmlns=\"urn:test:cat\" id=\"7\">ok</item>").IsValid);
-        Assert.Equal(2, providerCalls);
+        compiledSys.Validate("<item xmlns=\"urn:test:cat\" id=\"7\">ok</item>").IsValid.ShouldBeTrue();
+        providerCalls.ShouldBe(2);
 
         // Wrapping constructor preserves exact inner resolver instance
         var wrapped = new CatalogRelaxNgResourceResolver(resolver.Resolver);
-        Assert.Same(resolver.Resolver, wrapped.Resolver);
-        Assert.NotNull(wrapped.ResolveResource("urn:example:sys-part", baseUri: null));
-        Assert.Null(wrapped.ResolveResource(string.Empty, baseUri: null));
+        wrapped.Resolver.ShouldBeSameAs(resolver.Resolver);
+        wrapped.ResolveResource("urn:example:sys-part", baseUri: null).ShouldNotBeNull();
+        wrapped.ResolveResource(string.Empty, baseUri: null).ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void DirectoryJailed_ResolvesInsideRoot_AndRejectsEscapingPaths()
     {
         string tempRoot = Path.Combine(Path.GetTempPath(), $"stx-rng-cat-{Guid.NewGuid():N}");
@@ -107,22 +109,22 @@ public sealed class CatalogRelaxNgResourceResolverTests
 
             var catalog = XmlCatalog.Parse(catalogXml);
             var resolver = new CatalogRelaxNgResourceResolver(catalog, jailDir);
-            Assert.False(resolver.Resolver.IsVirtual);
+            resolver.Resolver.IsVirtual.ShouldBeFalse();
 
             RelaxNgSchema compiled = RelaxNgSchema.CompileXml(
                 MainRng("http://example.invalid/rng/common.rng"),
                 new RelaxNgCompilationOptions { ResourceResolver = resolver });
-            Assert.True(compiled.Validate("<item xmlns=\"urn:test:cat\" id=\"1\">ok</item>").IsValid);
+            compiled.Validate("<item xmlns=\"urn:test:cat\" id=\"1\">ok</item>").IsValid.ShouldBeTrue();
 
             // Escaping relative path must propagate XmlCatalogException (policy failure)
-            XmlCatalogException escapeEx = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalogException escapeEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
                 RelaxNgSchema.CompileXml(MainRng("http://example.invalid/rng/escape.rng"), new RelaxNgCompilationOptions { ResourceResolver = resolver }));
-            Assert.Equal(XmlCatalogFailureKind.PathTraversal, escapeEx.FailureKind);
+            escapeEx.FailureKind.ShouldBe(XmlCatalogFailureKind.PathTraversal);
 
             // Non-local remote URI scheme must propagate XmlCatalogException
-            XmlCatalogException remoteEx = Assert.Throws<XmlCatalogException>(() =>
+            XmlCatalogException remoteEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
                 RelaxNgSchema.CompileXml(MainRng("http://example.invalid/rng/remote.rng"), new RelaxNgCompilationOptions { ResourceResolver = resolver }));
-            Assert.Equal(XmlCatalogFailureKind.NetworkSchemeProhibited, remoteEx.FailureKind);
+            remoteEx.FailureKind.ShouldBe(XmlCatalogFailureKind.NetworkSchemeProhibited);
         }
         finally
         {
@@ -131,7 +133,7 @@ public sealed class CatalogRelaxNgResourceResolverTests
         }
     }
 
-    [Fact]
+    [Test]
     public void NotMapped_And_MappedNotFound_FailClosed_WithoutFallback()
     {
         const string catalogXml = """
@@ -154,31 +156,31 @@ public sealed class CatalogRelaxNgResourceResolverTests
             });
 
         // NotMapped: must return null without calling virtual provider
-        Assert.Null(resolver.ResolveResource("schemas/fallback.rng", baseUri: null));
-        Assert.Empty(requestedKeys);
+        resolver.ResolveResource("schemas/fallback.rng", baseUri: null).ShouldBeNull();
+        requestedKeys.ShouldBeEmpty();
 
-        RelaxNgException unmappedEx = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException unmappedEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileXml(
                 MainRng("schemas/fallback.rng"),
                 new RelaxNgCompilationOptions { ResourceResolver = resolver }));
-        Assert.Equal(RelaxNgErrorCode.UnresolvedResource, unmappedEx.ErrorCode);
-        Assert.Empty(requestedKeys);
+        unmappedEx.ErrorCode.ShouldBe(RelaxNgErrorCode.UnresolvedResource);
+        requestedKeys.ShouldBeEmpty();
 
         // MappedNotFound on <uri>: must fail closed immediately without falling through to <system>
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.Resolver.ResolveUriBytes("http://example.invalid/rng/broken.rng", out _, out _));
+        resolver.Resolver.ResolveUriBytes("http://example.invalid/rng/broken.rng", out _, out _).ShouldBe(CatalogResolutionStatus.MappedNotFound);
         requestedKeys.Clear();
-        Assert.Null(resolver.ResolveResource("http://example.invalid/rng/broken.rng", baseUri: null));
-        Assert.Equal(["schemas/missing.rng"], requestedKeys);
+        resolver.ResolveResource("http://example.invalid/rng/broken.rng", baseUri: null).ShouldBeNull();
+        requestedKeys.ShouldBe(["schemas/missing.rng"]);
 
-        RelaxNgException missingEx = Assert.Throws<RelaxNgException>(() =>
+        RelaxNgException missingEx = ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() =>
             RelaxNgSchema.CompileXml(
                 MainRng("http://example.invalid/rng/broken.rng"),
                 new RelaxNgCompilationOptions { ResourceResolver = resolver }));
-        Assert.Equal(RelaxNgErrorCode.UnresolvedResource, missingEx.ErrorCode);
-        Assert.Equal(["schemas/missing.rng", "schemas/missing.rng"], requestedKeys);
+        missingEx.ErrorCode.ShouldBe(RelaxNgErrorCode.UnresolvedResource);
+        requestedKeys.ShouldBe(["schemas/missing.rng", "schemas/missing.rng"]);
     }
 
-    [Fact]
+    [Test]
     public void CatalogPolicy_Limit_AndCycleExceptions_Propagate()
     {
         // Cyclic nextCatalog loaded lazily through CatalogRestrictedResolver
@@ -203,17 +205,17 @@ public sealed class CatalogRelaxNgResourceResolverTests
                 return null;
             });
 
-        XmlCatalogException cycleEx = Assert.Throws<XmlCatalogException>(() =>
+        XmlCatalogException cycleEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             RelaxNgSchema.CompileXml(
                 MainRng("http://example.invalid/rng/any.rng"),
                 new RelaxNgCompilationOptions { ResourceResolver = cycleResolver }));
-        Assert.Equal(XmlCatalogFailureKind.CyclicReference, cycleEx.FailureKind);
+        cycleEx.FailureKind.ShouldBe(XmlCatalogFailureKind.CyclicReference);
 
-        XmlCatalogException nvdlCycleEx = Assert.Throws<XmlCatalogException>(() =>
+        XmlCatalogException nvdlCycleEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             NvdlSchema.Compile(
                 "<rules xmlns=\"http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0\"><namespace ns=\"urn:x\"><validate schema=\"http://example.invalid/rng/any.rng\"/></namespace></rules>",
                 new NvdlCompilationOptions { ResourceResolver = cycleResolver }));
-        Assert.Equal(XmlCatalogFailureKind.CyclicReference, nvdlCycleEx.FailureKind);
+        nvdlCycleEx.FailureKind.ShouldBe(XmlCatalogFailureKind.CyclicReference);
 
         // MaxCatalogBytes limit violation propagates directly
         const string sizeCatalogXml = """
@@ -231,14 +233,14 @@ public sealed class CatalogRelaxNgResourceResolverTests
             },
             new XmlCatalogOptions { MaxCatalogBytes = 16 });
 
-        XmlCatalogException limitEx = Assert.Throws<XmlCatalogException>(() =>
+        XmlCatalogException limitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             RelaxNgSchema.CompileXml(
                 MainRng("http://example.invalid/rng/big.rng"),
                 new RelaxNgCompilationOptions { ResourceResolver = sizeResolver }));
-        Assert.Equal(XmlCatalogFailureKind.LimitExceeded, limitEx.FailureKind);
+        limitEx.FailureKind.ShouldBe(XmlCatalogFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public async Task Nvdl_PooledBufferWriter_StreamAndPipeReader_EnforceMaxDocumentBytes()
     {
         NvdlSchema nvdl = NvdlSchema.Compile("""
@@ -259,22 +261,22 @@ public sealed class CatalogRelaxNgResourceResolverTests
         var tightOptions = new NvdlValidationOptions { MaxDocumentBytes = 64 };
 
         using (var okStream = new MemoryStream(valid))
-            Assert.True(nvdl.Validate(okStream, tightOptions).IsValid);
+            nvdl.Validate(okStream, tightOptions).IsValid.ShouldBeTrue();
 
         using (var bigStream = new MemoryStream(tooBig))
         {
             NvdlValidationResult res = nvdl.Validate(bigStream, tightOptions);
-            Assert.False(res.IsValid);
-            Assert.True(res.Truncated);
-            Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-document-bytes", StringComparison.Ordinal));
+            res.IsValid.ShouldBeFalse();
+            res.Truncated.ShouldBeTrue();
+            res.Diagnostics.Any(d => string.Equals(d.Code, "stx-limit-max-document-bytes", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
         using (var bigAsyncStream = new MemoryStream(tooBig))
         {
             NvdlValidationResult res = await nvdl.ValidateAsync(bigAsyncStream, tightOptions);
-            Assert.False(res.IsValid);
-            Assert.True(res.Truncated);
-            Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-document-bytes", StringComparison.Ordinal));
+            res.IsValid.ShouldBeFalse();
+            res.Truncated.ShouldBeTrue();
+            res.Diagnostics.Any(d => string.Equals(d.Code, "stx-limit-max-document-bytes", StringComparison.Ordinal)).ShouldBeTrue();
         }
 
         var pipe = new Pipe();
@@ -282,9 +284,9 @@ public sealed class CatalogRelaxNgResourceResolverTests
         await pipe.Writer.CompleteAsync();
         NvdlValidationResult pipeRes = await nvdl.ValidateAsync(pipe.Reader, tightOptions);
         await pipe.Reader.CompleteAsync();
-        Assert.False(pipeRes.IsValid);
-        Assert.True(pipeRes.Truncated);
-        Assert.Contains(pipeRes.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-document-bytes", StringComparison.Ordinal));
+        pipeRes.IsValid.ShouldBeFalse();
+        pipeRes.Truncated.ShouldBeTrue();
+        pipeRes.Diagnostics.Any(d => string.Equals(d.Code, "stx-limit-max-document-bytes", StringComparison.Ordinal)).ShouldBeTrue();
 
         // Ensure projected section exceeding MaxDocumentBytes (due to synthetic namespace re-declarations) hits stx-limit-max-projected-bytes cleanly.
         byte[] attrDoc = "<a xmlns=\"urn:a\" xmlns:p=\"urn:p\" p:k=\"1234567890\">hi</a>"u8.ToArray();
@@ -302,8 +304,8 @@ public sealed class CatalogRelaxNgResourceResolverTests
                     .Add("p.rnc", "namespace nvdl = \"http://purl.oclc.org/dsdl/nvdl/ns/instance/1.0\"\nnamespace p = \"urn:p\"\nstart = element nvdl:attributes { attribute p:k { text } }"),
             });
         NvdlValidationResult projRes = attrNvdl.Validate(attrDoc, new NvdlValidationOptions { MaxDocumentBytes = attrDoc.Length });
-        Assert.False(projRes.IsValid);
-        Assert.True(projRes.Truncated);
-        Assert.Contains(projRes.Diagnostics, d => string.Equals(d.Code, "stx-limit-max-projected-bytes", StringComparison.Ordinal));
+        projRes.IsValid.ShouldBeFalse();
+        projRes.Truncated.ShouldBeTrue();
+        projRes.Diagnostics.Any(d => string.Equals(d.Code, "stx-limit-max-projected-bytes", StringComparison.Ordinal)).ShouldBeTrue();
     }
 }

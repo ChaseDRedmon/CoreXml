@@ -2,92 +2,91 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
 public sealed class ZipSecurityAndLimitsTests
 {
-    [Theory]
-    [InlineData("../evil.xml")]
-    [InlineData("a/../../evil.xml")]
-    [InlineData("/leading/slash.xml")]
-    [InlineData("back\\slash.xml")]
-    [InlineData("C:drive.xml")]
-    [InlineData("c:/drive.xml")]
-    [InlineData("ctrl\x01char.xml")]
-    [InlineData("double//slash.xml")]
-    [InlineData("dot/./seg.xml")]
+    [TestCase("../evil.xml")]
+    [TestCase("a/../../evil.xml")]
+    [TestCase("/leading/slash.xml")]
+    [TestCase("back\\slash.xml")]
+    [TestCase("C:drive.xml")]
+    [TestCase("c:/drive.xml")]
+    [TestCase("ctrl\x01char.xml")]
+    [TestCase("double//slash.xml")]
+    [TestCase("dot/./seg.xml")]
     public void Reader_RejectsUnsafeEntryPaths(string badPath)
     {
         byte[] zipBytes = BuildRawZipWithSingleEntry(badPath, "hello"u8.ToArray(), method: 0, externalAttrs: 0, versionMadeBy: 20);
         using var ms = new MemoryStream(zipBytes);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidPath);
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsUnixSymlinkModeBits()
     {
         const uint symlinkExternalAttrs = 0xA1FF0000u; // S_IFLNK (0xA000) | 0777
         const ushort unixVersionMadeBy = (3 << 8) | 20;
         byte[] zipBytes = BuildRawZipWithSingleEntry("link.xml", "target.xml"u8.ToArray(), method: 0, externalAttrs: symlinkExternalAttrs, versionMadeBy: unixVersionMadeBy);
         using var ms = new MemoryStream(zipBytes);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-        Assert.Equal(XmlZipPackageFailureKind.SymlinkEntry, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.SymlinkEntry);
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsDuplicateAndAsciiCaseCollidingEntries()
     {
         byte[] dupZip = BuildRawZipWithEntries([("a/item.xml", "1"u8.ToArray()), ("a/item.xml", "2"u8.ToArray())]);
         using (var ms = new MemoryStream(dupZip))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.DuplicateEntry);
         }
 
         byte[] caseZip = BuildRawZipWithEntries([("a/Item.xml", "1"u8.ToArray()), ("a/item.xml", "2"u8.ToArray())]);
         using (var ms = new MemoryStream(caseZip))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.CaseCollision, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.CaseCollision);
         }
     }
-
-    [Theory]
-    [InlineData("embedded.zip")]
-    [InlineData("docs/nested.docx")]
-    [InlineData("sheets/child.xlsx")]
-    [InlineData("books/sub.epub")]
+    [TestCase("embedded.zip")]
+    [TestCase("docs/nested.docx")]
+    [TestCase("sheets/child.xlsx")]
+    [TestCase("books/sub.epub")]
     public void Reader_RejectsNestedArchivesByDefault_AllowsWhenOptedIn(string nestedName)
     {
         byte[] zipBytes = BuildRawZipWithSingleEntry(nestedName, "PK\x03\x04"u8.ToArray(), method: 0, externalAttrs: 0, versionMadeBy: 20);
         using (var ms = new MemoryStream(zipBytes))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.NestedArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.NestedArchive);
         }
 
         using (var ms = new MemoryStream(zipBytes))
         {
             var limits = new XmlZipPackageLimits { AllowNestedArchives = true };
             using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, limits);
-            Assert.True(reader.EntryExists(nestedName));
+            reader.EntryExists(nestedName).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsMaxEntriesExceeded()
     {
         byte[] zipBytes = BuildRawZipWithEntries([("a.xml", "<a/>"u8.ToArray()), ("b.xml", "<b/>"u8.ToArray()), ("c.xml", "<c/>"u8.ToArray())]);
         using var ms = new MemoryStream(zipBytes);
         var limits = new XmlZipPackageLimits { MaxEntries = 2 };
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms, limits));
-        Assert.Equal(XmlZipPackageFailureKind.MaxEntriesExceeded, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms, limits));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.MaxEntriesExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Reader_EnforcesMaxEntryBytes_EvenWithSpoofedTinyHeaderSize()
     {
         byte[] payload = new byte[128 * 1024]; // 128 KiB zeros
@@ -98,13 +97,13 @@ public sealed class ZipSecurityAndLimitsTests
         using var ms = new MemoryStream(zipBytes);
         var limits = new XmlZipPackageLimits { MaxEntryBytes = 32 * 1024, MaxCompressionRatio = 10_000.0 };
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, limits);
-        Assert.Equal(10, reader.Entries[0].UncompressedLength); // header really was spoofed
+        reader.Entries[0].UncompressedLength.ShouldBe(10); // header really was spoofed
 
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ReadEntryBytes("bomb.xml"));
-        Assert.Equal(XmlZipPackageFailureKind.MaxEntryBytesExceeded, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ReadEntryBytes("bomb.xml"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.MaxEntryBytesExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Reader_EnforcesMaxTotalBytesAcrossMultipleEntries()
     {
         byte[] payload = Encoding.UTF8.GetBytes(new string('x', 10_000));
@@ -118,13 +117,13 @@ public sealed class ZipSecurityAndLimitsTests
         ms.Position = 0;
         var limits = new XmlZipPackageLimits { MaxEntryBytes = 20_000, MaxTotalBytes = 15_000 };
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, limits);
-        Assert.Equal(10_000, reader.ReadEntryBytes("one.txt").Length);
+        reader.ReadEntryBytes("one.txt").Length.ShouldBe(10_000);
 
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ReadEntryBytes("two.txt"));
-        Assert.Equal(XmlZipPackageFailureKind.MaxTotalBytesExceeded, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ReadEntryBytes("two.txt"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.MaxTotalBytesExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Reader_EnforcesMaxCompressionRatioBombDefense()
     {
         byte[] payload = new byte[512 * 1024]; // Highly compressible zeros -> ~1000:1 ratio
@@ -134,11 +133,11 @@ public sealed class ZipSecurityAndLimitsTests
         using var ms = new MemoryStream(zipBytes);
         var limits = new XmlZipPackageLimits { MaxEntryBytes = 10 * 1024 * 1024, MaxTotalBytes = 10 * 1024 * 1024, MaxCompressionRatio = 25.0 };
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, limits);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ReadEntryBytes("ratio.xml"));
-        Assert.Equal(XmlZipPackageFailureKind.CompressionRatioExceeded, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ReadEntryBytes("ratio.xml"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.CompressionRatioExceeded);
     }
 
-    [Fact]
+    [Test]
     public void VirtualRootHook_TryReadEntryBytes_ReturnsBytesOrNull()
     {
         using var ms = new MemoryStream();
@@ -149,12 +148,12 @@ public sealed class ZipSecurityAndLimitsTests
 
         ms.Position = 0;
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, leaveOpen: true);
-        Assert.Equal("<catalog/>", Encoding.UTF8.GetString(reader.TryReadEntryBytes("catalog.xml")!));
-        Assert.Null(reader.TryReadEntryBytes("missing.xml"));
-        Assert.True(ms.CanRead);
+        Encoding.UTF8.GetString(reader.TryReadEntryBytes("catalog.xml")!).ShouldBe("<catalog/>");
+        reader.TryReadEntryBytes("missing.xml").ShouldBeNull();
+        ms.CanRead.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void NonSeekableStream_WriteAndRead_RoundTripSuccessfully()
     {
         using var backing = new MemoryStream();
@@ -170,11 +169,11 @@ public sealed class ZipSecurityAndLimitsTests
         using var nonSeekRead = new NonSeekableStream(backing);
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(nonSeekRead, leaveOpen: true);
         reader.ValidateStoredFirstEntry("application/epub+zip");
-        Assert.Equal("<root>one</root>", Encoding.UTF8.GetString(reader.ReadEntryBytes("a.xml")));
-        Assert.Equal("<root>two</root>", Encoding.UTF8.GetString(reader.ReadEntryBytes("b.xml")));
+        Encoding.UTF8.GetString(reader.ReadEntryBytes("a.xml")).ShouldBe("<root>one</root>");
+        Encoding.UTF8.GetString(reader.ReadEntryBytes("b.xml")).ShouldBe("<root>two</root>");
     }
 
-    [Fact]
+    [Test]
     public void WriterOutput_IsReadableByBclZipArchive()
     {
         using var ms = new MemoryStream();
@@ -191,25 +190,25 @@ public sealed class ZipSecurityAndLimitsTests
 
         ms.Position = 0;
         using var archive = new ZipArchive(ms, ZipArchiveMode.Read, leaveOpen: true);
-        Assert.Equal(2, archive.Entries.Count);
-        Assert.Equal("mimetype", archive.Entries[0].FullName);
+        archive.Entries.Count.ShouldBe(2);
+        archive.Entries[0].FullName.ShouldBe("mimetype");
         using var sr = new StreamReader(archive.GetEntry("content.xml")!.Open(), Encoding.UTF8);
         string text = sr.ReadToEnd();
-        Assert.Contains("<book lang=\"en\">Hello ZIP</book>", text, StringComparison.Ordinal);
+        text.ShouldContain("<book lang=\"en\">Hello ZIP</book>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsLocalVsCentralCompressionMethodMismatch()
     {
         byte[] zipBytes = BuildRawZipWithSingleEntry("mismatch.xml", "<ok/>"u8.ToArray(), method: 0, externalAttrs: 0, versionMadeBy: 20);
         // Flip local file header compression method (offset 8) from 0 (stored) to 8 (deflate) while CD stays 0.
         BinaryPrimitives.WriteUInt16LittleEndian(zipBytes.AsSpan(8, 2), 8);
         using var ms = new MemoryStream(zipBytes);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsMalformedZip64LocatorOnShortStreamWithoutUnderflow()
     {
         // Stream length = 42 (< 56): ZIP64 locator (20 bytes) + EOCD (22 bytes) with bogus offset > long.MaxValue.
@@ -225,11 +224,11 @@ public sealed class ZipSecurityAndLimitsTests
         BinaryPrimitives.WriteUInt32LittleEndian(buf.AsSpan(20 + 16, 4), 0xFFFFFFFFu);
 
         using var ms = new MemoryStream(buf);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
     }
 
-    [Fact]
+    [Test]
     public void Reader_EnforcesCompressionRatioAgainstActualCompressedBytes_NotPaddedJunk()
     {
         byte[] payload = new byte[256 * 1024]; // 256 KiB zeros -> tiny deflate stream (~300 B)
@@ -242,11 +241,11 @@ public sealed class ZipSecurityAndLimitsTests
         using var ms = new MemoryStream(zipBytes);
         var limits = new XmlZipPackageLimits { MaxEntryBytes = 10 * 1024 * 1024, MaxTotalBytes = 10 * 1024 * 1024, MaxCompressionRatio = 25.0 };
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms, limits);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => reader.ReadEntryBytes("padded-bomb.xml"));
-        Assert.Equal(XmlZipPackageFailureKind.CompressionRatioExceeded, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => reader.ReadEntryBytes("padded-bomb.xml"));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.CompressionRatioExceeded);
     }
 
-    [Fact]
+    [Test]
     public void XmlZipXmlPartReader_ThrowsObjectDisposedExceptionAcrossAllPostDisposeAccessors()
     {
         using var ms = new MemoryStream();
@@ -258,29 +257,29 @@ public sealed class ZipSecurityAndLimitsTests
         ms.Position = 0;
         using XmlZipPackageReader pkg = XmlZipPackageReader.Open(ms, leaveOpen: true);
         XmlZipXmlPartReader xmlReader = pkg.OpenXmlReader("part.xml");
-        Assert.True(xmlReader.Read());
-        Assert.Equal(XmlTokenType.StartElement, xmlReader.TokenType);
-        Assert.Equal("ns:root", xmlReader.GetName());
-        Assert.Equal("root", xmlReader.GetLocalName());
-        Assert.Equal("ns", xmlReader.GetPrefix());
+        xmlReader.Read().ShouldBeTrue();
+        xmlReader.TokenType.ShouldBe(XmlTokenType.StartElement);
+        xmlReader.GetName().ShouldBe("ns:root");
+        xmlReader.GetLocalName().ShouldBe("root");
+        xmlReader.GetPrefix().ShouldBe("ns");
 
         xmlReader.Dispose();
 
-        Assert.Equal(XmlTokenType.None, xmlReader.TokenType);
-        Assert.Equal(0, xmlReader.CurrentDepth);
-        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.NameSpan.Length; });
-        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.LocalNameSpan.Length; });
-        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.PrefixSpan.Length; });
-        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.ValueSpan.Length; });
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetName());
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetLocalName());
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetPrefix());
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.GetString());
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.LocalNameEquals("root"u8));
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.NameEquals("ns:root"u8));
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.Read());
-        Assert.Throws<ObjectDisposedException>(() => { _ = xmlReader.GetBufferedChunk(out _, out _).Length; });
-        Assert.Throws<ObjectDisposedException>(() => xmlReader.AdvanceAndRefill(0, default));
+        xmlReader.TokenType.ShouldBe(XmlTokenType.None);
+        xmlReader.CurrentDepth.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => { _ = xmlReader.NameSpan.Length; });
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => { _ = xmlReader.LocalNameSpan.Length; });
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => { _ = xmlReader.PrefixSpan.Length; });
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => { _ = xmlReader.ValueSpan.Length; });
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.GetName());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.GetLocalName());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.GetPrefix());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.GetString());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.LocalNameEquals("root"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.NameEquals("ns:root"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.Read());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => { _ = xmlReader.GetBufferedChunk(out _, out _).Length; });
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => xmlReader.AdvanceAndRefill(0, default));
     }
 
     private static byte[] Deflate(byte[] raw)
@@ -407,7 +406,7 @@ public sealed class ZipSecurityAndLimitsTests
         return ms.ToArray();
     }
 
-    [Fact]
+    [Test]
     public void Reader_ExposesValidStoredDirectoryEntries_AndLeavesFileEntriesUnchanged()
     {
         byte[] zipBytes = BuildRawZipWithEntries(
@@ -419,98 +418,98 @@ public sealed class ZipSecurityAndLimitsTests
 
         using var ms = new MemoryStream(zipBytes);
         using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
-        Assert.Equal(["META-INF/", "docs/"], reader.DirectoryEntries);
-        Assert.IsNotType<List<string>>(reader.DirectoryEntries);
-        XmlZipEntryInfo file = Assert.Single(reader.Entries);
-        Assert.Equal("docs/item.xml", file.NormalizedPath);
+        reader.DirectoryEntries.ShouldBe(["META-INF/", "docs/"]);
+        reader.DirectoryEntries.ShouldNotBeOfType<List<string>>();
+        XmlZipEntryInfo file = reader.Entries.ShouldHaveSingleItem();
+        file.NormalizedPath.ShouldBe("docs/item.xml");
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsDirectoryEntries_WhenDisallowed()
     {
         byte[] zipBytes = BuildRawZipWithEntries([("META-INF/", []), ("doc.xml", "<a/>"u8.ToArray())]);
         using var ms = new MemoryStream(zipBytes);
         var limits = new XmlZipPackageLimits { AllowDirectoryEntries = false };
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms, limits));
-        Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms, limits));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsDirectoryEntry_WithNonZeroPayloadOrUncompressedSize()
     {
         byte[] nonZeroPayload = BuildRawZipWithDirectoryCustom("META-INF/", "evil"u8.ToArray(), method: 0, cdFlags: 0x0800, localFlags: 0x0800);
         using (var ms = new MemoryStream(nonZeroPayload))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
 
         byte[] spoofedUncomp = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 0, cdFlags: 0x0800, localFlags: 0x0800, spoofedUncompressedSize: 4);
         using (var ms = new MemoryStream(spoofedUncomp))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsDirectoryEntry_DeflatedOrWithDataDescriptor()
     {
         byte[] deflated = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 8, cdFlags: 0x0800, localFlags: 0x0800);
         using (var ms = new MemoryStream(deflated))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
 
         byte[] cdDataDesc = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 0, cdFlags: 0x0808, localFlags: 0x0800);
         using (var ms = new MemoryStream(cdDataDesc))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
 
         byte[] localDataDesc = BuildRawZipWithDirectoryCustom("META-INF/", [], method: 0, cdFlags: 0x0800, localFlags: 0x0808);
         using (var ms = new MemoryStream(localDataDesc))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsDuplicateCaseCollidingAndFileVsDirectoryCollisions()
     {
         byte[] dupDir = BuildRawZipWithEntries([("META-INF/", []), ("META-INF/", [])]);
         using (var ms = new MemoryStream(dupDir))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.DuplicateEntry);
         }
 
         byte[] caseDir = BuildRawZipWithEntries([("META-INF/", []), ("meta-inf/", [])]);
         using (var ms = new MemoryStream(caseDir))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.CaseCollision, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.CaseCollision);
         }
 
         byte[] fileThenDir = BuildRawZipWithEntries([("doc", "x"u8.ToArray()), ("doc/", [])]);
         using (var ms = new MemoryStream(fileThenDir))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.DuplicateEntry);
         }
 
         byte[] dirThenFile = BuildRawZipWithEntries([("doc/", []), ("doc", "x"u8.ToArray())]);
         using (var ms = new MemoryStream(dirThenFile))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.DuplicateEntry, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.DuplicateEntry);
         }
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsInvalidUtf8EntryNames_EvenWhenBit11IsCleared()
     {
         // 1. Invalid standalone byte 0xFF in both CD and LFH with General Purpose Bit 11 cleared (0x0000).
@@ -518,9 +517,9 @@ public sealed class ZipSecurityAndLimitsTests
         byte[] zipInvalidBoth = BuildRawZipWithRawNameBytes(invalidRawName, invalidRawName, "<a/>"u8.ToArray(), cdFlags: 0x0000, localFlags: 0x0000);
         using (var ms = new MemoryStream(zipInvalidBoth))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
-            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidPath);
+            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
         }
 
         // 2. Overlong UTF-8 slash (0xC0 0xAF) with Bit 11 cleared (0x0000).
@@ -528,9 +527,9 @@ public sealed class ZipSecurityAndLimitsTests
         byte[] zipOverlong = BuildRawZipWithRawNameBytes(overlongSlash, overlongSlash, "<a/>"u8.ToArray(), cdFlags: 0x0000, localFlags: 0x0000);
         using (var ms = new MemoryStream(zipOverlong))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
-            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidPath);
+            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
         }
 
         // 3. Valid UTF-8 in CD ("good.xml"), invalid UTF-8 of equal byte length in LFH with Bit 11 cleared.
@@ -539,25 +538,23 @@ public sealed class ZipSecurityAndLimitsTests
         byte[] zipInvalidLocal = BuildRawZipWithRawNameBytes(validCdName, invalidLocalName, "<a/>"u8.ToArray(), cdFlags: 0x0000, localFlags: 0x0000);
         using (var ms = new MemoryStream(zipInvalidLocal))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidPath, ex.FailureKind);
-            Assert.IsType<DecoderFallbackException>(ex.InnerException);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidPath);
+            ex.InnerException.ShouldBeOfType<DecoderFallbackException>();
         }
     }
-
-    [Theory]
-    [InlineData((ushort)0x0800, (ushort)0x0801)]
-    [InlineData((ushort)0x0000, (ushort)0x0001)]
+    [TestCase((ushort)0x0800,(ushort)0x0801)]
+    [TestCase((ushort)0x0000,(ushort)0x0001)]
     public void Reader_RejectsLocalFileHeaderEncryptionBit_WhenCentralDirectoryClearsEncryptionBit(ushort cdFlags, ushort localFlags)
     {
         byte[] name = "secret.xml"u8.ToArray();
         byte[] zipBytes = BuildRawZipWithRawNameBytes(name, name, "<secret/>"u8.ToArray(), cdFlags, localFlags);
         using var ms = new MemoryStream(zipBytes);
-        XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-        Assert.Equal(XmlZipPackageFailureKind.UnsupportedFeature, ex.FailureKind);
+        XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+        ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.UnsupportedFeature);
     }
 
-    [Fact]
+    [Test]
     public void Reader_RejectsOverlappingLocalFileHeaderAndPayloadRanges_WhileAllowingDisjointOutOfOrderEntries()
     {
         // Build a polyglot stored outer entry whose payload embeds a completely valid LFH + payload for "inner.xml".
@@ -583,8 +580,8 @@ public sealed class ZipSecurityAndLimitsTests
             cd2: (innerName, innerOffset, (uint)innerData.Length));
         using (var ms = new MemoryStream(forwardOverlap))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
 
         // 2. Reverse CD order: inner listed first in CD, outer listed second in CD.
@@ -594,8 +591,8 @@ public sealed class ZipSecurityAndLimitsTests
             cd2: (outerName, 0u, (uint)embeddedInnerLfhAndData.Length));
         using (var ms = new MemoryStream(reverseOverlap))
         {
-            XmlZipPackageException ex = Assert.Throws<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
-            Assert.Equal(XmlZipPackageFailureKind.InvalidArchive, ex.FailureKind);
+            XmlZipPackageException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlZipPackageException>(() => XmlZipPackageReader.Open(ms));
+            ex.FailureKind.ShouldBe(XmlZipPackageFailureKind.InvalidArchive);
         }
 
         // 3. Disjoint out-of-order CD entries remain valid.
@@ -612,8 +609,8 @@ public sealed class ZipSecurityAndLimitsTests
         using (var ms = new MemoryStream(disjointReverseCd))
         {
             using XmlZipPackageReader reader = XmlZipPackageReader.Open(ms);
-            Assert.Equal("<a/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("first.xml")));
-            Assert.Equal("<bb/>", Encoding.UTF8.GetString(reader.ReadEntryBytes("second.xml")));
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("first.xml")).ShouldBe("<a/>");
+            Encoding.UTF8.GetString(reader.ReadEntryBytes("second.xml")).ShouldBe("<bb/>");
         }
     }
 

@@ -1,11 +1,12 @@
 using CoreXml.Schematron;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Schematron.Tests;
 
 public sealed class TemporalEngineHardeningTests
 {
-    [Fact]
+    [Test]
     public void Schematron_XPath1_TemporalDateRules_ValidateDeterministically()
     {
         const string sch = """
@@ -21,11 +22,11 @@ public sealed class TemporalEngineHardeningTests
             """;
 
         SchematronSchema schema = SchematronSchema.Compile(sch);
-        Assert.True(schema.Validate("<period start=\"2026-01-01\" end=\"2026-12-31\"/>").IsValid);
+        schema.Validate("<period start=\"2026-01-01\" end=\"2026-12-31\"/>").IsValid.ShouldBeTrue();
 
         SchematronReport bad = schema.Validate("<period start=\"2026-12-31\" end=\"2026-01-01\"/>");
-        Assert.False(bad.IsValid);
-        Assert.Single(bad.Findings);
-        Assert.Equal("D-ORDER", bad.Findings[0].AssertionId);
+        bad.IsValid.ShouldBeFalse();
+        bad.Findings.ShouldHaveSingleItem();
+        bad.Findings[0].AssertionId.ShouldBe("D-ORDER");
     }
 }

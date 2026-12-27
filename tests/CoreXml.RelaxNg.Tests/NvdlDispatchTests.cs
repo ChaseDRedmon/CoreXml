@@ -2,7 +2,8 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.RelaxNg.Tests;
 
@@ -121,7 +122,7 @@ public sealed class NvdlDispatchTests
             .Add("xliff.sch", XliffSchematron)
             .Add("epub-attrs.rng", EpubAttrRng);
 
-    [Fact]
+    [Test]
     public void CompoundDocument_DispatchesToRngRncXsdSchematron_Simultaneously()
     {
         NvdlSchema nvdl = NvdlSchema.Compile(CompoundNvdl, new NvdlCompilationOptions { ResourceResolver = CreateResolver() });
@@ -146,11 +147,11 @@ public sealed class NvdlDispatchTests
             """;
 
         NvdlValidationResult result = NvdlDispatcher.Validate(nvdl, doc);
-        Assert.True(result.IsValid, string.Join(" | ", result.Diagnostics));
-        Assert.True(result.SectionsValidated >= 6);
+        result.IsValid.ShouldBeTrue(string.Join(" | ", result.Diagnostics));
+        (result.SectionsValidated >= 6).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void CompoundDocument_LocalizesErrorsAcrossAllFourValidatorsAndReject()
     {
         NvdlSchema nvdl = NvdlSchema.Compile(CompoundNvdl, new NvdlCompilationOptions { ResourceResolver = CreateResolver() });
@@ -174,15 +175,15 @@ public sealed class NvdlDispatchTests
             """;
 
         NvdlValidationResult result = nvdl.Validate(invalidDoc);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Diagnostics, d => d.ValidatorKind == NvdlValidatorKind.RelaxNgXml && string.Equals(d.NamespaceUri, "http://www.idpf.org/2007/ops", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => d.ValidatorKind == NvdlValidatorKind.RelaxNgCompact && string.Equals(d.NamespaceUri, "http://www.w3.org/1998/Math/MathML", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => d.ValidatorKind == NvdlValidatorKind.XmlSchema && string.Equals(d.NamespaceUri, "http://www.w3.org/2000/svg", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => d.ValidatorKind == NvdlValidatorKind.Schematron && string.Equals(d.NamespaceUri, "urn:oasis:names:tc:xliff:document:2.0", StringComparison.Ordinal));
-        Assert.Contains(result.Diagnostics, d => d.ValidatorKind == NvdlValidatorKind.Builtin && string.Equals(d.NamespaceUri, "urn:forbidden", StringComparison.Ordinal));
+        result.IsValid.ShouldBeFalse();
+        result.Diagnostics.Any(d => d.ValidatorKind == NvdlValidatorKind.RelaxNgXml && string.Equals(d.NamespaceUri, "http://www.idpf.org/2007/ops", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => d.ValidatorKind == NvdlValidatorKind.RelaxNgCompact && string.Equals(d.NamespaceUri, "http://www.w3.org/1998/Math/MathML", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => d.ValidatorKind == NvdlValidatorKind.XmlSchema && string.Equals(d.NamespaceUri, "http://www.w3.org/2000/svg", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => d.ValidatorKind == NvdlValidatorKind.Schematron && string.Equals(d.NamespaceUri, "urn:oasis:names:tc:xliff:document:2.0", StringComparison.Ordinal)).ShouldBeTrue();
+        result.Diagnostics.Any(d => d.ValidatorKind == NvdlValidatorKind.Builtin && string.Equals(d.NamespaceUri, "urn:forbidden", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Attach_AttachPlaceholder_AndContextUseMode_Work()
     {
         const string nvdlXml = """
@@ -227,11 +228,11 @@ public sealed class NvdlDispatchTests
         const string okDoc = "<root xmlns=\"urn:host\"><attached xmlns=\"urn:att\"/><ext xmlns=\"urn:ext\"/><slot><ext xmlns=\"urn:ext\"/></slot></root>";
         NvdlValidationResult res = nvdl.Validate(okDoc);
         // ext under root/slot hits mStrict which rejects urn:ext
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.NamespaceUri, "urn:ext", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject", StringComparison.Ordinal) && d.Path.Contains("slot", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.NamespaceUri, "urn:ext", StringComparison.Ordinal) && string.Equals(d.Code, "nvdl-reject", StringComparison.Ordinal) && d.Path.Contains("slot", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public async Task AsyncStreamAndPipeReader_ValidateCompoundDocument()
     {
         NvdlSchema nvdl = NvdlSchema.Compile(CompoundNvdl, new NvdlCompilationOptions { ResourceResolver = CreateResolver() });
@@ -240,7 +241,7 @@ public sealed class NvdlDispatchTests
         using (var ms = new MemoryStream(bytes))
         {
             NvdlValidationResult streamRes = await nvdl.ValidateAsync(ms);
-            Assert.True(streamRes.IsValid);
+            streamRes.IsValid.ShouldBeTrue();
         }
 
         var pipe = new Pipe();
@@ -248,6 +249,6 @@ public sealed class NvdlDispatchTests
         await pipe.Writer.CompleteAsync();
         NvdlValidationResult pipeRes = await nvdl.ValidateAsync(pipe.Reader);
         await pipe.Reader.CompleteAsync();
-        Assert.True(pipeRes.IsValid);
+        pipeRes.IsValid.ShouldBeTrue();
     }
 }

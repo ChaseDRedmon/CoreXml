@@ -3,7 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -18,7 +20,7 @@ public sealed class M6CryptographyOptimizationTests
         return X509CertificateLoader.LoadPkcs12(eph.Export(X509ContentType.Pfx), password: null);
     }
 
-    [Fact]
+    [Test]
     public void XmlEncryptedKeyHint_And_XmlResolvedDecryptionKey_EqualityContracts()
     {
         byte[] der1 = [1, 2, 3, 4];
@@ -31,18 +33,18 @@ public sealed class M6CryptographyOptimizationTests
         var hintD = new XmlEncryptedKeyHint("k1", der2);
         XmlEncryptedKeyHint defaultHint = default;
 
-        Assert.True(hintA.Equals(hintB));
-        Assert.True(hintA == hintB);
-        Assert.False(hintA != hintB);
-        Assert.True(hintA.Equals((object)hintB));
-        Assert.Equal(hintA.GetHashCode(), hintB.GetHashCode());
+        hintA.Equals(hintB).ShouldBeTrue();
+        (hintA == hintB).ShouldBeTrue();
+        (hintA != hintB).ShouldBeFalse();
+        hintA.Equals((object)hintB).ShouldBeTrue();
+        hintB.GetHashCode().ShouldBe(hintA.GetHashCode());
 
-        Assert.False(hintA.Equals(hintC));
-        Assert.True(hintA != hintC);
-        Assert.False(hintA.Equals(hintD));
-        Assert.False(hintA.Equals(defaultHint));
-        Assert.False(hintA.Equals(new object()));
-        Assert.True(defaultHint.Equals(new XmlEncryptedKeyHint(null, ReadOnlyMemory<byte>.Empty)));
+        hintA.Equals(hintC).ShouldBeFalse();
+        (hintA != hintC).ShouldBeTrue();
+        hintA.Equals(hintD).ShouldBeFalse();
+        hintA.Equals(defaultHint).ShouldBeFalse();
+        hintA.Equals(new object()).ShouldBeFalse();
+        defaultHint.Equals(new XmlEncryptedKeyHint(null, ReadOnlyMemory<byte>.Empty)).ShouldBeTrue();
 
         using var rsa1 = RSA.Create(2048);
         using var rsa2 = RSA.Create(2048);
@@ -52,20 +54,20 @@ public sealed class M6CryptographyOptimizationTests
         var keyD = new XmlResolvedDecryptionKey("k1", rsa2, ownsKey: false);
         var keyE = new XmlResolvedDecryptionKey("k2", rsa1, ownsKey: false);
 
-        Assert.True(keyA.Equals(keyB));
-        Assert.True(keyA == keyB);
-        Assert.False(keyA != keyB);
-        Assert.True(keyA.Equals((object)keyB));
-        Assert.Equal(keyA.GetHashCode(), keyB.GetHashCode());
+        keyA.Equals(keyB).ShouldBeTrue();
+        (keyA == keyB).ShouldBeTrue();
+        (keyA != keyB).ShouldBeFalse();
+        keyA.Equals((object)keyB).ShouldBeTrue();
+        keyB.GetHashCode().ShouldBe(keyA.GetHashCode());
 
-        Assert.False(keyA.Equals(keyC));
-        Assert.True(keyA != keyC);
-        Assert.False(keyA.Equals(keyD));
-        Assert.False(keyA.Equals(keyE));
-        Assert.False(keyA.Equals(new object()));
+        keyA.Equals(keyC).ShouldBeFalse();
+        (keyA != keyC).ShouldBeTrue();
+        keyA.Equals(keyD).ShouldBeFalse();
+        keyA.Equals(keyE).ShouldBeFalse();
+        keyA.Equals(new object()).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void PinnedCertificateTrustPolicy_CachesMetadataAndVerifiedSignerWithoutWarmAllocations()
     {
         using X509Certificate2 cert = CreateSelfSignedRsaCert("PinnedPerf");
@@ -74,16 +76,16 @@ public sealed class M6CryptographyOptimizationTests
 
         XmlTrustDecision d1 = policy.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
         XmlTrustDecision d2 = policy.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
-        Assert.True(d1.IsTrusted);
-        Assert.True(d2.IsTrusted);
-        Assert.Same(d1.Signer, d2.Signer);
+        d1.IsTrusted.ShouldBeTrue();
+        d2.IsTrusted.ShouldBeTrue();
+        d2.Signer.ShouldBeSameAs(d1.Signer);
 
         // Warm ResolveCandidateCertificates & EvaluateSigner path past Tier-1 JIT threshold
         IReadOnlyList<X509Certificate2> c1 = policy.ResolveCandidateCertificates(hint);
         IReadOnlyList<X509Certificate2> c2 = policy.ResolveCandidateCertificates(XmlSignerHint.Empty);
-        Assert.Single(c1);
-        Assert.Single(c2);
-        Assert.Same(c2, policy.ResolveCandidateCertificates(XmlSignerHint.Empty));
+        c1.ShouldHaveSingleItem();
+        c2.ShouldHaveSingleItem();
+        policy.ResolveCandidateCertificates(XmlSignerHint.Empty).ShouldBeSameAs(c2);
         for (int i = 0; i < 40; i++)
         {
             _ = policy.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
@@ -95,14 +97,14 @@ public sealed class M6CryptographyOptimizationTests
         {
             XmlTrustDecision d = policy.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
             if (!d.IsTrusted)
-                Assert.Fail("Expected trusted signer.");
+                NUnit.Framework.Assert.Fail("Expected trusted signer.");
             _ = policy.ResolveCandidateCertificates(XmlSignerHint.Empty);
         }
         long after = GC.GetAllocatedBytesForCurrentThread();
-        Assert.Equal(0L, after - before);
+        (after - before).ShouldBe(0L);
     }
 
-    [Fact]
+    [Test]
     public void ContentDecryption_UsesFragmentModeWithExactMaxDepthAndInheritedNamespaces()
     {
         using var rsa = RSA.Create(2048);
@@ -125,23 +127,23 @@ public sealed class M6CryptographyOptimizationTests
         var atBoundary = new XmlDecryptionOptions { Limits = new XmlSecurityLimits { MaxDepth = 7 } };
         using (DecryptedXmlResult res = XmlEncryption.Decrypt(encrypted, bodySelector, resolver, atBoundary))
         {
-            Assert.Equal(XmlEncryptionMode.Content, res.Mode);
+            res.Mode.ShouldBe(XmlEncryptionMode.Content);
             string decryptedFrag = Encoding.UTF8.GetString(res.ToDecryptedUtf8Bytes());
-            Assert.Contains("<p:Leaf>hello</p:Leaf>", decryptedFrag, StringComparison.Ordinal);
-            Assert.Contains("<Second>world</Second>", decryptedFrag, StringComparison.Ordinal);
+            decryptedFrag.ShouldContain("<p:Leaf>hello</p:Leaf>",Shouldly.Case.Sensitive);
+            decryptedFrag.ShouldContain("<Second>world</Second>",Shouldly.Case.Sensitive);
         }
 
         // Plaintext reaching combined outerDepth + innerDepth = MaxDepth + 1 (2 + 6 = 8 > 7) inside content fragment fails closed.
         byte[] deepDoc = Encoding.UTF8.GetBytes(
             "<Envelope xmlns=\"urn:env\"><Body Id=\"b1\"><A><B><C><D><E><F>too-deep</F></E></D></C></B></A></Body></Envelope>");
         byte[] encDeep = XmlEncryption.Encrypt(deepDoc, bodySelector, XmlEncryptionMode.Content, recipient);
-        XmlSecurityException depthEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException depthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlEncryption.Decrypt(encDeep, bodySelector, resolver, atBoundary));
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, depthEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_DEPTH", depthEx.FailureCode);
+        depthEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        depthEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_DEPTH");
     }
 
-    [Fact]
+    [Test]
     public void DetachedDescriptorParser_WithParentPathAndEscapedKeyName_ParsesAccurately()
     {
         using X509Certificate2 cert = CreateSelfSignedRsaCert("DetachedM6");
@@ -176,17 +178,17 @@ public sealed class M6CryptographyOptimizationTests
                 [new XmlExpandedName("Manifest", "urn:att")],
                 new XmlDecryptionOptions { Profile = XmlEncryptionProfile.DetachedAes256GcmRsaOaepSha256V1 });
 
-            Assert.Equal(2, list.Count);
-            Assert.Equal("cid:part1@example.org", list[0].CipherReferenceUri);
-            Assert.Equal("k&d", list[0].KeyName);
-            Assert.Equal(cert.RawData, list[0].CertificateDer.ToArray());
-            Assert.Equal("cid:part2@example.org", list[1].CipherReferenceUri);
-            Assert.Equal("k&d", list[1].KeyName);
-            Assert.True(list[1].CertificateDer.IsEmpty);
+            list.Count.ShouldBe(2);
+            list[0].CipherReferenceUri.ShouldBe("cid:part1@example.org");
+            list[0].KeyName.ShouldBe("k&d");
+            list[0].CertificateDer.ToArray().ShouldBe(cert.RawData);
+            list[1].CipherReferenceUri.ShouldBe("cid:part2@example.org");
+            list[1].KeyName.ShouldBe("k&d");
+            list[1].CertificateDer.IsEmpty.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void Decrypt_AfterPrecedingSignatureWithDifferentCertificate_UsesEncryptedKeyCertificateHint()
     {
         using X509Certificate2 sigCert = CreateSelfSignedRsaCert("PrecedingSigner");
@@ -222,11 +224,11 @@ public sealed class M6CryptographyOptimizationTests
             allowFallbackToFirstKey: false);
 
         using DecryptedXmlResult dec = XmlEncryption.Decrypt(envelope, encSelector, resolver);
-        Assert.Equal("enc-kid", dec.RecipientKeyId);
-        Assert.Equal("<Payload xmlns=\"urn:enc\">secret-after-sig</Payload>", Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()));
+        dec.RecipientKeyId.ShouldBe("enc-kid");
+        Encoding.UTF8.GetString(dec.ToDecryptedUtf8Bytes()).ShouldBe("<Payload xmlns=\"urn:enc\">secret-after-sig</Payload>");
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReferenceSignAndVerify_MoreThan64XmlTargets_SucceedsWithoutBitmaskAliasing()
     {
         const int targetCount = 72;
@@ -274,12 +276,12 @@ public sealed class M6CryptographyOptimizationTests
             trustPolicy,
             verifyOpts);
 
-        Assert.Equal(targetCount, verified.References.Count);
+        verified.References.Count.ShouldBe(targetCount);
         for (int i = 0; i < targetCount; i++)
         {
             VerifiedXmlReference r = verified.GetReference($"#id-{i}");
-            Assert.NotNull(r.XmlSelection);
-            Assert.Contains($"v{i}", Encoding.UTF8.GetString(r.XmlSelection!.ToUtf8Bytes()), StringComparison.Ordinal);
+            r.XmlSelection.ShouldNotBeNull();
+            Encoding.UTF8.GetString(r.XmlSelection!.ToUtf8Bytes()).ShouldContain($"v{i}",Shouldly.Case.Sensitive);
         }
     }
 }

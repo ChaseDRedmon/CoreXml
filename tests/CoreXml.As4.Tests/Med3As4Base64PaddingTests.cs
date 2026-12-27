@@ -3,7 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
@@ -13,10 +15,8 @@ public sealed class Med3As4Base64PaddingTests
     {
         public override DateTimeOffset GetUtcNow() => utcNow;
     }
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AAB=")]
+    [TestCase("AB==")]
+    [TestCase("AAB=")]
     public async Task Issue1315_As4ReceiptSignatureHelper_RejectsNonCanonicalBase64PaddingInSignatureValue(string badB64)
     {
         DateTimeOffset now = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
@@ -70,7 +70,7 @@ public sealed class Med3As4Base64PaddingTests
         int svEnd = receiptXml.IndexOf("</ds:SignatureValue>", svStart, StringComparison.Ordinal);
         string mutated = string.Concat(receiptXml.AsSpan(0, svStart), badB64, receiptXml.AsSpan(svEnd));
 
-        As4Exception ex = await Assert.ThrowsAsync<As4Exception>(() =>
+        As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(() =>
             As4MessageValidator.ValidateEnvelopeAsync(
                 Encoding.UTF8.GetBytes(mutated),
                 new As4ValidationOptions
@@ -80,24 +80,20 @@ public sealed class Med3As4Base64PaddingTests
                     TimeProvider = clock,
                 }).AsTask());
 
-        Assert.Equal(As4FailureKind.SignatureFailed, ex.FailureKind);
-        Assert.Equal("AS4_INVALID_SIGNATURE_BASE64", ex.FailureCode);
+        ex.FailureKind.ShouldBe(As4FailureKind.SignatureFailed);
+        ex.FailureCode.ShouldBe("AS4_INVALID_SIGNATURE_BASE64");
     }
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AAB=")]
-    [InlineData("A==")]
-    [InlineData("A=")]
-    [InlineData("AAAAA==")]
+    [TestCase("AB==")]
+    [TestCase("AAB=")]
+    [TestCase("A==")]
+    [TestCase("A=")]
+    [TestCase("AAAAA==")]
     public void Issue1315_As4_HasCanonicalBase64Padding_RejectsNonCanonicalAndShortInputs(string badB64)
     {
-        Assert.False(As4ReceiptSignatureHelper.HasCanonicalBase64Padding(badB64.AsSpan()));
+        As4ReceiptSignatureHelper.HasCanonicalBase64Padding(badB64.AsSpan()).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("AB==")]
-    [InlineData("AAB=")]
+    [TestCase("AB==")]
+    [TestCase("AAB=")]
     public void Issue1315_As4_NrrDigestBase64_RejectsNonCanonicalPaddingInHeaderAndReceiptVerification(string badB64)
     {
         // 1. EbMs3HeaderSerializer rejects non-canonical padding in NonRepudiationInformation/ds:DigestValue.
@@ -125,10 +121,10 @@ public sealed class Med3As4Base64PaddingTests
             </eb:Messaging>
             """;
 
-        As4Exception headerEx = Assert.Throws<As4Exception>(() =>
+        As4Exception headerEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             EbMs3HeaderSerializer.Parse(Encoding.UTF8.GetBytes(messagingXml)));
-        Assert.Equal(As4FailureKind.InvalidMessage, headerEx.FailureKind);
-        Assert.Equal("AS4_INVALID_DIGEST_BASE64", headerEx.FailureCode);
+        headerEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        headerEx.FailureCode.ShouldBe("AS4_INVALID_DIGEST_BASE64");
 
         // 2. As4ReceiptBuilder.VerifyReceiptMatchesReferences rejects non-canonical digest Base64 directly.
         var canonicalRef = new EbMs3NonRepudiationReference("#body-1", "http://www.w3.org/2001/04/xmlenc#sha256", "AA==");
@@ -137,9 +133,9 @@ public sealed class Med3As4Base64PaddingTests
             new EbMs3MessageInfo(new DateTimeOffset(2026, 5, 1, 12, 0, 0, TimeSpan.Zero), "rcpt-b64-2@example.invalid", "orig-1@example.invalid"),
             Receipt: new EbMs3Receipt([nonCanonicalRef]));
 
-        As4Exception verifyEx = Assert.Throws<As4Exception>(() =>
+        As4Exception verifyEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4ReceiptBuilder.VerifyReceiptMatchesReferences(signal, "orig-1@example.invalid", [canonicalRef]));
-        Assert.Equal(As4FailureKind.ReceiptMismatch, verifyEx.FailureKind);
-        Assert.Equal("AS4_RECEIPT_INVALID_DIGEST_BASE64", verifyEx.FailureCode);
+        verifyEx.FailureKind.ShouldBe(As4FailureKind.ReceiptMismatch);
+        verifyEx.FailureCode.ShouldBe("AS4_RECEIPT_INVALID_DIGEST_BASE64");
     }
 }

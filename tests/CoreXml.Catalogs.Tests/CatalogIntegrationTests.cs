@@ -3,13 +3,15 @@ using CoreXml;
 using CoreXml.Catalogs;
 using CoreXml.Schema;
 using CoreXml.XInclude;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Catalogs.Tests;
 
 public sealed class CatalogIntegrationTests
 {
-    [Fact]
+    [Test]
     public void OfflineMultiNamespaceXsd10_ViaCatalogSchemaResolver_Filesystem()
     {
         string tempDir = CreateTempDir();
@@ -93,8 +95,8 @@ public sealed class CatalogIntegrationTests
                 </order>
                 """;
 
-            Assert.True(compiled.Validate(validDoc).IsValid);
-            Assert.False(compiled.Validate(invalidDoc).IsValid);
+            compiled.Validate(validDoc).IsValid.ShouldBeTrue();
+            compiled.Validate(invalidDoc).IsValid.ShouldBeFalse();
         }
         finally
         {
@@ -102,7 +104,7 @@ public sealed class CatalogIntegrationTests
         }
     }
 
-    [Fact]
+    [Test]
     public void OfflineXInclude_ViaCatalogIncludeResolver()
     {
         const string catalogXml = """
@@ -131,11 +133,11 @@ public sealed class CatalogIntegrationTests
             Resolver = includeResolver,
         });
 
-        Assert.Contains("hello catalog", output, StringComparison.Ordinal);
-        Assert.Contains("<fallback", output, StringComparison.Ordinal);
+        output.ShouldContain("hello catalog",Shouldly.Case.Sensitive);
+        output.ShouldContain("<fallback",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void BoundedExternalDtd_ViaCatalogExternalResourceResolver()
     {
         const string catalogXml = """
@@ -173,10 +175,10 @@ public sealed class CatalogIntegrationTests
             }
         }
 
-        Assert.Equal("Hello from catalog DTD", sb.ToString());
+        sb.ToString().ShouldBe("Hello from catalog DTD");
     }
 
-    [Fact]
+    [Test]
     public void CatalogExternalResourceResolver_EmptySystemId_DoesNotSuppressPreferSystemPublicEntry()
     {
         const string catalogXml = """
@@ -201,11 +203,11 @@ public sealed class CatalogIntegrationTests
             baseUri: "http://example.invalid/doc.xml");
 
         using XmlExternalResource? resolved = dtdResolver.Resolve(request);
-        Assert.NotNull(resolved);
-        Assert.Equal("dtd/syspref.dtd", resolved.ResolvedUri);
+        resolved.ShouldNotBeNull();
+        resolved.ResolvedUri.ShouldBe("dtd/syspref.dtd");
     }
 
-    [Fact]
+    [Test]
     public void ResolveUriBytes_And_ResolveSystemBytes_Classify_Unlinked_Delegate_And_NextCatalog_Virtual()
     {
         const string rootCatalogXml = """
@@ -257,76 +259,74 @@ public sealed class CatalogIntegrationTests
             });
 
         // Empty inputs
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes(string.Empty, out ReadOnlyMemory<byte> emptyBytes, out string? emptyResolved));
-        Assert.True(emptyBytes.IsEmpty);
-        Assert.Null(emptyResolved);
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveSystemBytes(string.Empty, out emptyBytes, out emptyResolved));
-        Assert.True(emptyBytes.IsEmpty);
-        Assert.Null(emptyResolved);
+        resolver.ResolveUriBytes(string.Empty, out ReadOnlyMemory<byte> emptyBytes, out string? emptyResolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        emptyBytes.IsEmpty.ShouldBeTrue();
+        emptyResolved.ShouldBeNull();
+        resolver.ResolveSystemBytes(string.Empty, out emptyBytes, out emptyResolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        emptyBytes.IsEmpty.ShouldBeTrue();
+        emptyResolved.ShouldBeNull();
 
         // Valid via delegateURI (single fetch)
         schemaFetchCount = 0;
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("http://delegated.invalid/uri/ok.xsd", out ReadOnlyMemory<byte> bytes, out string? resolved));
-        Assert.Equal(1, schemaFetchCount);
-        Assert.Equal(okBytes, bytes.ToArray());
-        Assert.Equal("schemas/ok.xsd", resolved);
-        Assert.True(resolver.TryResolveUriBytes("http://delegated.invalid/uri/ok.xsd", out _, out string? tryResolved));
-        Assert.Equal("schemas/ok.xsd", tryResolved);
+        resolver.ResolveUriBytes("http://delegated.invalid/uri/ok.xsd", out ReadOnlyMemory<byte> bytes, out string? resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        schemaFetchCount.ShouldBe(1);
+        bytes.ToArray().ShouldBe(okBytes);
+        resolved.ShouldBe("schemas/ok.xsd");
+        resolver.TryResolveUriBytes("http://delegated.invalid/uri/ok.xsd", out _, out string? tryResolved).ShouldBeTrue();
+        tryResolved.ShouldBe("schemas/ok.xsd");
 
         // Valid via delegateSystem
         schemaFetchCount = 0;
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveSystemBytes("http://delegated.invalid/sys/ok.xsd", out bytes, out resolved));
-        Assert.Equal(1, schemaFetchCount);
-        Assert.Equal(okBytes, bytes.ToArray());
-        Assert.Equal("schemas/ok.xsd", resolved);
-        Assert.True(resolver.TryResolveSystemBytes("http://delegated.invalid/sys/ok.xsd", out _, out tryResolved));
-        Assert.Equal("schemas/ok.xsd", tryResolved);
+        resolver.ResolveSystemBytes("http://delegated.invalid/sys/ok.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        schemaFetchCount.ShouldBe(1);
+        bytes.ToArray().ShouldBe(okBytes);
+        resolved.ShouldBe("schemas/ok.xsd");
+        resolver.TryResolveSystemBytes("http://delegated.invalid/sys/ok.xsd", out _, out tryResolved).ShouldBeTrue();
+        tryResolved.ShouldBe("schemas/ok.xsd");
 
         // Valid via nextCatalog
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("urn:test:next:ok", out bytes, out resolved));
-        Assert.Equal(okBytes, bytes.ToArray());
-        Assert.Equal("schemas/ok.xsd", resolved);
+        resolver.ResolveUriBytes("urn:test:next:ok", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        bytes.ToArray().ShouldBe(okBytes);
+        resolved.ShouldBe("schemas/ok.xsd");
 
         // Mapped-missing via delegateURI, delegateSystem, nextCatalog
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("http://delegated.invalid/uri/missing.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.False(resolver.TryResolveUriBytes("http://delegated.invalid/uri/missing.xsd", out _, out _));
+        resolver.ResolveUriBytes("http://delegated.invalid/uri/missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.TryResolveUriBytes("http://delegated.invalid/uri/missing.xsd", out _, out _).ShouldBeFalse();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveSystemBytes("http://delegated.invalid/sys/missing.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.False(resolver.TryResolveSystemBytes("http://delegated.invalid/sys/missing.xsd", out _, out _));
+        resolver.ResolveSystemBytes("http://delegated.invalid/sys/missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.TryResolveSystemBytes("http://delegated.invalid/sys/missing.xsd", out _, out _).ShouldBeFalse();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("urn:test:next:missing", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveUriBytes("urn:test:next:missing", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("http://next.invalid/missing.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveUriBytes("http://next.invalid/missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveSystemBytes("urn:test:next:sys:missing", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveSystemBytes("urn:test:next:sys:missing", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
         // Unmapped (including prefix matching delegateURI whose child catalog has no entry)
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes("http://delegated.invalid/uri/unmapped.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveUriBytes("http://delegated.invalid/uri/unmapped.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes("http://other.invalid/unmapped.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveUriBytes("http://other.invalid/unmapped.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveSystemBytes("http://other.invalid/unmapped.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveSystemBytes("http://other.invalid/unmapped.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void ResolveUriBytes_And_ResolveSystemBytes_Classify_Unlinked_And_Respect_PrivacySafeDiagnostics_Filesystem(bool privacySafe)
     {
         string tempDir = CreateTempDir();
@@ -363,29 +363,29 @@ public sealed class CatalogIntegrationTests
                 tempDir,
                 new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe });
 
-            Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriBytes("http://delegated.invalid/ok.xsd", out ReadOnlyMemory<byte> bytes, out string? resolved));
-            Assert.Equal("<ok/>", Encoding.UTF8.GetString(bytes.Span));
+            resolver.ResolveUriBytes("http://delegated.invalid/ok.xsd", out ReadOnlyMemory<byte> bytes, out string? resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+            Encoding.UTF8.GetString(bytes.Span).ShouldBe("<ok/>");
             if (privacySafe)
             {
-                Assert.Equal("schemas/ok.xsd", resolved);
-                Assert.DoesNotContain(tempDir, resolved, StringComparison.Ordinal);
+                resolved.ShouldBe("schemas/ok.xsd");
+                resolved!.ShouldNotContain(tempDir, Shouldly.Case.Sensitive);
             }
             else
             {
-                Assert.Equal(Path.GetFullPath(okPath), resolved);
+                resolved.ShouldBe(Path.GetFullPath(okPath));
             }
 
-            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriBytes("http://delegated.invalid/missing.xsd", out bytes, out resolved));
-            Assert.True(bytes.IsEmpty);
-            Assert.Null(resolved);
+            resolver.ResolveUriBytes("http://delegated.invalid/missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+            bytes.IsEmpty.ShouldBeTrue();
+            resolved.ShouldBeNull();
 
-            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveSystemBytes("urn:test:missing-sys", out bytes, out resolved));
-            Assert.True(bytes.IsEmpty);
-            Assert.Null(resolved);
+            resolver.ResolveSystemBytes("urn:test:missing-sys", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+            bytes.IsEmpty.ShouldBeTrue();
+            resolved.ShouldBeNull();
 
-            Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriBytes("http://unmapped.invalid/missing.xsd", out bytes, out resolved));
-            Assert.True(bytes.IsEmpty);
-            Assert.Null(resolved);
+            resolver.ResolveUriBytes("http://unmapped.invalid/missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+            bytes.IsEmpty.ShouldBeTrue();
+            resolved.ShouldBeNull();
         }
         finally
         {
@@ -393,7 +393,7 @@ public sealed class CatalogIntegrationTests
         }
     }
 
-    [Fact]
+    [Test]
     public void ResolveExternalBytes_Classifies_Unlinked_Delegate_And_NextCatalog_Virtual()
     {
         const string rootCatalogXml = """
@@ -446,80 +446,78 @@ public sealed class CatalogIntegrationTests
             });
 
         // Empty / null inputs -> NotMapped
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes(null, null, out ReadOnlyMemory<byte> bytes, out string? resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes(string.Empty, string.Empty, out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.False(resolver.TryResolveExternalBytes(null, string.Empty, out _, out _));
+        resolver.ResolveExternalBytes(null, null, out ReadOnlyMemory<byte> bytes, out string? resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.ResolveExternalBytes(string.Empty, string.Empty, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.TryResolveExternalBytes(null, string.Empty, out _, out _).ShouldBeFalse();
 
         // Resolved via unlinked delegatePublic (single fetch)
         dtdFetchCount = 0;
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved));
-        Assert.Equal(1, dtdFetchCount);
-        Assert.Equal(okBytes, bytes.ToArray());
-        Assert.Equal("dtd/ok.dtd", resolved);
-        Assert.True(resolver.TryResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/x.dtd", out _, out string? tryResolved));
-        Assert.Equal("dtd/ok.dtd", tryResolved);
+        resolver.ResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        dtdFetchCount.ShouldBe(1);
+        bytes.ToArray().ShouldBe(okBytes);
+        resolved.ShouldBe("dtd/ok.dtd");
+        resolver.TryResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/x.dtd", out _, out string? tryResolved).ShouldBeTrue();
+        tryResolved.ShouldBe("dtd/ok.dtd");
 
         // Resolved via unlinked delegateSystem and nextCatalog (publicId-only)
         dtdFetchCount = 0;
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes(null, "http://delegated.invalid/sys/ok.dtd", out bytes, out resolved));
-        Assert.Equal(1, dtdFetchCount);
-        Assert.Equal(okBytes, bytes.ToArray());
-        Assert.Equal("dtd/ok.dtd", resolved);
+        resolver.ResolveExternalBytes(null, "http://delegated.invalid/sys/ok.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        dtdFetchCount.ShouldBe(1);
+        bytes.ToArray().ShouldBe(okBytes);
+        resolved.ShouldBe("dtd/ok.dtd");
 
         dtdFetchCount = 0;
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Ok//EN", null, out bytes, out resolved));
-        Assert.Equal(1, dtdFetchCount);
-        Assert.Equal(okBytes, bytes.ToArray());
-        Assert.Equal("dtd/ok.dtd", resolved);
+        resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Ok//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        dtdFetchCount.ShouldBe(1);
+        bytes.ToArray().ShouldBe(okBytes);
+        resolved.ShouldBe("dtd/ok.dtd");
 
         // MappedNotFound via unlinked delegatePublic (publicId-only), delegateSystem, and nextCatalog (publicId-only)
         dtdFetchCount = 0;
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out bytes, out resolved));
-        Assert.Equal(1, dtdFetchCount);
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.False(resolver.TryResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out _, out _));
+        resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        dtdFetchCount.ShouldBe(1);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.TryResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out _, out _).ShouldBeFalse();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes(null, "http://delegated.invalid/sys/missing.dtd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveExternalBytes(null, "http://delegated.invalid/sys/missing.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.False(resolver.TryResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out _, out _));
+        resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.TryResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out _, out _).ShouldBeFalse();
 
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", "http://unmapped.invalid/y.dtd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", "http://unmapped.invalid/y.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
         // NotMapped (including prefer="system" suppressing public entry when systemId is supplied, and unmatched child catalog)
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//SYS-PREF//DTD X//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//SYS-PREF//DTD X//EN", null, out bytes, out resolved));
-        Assert.Equal("dtd/ok.dtd", resolved);
+        resolver.ResolveExternalBytes("-//SYS-PREF//DTD X//EN", "http://unmapped.invalid/x.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.ResolveExternalBytes("-//SYS-PREF//DTD X//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        resolved.ShouldBe("dtd/ok.dtd");
 
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Unmapped//EN", null, out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveExternalBytes("-//DEL-PUB//DTD Unmapped//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
 
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//OTHER//DTD Unmapped//EN", "http://other.invalid/unmapped.dtd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
+        resolver.ResolveExternalBytes("-//OTHER//DTD Unmapped//EN", "http://other.invalid/unmapped.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void ResolveExternalBytes_Classifies_Unlinked_And_Respects_PrivacySafeDiagnostics_Filesystem(bool privacySafe)
     {
         string tempDir = CreateTempDir();
@@ -556,29 +554,29 @@ public sealed class CatalogIntegrationTests
                 tempDir,
                 new XmlCatalogOptions { PrivacySafeDiagnostics = privacySafe });
 
-            Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/ok.dtd", out ReadOnlyMemory<byte> bytes, out string? resolved));
-            Assert.Equal("<!ATTLIST r k CDATA \"ok\">", Encoding.UTF8.GetString(bytes.Span));
+            resolver.ResolveExternalBytes("-//DEL-PUB//DTD Ok//EN", "http://unmapped.invalid/ok.dtd", out ReadOnlyMemory<byte> bytes, out string? resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+            Encoding.UTF8.GetString(bytes.Span).ShouldBe("<!ATTLIST r k CDATA \"ok\">");
             if (privacySafe)
             {
-                Assert.Equal("dtd/ok.dtd", resolved);
-                Assert.DoesNotContain(tempDir, resolved, StringComparison.Ordinal);
+                resolved.ShouldBe("dtd/ok.dtd");
+                resolved!.ShouldNotContain(tempDir, Shouldly.Case.Sensitive);
             }
             else
             {
-                Assert.Equal(Path.GetFullPath(okPath), resolved);
+                resolved.ShouldBe(Path.GetFullPath(okPath));
             }
 
-            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out bytes, out resolved));
-            Assert.True(bytes.IsEmpty);
-            Assert.Null(resolved);
+            resolver.ResolveExternalBytes("-//DEL-PUB//DTD Missing//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+            bytes.IsEmpty.ShouldBeTrue();
+            resolved.ShouldBeNull();
 
-            Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out bytes, out resolved));
-            Assert.True(bytes.IsEmpty);
-            Assert.Null(resolved);
+            resolver.ResolveExternalBytes("-//NEXT-PUB//DTD Missing//EN", null, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+            bytes.IsEmpty.ShouldBeTrue();
+            resolved.ShouldBeNull();
 
-            Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveExternalBytes("-//OTHER//DTD Missing//EN", "http://unmapped.invalid/missing.dtd", out bytes, out resolved));
-            Assert.True(bytes.IsEmpty);
-            Assert.Null(resolved);
+            resolver.ResolveExternalBytes("-//OTHER//DTD Missing//EN", "http://unmapped.invalid/missing.dtd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+            bytes.IsEmpty.ShouldBeTrue();
+            resolved.ShouldBeNull();
         }
         finally
         {
@@ -586,7 +584,7 @@ public sealed class CatalogIntegrationTests
         }
     }
 
-    [Fact]
+    [Test]
     public void ResolveUriOrSystemBytes_PrefersUri_StopsOnMappedNotFound_AndFallsBackOnlyOnNotMapped()
     {
         const string rootCatalogXml = """
@@ -636,70 +634,70 @@ public sealed class CatalogIntegrationTests
             });
 
         // Null / empty -> NotMapped with default outputs
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriOrSystemBytes(null!, out ReadOnlyMemory<byte> bytes, out string? resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriOrSystemBytes(string.Empty, out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Empty(requestedKeys);
+        resolver.ResolveUriOrSystemBytes(null!, out ReadOnlyMemory<byte> bytes, out string? resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        resolver.ResolveUriOrSystemBytes(string.Empty, out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        requestedKeys.ShouldBeEmpty();
 
         // Resolved via <uri> wins without touching <system>
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriOrSystemBytes("http://example.invalid/both-ok.xsd", out bytes, out resolved));
-        Assert.Equal(uriBytes, bytes.ToArray());
-        Assert.Equal("schemas/from-uri.xsd", resolved);
-        Assert.Equal(["schemas/from-uri.xsd"], requestedKeys);
+        resolver.ResolveUriOrSystemBytes("http://example.invalid/both-ok.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        bytes.ToArray().ShouldBe(uriBytes);
+        resolved.ShouldBe("schemas/from-uri.xsd");
+        requestedKeys.ShouldBe(["schemas/from-uri.xsd"]);
 
         // MappedNotFound via <uri> returns immediately without falling through to <system>
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriOrSystemBytes("http://example.invalid/uri-missing-sys-ok.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Equal(["schemas/missing-uri.xsd"], requestedKeys);
+        resolver.ResolveUriOrSystemBytes("http://example.invalid/uri-missing-sys-ok.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        requestedKeys.ShouldBe(["schemas/missing-uri.xsd"]);
 
         // NotMapped via <uri> falls through to <system>: Resolved, MappedNotFound, NotMapped
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriOrSystemBytes("http://example.invalid/sys-only-ok.xsd", out bytes, out resolved));
-        Assert.Equal(sysBytes, bytes.ToArray());
-        Assert.Equal("schemas/from-system.xsd", resolved);
-        Assert.Equal(["schemas/from-system.xsd"], requestedKeys);
+        resolver.ResolveUriOrSystemBytes("http://example.invalid/sys-only-ok.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        bytes.ToArray().ShouldBe(sysBytes);
+        resolved.ShouldBe("schemas/from-system.xsd");
+        requestedKeys.ShouldBe(["schemas/from-system.xsd"]);
 
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriOrSystemBytes("http://example.invalid/sys-only-missing.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Equal(["schemas/missing-sys.xsd"], requestedKeys);
+        resolver.ResolveUriOrSystemBytes("http://example.invalid/sys-only-missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        requestedKeys.ShouldBe(["schemas/missing-sys.xsd"]);
 
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.NotMapped, resolver.ResolveUriOrSystemBytes("http://example.invalid/unmapped.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Empty(requestedKeys);
+        resolver.ResolveUriOrSystemBytes("http://example.invalid/unmapped.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.NotMapped);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        requestedKeys.ShouldBeEmpty();
 
         // Unlinked delegateURI MappedNotFound does NOT fall through to delegateSystem
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.MappedNotFound, resolver.ResolveUriOrSystemBytes("http://del.invalid/uri-missing.xsd", out bytes, out resolved));
-        Assert.True(bytes.IsEmpty);
-        Assert.Null(resolved);
-        Assert.Contains("schemas/missing-del-uri.xsd", requestedKeys, StringComparer.Ordinal);
-        Assert.DoesNotContain("schemas/from-system.xsd", requestedKeys, StringComparer.Ordinal);
+        resolver.ResolveUriOrSystemBytes("http://del.invalid/uri-missing.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.MappedNotFound);
+        bytes.IsEmpty.ShouldBeTrue();
+        resolved.ShouldBeNull();
+        requestedKeys.Contains("schemas/missing-del-uri.xsd", StringComparer.Ordinal).ShouldBeTrue();
+        requestedKeys.Contains("schemas/from-system.xsd", StringComparer.Ordinal).ShouldBeFalse();
 
         // Unlinked delegateURI with no matching child entry returns NotMapped and falls through to delegateSystem
         requestedKeys.Clear();
-        Assert.Equal(CatalogResolutionStatus.Resolved, resolver.ResolveUriOrSystemBytes("http://del.invalid/sys-fallback.xsd", out bytes, out resolved));
-        Assert.Equal(sysBytes, bytes.ToArray());
-        Assert.Equal("schemas/from-system.xsd", resolved);
+        resolver.ResolveUriOrSystemBytes("http://del.invalid/sys-fallback.xsd", out bytes, out resolved).ShouldBe(CatalogResolutionStatus.Resolved);
+        bytes.ToArray().ShouldBe(sysBytes);
+        resolved.ShouldBe("schemas/from-system.xsd");
 
         // Policy violation on <uri> propagates immediately without falling through to <system>
         requestedKeys.Clear();
-        XmlCatalogException ex = Assert.Throws<XmlCatalogException>(() =>
+        XmlCatalogException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlCatalogException>(() =>
             resolver.ResolveUriOrSystemBytes("http://example.invalid/policy-violation.xsd", out _, out _));
-        Assert.Equal(XmlCatalogFailureKind.PathTraversal, ex.FailureKind);
-        Assert.Empty(requestedKeys);
+        ex.FailureKind.ShouldBe(XmlCatalogFailureKind.PathTraversal);
+        requestedKeys.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void CatalogSchemaResolver_ResolveSchema_FailsClosedOnMappedNotFound_AndPreservesNotMappedFallback()
     {
         const string catalogXml = """
@@ -737,31 +735,31 @@ public sealed class CatalogIntegrationTests
 
         // MappedNotFound on schemaLocation <uri> returns null immediately without falling back to <system> or targetNamespace
         requestedKeys.Clear();
-        Assert.Null(schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/loc-missing.xsd"));
-        Assert.Equal(["schemas/missing-loc.xsd"], requestedKeys);
+        schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/loc-missing.xsd").ShouldBeNull();
+        requestedKeys.ShouldBe(["schemas/missing-loc.xsd"]);
 
         // MappedNotFound on targetNamespace <uri> returns null immediately without falling back to <public>
         requestedKeys.Clear();
-        Assert.Null(schemaResolver.ResolveSchema("urn:ns:missing", "http://example.invalid/unmapped.xsd"));
-        Assert.Equal(["schemas/missing-ns.xsd"], requestedKeys);
+        schemaResolver.ResolveSchema("urn:ns:missing", "http://example.invalid/unmapped.xsd").ShouldBeNull();
+        requestedKeys.ShouldBe(["schemas/missing-ns.xsd"]);
 
         // NotMapped schemaLocation falls through to targetNamespace <uri>
         requestedKeys.Clear();
-        Assert.Equal(nsBytes, schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/unmapped.xsd")!.Value.ToArray());
-        Assert.Equal(["schemas/ns-ok.xsd"], requestedKeys);
+        schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/unmapped.xsd")!.Value.ToArray().ShouldBe(nsBytes);
+        requestedKeys.ShouldBe(["schemas/ns-ok.xsd"]);
 
         // NotMapped schemaLocation and targetNamespace <uri> fall through to targetNamespace <public>
         requestedKeys.Clear();
-        Assert.Equal(pubBytes, schemaResolver.ResolveSchema("urn:ns:pub-only", "http://example.invalid/unmapped.xsd")!.Value.ToArray());
-        Assert.Equal(["schemas/pub-ok.xsd"], requestedKeys);
+        schemaResolver.ResolveSchema("urn:ns:pub-only", "http://example.invalid/unmapped.xsd")!.Value.ToArray().ShouldBe(pubBytes);
+        requestedKeys.ShouldBe(["schemas/pub-ok.xsd"]);
 
         // NotMapped schemaLocation <uri> falls through to schemaLocation <system>
         requestedKeys.Clear();
-        Assert.Equal(sysBytes, schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/sys-loc.xsd")!.Value.ToArray());
-        Assert.Equal(["schemas/sys-ok.xsd"], requestedKeys);
+        schemaResolver.ResolveSchema("urn:ns:fallback-ok", "http://example.invalid/sys-loc.xsd")!.Value.ToArray().ShouldBe(sysBytes);
+        requestedKeys.ShouldBe(["schemas/sys-ok.xsd"]);
     }
 
-    [Fact]
+    [Test]
     public void CatalogIncludeResolver_Resolve_FailsClosedOnMappedNotFound_WithoutFallingBackToHref()
     {
         const string catalogXml = """
@@ -799,8 +797,8 @@ public sealed class CatalogIntegrationTests
             baseUri: "http://example.invalid/base/doc.xml",
             resolvedUri: "http://example.invalid/base/missing.xml",
             XmlIncludeParseMode.Xml));
-        Assert.Null(mappedMissing);
-        Assert.Equal(["fragments/missing.xml"], requestedKeys);
+        mappedMissing.ShouldBeNull();
+        requestedKeys.ShouldBe(["fragments/missing.xml"]);
 
         // NotMapped ResolvedUri still falls back to Href.
         requestedKeys.Clear();
@@ -809,9 +807,9 @@ public sealed class CatalogIntegrationTests
             baseUri: "http://example.invalid/base/doc.xml",
             resolvedUri: "http://example.invalid/base/ok-href.xml",
             XmlIncludeParseMode.Xml));
-        Assert.NotNull(hrefFallback);
-        Assert.Equal("fragments/href-ok.xml", hrefFallback.ResolvedUri);
-        Assert.Equal(["fragments/href-ok.xml"], requestedKeys);
+        hrefFallback.ShouldNotBeNull();
+        hrefFallback.ResolvedUri.ShouldBe("fragments/href-ok.xml");
+        requestedKeys.ShouldBe(["fragments/href-ok.xml"]);
 
         // Resolved ResolvedUri returns immediately without consulting Href.
         requestedKeys.Clear();
@@ -820,12 +818,12 @@ public sealed class CatalogIntegrationTests
             baseUri: "http://example.invalid/base/doc.xml",
             resolvedUri: "http://example.invalid/base/direct.xml",
             XmlIncludeParseMode.Xml));
-        Assert.NotNull(direct);
-        Assert.Equal("fragments/direct.xml", direct.ResolvedUri);
-        Assert.Equal(["fragments/direct.xml"], requestedKeys);
+        direct.ShouldNotBeNull();
+        direct.ResolvedUri.ShouldBe("fragments/direct.xml");
+        requestedKeys.ShouldBe(["fragments/direct.xml"]);
     }
 
-    [Fact]
+    [Test]
     public void CatalogExternalResourceResolver_Resolve_FailsClosedOnMappedNotFound_WithoutFallingBackToRawSystemId()
     {
         const string catalogXml = """
@@ -864,8 +862,8 @@ public sealed class CatalogIntegrationTests
             publicId: null,
             systemId: "missing.dtd",
             baseUri: "http://example.invalid/base/doc.xml"));
-        Assert.Null(mappedMissing);
-        Assert.Equal(["dtd/missing.dtd"], requestedKeys);
+        mappedMissing.ShouldBeNull();
+        requestedKeys.ShouldBe(["dtd/missing.dtd"]);
 
         // NotMapped on resolved systemId still falls back to raw SystemId when distinct.
         requestedKeys.Clear();
@@ -875,9 +873,9 @@ public sealed class CatalogIntegrationTests
             publicId: null,
             systemId: "ok-raw.dtd",
             baseUri: "http://example.invalid/base/doc.xml"));
-        Assert.NotNull(rawFallback);
-        Assert.Equal("dtd/raw-ok.dtd", rawFallback.ResolvedUri);
-        Assert.Equal(["dtd/raw-ok.dtd"], requestedKeys);
+        rawFallback.ShouldNotBeNull();
+        rawFallback.ResolvedUri.ShouldBe("dtd/raw-ok.dtd");
+        requestedKeys.ShouldBe(["dtd/raw-ok.dtd"]);
 
         // Direct Resolved hit on resolved systemId returns immediately without probing raw SystemId.
         requestedKeys.Clear();
@@ -887,9 +885,9 @@ public sealed class CatalogIntegrationTests
             publicId: null,
             systemId: "direct.dtd",
             baseUri: "http://example.invalid/base/doc.xml"));
-        Assert.NotNull(direct);
-        Assert.Equal("dtd/direct.dtd", direct.ResolvedUri);
-        Assert.Equal(["dtd/direct.dtd"], requestedKeys);
+        direct.ShouldNotBeNull();
+        direct.ResolvedUri.ShouldBe("dtd/direct.dtd");
+        requestedKeys.ShouldBe(["dtd/direct.dtd"]);
     }
 
     private static string CreateTempDir()

@@ -1,218 +1,204 @@
 using System.Text.RegularExpressions;
 using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schema.Tests;
 
 public sealed class XmlSchemaPrimitivesTests
 {
-    [Fact]
+    [Test]
     public void XmlSchemaRegex_TranslateToDotNetPattern_NullThrows()
     {
-        Assert.Throws<ArgumentNullException>(() => XmlSchemaRegex.TranslateToDotNetPattern(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSchemaRegex.TranslateToDotNetPattern(null!));
     }
 
-    [Fact]
+    [Test]
     public void XmlSchemaRegex_TranslateToDotNetPattern_EscapesAnchorsDotClassesAndUnicodeBlocks()
     {
-        Assert.Equal(@"\A(?:\^[^\r\n]\$)\z", XmlSchemaRegex.TranslateToDotNetPattern("^.$"));
-        Assert.Equal(@"\A(?:[^a.z^$])\z", XmlSchemaRegex.TranslateToDotNetPattern("[^a.z^$]"));
-        Assert.Equal(@"\A(?:\p{Nd}\P{Nd})\z", XmlSchemaRegex.TranslateToDotNetPattern(@"\d\D"));
-        Assert.Equal(@"\A(?:[^\p{P}\p{Z}\p{C}][\p{P}\p{Z}\p{C}])\z", XmlSchemaRegex.TranslateToDotNetPattern(@"\w\W"));
-        Assert.Equal(@"\A(?:[\u0000-\uFFFF-[\p{P}\p{Z}\p{C}]\p{P}\p{Z}\p{C}])\z", XmlSchemaRegex.TranslateToDotNetPattern(@"[\w\W]"));
+        XmlSchemaRegex.TranslateToDotNetPattern("^.$").ShouldBe(@"\A(?:\^[^\r\n]\$)\z");
+        XmlSchemaRegex.TranslateToDotNetPattern("[^a.z^$]").ShouldBe(@"\A(?:[^a.z^$])\z");
+        XmlSchemaRegex.TranslateToDotNetPattern(@"\d\D").ShouldBe(@"\A(?:\p{Nd}\P{Nd})\z");
+        XmlSchemaRegex.TranslateToDotNetPattern(@"\w\W").ShouldBe(@"\A(?:[^\p{P}\p{Z}\p{C}][\p{P}\p{Z}\p{C}])\z");
+        XmlSchemaRegex.TranslateToDotNetPattern(@"[\w\W]").ShouldBe(@"\A(?:[\u0000-\uFFFF-[\p{P}\p{Z}\p{C}]\p{P}\p{Z}\p{C}])\z");
 
-        Assert.Equal(@"\A(?:\p{IsGreekandCoptic})\z", XmlSchemaRegex.TranslateToDotNetPattern(@"\p{IsGreek}"));
-        Assert.Equal(@"\A(?:\P{IsCombiningDiacriticalMarksforSymbols})\z", XmlSchemaRegex.TranslateToDotNetPattern(@"\P{IsCombiningMarksforSymbols}"));
-        Assert.Equal(@"\A(?:\p{IsPrivateUseArea})\z", XmlSchemaRegex.TranslateToDotNetPattern(@"\p{IsPrivateUse}"));
+        XmlSchemaRegex.TranslateToDotNetPattern(@"\p{IsGreek}").ShouldBe(@"\A(?:\p{IsGreekandCoptic})\z");
+        XmlSchemaRegex.TranslateToDotNetPattern(@"\P{IsCombiningMarksforSymbols}").ShouldBe(@"\A(?:\P{IsCombiningDiacriticalMarksforSymbols})\z");
+        XmlSchemaRegex.TranslateToDotNetPattern(@"\p{IsPrivateUse}").ShouldBe(@"\A(?:\p{IsPrivateUseArea})\z");
 
         string nameTranslated = XmlSchemaRegex.TranslateToDotNetPattern(@"\i\c*\s\S\I\C");
-        Assert.StartsWith(@"\A(?:", nameTranslated, StringComparison.Ordinal);
-        Assert.EndsWith(@")\z", nameTranslated, StringComparison.Ordinal);
-        Assert.Contains(@"\x20\x09\x0A\x0D", nameTranslated, StringComparison.Ordinal);
+        nameTranslated.ShouldStartWith(@"\A(?:",Shouldly.Case.Sensitive);
+        nameTranslated.ShouldEndWith(@")\z",Shouldly.Case.Sensitive);
+        nameTranslated.ShouldContain(@"\x20\x09\x0A\x0D",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(@"\p{IsGreek")]
-    [InlineData(@"\P{Lu")]
+    [TestCase(@"\p{IsGreek")]
+    [TestCase(@"\P{Lu")]
     public void XmlSchemaRegex_TranslateToDotNetPattern_UnterminatedPropertyThrows(string pattern)
     {
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.TranslateToDotNetPattern(pattern));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.TranslateToDotNetPattern(pattern));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
 
-    [Fact]
+    [Test]
     public void XmlSchemaRegex_Compile_ValidatesArguments()
     {
-        Assert.Throws<ArgumentNullException>(() => XmlSchemaRegex.Compile(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", maxPatternLength: 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", maxPatternLength: -5));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", matchTimeout: TimeSpan.Zero));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", matchTimeout: TimeSpan.FromMilliseconds(-2)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a+", matchTimeout: Regex.InfiniteMatchTimeout));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a+", matchTimeout: TimeSpan.FromSeconds(11)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => XmlSchemaRegex.Compile(null!));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", maxPatternLength: 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", maxPatternLength: -5));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", matchTimeout: TimeSpan.Zero));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a", matchTimeout: TimeSpan.FromMilliseconds(-2)));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a+", matchTimeout: Regex.InfiniteMatchTimeout));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaRegex.Compile("a+", matchTimeout: TimeSpan.FromSeconds(11)));
 
         Regex bounded = XmlSchemaRegex.Compile("a+", matchTimeout: TimeSpan.FromSeconds(1));
-        Assert.Equal(TimeSpan.FromSeconds(1), bounded.MatchTimeout);
-        Assert.Equal(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant, bounded.Options);
+        bounded.MatchTimeout.ShouldBe(TimeSpan.FromSeconds(1));
+        bounded.Options.ShouldBe(RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
         Regex defaultTimeout = XmlSchemaRegex.Compile("a+");
-        Assert.Equal(TimeSpan.FromMilliseconds(250), defaultTimeout.MatchTimeout);
+        defaultTimeout.MatchTimeout.ShouldBe(TimeSpan.FromMilliseconds(250));
     }
 
-    [Fact]
+    [Test]
     public void XmlSchemaRegex_Compile_EnforcesMaxLengthAndAnchoringAndUnicodeAliases()
     {
-        XmlSchemaException limitEx = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile("abcd", maxPatternLength: 3));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, limitEx.ErrorCode);
+        XmlSchemaException limitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.Compile("abcd", maxPatternLength: 3));
+        limitEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
 
         Regex literalAnchors = XmlSchemaRegex.Compile("^foo$");
-        Assert.Matches(literalAnchors, "^foo$");
-        Assert.DoesNotMatch(literalAnchors, "foo");
-        Assert.DoesNotMatch(literalAnchors, "x^foo$y");
+        literalAnchors.IsMatch("^foo$").ShouldBeTrue();
+        literalAnchors.IsMatch("foo").ShouldBeFalse();
+        literalAnchors.IsMatch("x^foo$y").ShouldBeFalse();
 
         Regex dot = XmlSchemaRegex.Compile(".");
-        Assert.Matches(dot, "a");
-        Assert.DoesNotMatch(dot, "\n");
-        Assert.DoesNotMatch(dot, "\r");
+        dot.IsMatch("a").ShouldBeTrue();
+        dot.IsMatch("\n").ShouldBeFalse();
+        dot.IsMatch("\r").ShouldBeFalse();
 
         Regex greek = XmlSchemaRegex.Compile(@"\p{IsGreek}+");
-        Assert.Matches(greek, "αβγ");
-        Assert.DoesNotMatch(greek, "abc");
+        greek.IsMatch("αβγ").ShouldBeTrue();
+        greek.IsMatch("abc").ShouldBeFalse();
 
         Regex name = XmlSchemaRegex.Compile(@"\i\c*");
-        Assert.Matches(name, "_item-1.0");
-        Assert.DoesNotMatch(name, "1item");
+        name.IsMatch("_item-1.0").ShouldBeTrue();
+        name.IsMatch("1item").ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(@"(a)\1")]
-    [InlineData("(?=a)a")]
-    [InlineData("(?!a)b")]
-    [InlineData("(?<=a)b")]
-    [InlineData("(?<!a)b")]
-    [InlineData("(?>a)")]
-    [InlineData("(a{1000}){1000}")]
-    [InlineData("[unclosed")]
-    [InlineData(@"\p{IsBasicLatin")]
+    [TestCase(@"(a)\1")]
+    [TestCase("(?=a)a")]
+    [TestCase("(?!a)b")]
+    [TestCase("(?<=a)b")]
+    [TestCase("(?<!a)b")]
+    [TestCase("(?>a)")]
+    [TestCase("(a{1000}){1000}")]
+    [TestCase("[unclosed")]
+    [TestCase(@"\p{IsBasicLatin")]
     public void XmlSchemaRegex_Compile_InvalidOrUnsupportedPatternThrowsSchemaCompileError(string pattern)
     {
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
-
-    [Theory]
-    [InlineData("a{10000000}")]
-    [InlineData("a{1,10001}")]
-    [InlineData("a{99999999999999999999}")]
+    [TestCase("a{10000000}")]
+    [TestCase("a{1,10001}")]
+    [TestCase("a{99999999999999999999}")]
     public void XmlSchemaRegex_Compile_ExcessiveQuantifierThrowsLimitExceeded(string pattern)
     {
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
     }
-
-    [Theory]
-    [InlineData(-1, true)]
-    [InlineData(-2, false)]
-    [InlineData(-5, true)]
-    [InlineData(-101, false)]
-    [InlineData(-401, true)]
-    [InlineData(1900, false)]
-    [InlineData(2000, true)]
-    [InlineData(2023, false)]
-    [InlineData(2024, true)]
+    [TestCase(-1,true)]
+    [TestCase(-2,false)]
+    [TestCase(-5,true)]
+    [TestCase(-101,false)]
+    [TestCase(-401,true)]
+    [TestCase(1900,false)]
+    [TestCase(2000,true)]
+    [TestCase(2023,false)]
+    [TestCase(2024,true)]
     public void XmlSchemaTemporal_IsProlepticLeapYear_FollowsNoYearZeroConvention(int year, bool expected)
     {
-        Assert.Equal(expected, XmlSchemaTemporal.IsProlepticLeapYear(year));
+        XmlSchemaTemporal.IsProlepticLeapYear(year).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void XmlSchemaTemporal_YearZeroAndInvalidMonthThrow()
     {
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.IsProlepticLeapYear(0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.DaysInProlepticMonth(0, 1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.DaysInProlepticMonth(2024, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.DaysInProlepticMonth(2024, 13));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.IsProlepticLeapYear(0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.DaysInProlepticMonth(0, 1));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.DaysInProlepticMonth(2024, 0));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => XmlSchemaTemporal.DaysInProlepticMonth(2024, 13));
     }
-
-    [Theory]
-    [InlineData(-1, 2, 29)]
-    [InlineData(-2, 2, 28)]
-    [InlineData(1900, 2, 28)]
-    [InlineData(2000, 2, 29)]
-    [InlineData(2024, 4, 30)]
-    [InlineData(2024, 6, 30)]
-    [InlineData(2024, 9, 30)]
-    [InlineData(2024, 11, 30)]
-    [InlineData(2024, 12, 31)]
+    [TestCase(-1,2,29)]
+    [TestCase(-2,2,28)]
+    [TestCase(1900,2,28)]
+    [TestCase(2000,2,29)]
+    [TestCase(2024,4,30)]
+    [TestCase(2024,6,30)]
+    [TestCase(2024,9,30)]
+    [TestCase(2024,11,30)]
+    [TestCase(2024,12,31)]
     public void XmlSchemaTemporal_DaysInProlepticMonth_ReturnsExpectedDays(int year, int month, int expected)
     {
-        Assert.Equal(expected, XmlSchemaTemporal.DaysInProlepticMonth(year, month));
+        XmlSchemaTemporal.DaysInProlepticMonth(year, month).ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("", true, null)]
-    [InlineData("Z", true, 0)]
-    [InlineData("+00:00", true, 0)]
-    [InlineData("-00:00", true, 0)]
-    [InlineData("+14:00", true, 14 * 60)]
-    [InlineData("-14:00", true, -14 * 60)]
-    [InlineData("+05:30", true, 5 * 60 + 30)]
-    [InlineData("-08:15", true, -(8 * 60 + 15))]
-    [InlineData("+14:01", false, null)]
-    [InlineData("-14:01", false, null)]
-    [InlineData("+15:00", false, null)]
-    [InlineData("+00:60", false, null)]
-    [InlineData("z", false, null)]
-    [InlineData("+5:00", false, null)]
-    [InlineData("+05:000", false, null)]
-    [InlineData("+05-00", false, null)]
-    [InlineData("Z ", false, null)]
-    [InlineData("UTC", false, null)]
-    [InlineData("+0a:00", false, null)]
+    [TestCase("",true,null)]
+    [TestCase("Z",true,0)]
+    [TestCase("+00:00",true,0)]
+    [TestCase("-00:00",true,0)]
+    [TestCase("+14:00",true,14 * 60)]
+    [TestCase("-14:00",true,-14 * 60)]
+    [TestCase("+05:30",true,5 * 60 + 30)]
+    [TestCase("-08:15",true,-(8 * 60 + 15))]
+    [TestCase("+14:01",false,null)]
+    [TestCase("-14:01",false,null)]
+    [TestCase("+15:00",false,null)]
+    [TestCase("+00:60",false,null)]
+    [TestCase("z",false,null)]
+    [TestCase("+5:00",false,null)]
+    [TestCase("+05:000",false,null)]
+    [TestCase("+05-00",false,null)]
+    [TestCase("Z ",false,null)]
+    [TestCase("UTC",false,null)]
+    [TestCase("+0a:00",false,null)]
     public void XmlSchemaTemporal_TryParseTimezone_ExactSlice(string text, bool expectedOk, int? expectedMinutes)
     {
         bool ok = XmlSchemaTemporal.TryParseTimezone(text, out TimeSpan? offset);
-        Assert.Equal(expectedOk, ok);
+        ok.ShouldBe(expectedOk);
         TimeSpan? expected = expectedMinutes is { } m ? TimeSpan.FromMinutes(m) : null;
-        Assert.Equal(expected, offset);
+        offset.ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("2024-02-29", 2024, 2, 29, 10)]
-    [InlineData("-0001-02-29", -1, 2, 29, 11)]
-    [InlineData("10000-01-01", 10000, 1, 1, 11)]
-    [InlineData("-10000-12-31Z", -10000, 12, 31, 12)]
-    [InlineData("2024-02-29T12:00:00Z", 2024, 2, 29, 10)]
+    [TestCase("2024-02-29",2024,2,29,10)]
+    [TestCase("-0001-02-29",-1,2,29,11)]
+    [TestCase("10000-01-01",10000,1,1,11)]
+    [TestCase("-10000-12-31Z",-10000,12,31,12)]
+    [TestCase("2024-02-29T12:00:00Z",2024,2,29,10)]
     public void XmlSchemaTemporal_TryParseDatePart_ValidInputs(string text, int expectedYear, int expectedMonth, int expectedDay, int expectedConsumed)
     {
-        Assert.True(XmlSchemaTemporal.TryParseDatePart(text, out int year, out int month, out int day, out int consumed));
-        Assert.Equal(expectedYear, year);
-        Assert.Equal(expectedMonth, month);
-        Assert.Equal(expectedDay, day);
-        Assert.Equal(expectedConsumed, consumed);
+        XmlSchemaTemporal.TryParseDatePart(text, out int year, out int month, out int day, out int consumed).ShouldBeTrue();
+        year.ShouldBe(expectedYear);
+        month.ShouldBe(expectedMonth);
+        day.ShouldBe(expectedDay);
+        consumed.ShouldBe(expectedConsumed);
     }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("0000-01-01")]
-    [InlineData("-0000-01-01")]
-    [InlineData("00001-01-01")]
-    [InlineData("-00001-01-01")]
-    [InlineData("999-01-01")]
-    [InlineData("2023-02-29")]
-    [InlineData("-0002-02-29")]
-    [InlineData("2024-00-01")]
-    [InlineData("2024-13-01")]
-    [InlineData("2024-04-31")]
-    [InlineData("2024-01-00")]
-    [InlineData("2024/01/01")]
-    [InlineData("2024-01-1")]
+    [TestCase("")]
+    [TestCase("0000-01-01")]
+    [TestCase("-0000-01-01")]
+    [TestCase("00001-01-01")]
+    [TestCase("-00001-01-01")]
+    [TestCase("999-01-01")]
+    [TestCase("2023-02-29")]
+    [TestCase("-0002-02-29")]
+    [TestCase("2024-00-01")]
+    [TestCase("2024-13-01")]
+    [TestCase("2024-04-31")]
+    [TestCase("2024-01-00")]
+    [TestCase("2024/01/01")]
+    [TestCase("2024-01-1")]
     public void XmlSchemaTemporal_TryParseDatePart_InvalidInputsReturnFalseAndZeroOutputs(string text)
     {
-        Assert.False(XmlSchemaTemporal.TryParseDatePart(text, out int year, out int month, out int day, out int consumed));
-        Assert.Equal(0, year);
-        Assert.Equal(0, month);
-        Assert.Equal(0, day);
-        Assert.Equal(0, consumed);
+        XmlSchemaTemporal.TryParseDatePart(text, out int year, out int month, out int day, out int consumed).ShouldBeFalse();
+        year.ShouldBe(0);
+        month.ShouldBe(0);
+        day.ShouldBe(0);
+        consumed.ShouldBe(0);
     }
 }

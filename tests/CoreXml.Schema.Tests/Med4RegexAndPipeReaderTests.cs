@@ -3,7 +3,9 @@ using System.IO.Pipelines;
 using System.Text;
 using System.Text.RegularExpressions;
 using CoreXml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schema.Tests;
 
@@ -14,85 +16,79 @@ public sealed class Med4RegexAndPipeReaderTests
           <xs:element name="root" type="xs:string"/>
         </xs:schema>
         """;
-
-    [Theory]
-    [InlineData("[[a].{10000000}")]
-    [InlineData("[-[a].{10000000}")]
-    [InlineData("[^-[a].{10000000}")]
-    [InlineData("[!--[b].{10000000}")]
-    [InlineData("[a[b]]")]
-    [InlineData("[a-[b]c]")]
-    [InlineData("[a-[b]")]
-    [InlineData("[]")]
-    [InlineData("[^]")]
-    [InlineData("[a-[]]")]
-    [InlineData("[unclosed")]
-    [InlineData(@"a\")]
-    [InlineData(@"[a\-[b]].{10000000}")]
-    [InlineData("(?#[)a{10000000}(?#])")]
-    [InlineData("(?x)#[\na{10000000}\n#]\n")]
-    [InlineData("(?x:#[\na{10000000}\n#]\n)")]
-    [InlineData("(?:a)")]
-    [InlineData("(?i)a")]
-    [InlineData("(?<n>a)")]
-    [InlineData("(?")]
+    [TestCase("[[a].{10000000}")]
+    [TestCase("[-[a].{10000000}")]
+    [TestCase("[^-[a].{10000000}")]
+    [TestCase("[!--[b].{10000000}")]
+    [TestCase("[a[b]]")]
+    [TestCase("[a-[b]c]")]
+    [TestCase("[a-[b]")]
+    [TestCase("[]")]
+    [TestCase("[^]")]
+    [TestCase("[a-[]]")]
+    [TestCase("[unclosed")]
+    [TestCase(@"a\")]
+    [TestCase(@"[a\-[b]].{10000000}")]
+    [TestCase("(?#[)a{10000000}(?#])")]
+    [TestCase("(?x)#[\na{10000000}\n#]\n")]
+    [TestCase("(?x:#[\na{10000000}\n#]\n)")]
+    [TestCase("(?:a)")]
+    [TestCase("(?i)a")]
+    [TestCase("(?<n>a)")]
+    [TestCase("(?")]
     public void Issue1316_XmlSchemaRegex_InvalidOrNestedBracketPatterns_ThrowSchemaCompileError(string pattern)
     {
-        XmlSchemaException compileEx = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, compileEx.ErrorCode);
+        XmlSchemaException compileEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
+        compileEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
 
-        XmlSchemaException translateEx = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.TranslateToDotNetPattern(pattern));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, translateEx.ErrorCode);
+        XmlSchemaException translateEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.TranslateToDotNetPattern(pattern));
+        translateEx.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
-
-    [Theory]
-    [InlineData(@"[\[].{10000000}")]
-    [InlineData(@"[\]].{10000000}")]
-    [InlineData("[a-[b]].{10000000}")]
-    [InlineData("[a-[b-[c]]].{10000000}")]
-    [InlineData("[a-z--[c]].{10000000}")]
-    [InlineData(@"[\w-[0-9]].{10000000}")]
+    [TestCase(@"[\[].{10000000}")]
+    [TestCase(@"[\]].{10000000}")]
+    [TestCase("[a-[b]].{10000000}")]
+    [TestCase("[a-[b-[c]]].{10000000}")]
+    [TestCase("[a-z--[c]].{10000000}")]
+    [TestCase(@"[\w-[0-9]].{10000000}")]
     public void Issue1316_XmlSchemaRegex_BalancedOrSubtractedClassFollowedByHugeQuantifier_ThrowsLimitExceeded(string pattern)
     {
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
-        Assert.Equal(XmlSchemaErrorCode.LimitExceeded, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.LimitExceeded);
     }
-
-    [Theory]
-    [InlineData("((a){101}){101}")]
-    [InlineData("(((a){22}){22}){22}")]
-    [InlineData("((a?){101}){101}")]
+    [TestCase("((a){101}){101}")]
+    [TestCase("(((a){22}){22}){22}")]
+    [TestCase("((a?){101}){101}")]
     public void Issue1316_XmlSchemaRegex_MultiplicativeNestedQuantifiers_ThrowSchemaCompileError(string pattern)
     {
-        XmlSchemaException ex = Assert.Throws<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
-        Assert.Equal(XmlSchemaErrorCode.SchemaCompileError, ex.ErrorCode);
+        XmlSchemaException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSchemaException>(() => XmlSchemaRegex.Compile(pattern));
+        ex.ErrorCode.ShouldBe(XmlSchemaErrorCode.SchemaCompileError);
     }
 
-    [Fact]
+    [Test]
     public void Issue1316_XmlSchemaRegex_ValidSubtractionAndEscapedBrackets_CompileAndMatchAccurately()
     {
         Regex consonants = XmlSchemaRegex.Compile("[a-z-[aeiou]]");
-        Assert.Matches(consonants, "b");
-        Assert.DoesNotMatch(consonants, "a");
+        consonants.IsMatch("b").ShouldBeTrue();
+        consonants.IsMatch("a").ShouldBeFalse();
 
         Regex nestedSub = XmlSchemaRegex.Compile("[a-z-[b-y-[m]]]");
-        Assert.Matches(nestedSub, "a");
-        Assert.Matches(nestedSub, "m");
-        Assert.Matches(nestedSub, "z");
-        Assert.DoesNotMatch(nestedSub, "b");
+        nestedSub.IsMatch("a").ShouldBeTrue();
+        nestedSub.IsMatch("m").ShouldBeTrue();
+        nestedSub.IsMatch("z").ShouldBeTrue();
+        nestedSub.IsMatch("b").ShouldBeFalse();
 
         Regex escapedOpen = XmlSchemaRegex.Compile(@"[\[].");
-        Assert.Matches(escapedOpen, "[x");
-        Assert.DoesNotMatch(escapedOpen, "[\n");
-        Assert.DoesNotMatch(escapedOpen, "[\r");
+        escapedOpen.IsMatch("[x").ShouldBeTrue();
+        escapedOpen.IsMatch("[\n").ShouldBeFalse();
+        escapedOpen.IsMatch("[\r").ShouldBeFalse();
 
         Regex hyphenAndSub = XmlSchemaRegex.Compile("[a-z--[c]]");
-        Assert.Matches(hyphenAndSub, "-");
-        Assert.Matches(hyphenAndSub, "a");
-        Assert.DoesNotMatch(hyphenAndSub, "c");
+        hyphenAndSub.IsMatch("-").ShouldBeTrue();
+        hyphenAndSub.IsMatch("a").ShouldBeTrue();
+        hyphenAndSub.IsMatch("c").ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1319_ValidatePipeReaderAsync_CancelPendingRead_ThrowsOperationCanceledAndAdvancesReader()
     {
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(SimpleRootXsd);
@@ -101,28 +97,28 @@ public sealed class Med4RegexAndPipeReaderTests
         Task<XmlSchemaValidationResult> validationTask = schema.ValidateAsync(pipe.Reader).AsTask();
         pipe.Reader.CancelPendingRead();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () => await validationTask);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<OperationCanceledException>(async () => await validationTask);
 
         // PipeReader must not be left with an outstanding unadvanced read.
         await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("<root>ok</root>"));
         await pipe.Writer.CompleteAsync();
         XmlSchemaValidationResult subsequent = await schema.ValidateAsync(pipe.Reader);
-        Assert.True(subsequent.IsValid);
+        subsequent.IsValid.ShouldBeTrue();
         await pipe.Reader.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1319_ValidatePipeReaderAsync_CustomCanceledResult_AdvancesOnceWithoutSpinning()
     {
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(SimpleRootXsd);
         var reader = new SingleCanceledPipeReader();
 
-        await Assert.ThrowsAsync<OperationCanceledException>(async () => await schema.ValidateAsync(reader));
-        Assert.Equal(1, reader.ReadCalls);
-        Assert.Equal(1, reader.AdvanceCalls);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<OperationCanceledException>(async () => await schema.ValidateAsync(reader));
+        reader.ReadCalls.ShouldBe(1);
+        reader.AdvanceCalls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public async Task Issue1319_ValidatePipeReaderAsync_ExceptionDuringProcessing_StillAdvancesPipeReader()
     {
         XmlCompiledSchema schema = XmlCompiledSchema.Compile(SimpleRootXsd);
@@ -133,11 +129,11 @@ public sealed class Med4RegexAndPipeReaderTests
         await pipe.Writer.WriteAsync(utf16BomPayload);
         await pipe.Writer.CompleteAsync();
 
-        await Assert.ThrowsAsync<NotSupportedException>(async () => await schema.ValidateAsync(pipe.Reader));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () => await schema.ValidateAsync(pipe.Reader));
 
         // Subsequent ReadAsync/CompleteAsync must not throw InvalidOperationException("Reading is already in progress").
         ReadResult remaining = await pipe.Reader.ReadAsync();
-        Assert.Equal(utf16BomPayload.Length, remaining.Buffer.Length);
+        remaining.Buffer.Length.ShouldBe(utf16BomPayload.Length);
         pipe.Reader.AdvanceTo(remaining.Buffer.End);
         await pipe.Reader.CompleteAsync();
     }

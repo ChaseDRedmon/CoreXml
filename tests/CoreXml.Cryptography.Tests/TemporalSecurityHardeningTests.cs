@@ -1,7 +1,8 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -20,7 +21,7 @@ public sealed class TemporalSecurityHardeningTests
         return req.CreateSelfSigned(notBefore, notAfter);
     }
 
-    [Fact]
+    [Test]
     public void PinnedCertificateTrustPolicy_Rfc5280_InclusiveBounds_And_ExtremeClock_NoOverflow()
     {
         DateTimeOffset notBefore = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -29,35 +30,35 @@ public sealed class TemporalSecurityHardeningTests
 
         // Exact NotAfterUtc with zero skew MUST be accepted (RFC 5280 §4.1.2.5 inclusive).
         var atNotAfter = new PinnedCertificateTrustPolicy([cert], new FixedTimeProvider(new DateTimeOffset(cert.NotAfter.ToUniversalTime(), TimeSpan.Zero)), TimeSpan.Zero);
-        Assert.True(atNotAfter.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted);
+        atNotAfter.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
 
         // Exact NotBeforeUtc with zero skew MUST be accepted.
         var atNotBefore = new PinnedCertificateTrustPolicy([cert], new FixedTimeProvider(new DateTimeOffset(cert.NotBefore.ToUniversalTime(), TimeSpan.Zero)), TimeSpan.Zero);
-        Assert.True(atNotBefore.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted);
+        atNotBefore.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
 
         // 9999-12-31T23:59:59Z with 24h clock skew must NOT throw ArgumentOutOfRangeException.
         var atMaxWithSkew = new PinnedCertificateTrustPolicy([cert], new FixedTimeProvider(notAfterMax), TimeSpan.FromHours(24));
-        Assert.True(atMaxWithSkew.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted);
+        atMaxWithSkew.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
 
         // DateTimeOffset.MaxValue with 24h skew must NOT overflow and remains within skew of 9999-12-31T23:59:59Z.
         var atDtoMax = new PinnedCertificateTrustPolicy([cert], new FixedTimeProvider(DateTimeOffset.MaxValue), TimeSpan.FromHours(24));
-        Assert.True(atDtoMax.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted);
+        atDtoMax.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
 
         // DateTimeOffset.MinValue with 24h skew must NOT overflow and returns NOT_YET_VALID.
         var atDtoMin = new PinnedCertificateTrustPolicy([cert], new FixedTimeProvider(DateTimeOffset.MinValue), TimeSpan.FromHours(24));
         XmlTrustDecision minDecision = atDtoMin.EvaluateSigner(cert, XmlSignatureAlgorithm.RsaSha256, 2048);
-        Assert.False(minDecision.IsTrusted);
-        Assert.Equal("CXML_TRUST_CERT_NOT_YET_VALID", minDecision.DiagnosticCode);
+        minDecision.IsTrusted.ShouldBeFalse();
+        minDecision.DiagnosticCode.ShouldBe("CXML_TRUST_CERT_NOT_YET_VALID");
 
         // 1 second past NotAfterUtc with zero skew MUST be expired.
         DateTimeOffset finiteAfter = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
         using X509Certificate2 finiteCert = CreateCert(notBefore, finiteAfter);
         var exactFinite = new PinnedCertificateTrustPolicy([finiteCert], new FixedTimeProvider(new DateTimeOffset(finiteCert.NotAfter.ToUniversalTime(), TimeSpan.Zero)), TimeSpan.Zero);
-        Assert.True(exactFinite.EvaluateSigner(finiteCert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted);
+        exactFinite.EvaluateSigner(finiteCert, XmlSignatureAlgorithm.RsaSha256, 2048).IsTrusted.ShouldBeTrue();
 
         var pastFinite = new PinnedCertificateTrustPolicy([finiteCert], new FixedTimeProvider(new DateTimeOffset(finiteCert.NotAfter.ToUniversalTime(), TimeSpan.Zero).AddSeconds(1)), TimeSpan.Zero);
         XmlTrustDecision expDecision = pastFinite.EvaluateSigner(finiteCert, XmlSignatureAlgorithm.RsaSha256, 2048);
-        Assert.False(expDecision.IsTrusted);
-        Assert.Equal("CXML_TRUST_CERT_EXPIRED", expDecision.DiagnosticCode);
+        expDecision.IsTrusted.ShouldBeFalse();
+        expDecision.DiagnosticCode.ShouldBe("CXML_TRUST_CERT_EXPIRED");
     }
 }

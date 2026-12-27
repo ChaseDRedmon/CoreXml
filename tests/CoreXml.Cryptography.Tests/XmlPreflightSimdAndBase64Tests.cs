@@ -3,7 +3,9 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -42,7 +44,7 @@ public sealed class XmlPreflightSimdAndBase64Tests
         return total;
     }
 
-    [Fact]
+    [Test]
     public void XmlPreflightSimd_AllLengths0To257_MatchesReferenceForAsciiAndEscapes()
     {
         byte[] alphabet = "abc&<>\" \t\n\rXYZ0123456789"u8.ToArray();
@@ -58,21 +60,21 @@ public sealed class XmlPreflightSimdAndBase64Tests
             long expectedText = ReferenceCanonicalTextBytes(buf);
             long expectedAttr = ReferenceCanonicalAttrBytes(buf);
 
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountUtf16Chars(buf));
+            XmlPreflightSimd.CountUtf16Chars(buf).ShouldBe(expectedChars);
 
             int textChars = XmlPreflightSimd.CountCharsAndCanonicalTextBytes(buf, out long textCanon);
-            Assert.Equal(expectedChars, textChars);
-            Assert.Equal(expectedText, textCanon);
+            textChars.ShouldBe(expectedChars);
+            textCanon.ShouldBe(expectedText);
 
             int attrChars = XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(buf, out long attrCanon);
-            Assert.Equal(expectedChars, attrChars);
-            Assert.Equal(expectedAttr, attrCanon);
+            attrChars.ShouldBe(expectedChars);
+            attrCanon.ShouldBe(expectedAttr);
 
-            Assert.Equal(expectedAttr, XmlPreflightSimd.CountCanonicalAttributeValueBytes(buf));
+            XmlPreflightSimd.CountCanonicalAttributeValueBytes(buf).ShouldBe(expectedAttr);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlPreflightSimd_SingleSpecialByteAtEveryLanePosition0To128_MatchesReference()
     {
         byte[] specials = [(byte)'&', (byte)'<', (byte)'>', (byte)'"', (byte)'\t', (byte)'\n', (byte)'\r', (byte)'\v', (byte)'\f', (byte)' '];
@@ -89,17 +91,17 @@ public sealed class XmlPreflightSimdAndBase64Tests
                 long expectedText = ReferenceCanonicalTextBytes(buf);
                 long expectedAttr = ReferenceCanonicalAttrBytes(buf);
 
-                Assert.Equal(expectedChars, XmlPreflightSimd.CountUtf16Chars(buf));
-                Assert.Equal(expectedChars, XmlPreflightSimd.CountCharsAndCanonicalTextBytes(buf, out long actualText));
-                Assert.Equal(expectedText, actualText);
-                Assert.Equal(expectedChars, XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(buf, out long actualAttr));
-                Assert.Equal(expectedAttr, actualAttr);
-                Assert.Equal(expectedAttr, XmlPreflightSimd.CountCanonicalAttributeValueBytes(buf));
+                XmlPreflightSimd.CountUtf16Chars(buf).ShouldBe(expectedChars);
+                XmlPreflightSimd.CountCharsAndCanonicalTextBytes(buf, out long actualText).ShouldBe(expectedChars);
+                actualText.ShouldBe(expectedText);
+                XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(buf, out long actualAttr).ShouldBe(expectedChars);
+                actualAttr.ShouldBe(expectedAttr);
+                XmlPreflightSimd.CountCanonicalAttributeValueBytes(buf).ShouldBe(expectedAttr);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlPreflightSimd_MixedUtf8MultiByteAndSurrogatesAcrossVectorBoundaries_MatchesReference()
     {
         // Mix 1-byte ASCII, 2-byte (é, Ω), 3-byte (€, 漢), and 4-byte surrogate pairs (𝄞, 😀) plus XML escape chars.
@@ -118,21 +120,21 @@ public sealed class XmlPreflightSimdAndBase64Tests
             long expectedText = ReferenceCanonicalTextBytes(utf8);
             long expectedAttr = ReferenceCanonicalAttrBytes(utf8);
 
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountUtf16Chars(utf8));
+            XmlPreflightSimd.CountUtf16Chars(utf8).ShouldBe(expectedChars);
 
             int textChars = XmlPreflightSimd.CountCharsAndCanonicalTextBytes(utf8, out long actualText);
-            Assert.Equal(expectedChars, textChars);
-            Assert.Equal(expectedText, actualText);
+            textChars.ShouldBe(expectedChars);
+            actualText.ShouldBe(expectedText);
 
             int attrChars = XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(utf8, out long actualAttr);
-            Assert.Equal(expectedChars, attrChars);
-            Assert.Equal(expectedAttr, actualAttr);
+            attrChars.ShouldBe(expectedChars);
+            actualAttr.ShouldBe(expectedAttr);
 
-            Assert.Equal(expectedAttr, XmlPreflightSimd.CountCanonicalAttributeValueBytes(utf8));
+            XmlPreflightSimd.CountCanonicalAttributeValueBytes(utf8).ShouldBe(expectedAttr);
         }
     }
 
-    [Fact]
+    [Test]
     public void Preflight_LargeMultiLineBase64CipherValue_DecodesAcross4KiBChunksAndRejectsMidPadding()
     {
         // 9000 decoded bytes -> 12000 Base64 chars -> 3 chunked 4096-byte decode iterations in !retainBytes path.
@@ -151,7 +153,7 @@ public sealed class XmlPreflightSimdAndBase64Tests
             XmlTargetSelector.WholeDocument,
             encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1);
 
-        Assert.Equal(9000, res.DecodedBase64ByteCount);
+        res.DecodedBase64ByteCount.ShouldBe(9000);
 
         // Misplaced '=' right at the end of the first 4096-byte chunk must be rejected as CXML_SEC_INVALID_BASE64.
         string rawB64 = Convert.ToBase64String(payload);
@@ -162,17 +164,17 @@ public sealed class XmlPreflightSimdAndBase64Tests
             $"<xenc:CipherData><xenc:CipherValue>{badB64}</xenc:CipherValue></xenc:CipherData>" +
             "</xenc:EncryptedData>";
 
-        XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(
                 Encoding.UTF8.GetBytes(badXml),
                 XmlTargetSelector.WholeDocument,
                 encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1));
 
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
-        Assert.Equal("CXML_SEC_INVALID_BASE64", ex.FailureCode);
+        ex.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        ex.FailureCode.ShouldBe("CXML_SEC_INVALID_BASE64");
     }
 
-    [Fact]
+    [Test]
     public void Preflight_WhitespaceHeavyBase64WithinLimit_SucceedsViaBoundedSlowPath()
     {
         // Decoded = 6 bytes, limit = 6 bytes -> maxChars = 8, but raw chunk with whitespace is > 600 bytes.
@@ -190,10 +192,10 @@ public sealed class XmlPreflightSimdAndBase64Tests
             encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1,
             limits: limits);
 
-        Assert.Equal(6, res.DecodedBase64ByteCount);
+        res.DecodedBase64ByteCount.ShouldBe(6);
     }
 
-    [Fact]
+    [Test]
     public void Preflight_OverLimitBase64_PreservesInvalidInputBeforeLimitExceededPrecedence()
     {
         // Limit = 3 bytes -> maxChars = 4. Put a non-ASCII UTF-8 char ('é') inside the first 4 non-ws bytes,
@@ -205,15 +207,15 @@ public sealed class XmlPreflightSimdAndBase64Tests
             "</xenc:EncryptedData>";
 
         var limits = new XmlSecurityLimits { MaxDecodedBase64Bytes = 3 };
-        XmlSecurityException invalidEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException invalidEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(
                 Encoding.UTF8.GetBytes(invalidBeforeLimit),
                 XmlTargetSelector.WholeDocument,
                 encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1,
                 limits: limits));
 
-        Assert.Equal(XmlSecurityFailureKind.InvalidInput, invalidEx.FailureKind);
-        Assert.Equal("CXML_SEC_INVALID_BASE64", invalidEx.FailureCode);
+        invalidEx.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+        invalidEx.FailureCode.ShouldBe("CXML_SEC_INVALID_BASE64");
 
         // Valid ASCII Base64 exceeding maxChars must report LimitExceeded.
         string overLimit =
@@ -222,26 +224,26 @@ public sealed class XmlPreflightSimdAndBase64Tests
             "<xenc:CipherData><xenc:CipherValue>AAAAAAAA</xenc:CipherValue></xenc:CipherData>" +
             "</xenc:EncryptedData>";
 
-        XmlSecurityException limitEx = Assert.Throws<XmlSecurityException>(() =>
+        XmlSecurityException limitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             XmlSecurityPreflight.Analyze(
                 Encoding.UTF8.GetBytes(overLimit),
                 XmlTargetSelector.WholeDocument,
                 encryptionProfile: XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1,
                 limits: limits));
 
-        Assert.Equal(XmlSecurityFailureKind.LimitExceeded, limitEx.FailureKind);
-        Assert.Equal("CXML_SEC_LIMIT_BASE64", limitEx.FailureCode);
+        limitEx.FailureKind.ShouldBe(XmlSecurityFailureKind.LimitExceeded);
+        limitEx.FailureCode.ShouldBe("CXML_SEC_LIMIT_BASE64");
     }
 
-    [Fact]
+    [Test]
     public void IncrementalBase64Hasher_PaddingAt4096ByteBoundary_AllowsTrailingWhitespaceAndRejectsTrailingData()
     {
         // 3071 raw bytes -> 4096 Base64 chars ending in '=' (fills QuartetBufferSize exactly with padding!).
         byte[] raw = new byte[3071];
         for (int i = 0; i < raw.Length; i++) raw[i] = (byte)(i & 0xFF);
         string b64 = Convert.ToBase64String(raw);
-        Assert.Equal(4096, b64.Length);
-        Assert.EndsWith("=", b64, StringComparison.Ordinal);
+        b64.Length.ShouldBe(4096);
+        b64.ShouldEndWith("=",Shouldly.Case.Sensitive);
 
         byte[] expectedHash = SHA256.HashData(raw);
 
@@ -251,22 +253,22 @@ public sealed class XmlPreflightSimdAndBase64Tests
         {
             hasher.Append(Encoding.UTF8.GetBytes(b64 + " \t\r\n  "));
             hasher.Complete();
-            Assert.Equal(3071, hasher.DecodedByteCount);
-            Assert.Equal(expectedHash, inc.GetHashAndReset());
+            hasher.DecodedByteCount.ShouldBe(3071);
+            inc.GetHashAndReset().ShouldBe(expectedHash);
         }
 
         // Trailing non-whitespace after boundary padding must fail closed.
         using (var inc = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
         using (var hasher = new IncrementalBase64Hasher(inc, captureWriter: null, maxDecodedBytes: 8192))
         {
-            XmlSecurityException ex = Assert.Throws<XmlSecurityException>(() =>
+            XmlSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
                 hasher.Append(Encoding.UTF8.GetBytes(b64 + "\r\nAAAA")));
-            Assert.Equal(XmlSecurityFailureKind.InvalidInput, ex.FailureKind);
-            Assert.Equal("CXML_SEC_INVALID_BASE64", ex.FailureCode);
+            ex.FailureKind.ShouldBe(XmlSecurityFailureKind.InvalidInput);
+            ex.FailureCode.ShouldBe("CXML_SEC_INVALID_BASE64");
         }
     }
 
-    [Fact]
+    [Test]
     public void Preflight_MultiByteTextAndAttributes_ReportsExactDecodedCharCountAndCanonicalLimits()
     {
         string text = string.Concat(Enumerable.Repeat("aé€𝄞&<>\"", 20)); // > 128 UTF-8 bytes
@@ -275,10 +277,10 @@ public sealed class XmlPreflightSimdAndBase64Tests
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
 
         XmlSecurityPreflightResult res = XmlSecurityPreflight.Analyze(utf8, XmlTargetSelector.WholeDocument);
-        Assert.Equal(attr.Length + text.Length, res.DecodedCharacterCount);
+        res.DecodedCharacterCount.ShouldBe(attr.Length + text.Length);
     }
 
-    [Fact]
+    [Test]
     public void XmlPreflightSimd_AndXmlEncodingCountUtf16Chars_RespectGuardPagesAndMatchScalarParityUpTo4096()
     {
         using var buf = GuardPageBuffer.Create();
@@ -305,13 +307,13 @@ public sealed class XmlPreflightSimdAndBase64Tests
             long expectedText = ReferenceCanonicalTextBytes(trailing);
             long expectedAttr = ReferenceCanonicalAttrBytes(trailing);
 
-            Assert.Equal(expectedChars, XmlEncoding.CountUtf16Chars(trailing));
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountUtf16Chars(trailing));
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountCharsAndCanonicalTextBytes(trailing, out long actualText));
-            Assert.Equal(expectedText, actualText);
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(trailing, out long actualAttr));
-            Assert.Equal(expectedAttr, actualAttr);
-            Assert.Equal(expectedAttr, XmlPreflightSimd.CountCanonicalAttributeValueBytes(trailing));
+            XmlEncoding.CountUtf16Chars(trailing).ShouldBe(expectedChars);
+            XmlPreflightSimd.CountUtf16Chars(trailing).ShouldBe(expectedChars);
+            XmlPreflightSimd.CountCharsAndCanonicalTextBytes(trailing, out long actualText).ShouldBe(expectedChars);
+            actualText.ShouldBe(expectedText);
+            XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(trailing, out long actualAttr).ShouldBe(expectedChars);
+            actualAttr.ShouldBe(expectedAttr);
+            XmlPreflightSimd.CountCanonicalAttributeValueBytes(trailing).ShouldBe(expectedAttr);
         }
 
         // Scalar parity across lengths 0..4096.
@@ -330,13 +332,13 @@ public sealed class XmlPreflightSimdAndBase64Tests
             long expectedText = ReferenceCanonicalTextBytes(slice);
             long expectedAttr = ReferenceCanonicalAttrBytes(slice);
 
-            Assert.Equal(expectedChars, XmlEncoding.CountUtf16Chars(slice));
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountUtf16Chars(slice));
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountCharsAndCanonicalTextBytes(slice, out long actualText));
-            Assert.Equal(expectedText, actualText);
-            Assert.Equal(expectedChars, XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(slice, out long actualAttr));
-            Assert.Equal(expectedAttr, actualAttr);
-            Assert.Equal(expectedAttr, XmlPreflightSimd.CountCanonicalAttributeValueBytes(slice));
+            XmlEncoding.CountUtf16Chars(slice).ShouldBe(expectedChars);
+            XmlPreflightSimd.CountUtf16Chars(slice).ShouldBe(expectedChars);
+            XmlPreflightSimd.CountCharsAndCanonicalTextBytes(slice, out long actualText).ShouldBe(expectedChars);
+            actualText.ShouldBe(expectedText);
+            XmlPreflightSimd.CountCharsAndCanonicalAttributeValueBytes(slice, out long actualAttr).ShouldBe(expectedChars);
+            actualAttr.ShouldBe(expectedAttr);
+            XmlPreflightSimd.CountCanonicalAttributeValueBytes(slice).ShouldBe(expectedAttr);
 
             if (testLen == allMixed.Length)
                 break;

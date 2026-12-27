@@ -3,7 +3,9 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.As4;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
@@ -18,42 +20,40 @@ public sealed class TemporalSecurityHardeningTests
             return true;
         }
     }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData("11:59:59 GMT+00:00")]
-    [InlineData("25 OCT 2026 12:00:00 Z")]
-    [InlineData("23:59:59")]
-    [InlineData("14:00:00Z")]
-    [InlineData("2026-12-25")]
-    [InlineData("12/25/2026 1:00 PM")]
-    [InlineData("2026-06-15T12:00:00")]
-    [InlineData("2026-06-15T12:00:00z")]
-    [InlineData("2026-06-15T24:01:00Z")]
-    [InlineData("2026-06-15T12:60:00Z")]
-    [InlineData("2026-06-15T12:34:60Z")]
-    [InlineData("2025-02-29T12:00:00Z")]
-    [InlineData("2026-06-15T12:00:00+14:01")]
-    [InlineData("2026-06-15T12:00:00+00:60")]
-    [InlineData("9999-12-31T24:00:00Z")]
-    [InlineData("0001-01-01T00:00:00+01:00")]
-    [InlineData("9999-12-31T23:59:59-01:00")]
+    [TestCase("")]
+    [TestCase("   ")]
+    [TestCase("11:59:59 GMT+00:00")]
+    [TestCase("25 OCT 2026 12:00:00 Z")]
+    [TestCase("23:59:59")]
+    [TestCase("14:00:00Z")]
+    [TestCase("2026-12-25")]
+    [TestCase("12/25/2026 1:00 PM")]
+    [TestCase("2026-06-15T12:00:00")]
+    [TestCase("2026-06-15T12:00:00z")]
+    [TestCase("2026-06-15T24:01:00Z")]
+    [TestCase("2026-06-15T12:60:00Z")]
+    [TestCase("2026-06-15T12:34:60Z")]
+    [TestCase("2025-02-29T12:00:00Z")]
+    [TestCase("2026-06-15T12:00:00+14:01")]
+    [TestCase("2026-06-15T12:00:00+00:60")]
+    [TestCase("9999-12-31T24:00:00Z")]
+    [TestCase("0001-01-01T00:00:00+01:00")]
+    [TestCase("9999-12-31T23:59:59-01:00")]
     public void As4_TryParseXsdDateTimeWithTimezone_RejectsMalformedAndAmbiguousFormats(string bad)
     {
-        Assert.False(As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(bad, out _));
+        As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(bad, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void As4_TryParseXsdDateTimeWithTimezone_AcceptsStrictForms()
     {
-        Assert.True(As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(" \t2026-06-15T14:00:00+02:00\r\n", out DateTimeOffset dto));
-        Assert.Equal(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero), dto);
-        Assert.True(As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone("2026-06-15T24:00:00.000Z", out DateTimeOffset mid));
-        Assert.Equal(new DateTimeOffset(2026, 6, 16, 0, 0, 0, TimeSpan.Zero), mid);
+        As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone(" \t2026-06-15T14:00:00+02:00\r\n", out DateTimeOffset dto).ShouldBeTrue();
+        dto.ShouldBe(new DateTimeOffset(2026, 6, 15, 12, 0, 0, TimeSpan.Zero));
+        As4SoapEnvelopeReader.TryParseXsdDateTimeWithTimezone("2026-06-15T24:00:00.000Z", out DateTimeOffset mid).ShouldBeTrue();
+        mid.ShouldBe(new DateTimeOffset(2026, 6, 16, 0, 0, 0, TimeSpan.Zero));
     }
 
-    [Fact]
+    [Test]
     public async Task As4_ProtectAsync_RejectsNonPositiveOrOver24HourTimestampTtl()
     {
         DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
@@ -74,7 +74,7 @@ public sealed class TemporalSecurityHardeningTests
 
         foreach (TimeSpan badTtl in new[] { TimeSpan.Zero, TimeSpan.FromSeconds(-1), TimeSpan.FromHours(24).Add(TimeSpan.FromTicks(1)) })
         {
-            As4Exception ex = await Assert.ThrowsAsync<As4Exception>(async () =>
+            As4Exception ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
                 await As4MessageProtector.ProtectAsync(new As4ProtectRequest
                 {
                     PMode = pMode,
@@ -83,12 +83,12 @@ public sealed class TemporalSecurityHardeningTests
                     TimeProvider = new FixedTimeProvider(now),
                     TimestampTtl = badTtl,
                 }));
-            Assert.Equal(As4FailureKind.TimestampInvalid, ex.FailureKind);
-            Assert.Equal("AS4_TIMESTAMP_WINDOW_TOO_LARGE", ex.FailureCode);
+            ex.FailureKind.ShouldBe(As4FailureKind.TimestampInvalid);
+            ex.FailureCode.ShouldBe("AS4_TIMESTAMP_WINDOW_TOO_LARGE");
         }
     }
 
-    [Fact]
+    [Test]
     public async Task As4_Validator_Rejects9999PinningWindow_AndCapsReplayCacheExpiry()
     {
         DateTimeOffset now = new(2026, 6, 15, 12, 0, 0, TimeSpan.Zero);
@@ -152,15 +152,15 @@ public sealed class TemporalSecurityHardeningTests
             MaxTimestampSkew = TimeSpan.FromMinutes(2),
         };
 
-        As4Exception pinEx = await Assert.ThrowsAsync<As4Exception>(async () =>
+        As4Exception pinEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<As4Exception>(async () =>
             await As4MessageValidator.ValidateEnvelopeAsync(Encoding.UTF8.GetBytes(pinnedXml), new As4ValidationOptions
             {
                 PMode = unsignedPMode,
                 TrustPolicy = new PinnedCertificateTrustPolicy([cert], timeProvider: clock),
                 TimeProvider = clock,
             }));
-        Assert.Equal(As4FailureKind.TimestampInvalid, pinEx.FailureKind);
-        Assert.Equal("AS4_TIMESTAMP_WINDOW_TOO_LARGE", pinEx.FailureCode);
+        pinEx.FailureKind.ShouldBe(As4FailureKind.TimestampInvalid);
+        pinEx.FailureCode.ShouldBe("AS4_TIMESTAMP_WINDOW_TOO_LARGE");
 
         // 2. Valid message with 24h TTL has replay-cache expiry capped to createdUtc + MaxMessageAge + MaxTimestampSkew.
         var recorder = new RecordingReplayCache();
@@ -180,7 +180,7 @@ public sealed class TemporalSecurityHardeningTests
             TimeProvider = clock,
             ReplayCache = recorder,
         });
-        Assert.NotNull(recorder.LastExpiresAtUtc);
-        Assert.Equal(now.Add(pMode.MaxMessageAge + pMode.MaxTimestampSkew), recorder.LastExpiresAtUtc!.Value);
+        recorder.LastExpiresAtUtc.ShouldNotBeNull();
+        recorder.LastExpiresAtUtc!.Value.ShouldBe(now.Add(pMode.MaxMessageAge + pMode.MaxTimestampSkew));
     }
 }

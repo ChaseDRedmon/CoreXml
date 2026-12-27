@@ -2,7 +2,8 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
 using CoreXml.Packaging.Zip;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Packaging.Zip.Tests;
 
@@ -15,7 +16,7 @@ public sealed class Zip64LargeEntryTests
     private const uint DataDescriptorSignature = 0x08074B50u;
     private const uint CentralDirectoryHeaderSignature = 0x02014B50u;
 
-    [Fact]
+    [Test]
     public void Seekable_EntryOver4GiB_AndSecondEntryPast4GiB_WritesValidZip64Metadata()
     {
         // Slightly over 4 GiB without allocating 4 GiB in RAM or on disk.
@@ -46,78 +47,78 @@ public sealed class Zip64LargeEntryTests
 
         // Verify LFH of big.bin: VersionNeeded=45, FlagDataDescriptor set in LFH.
         byte[] lfh = sparse.ReadSlice(0, 30);
-        Assert.Equal(LocalFileHeaderSignature, BinaryPrimitives.ReadUInt32LittleEndian(lfh.AsSpan(0, 4)));
-        Assert.Equal(VersionNeededZip64, BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(4, 2)));
+        BinaryPrimitives.ReadUInt32LittleEndian(lfh.AsSpan(0, 4)).ShouldBe(LocalFileHeaderSignature);
+        BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(4, 2)).ShouldBe(VersionNeededZip64);
         ushort lfhFlags = BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(6, 2));
-        Assert.Equal(FlagUtf8 | FlagDataDescriptor, lfhFlags);
+        lfhFlags.ShouldBe((ushort)(FlagUtf8 | FlagDataDescriptor));
         ushort lfhNameLen = BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(26, 2));
         ushort lfhExtraLen = BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(28, 2));
-        Assert.Equal(0, lfhExtraLen);
+        lfhExtraLen.ShouldBe((ushort)0);
 
         // Verify 24-byte ZIP64 Data Descriptor immediately after big.bin payload.
         long ddOffset = 30 + lfhNameLen + largeSize;
         byte[] dd = sparse.ReadSlice(ddOffset, 24);
-        Assert.Equal(DataDescriptorSignature, BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(0, 4)));
-        Assert.Equal(expectedLargeCrc, BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(4, 4)));
-        Assert.Equal((ulong)largeSize, BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(8, 8)));
-        Assert.Equal((ulong)largeSize, BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(16, 8)));
+        BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(0, 4)).ShouldBe(DataDescriptorSignature);
+        BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(4, 4)).ShouldBe(expectedLargeCrc);
+        BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(8, 8)).ShouldBe((ulong)largeSize);
+        BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(16, 8)).ShouldBe((ulong)largeSize);
 
         // Verify CD entry 0 flags/version/sentinels match LFH and data descriptor.
         long secondLfhOffset = ddOffset + 24;
         byte[] secondLfh = sparse.ReadSlice(secondLfhOffset, 30);
-        Assert.Equal(LocalFileHeaderSignature, BinaryPrimitives.ReadUInt32LittleEndian(secondLfh.AsSpan(0, 4)));
-        Assert.Equal(VersionNeededZip64, BinaryPrimitives.ReadUInt16LittleEndian(secondLfh.AsSpan(4, 2)));
+        BinaryPrimitives.ReadUInt32LittleEndian(secondLfh.AsSpan(0, 4)).ShouldBe(LocalFileHeaderSignature);
+        BinaryPrimitives.ReadUInt16LittleEndian(secondLfh.AsSpan(4, 2)).ShouldBe(VersionNeededZip64);
         ushort secondNameLen = BinaryPrimitives.ReadUInt16LittleEndian(secondLfh.AsSpan(26, 2));
 
         long cdOffset = secondLfhOffset + 30 + secondNameLen + secondPayload.Length;
         byte[] cd0 = sparse.ReadSlice(cdOffset, 46);
-        Assert.Equal(CentralDirectoryHeaderSignature, BinaryPrimitives.ReadUInt32LittleEndian(cd0.AsSpan(0, 4)));
-        Assert.Equal(VersionNeededZip64, BinaryPrimitives.ReadUInt16LittleEndian(cd0.AsSpan(6, 2)));
-        Assert.Equal(lfhFlags, BinaryPrimitives.ReadUInt16LittleEndian(cd0.AsSpan(8, 2)));
-        Assert.Equal(uint.MaxValue, BinaryPrimitives.ReadUInt32LittleEndian(cd0.AsSpan(20, 4)));
-        Assert.Equal(uint.MaxValue, BinaryPrimitives.ReadUInt32LittleEndian(cd0.AsSpan(24, 4)));
+        BinaryPrimitives.ReadUInt32LittleEndian(cd0.AsSpan(0, 4)).ShouldBe(CentralDirectoryHeaderSignature);
+        BinaryPrimitives.ReadUInt16LittleEndian(cd0.AsSpan(6, 2)).ShouldBe(VersionNeededZip64);
+        BinaryPrimitives.ReadUInt16LittleEndian(cd0.AsSpan(8, 2)).ShouldBe(lfhFlags);
+        BinaryPrimitives.ReadUInt32LittleEndian(cd0.AsSpan(20, 4)).ShouldBe(uint.MaxValue);
+        BinaryPrimitives.ReadUInt32LittleEndian(cd0.AsSpan(24, 4)).ShouldBe(uint.MaxValue);
 
         // Round-trip validation with XmlZipPackageReader (ZipHeaderInspector).
         sparse.Position = 0;
         using (var reader = XmlZipPackageReader.Open(sparse, leaveOpen: true))
         {
-            Assert.Equal(2, reader.Entries.Count);
+            reader.Entries.Count.ShouldBe(2);
 
             XmlZipEntryInfo big = reader.Entries[0];
-            Assert.Equal("big.bin", big.NormalizedPath);
-            Assert.Equal(largeSize, big.CompressedLength);
-            Assert.Equal(largeSize, big.UncompressedLength);
-            Assert.Equal(0, big.LocalHeaderOffset);
-            Assert.Equal(expectedLargeCrc, big.Crc32);
-            Assert.NotEqual(0, big.GeneralPurposeBitFlag & FlagDataDescriptor);
-            Assert.NotEqual(0, big.LocalGeneralPurposeBitFlag & FlagDataDescriptor);
+            big.NormalizedPath.ShouldBe("big.bin");
+            big.CompressedLength.ShouldBe(largeSize);
+            big.UncompressedLength.ShouldBe(largeSize);
+            big.LocalHeaderOffset.ShouldBe(0);
+            big.Crc32.ShouldBe(expectedLargeCrc);
+            (big.GeneralPurposeBitFlag & FlagDataDescriptor).ShouldNotBe(0);
+            (big.LocalGeneralPurposeBitFlag & FlagDataDescriptor).ShouldNotBe(0);
 
             XmlZipEntryInfo after = reader.Entries[1];
-            Assert.Equal("after.txt", after.NormalizedPath);
-            Assert.Equal(secondLfhOffset, after.LocalHeaderOffset);
-            Assert.Equal(secondPayload, reader.ReadEntryBytes("after.txt"));
+            after.NormalizedPath.ShouldBe("after.txt");
+            after.LocalHeaderOffset.ShouldBe(secondLfhOffset);
+            reader.ReadEntryBytes("after.txt").ShouldBe(secondPayload);
         }
 
         // Round-trip validation with BCL System.IO.Compression.ZipArchive.
         sparse.Position = 0;
         using (var bcl = new ZipArchive(sparse, ZipArchiveMode.Read, leaveOpen: true))
         {
-            Assert.Equal(2, bcl.Entries.Count);
+            bcl.Entries.Count.ShouldBe(2);
             ZipArchiveEntry bclBig = bcl.Entries[0];
-            Assert.Equal("big.bin", bclBig.FullName);
-            Assert.Equal(largeSize, bclBig.Length);
-            Assert.Equal(largeSize, bclBig.CompressedLength);
+            bclBig.FullName.ShouldBe("big.bin");
+            bclBig.Length.ShouldBe(largeSize);
+            bclBig.CompressedLength.ShouldBe(largeSize);
 
             ZipArchiveEntry bclAfter = bcl.Entries[1];
-            Assert.Equal("after.txt", bclAfter.FullName);
+            bclAfter.FullName.ShouldBe("after.txt");
             using Stream afterStream = bclAfter.Open();
             using var ms = new MemoryStream();
             afterStream.CopyTo(ms);
-            Assert.Equal(secondPayload, ms.ToArray());
+            ms.ToArray().ShouldBe(secondPayload);
         }
     }
 
-    [Fact]
+    [Test]
     public void NonSeekable_EntryOver4GiB_Writes24ByteZip64DataDescriptor()
     {
         const long largeSize = (long)uint.MaxValue + 3;
@@ -143,34 +144,34 @@ public sealed class Zip64LargeEntryTests
 
         byte[] lfh = backing.ReadSlice(0, 30);
         ushort lfhNameLen = BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(26, 2));
-        Assert.Equal(FlagUtf8 | FlagDataDescriptor, BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(6, 2)));
+        BinaryPrimitives.ReadUInt16LittleEndian(lfh.AsSpan(6, 2)).ShouldBe((ushort)(FlagUtf8 | FlagDataDescriptor));
 
         long ddOffset = 30 + lfhNameLen + largeSize;
         byte[] dd = backing.ReadSlice(ddOffset, 24);
-        Assert.Equal(DataDescriptorSignature, BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(0, 4)));
-        Assert.Equal(expectedCrc, BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(4, 4)));
-        Assert.Equal((ulong)largeSize, BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(8, 8)));
-        Assert.Equal((ulong)largeSize, BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(16, 8)));
+        BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(0, 4)).ShouldBe(DataDescriptorSignature);
+        BinaryPrimitives.ReadUInt32LittleEndian(dd.AsSpan(4, 4)).ShouldBe(expectedCrc);
+        BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(8, 8)).ShouldBe((ulong)largeSize);
+        BinaryPrimitives.ReadUInt64LittleEndian(dd.AsSpan(16, 8)).ShouldBe((ulong)largeSize);
 
         backing.Position = 0;
         using (var reader = XmlZipPackageReader.Open(backing, leaveOpen: true))
         {
-            Assert.Single(reader.Entries);
+            reader.Entries.ShouldHaveSingleItem();
             XmlZipEntryInfo entry = reader.Entries[0];
-            Assert.Equal("streamed.bin", entry.NormalizedPath);
-            Assert.Equal(largeSize, entry.CompressedLength);
-            Assert.Equal(largeSize, entry.UncompressedLength);
-            Assert.Equal(expectedCrc, entry.Crc32);
-            Assert.NotEqual(0, entry.GeneralPurposeBitFlag & FlagDataDescriptor);
+            entry.NormalizedPath.ShouldBe("streamed.bin");
+            entry.CompressedLength.ShouldBe(largeSize);
+            entry.UncompressedLength.ShouldBe(largeSize);
+            entry.Crc32.ShouldBe(expectedCrc);
+            (entry.GeneralPurposeBitFlag & FlagDataDescriptor).ShouldNotBe(0);
         }
 
         backing.Position = 0;
         using (var bcl = new ZipArchive(backing, ZipArchiveMode.Read, leaveOpen: true))
         {
-            Assert.Single(bcl.Entries);
-            Assert.Equal("streamed.bin", bcl.Entries[0].FullName);
-            Assert.Equal(largeSize, bcl.Entries[0].Length);
-            Assert.Equal(largeSize, bcl.Entries[0].CompressedLength);
+            bcl.Entries.ShouldHaveSingleItem();
+            bcl.Entries[0].FullName.ShouldBe("streamed.bin");
+            bcl.Entries[0].Length.ShouldBe(largeSize);
+            bcl.Entries[0].CompressedLength.ShouldBe(largeSize);
         }
     }
 

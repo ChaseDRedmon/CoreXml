@@ -2,7 +2,8 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.RelaxNg;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.RelaxNg.Tests;
 
@@ -84,18 +85,16 @@ public sealed class RelaxNgParityAndFeatureTests
             mixed { element em { text }* }
           }
         """;
-
-    [Theory]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-1\" currency=\"USD\"><total>42.50</total><customer>Ada</customer><item qty=\"2\">Book <em>signed</em> copy</item><tags>alpha beta gamma</tags></order>", true)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-2\"><customer>Grace</customer><total>0</total><item qty=\"1\">Pen</item></order>", true)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"bad id\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-3\" currency=\"JPY\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-4\"><customer>Grace</customer><total>-1.00</total><item qty=\"1\">Pen</item></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-5\"><customer>Grace</customer><total>10.123</total><item qty=\"1\">Pen</item></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-6\"><customer>Grace</customer><total>10.00</total><item qty=\"0\">Pen</item></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-7\"><customer>Grace</customer><total>10.00</total></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-8\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item><tags>   </tags></order>", false)]
-    [InlineData("<order xmlns=\"urn:test:order\" id=\"ord-9\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item><extra/></order>", false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-1\" currency=\"USD\"><total>42.50</total><customer>Ada</customer><item qty=\"2\">Book <em>signed</em> copy</item><tags>alpha beta gamma</tags></order>",true)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-2\"><customer>Grace</customer><total>0</total><item qty=\"1\">Pen</item></order>",true)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"bad id\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-3\" currency=\"JPY\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-4\"><customer>Grace</customer><total>-1.00</total><item qty=\"1\">Pen</item></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-5\"><customer>Grace</customer><total>10.123</total><item qty=\"1\">Pen</item></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-6\"><customer>Grace</customer><total>10.00</total><item qty=\"0\">Pen</item></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-7\"><customer>Grace</customer><total>10.00</total></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-8\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item><tags>   </tags></order>",false)]
+    [TestCase("<order xmlns=\"urn:test:order\" id=\"ord-9\"><customer>Grace</customer><total>10.00</total><item qty=\"1\">Pen</item><extra/></order>",false)]
     public void XmlAndCompactSyntax_HaveExactValidationParity(string xml, bool expectedValid)
     {
         RelaxNgSchema rng = RelaxNgSchema.Compile(OrderRng, RelaxNgSyntax.Auto);
@@ -104,11 +103,11 @@ public sealed class RelaxNgParityAndFeatureTests
         RelaxNgValidationResult rngResult = rng.Validate(xml);
         RelaxNgValidationResult rncResult = rnc.Validate(xml);
 
-        Assert.Equal(expectedValid, rngResult.IsValid);
-        Assert.Equal(expectedValid, rncResult.IsValid);
+        rngResult.IsValid.ShouldBe(expectedValid);
+        rncResult.IsValid.ShouldBe(expectedValid);
     }
 
-    [Fact]
+    [Test]
     public void DatatypesAndExcept_WorkInBothSyntaxes()
     {
         const string rng = """
@@ -133,15 +132,15 @@ public sealed class RelaxNgParityAndFeatureTests
         RelaxNgSchema s1 = RelaxNgSchema.CompileXml(rng);
         RelaxNgSchema s2 = RelaxNgSchema.CompileCompact(rnc);
 
-        Assert.True(s1.Validate("<v>AB-123</v>").IsValid);
-        Assert.True(s2.Validate("<v>AB-123</v>").IsValid);
-        Assert.False(s1.Validate("<v>XX-000</v>").IsValid);
-        Assert.False(s2.Validate("<v>XX-000</v>").IsValid);
-        Assert.False(s1.Validate("<v>ab-123</v>").IsValid);
-        Assert.False(s2.Validate("<v>ab-123</v>").IsValid);
+        s1.Validate("<v>AB-123</v>").IsValid.ShouldBeTrue();
+        s2.Validate("<v>AB-123</v>").IsValid.ShouldBeTrue();
+        s1.Validate("<v>XX-000</v>").IsValid.ShouldBeFalse();
+        s2.Validate("<v>XX-000</v>").IsValid.ShouldBeFalse();
+        s1.Validate("<v>ab-123</v>").IsValid.ShouldBeFalse();
+        s2.Validate("<v>ab-123</v>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void AdditionalXsdDatatypes_ValidateAccurately()
     {
         const string rnc = """
@@ -174,15 +173,15 @@ public sealed class RelaxNgParityAndFeatureTests
               <qn>p:local</qn>
             </doc>
             """;
-        Assert.True(schema.Validate(ok).IsValid);
+        schema.Validate(ok).IsValid.ShouldBeTrue();
 
-        Assert.False(schema.Validate(ok.Replace("<num>5</num>", "<num>10</num>", StringComparison.Ordinal)).IsValid);
-        Assert.False(schema.Validate(ok.Replace("<b64>AQID</b64>", "<b64>AB==</b64>", StringComparison.Ordinal)).IsValid); // non-zero trailing bits
-        Assert.False(schema.Validate(ok.Replace("<hex>0A1B</hex>", "<hex>0A</hex>", StringComparison.Ordinal)).IsValid);
-        Assert.False(schema.Validate(ok.Replace("<qn>p:local</qn>", "<qn>unbound:local</qn>", StringComparison.Ordinal)).IsValid);
+        schema.Validate(ok.Replace("<num>5</num>", "<num>10</num>", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
+        schema.Validate(ok.Replace("<b64>AQID</b64>", "<b64>AB==</b64>", StringComparison.Ordinal)).IsValid.ShouldBeFalse(); // non-zero trailing bits
+        schema.Validate(ok.Replace("<hex>0A1B</hex>", "<hex>0A</hex>", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
+        schema.Validate(ok.Replace("<qn>p:local</qn>", "<qn>unbound:local</qn>", StringComparison.Ordinal)).IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void DefineCombine_IncludeOverrides_AndExternalRef_Work()
     {
         var resolver = new DictionaryRelaxNgResourceResolver()
@@ -210,9 +209,9 @@ public sealed class RelaxNgParityAndFeatureTests
             """;
 
         RelaxNgSchema schema = RelaxNgSchema.CompileXml(mainRng, new RelaxNgCompilationOptions { ResourceResolver = resolver });
-        Assert.True(schema.Validate("<root><new><a/><ext>ok</ext></new></root>").IsValid);
-        Assert.True(schema.Validate("<root><new><b/><ext>ok</ext></new></root>").IsValid);
-        Assert.False(schema.Validate("<root><old/></root>").IsValid);
+        schema.Validate("<root><new><a/><ext>ok</ext></new></root>").IsValid.ShouldBeTrue();
+        schema.Validate("<root><new><b/><ext>ok</ext></new></root>").IsValid.ShouldBeTrue();
+        schema.Validate("<root><old/></root>").IsValid.ShouldBeFalse();
 
         // Compact include override + triple-quoted literal + \x{...} escape
         var rncResolver = new DictionaryRelaxNgResourceResolver()
@@ -231,12 +230,12 @@ public sealed class RelaxNgParityAndFeatureTests
             """;
 
         RelaxNgSchema rncSchema = RelaxNgSchema.CompileCompact(mainRnc, new RelaxNgCompilationOptions { ResourceResolver = rncResolver });
-        Assert.True(rncSchema.Validate("<root><new><a/><ext>AB</ext></new></root>").IsValid);
-        Assert.True(rncSchema.Validate("<root><new><b/><ext>CD</ext></new></root>").IsValid);
-        Assert.False(rncSchema.Validate("<root><old/></root>").IsValid);
+        rncSchema.Validate("<root><new><a/><ext>AB</ext></new></root>").IsValid.ShouldBeTrue();
+        rncSchema.Validate("<root><new><b/><ext>CD</ext></new></root>").IsValid.ShouldBeTrue();
+        rncSchema.Validate("<root><old/></root>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void RecursiveGrammar_ValidatesNestedTree()
     {
         const string rnc = """
@@ -248,11 +247,11 @@ public sealed class RelaxNgParityAndFeatureTests
             """;
 
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact(rnc);
-        Assert.True(schema.Validate("<node name=\"r\"><node name=\"c1\"><node name=\"gc\"/></node><node name=\"c2\"/></node>").IsValid);
-        Assert.False(schema.Validate("<node name=\"r\"><node/></node>").IsValid);
+        schema.Validate("<node name=\"r\"><node name=\"c1\"><node name=\"gc\"/></node><node name=\"c2\"/></node>").IsValid.ShouldBeTrue();
+        schema.Validate("<node name=\"r\"><node/></node>").IsValid.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void DitaDefaultValueInfosetAnnotation_ReportsMissingDefaultsOnlyWhenEnabled()
     {
         const string ditaRnc = """
@@ -296,18 +295,18 @@ public sealed class RelaxNgParityAndFeatureTests
         foreach (RelaxNgSchema schema in new[] { RelaxNgSchema.CompileCompact(ditaRnc), RelaxNgSchema.CompileXml(ditaRng) })
         {
             RelaxNgValidationResult off = schema.Validate(doc);
-            Assert.True(off.IsValid);
-            Assert.Empty(off.DefaultedAttributes);
+            off.IsValid.ShouldBeTrue();
+            off.DefaultedAttributes.ShouldBeEmpty();
 
             RelaxNgValidationResult on = schema.Validate(doc, new RelaxNgValidationOptions { CollectInfosetAnnotations = true });
-            Assert.True(on.IsValid);
-            Assert.DoesNotContain(on.DefaultedAttributes, d => string.Equals(d.Path, "/topic[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "class", StringComparison.Ordinal));
-            Assert.Contains(on.DefaultedAttributes, d => string.Equals(d.Path, "/topic[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "specializations", StringComparison.Ordinal) && string.Equals(d.Value, "@props/audience", StringComparison.Ordinal));
-            Assert.Contains(on.DefaultedAttributes, d => string.Equals(d.Path, "/topic[1]/p[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "class", StringComparison.Ordinal) && string.Equals(d.Value, "- topic/p ", StringComparison.Ordinal));
+            on.IsValid.ShouldBeTrue();
+            on.DefaultedAttributes.Any(d => string.Equals(d.Path, "/topic[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "class", StringComparison.Ordinal)).ShouldBeFalse();
+            on.DefaultedAttributes.Any(d => string.Equals(d.Path, "/topic[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "specializations", StringComparison.Ordinal) && string.Equals(d.Value, "@props/audience", StringComparison.Ordinal)).ShouldBeTrue();
+            on.DefaultedAttributes.Any(d => string.Equals(d.Path, "/topic[1]/p[1]", StringComparison.Ordinal) && string.Equals(d.LocalName, "class", StringComparison.Ordinal) && string.Equals(d.Value, "- topic/p ", StringComparison.Ordinal)).ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void AmbiguityDiagnostics_AreEmittedWhenEnabled()
     {
         const string ambiguousRnc = """
@@ -317,40 +316,40 @@ public sealed class RelaxNgParityAndFeatureTests
             """;
 
         RelaxNgSchema withWarn = RelaxNgSchema.CompileCompact(ambiguousRnc, new RelaxNgCompilationOptions { DetectAmbiguity = true });
-        Assert.Contains(withWarn.CompileDiagnostics, d => d.Severity == RelaxNgSeverity.Warning && d.ErrorCode == RelaxNgErrorCode.AmbiguousGrammar);
-        Assert.True(withWarn.Validate("<root><a>hello</a></root>").IsValid);
-        Assert.True(withWarn.Validate("<root><a>42</a></root>").IsValid);
+        withWarn.CompileDiagnostics.Any(d => d.Severity == RelaxNgSeverity.Warning && d.ErrorCode == RelaxNgErrorCode.AmbiguousGrammar).ShouldBeTrue();
+        withWarn.Validate("<root><a>hello</a></root>").IsValid.ShouldBeTrue();
+        withWarn.Validate("<root><a>42</a></root>").IsValid.ShouldBeTrue();
 
         RelaxNgSchema withoutWarn = RelaxNgSchema.CompileCompact(ambiguousRnc, new RelaxNgCompilationOptions { DetectAmbiguity = false });
-        Assert.Empty(withoutWarn.CompileDiagnostics);
+        withoutWarn.CompileDiagnostics.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task Streaming_SyncAndAsync_Stream_Reader_AndOneBytePipeReader_Match()
     {
         RelaxNgSchema schema = RelaxNgSchema.CompileCompact(OrderRnc);
         byte[] utf8 = Encoding.UTF8.GetBytes("<order xmlns=\"urn:test:order\" id=\"stream-1\"><customer>A<![CDATA[ & B]]></customer><total>12.34</total><item qty=\"3\">widget <em>pro</em></item></order>");
 
         // Span
-        Assert.True(schema.Validate(utf8.AsSpan()).IsValid);
+        schema.Validate(utf8.AsSpan()).IsValid.ShouldBeTrue();
 
         // ref Utf8XmlReader
         var reader = new Utf8XmlReader(utf8, isFinalBlock: true);
-        Assert.True(schema.Validate(ref reader).IsValid);
+        schema.Validate(ref reader).IsValid.ShouldBeTrue();
 
         // Sync Stream
         using (var ms = new MemoryStream(utf8))
         {
-            Assert.True(schema.Validate(ms).IsValid);
-            Assert.True(ms.CanRead);
+            schema.Validate(ms).IsValid.ShouldBeTrue();
+            ms.CanRead.ShouldBeTrue();
         }
 
         // Async Stream
         using (var ms = new MemoryStream(utf8))
         {
             RelaxNgValidationResult res = await schema.ValidateAsync(ms);
-            Assert.True(res.IsValid);
-            Assert.True(ms.CanRead);
+            res.IsValid.ShouldBeTrue();
+            ms.CanRead.ShouldBeTrue();
         }
 
         // 1-byte chunked async PipeReader
@@ -368,6 +367,6 @@ public sealed class RelaxNgParityAndFeatureTests
         RelaxNgValidationResult pipeResult = await schema.ValidateAsync(pipe.Reader);
         await pipe.Reader.CompleteAsync();
         await writerTask;
-        Assert.True(pipeResult.IsValid);
+        pipeResult.IsValid.ShouldBeTrue();
     }
 }

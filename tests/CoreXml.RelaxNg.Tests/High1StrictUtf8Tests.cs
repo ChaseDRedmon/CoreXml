@@ -1,6 +1,8 @@
 using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.RelaxNg.Tests;
 
@@ -10,37 +12,37 @@ public sealed class High1StrictUtf8Tests
     private const string ValidRnc = "element r { text }";
     private const string ValidNvdl = "<rules xmlns='http://purl.oclc.org/dsdl/nvdl/ns/structure/1.0'><namespace ns=''><allow/></namespace></rules>";
 
-    [Fact]
+    [Test]
     public void RelaxNgAndNvdl_ValidateStringWithUnpairedSurrogate_ReturnsInvalidResult()
     {
         RelaxNgSchema rng = RelaxNgSchema.CompileXml(ValidRng);
         RelaxNgValidationResult rngBytes = rng.Validate([.. "<r>"u8, 0xFF, .. "</r>"u8]);
-        Assert.False(rngBytes.IsValid);
+        rngBytes.IsValid.ShouldBeFalse();
 
         RelaxNgValidationResult rngStr = rng.Validate("<r>bad\uD800</r>");
-        Assert.False(rngStr.IsValid);
-        Assert.Contains(rngStr.Diagnostics, d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError);
+        rngStr.IsValid.ShouldBeFalse();
+        rngStr.Diagnostics.Any(d => d.ErrorCode == RelaxNgErrorCode.XmlSyntaxError).ShouldBeTrue();
 
         NvdlSchema nvdl = NvdlSchema.Compile(ValidNvdl);
         NvdlValidationResult nvdlBytes = nvdl.Validate([.. "<r>"u8, 0xFF, .. "</r>"u8]);
-        Assert.False(nvdlBytes.IsValid);
+        nvdlBytes.IsValid.ShouldBeFalse();
 
         NvdlValidationResult nvdlStr = nvdl.Validate("<r>bad\uDC00</r>");
-        Assert.False(nvdlStr.IsValid);
-        Assert.Contains(nvdlStr.Diagnostics, d => string.Equals(d.Code, "xml-well-formed", StringComparison.Ordinal));
+        nvdlStr.IsValid.ShouldBeFalse();
+        nvdlStr.Diagnostics.Any(d => string.Equals(d.Code, "xml-well-formed", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void RelaxNgAndNvdl_CompileAndResolverWithUnpairedSurrogateOrInvalidUtf8_ThrowRelaxNgException()
     {
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.Compile(ValidRng + "\uD800"));
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileXml(ValidRng + "\uD800"));
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileCompact(ValidRnc + " # \uDC00"));
-        Assert.Throws<RelaxNgException>(() => RelaxNgSchema.CompileCompact([.. "element r { text } # "u8, 0xFF]));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.Compile(ValidRng + "\uD800"));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileXml(ValidRng + "\uD800"));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileCompact(ValidRnc + " # \uDC00"));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => RelaxNgSchema.CompileCompact([.. "element r { text } # "u8, 0xFF]));
 
         var resolver = new DictionaryRelaxNgResourceResolver();
-        Assert.Throws<RelaxNgException>(() => resolver.Add("bad.rng", ValidRng + "\uD800"));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => resolver.Add("bad.rng", ValidRng + "\uD800"));
 
-        Assert.Throws<RelaxNgException>(() => NvdlSchema.Compile(ValidNvdl + "\uD800"));
+        ShouldlyTestExtensions.ShouldThrowExact<RelaxNgException>(() => NvdlSchema.Compile(ValidNvdl + "\uD800"));
     }
 }

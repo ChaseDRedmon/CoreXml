@@ -4,91 +4,90 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
 public sealed class CanonicalXml11Tests
 {
-    [Theory]
-    [InlineData("no/..", "")]
-    [InlineData("no/../", "")]
-    [InlineData("no/../a", "a")]
-    [InlineData("no/../../a", "../a")]
-    [InlineData("no/../..", "../")]
-    [InlineData("no/../../", "../")]
-    [InlineData("..", "../")]
-    [InlineData("../", "../")]
-    [InlineData("../..", "../../")]
-    [InlineData("../../", "../../")]
-    [InlineData("../a", "../a")]
-    [InlineData("../a/..", "../")]
-    [InlineData("../a/../..", "../../")]
-    [InlineData("../a/../b", "../b")]
-    [InlineData("../a/../../b", "../../b")]
-    [InlineData("a/b/..", "a/")]
-    [InlineData("a/b/../", "a/")]
-    [InlineData("a/b/../c", "a/c")]
-    [InlineData("a/b/../..", "")]
-    [InlineData("a/b/../../", "")]
-    [InlineData("a/b/../../c", "c")]
-    [InlineData("a/b/../../..", "../")]
-    [InlineData("a/b/../../../", "../")]
-    [InlineData("a/b/../../../c", "../c")]
-    [InlineData("/..", "/")]
-    [InlineData("/../", "/")]
-    [InlineData("/../a", "/a")]
-    [InlineData("/a/..", "/")]
-    [InlineData("/a/../", "/")]
-    [InlineData("/a/../b", "/b")]
-    [InlineData("/a/../../b", "/b")]
-    [InlineData("/a/b/..", "/a/")]
-    [InlineData("/a/b/../../c", "/c")]
-    [InlineData("/a/b/../../../c", "/c")]
-    [InlineData(".", "")]
-    [InlineData("./", "")]
-    [InlineData("./a", "a")]
-    [InlineData("./../a", "../a")]
-    [InlineData("/.", "/")]
-    [InlineData("/./", "/")]
-    [InlineData("a/.", "a/")]
-    [InlineData("a/./", "a/")]
-    [InlineData("a/./b", "a/b")]
-    [InlineData("a/./../b", "b")]
-    [InlineData("a/b/c/./../../g", "a/g")]
-    [InlineData("mid/content=5/../6", "mid/6")]
-    [InlineData("no/.", "no/")]
-    [InlineData("a/../.", "")]
-    [InlineData("a/b/../.", "a/")]
+    [TestCase("no/..","")]
+    [TestCase("no/../","")]
+    [TestCase("no/../a","a")]
+    [TestCase("no/../../a","../a")]
+    [TestCase("no/../..","../")]
+    [TestCase("no/../../","../")]
+    [TestCase("..","../")]
+    [TestCase("../","../")]
+    [TestCase("../..","../../")]
+    [TestCase("../../","../../")]
+    [TestCase("../a","../a")]
+    [TestCase("../a/..","../")]
+    [TestCase("../a/../..","../../")]
+    [TestCase("../a/../b","../b")]
+    [TestCase("../a/../../b","../../b")]
+    [TestCase("a/b/..","a/")]
+    [TestCase("a/b/../","a/")]
+    [TestCase("a/b/../c","a/c")]
+    [TestCase("a/b/../..","")]
+    [TestCase("a/b/../../","")]
+    [TestCase("a/b/../../c","c")]
+    [TestCase("a/b/../../..","../")]
+    [TestCase("a/b/../../../","../")]
+    [TestCase("a/b/../../../c","../c")]
+    [TestCase("/..","/")]
+    [TestCase("/../","/")]
+    [TestCase("/../a","/a")]
+    [TestCase("/a/..","/")]
+    [TestCase("/a/../","/")]
+    [TestCase("/a/../b","/b")]
+    [TestCase("/a/../../b","/b")]
+    [TestCase("/a/b/..","/a/")]
+    [TestCase("/a/b/../../c","/c")]
+    [TestCase("/a/b/../../../c","/c")]
+    [TestCase(".","")]
+    [TestCase("./","")]
+    [TestCase("./a","a")]
+    [TestCase("./../a","../a")]
+    [TestCase("/.","/")]
+    [TestCase("/./","/")]
+    [TestCase("a/.","a/")]
+    [TestCase("a/./","a/")]
+    [TestCase("a/./b","a/b")]
+    [TestCase("a/./../b","b")]
+    [TestCase("a/b/c/./../../g","a/g")]
+    [TestCase("mid/content=5/../6","mid/6")]
+    [TestCase("no/.","no/")]
+    [TestCase("a/../.","")]
+    [TestCase("a/b/../.","a/")]
     public void RemoveDotSegments_MatchesW3cC14n11AppendixA(string input, string expected)
     {
         byte[] inputBytes = Encoding.UTF8.GetBytes(input);
         byte[] dest = new byte[inputBytes.Length + 4];
         int written = C14n11XmlBaseResolver.RemoveDotSegments(inputBytes, dest);
-        Assert.Equal(expected, Encoding.UTF8.GetString(dest, 0, written));
+        Encoding.UTF8.GetString(dest, 0, written).ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData("http://www.ietf.org/rfc/rfc2396.txt", "rfc3986.txt", "http://www.ietf.org/rfc/rfc3986.txt")]
-    [InlineData("http://www.ietf.org", "ietf/rfc/", "http://www.ietf.org/ietf/rfc/")]
-    [InlineData("http://example.org/a/b/c", "../d", "http://example.org/a/d")]
-    [InlineData("http://example.org/a/b/c/", "../d", "http://example.org/a/b/d")]
-    [InlineData("http://example.org/a/b/..", "c", "http://example.org/a/c")]
-    [InlineData("..", "bar", "../bar")]
-    [InlineData("a/..", "bar", "bar")]
-    [InlineData("a/", "../", "")]
-    [InlineData("a/", "../../b", "../b")]
-    [InlineData("../a/", "../../b", "../../b")]
-    [InlineData("http://example.org/a/b?q=1#frag1", "?q=2#frag2", "http://example.org/a/b?q=2")]
-    [InlineData("http://example.org/a/b?q=1#frag1", "#frag2", "http://example.org/a/b?q=1")]
-    [InlineData("http://example.org/a/b/../c#frag", "", "http://example.org/a/c")]
-    [InlineData("a/b/..", "", "a/")]
-    [InlineData("a/..", "", "")]
-    [InlineData("..", "", "../")]
-    [InlineData("http://example.org/a/", "https://other.example/x/../y#f", "https://other.example/y")]
-    [InlineData("http://example.org/a/", "//cdn.example/p/../q", "http://cdn.example/q")]
-    [InlineData("http://example.org/a/b", "/root/../leaf", "http://example.org/leaf")]
-    [InlineData("dir/sub/file.xml", "other.xml", "dir/sub/other.xml")]
+    [TestCase("http://www.ietf.org/rfc/rfc2396.txt","rfc3986.txt","http://www.ietf.org/rfc/rfc3986.txt")]
+    [TestCase("http://www.ietf.org","ietf/rfc/","http://www.ietf.org/ietf/rfc/")]
+    [TestCase("http://example.org/a/b/c","../d","http://example.org/a/d")]
+    [TestCase("http://example.org/a/b/c/","../d","http://example.org/a/b/d")]
+    [TestCase("http://example.org/a/b/..","c","http://example.org/a/c")]
+    [TestCase("..","bar","../bar")]
+    [TestCase("a/..","bar","bar")]
+    [TestCase("a/","../","")]
+    [TestCase("a/","../../b","../b")]
+    [TestCase("../a/","../../b","../../b")]
+    [TestCase("http://example.org/a/b?q=1#frag1","?q=2#frag2","http://example.org/a/b?q=2")]
+    [TestCase("http://example.org/a/b?q=1#frag1","#frag2","http://example.org/a/b?q=1")]
+    [TestCase("http://example.org/a/b/../c#frag","","http://example.org/a/c")]
+    [TestCase("a/b/..","","a/")]
+    [TestCase("a/..","","")]
+    [TestCase("..","","../")]
+    [TestCase("http://example.org/a/","https://other.example/x/../y#f","https://other.example/y")]
+    [TestCase("http://example.org/a/","//cdn.example/p/../q","http://cdn.example/q")]
+    [TestCase("http://example.org/a/b","/root/../leaf","http://example.org/leaf")]
+    [TestCase("dir/sub/file.xml","other.xml","dir/sub/other.xml")]
     public void JoinUriReferences_MatchesW3cC14n11Section24(string baseUri, string relativeUri, string expected)
     {
         var arena = new Utf8ByteArena(256, 4096);
@@ -98,7 +97,7 @@ public sealed class CanonicalXml11Tests
                 Encoding.UTF8.GetBytes(baseUri),
                 Encoding.UTF8.GetBytes(relativeUri),
                 ref arena);
-            Assert.Equal(expected, Encoding.UTF8.GetString(arena.GetSpan(joined)));
+            Encoding.UTF8.GetString(arena.GetSpan(joined)).ShouldBe(expected);
         }
         finally
         {
@@ -106,7 +105,7 @@ public sealed class CanonicalXml11Tests
         }
     }
 
-    [Fact]
+    [Test]
     public void C14n11Subset_DoesNotInheritXmlIdOrUnknownXmlAttr_WhileC14n10Does()
     {
         const string xml =
@@ -128,9 +127,7 @@ public sealed class CanonicalXml11Tests
                 TargetSelector = selector,
             }));
 
-        Assert.Equal(
-            "<Child xmlns:ns=\"urn:example\" Id=\"c1\" xml:custom=\"keep10\" xml:id=\"root-id\" xml:lang=\"en-US\" xml:space=\"preserve\">hello</Child>",
-            c14n10);
+        c14n10.ShouldBe(            "<Child xmlns:ns=\"urn:example\" Id=\"c1\" xml:custom=\"keep10\" xml:id=\"root-id\" xml:lang=\"en-US\" xml:space=\"preserve\">hello</Child>");
 
         // Canonical XML 1.1 inherits ONLY xml:lang and xml:space (never xml:id or unknown xml:* attributes).
         string c14n11 = Encoding.UTF8.GetString(Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
@@ -141,12 +138,10 @@ public sealed class CanonicalXml11Tests
                 TargetSelector = selector,
             }));
 
-        Assert.Equal(
-            "<Child xmlns:ns=\"urn:example\" Id=\"c1\" xml:lang=\"en-US\" xml:space=\"preserve\">hello</Child>",
-            c14n11);
+        c14n11.ShouldBe(            "<Child xmlns:ns=\"urn:example\" Id=\"c1\" xml:lang=\"en-US\" xml:space=\"preserve\">hello</Child>");
     }
 
-    [Fact]
+    [Test]
     public void C14n11Subset_W3cSection38XmlBaseFixup_MultiLevelRelativeAndAbsolute()
     {
         // W3C C14N 1.1 §3.8-style multi-level xml:base chain across omitted ancestors.
@@ -175,12 +170,10 @@ public sealed class CanonicalXml11Tests
 
         // http://www.ietf.org/rfc/rfc2396.txt + ../ietf/ -> http://www.ietf.org/ietf/
         // http://www.ietf.org/ietf/ + sub/file.xml -> http://www.ietf.org/ietf/sub/file.xml
-        Assert.Equal(
-            "<ietf:e11 xmlns:ietf=\"http://www.ietf.org\" xml:base=\"http://www.ietf.org/ietf/sub/file.xml\" xml:id=\"target-e11\"><ietf:e111></ietf:e111></ietf:e11>",
-            c14n11);
+        c14n11.ShouldBe(            "<ietf:e11 xmlns:ietf=\"http://www.ietf.org\" xml:base=\"http://www.ietf.org/ietf/sub/file.xml\" xml:id=\"target-e11\"><ietf:e111></ietf:e111></ietf:e11>");
     }
 
-    [Fact]
+    [Test]
     public void C14n11Subset_XmlBaseCancellationAndLeadingDotDot_OmitsEmptyXmlBase()
     {
         // Omitted ancestor xml:base="a/" joined with target xml:base="../" cancels to "" -> xml:base omitted.
@@ -200,7 +193,7 @@ public sealed class CanonicalXml11Tests
                 TargetSelector = selector,
             }));
 
-        Assert.Equal("<Target Id=\"t1\">ok</Target>", cancelled);
+        cancelled.ShouldBe("<Target Id=\"t1\">ok</Target>");
 
         // Omitted ancestor xml:base="a/" joined with omitted child xml:base="../../b/" -> "../b/".
         const string relativeXml =
@@ -219,10 +212,10 @@ public sealed class CanonicalXml11Tests
                 TargetSelector = deepSelector,
             }));
 
-        Assert.Equal("<Target Id=\"t1\" xml:base=\"../b/\">ok</Target>", relative);
+        relative.ShouldBe("<Target Id=\"t1\" xml:base=\"../b/\">ok</Target>");
     }
 
-    [Fact]
+    [Test]
     public void C14n11Subset_TargetOwnXmlBaseUnmodifiedWhenNoOmittedAncestorHasXmlBase_AndSiblingIsolated()
     {
         // Sibling branch has xml:base="http://wrong.example/" and xml:lang="de" which MUST NOT leak into target.
@@ -246,13 +239,11 @@ public sealed class CanonicalXml11Tests
                 TargetSelector = selector,
             }));
 
-        Assert.Equal("<Target Id=\"t1\" xml:base=\"sub/../keep\">ok</Target>", canonical);
+        canonical.ShouldBe("<Target Id=\"t1\" xml:base=\"sub/../keep\">ok</Target>");
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(11)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(11)]
     public void C14n11WithComments_AndFragmentedSequence_ProducesIdenticalBytesAndDigest(int chunkSize)
     {
         const string xml =
@@ -273,10 +264,8 @@ public sealed class CanonicalXml11Tests
         };
         byte[] wholeContiguous = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, wholeOpts);
         byte[] wholeFragmented = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(fragmented, wholeOpts);
-        Assert.Equal(wholeContiguous, wholeFragmented);
-        Assert.Equal(
-            "<!-- leading -->\n<Root xml:base=\"http://example.org/dir/sub/\" xml:id=\"r1\" xml:lang=\"en\"><Inner Id=\"i1\" xml:base=\"../leaf#frag\"><!-- kept -->text</Inner></Root>\n<!-- trailing -->",
-            Encoding.UTF8.GetString(wholeContiguous));
+        wholeFragmented.ShouldBe(wholeContiguous);
+        Encoding.UTF8.GetString(wholeContiguous).ShouldBe(            "<!-- leading -->\n<Root xml:base=\"http://example.org/dir/sub/\" xml:id=\"r1\" xml:lang=\"en\"><Inner Id=\"i1\" xml:base=\"../leaf#frag\"><!-- kept -->text</Inner></Root>\n<!-- trailing -->");
 
         // Subtree with comments + xml:base fixup + xml:id non-inheritance
         var subOpts = new XmlCanonicalizationOptions
@@ -289,16 +278,14 @@ public sealed class CanonicalXml11Tests
         };
         byte[] subContiguous = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(utf8, subOpts);
         byte[] subFragmented = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(fragmented, subOpts);
-        Assert.Equal(subContiguous, subFragmented);
-        Assert.Equal(
-            "<Inner Id=\"i1\" xml:base=\"http://example.org/dir/leaf\" xml:lang=\"en\"><!-- kept -->text</Inner>",
-            Encoding.UTF8.GetString(subContiguous));
+        subFragmented.ShouldBe(subContiguous);
+        Encoding.UTF8.GetString(subContiguous).ShouldBe(            "<Inner Id=\"i1\" xml:base=\"http://example.org/dir/leaf\" xml:lang=\"en\"><!-- kept -->text</Inner>");
 
         byte[] digest = Utf8Canonicalizer.ComputeDigest(fragmented, XmlDigestAlgorithm.Sha256, subOpts);
-        Assert.Equal(SHA256.HashData(subContiguous), digest);
+        digest.ShouldBe(SHA256.HashData(subContiguous));
     }
 
-    [Fact]
+    [Test]
     public void C14n11_WithInclusiveNamespacePrefixes_FailsClosed()
     {
         byte[] doc = Encoding.UTF8.GetBytes("<Doc/>");
@@ -313,16 +300,12 @@ public sealed class CanonicalXml11Tests
                 Algorithm = alg,
                 InclusiveNamespacePrefixes = ["p"],
             };
-            Assert.Equal(
-                XmlSecurityFailureKind.ProfileMismatch,
-                Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(doc, opts)).FailureKind);
-            Assert.Equal(
-                XmlSecurityFailureKind.ProfileMismatch,
-                Assert.Throws<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(doc, XmlDigestAlgorithm.Sha256, opts)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.CanonicalizeToUtf8Bytes(doc, opts)).FailureKind.ShouldBe(                XmlSecurityFailureKind.ProfileMismatch);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => Utf8Canonicalizer.ComputeDigest(doc, XmlDigestAlgorithm.Sha256, opts)).FailureKind.ShouldBe(                XmlSecurityFailureKind.ProfileMismatch);
         }
     }
 
-    [Fact]
+    [Test]
     public void EnvelopedSignature_OptInC14n11Profile_SignsVerifiesAndRejectsUnderExcC14nDefaultProfile()
     {
         using var rsa = RSA.Create(2048);
@@ -347,14 +330,12 @@ public sealed class CanonicalXml11Tests
 
         byte[] signed = XmlEnvelopedSignature.Sign(xml, selector, XmlSigningCredentials.FromCertificate(cert), signOpts);
         string signedText = Encoding.UTF8.GetString(signed);
-        Assert.Contains(XmlSecurityAlgorithmUris.InclusiveC14n11WithoutComments, signedText, StringComparison.Ordinal);
+        signedText.ShouldContain(XmlSecurityAlgorithmUris.InclusiveC14n11WithoutComments,Shouldly.Case.Sensitive);
 
         var trust = new PinnedCertificateTrustPolicy([cert]);
 
         // Default Exc-C14N profile MUST reject C14N 1.1 signatures fail-closed.
-        Assert.Equal(
-            XmlSecurityFailureKind.UnsupportedAlgorithm,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(signed, selector, trust)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(signed, selector, trust)).FailureKind.ShouldBe(            XmlSecurityFailureKind.UnsupportedAlgorithm);
 
         // Opt-in C14N 1.1 profile verifies cleanly and returns the C14N 1.1 canonicalized selection (with fixed-up xml:base, no xml:id).
         using VerifiedXmlSelection verified = XmlEnvelopedSignature.Verify(
@@ -363,12 +344,10 @@ public sealed class CanonicalXml11Tests
             trust,
             new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaSha256C14n11V1 });
 
-        Assert.Equal(
-            "<Payload Id=\"p1\" xml:base=\"http://example.org/api/v2/order\" xml:lang=\"en\">data</Payload>",
-            Encoding.UTF8.GetString(verified.ToUtf8Bytes()));
+        Encoding.UTF8.GetString(verified.ToUtf8Bytes()).ShouldBe(            "<Payload Id=\"p1\" xml:base=\"http://example.org/api/v2/order\" xml:lang=\"en\">data</Payload>");
     }
 
-    [Fact]
+    [Test]
     public async Task MultiReferenceSignature_OptInC14n11Profile_SignsAndVerifiesAsync()
     {
         using var rsa = RSA.Create(2048);
@@ -422,34 +401,28 @@ public sealed class CanonicalXml11Tests
             trust,
             new XmlVerificationOptions { Profile = c14n11MultiProfile });
 
-        Assert.Single(bundle.References);
-        Assert.Equal(
-            "<Item Id=\"item-1\" xml:base=\"http://example.org/a/c\">hello</Item>",
-            Encoding.UTF8.GetString(bundle.References[0].XmlSelection!.ToUtf8Bytes()));
+        bundle.References.ShouldHaveSingleItem();
+        Encoding.UTF8.GetString(bundle.References[0].XmlSelection!.ToUtf8Bytes()).ShouldBe(            "<Item Id=\"item-1\" xml:base=\"http://example.org/a/c\">hello</Item>");
     }
 
-    [Fact]
+    [Test]
     public void AlgorithmUris_RoundTripC14n11WithComments()
     {
-        Assert.Equal(
-            "http://www.w3.org/2006/12/xml-c14n11#WithComments",
-            XmlSecurityAlgorithmUris.GetUri(XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments));
-        Assert.Equal(
-            "http://www.w3.org/2006/12/xml-c14n11#WithComments",
-            XmlSecurityAlgorithmUris.GetUri(XmlTransformAlgorithm.InclusiveC14n11WithComments));
+        XmlSecurityAlgorithmUris.GetUri(XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments).ShouldBe(            "http://www.w3.org/2006/12/xml-c14n11#WithComments");
+        XmlSecurityAlgorithmUris.GetUri(XmlTransformAlgorithm.InclusiveC14n11WithComments).ShouldBe(            "http://www.w3.org/2006/12/xml-c14n11#WithComments");
 
-        Assert.True(XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(
+        XmlSecurityAlgorithmUris.TryParseCanonicalizationAlgorithm(
             XmlSecurityAlgorithmUris.InclusiveC14n11WithComments,
-            out XmlCanonicalizationAlgorithm c14n));
-        Assert.Equal(XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments, c14n);
+            out XmlCanonicalizationAlgorithm c14n).ShouldBeTrue();
+        c14n.ShouldBe(XmlCanonicalizationAlgorithm.InclusiveC14n11WithComments);
 
-        Assert.True(XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(
+        XmlSecurityAlgorithmUris.TryParseTransformAlgorithm(
             XmlSecurityAlgorithmUris.InclusiveC14n11WithComments,
-            out XmlTransformAlgorithm transform));
-        Assert.Equal(XmlTransformAlgorithm.InclusiveC14n11WithComments, transform);
+            out XmlTransformAlgorithm transform).ShouldBeTrue();
+        transform.ShouldBe(XmlTransformAlgorithm.InclusiveC14n11WithComments);
     }
 
-    [Fact]
+    [Test]
     public void C14n11Subset_InnermostAncestorWinsForXmlLangAndSpace_AndDoesNotOverwriteTargetOwn()
     {
         const string xml =
@@ -472,10 +445,10 @@ public sealed class CanonicalXml11Tests
                 TargetSelector = selector,
             }));
 
-        Assert.Equal("<Target Id=\"t1\" xml:lang=\"es\" xml:space=\"preserve\">hola</Target>", canonical);
+        canonical.ShouldBe("<Target Id=\"t1\" xml:lang=\"es\" xml:space=\"preserve\">hola</Target>");
     }
 
-    [Fact]
+    [Test]
     public void C14n11XmlBase_LongOver512ByteUri_UsesPooledBuffersCleanly()
     {
         string longSeg = new('a', 300);
@@ -490,7 +463,7 @@ public sealed class CanonicalXml11Tests
                 Encoding.UTF8.GetBytes(longBase),
                 Encoding.UTF8.GetBytes(longRel),
                 ref arena);
-            Assert.Equal(expected, Encoding.UTF8.GetString(arena.GetSpan(joined)));
+            Encoding.UTF8.GetString(arena.GetSpan(joined)).ShouldBe(expected);
         }
         finally
         {
@@ -498,7 +471,7 @@ public sealed class CanonicalXml11Tests
         }
     }
 
-    [Fact]
+    [Test]
     public void EnvelopedAndMultiRef_C14n11WithOuterUnusedNamespacesAndXmlAttrs_RoundTripsCleanly()
     {
         using var rsa = RSA.Create(2048);
@@ -532,12 +505,10 @@ public sealed class CanonicalXml11Tests
             trust,
             new XmlVerificationOptions { Profile = XmlSignatureProfile.EnvelopedRsaSha256C14n11V1 });
 
-        Assert.Equal(
-            "<Payload xmlns:extra=\"urn:extra\" Id=\"p1\" xml:base=\"http://example.org/a/c/item\" xml:lang=\"en\" xml:space=\"preserve\">body</Payload>",
-            Encoding.UTF8.GetString(verified.ToUtf8Bytes()));
+        Encoding.UTF8.GetString(verified.ToUtf8Bytes()).ShouldBe(            "<Payload xmlns:extra=\"urn:extra\" Id=\"p1\" xml:base=\"http://example.org/a/c/item\" xml:lang=\"en\" xml:space=\"preserve\">body</Payload>");
     }
 
-    [Fact]
+    [Test]
     public void EnvelopedSignature_C14n11RejectsInclusiveNamespacesParamEvenWhenEmpty()
     {
         using var rsa = RSA.Create(2048);
@@ -562,9 +533,7 @@ public sealed class CanonicalXml11Tests
             "<DigestValue>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</DigestValue></Reference>" +
             "</SignedInfo><SignatureValue>" + Convert.ToBase64String(new byte[256]) + "</SignatureValue></Signature></Doc>");
 
-        Assert.Equal(
-            XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(badC14nParam, selector, trust, verifyOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(badC14nParam, selector, trust, verifyOpts)).FailureKind.ShouldBe(            XmlSecurityFailureKind.ProfileMismatch);
 
         byte[] badTransformParam = Encoding.UTF8.GetBytes(
             "<Doc Id=\"d1\"><Signature xmlns=\"http://www.w3.org/2000/09/xmldsig#\">" +
@@ -580,12 +549,10 @@ public sealed class CanonicalXml11Tests
             "<DigestValue>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=</DigestValue></Reference>" +
             "</SignedInfo><SignatureValue>" + Convert.ToBase64String(new byte[256]) + "</SignatureValue></Signature></Doc>");
 
-        Assert.Equal(
-            XmlSecurityFailureKind.ProfileMismatch,
-            Assert.Throws<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(badTransformParam, selector, trust, verifyOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => XmlEnvelopedSignature.Verify(badTransformParam, selector, trust, verifyOpts)).FailureKind.ShouldBe(            XmlSecurityFailureKind.ProfileMismatch);
     }
 
-    [Fact]
+    [Test]
     public async Task EnvelopingAndDetachedXml_C14n11Profile_RoundTripsAndRejectsInclusivePrefixesAsync()
     {
         using var rsa = RSA.Create(2048);
@@ -615,9 +582,9 @@ public sealed class CanonicalXml11Tests
 
         // Detached XML with InclusiveNamespacePrefixes must fail closed under C14N 1.1.
         var badRes = XmlDetachedResource.FromXml("urn:doc:1", payload, ["p"]);
-        var badEx = await Assert.ThrowsAsync<XmlSecurityException>(async () =>
+        var badEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlSecurityException>(async () =>
             await XmlStreamingSignature.SignDetachedAsync([badRes], XmlSigningCredentials.FromCertificate(cert), signOpts));
-        Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, badEx.FailureKind);
+        badEx.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
 
         // Valid detached XML under C14N 1.1 signs and verifies cleanly.
         var goodRes = XmlDetachedResource.FromXml("urn:doc:1", payload);
@@ -628,7 +595,7 @@ public sealed class CanonicalXml11Tests
             [XmlDetachedResource.FromXml("urn:doc:1", payload)],
             trust,
             new XmlVerificationOptions { Profile = detachedProfile });
-        Assert.Single(verified.References);
+        verified.References.ShouldHaveSingleItem();
 
         // Enveloping XML under C14N 1.1 signs and verifies cleanly.
         var envelopingProfile = new XmlSignatureProfile(
@@ -660,7 +627,7 @@ public sealed class CanonicalXml11Tests
             XmlEnvelopingObjectKind.CanonicalizedXml,
             trust,
             new XmlVerificationOptions { Profile = envelopingProfile });
-        Assert.Single(envVerified.References);
+        envVerified.References.ShouldHaveSingleItem();
     }
 
     private static ReadOnlySequence<byte> BuildFragmentedSequence(byte[] data, int chunkSize)

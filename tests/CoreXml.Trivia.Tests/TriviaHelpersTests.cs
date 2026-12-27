@@ -1,19 +1,20 @@
 using CoreXml.Trivia;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Trivia.Tests;
 
 public sealed class TriviaHelpersTests
 {
-    [Fact]
+    [Test]
     public void DetectNewline_DistinguishesCrLfLfAndSingleLine()
     {
-        Assert.Equal("\r\n", XmlTriviaDocument.Parse("<r>\r\n  <a/>\r\n</r>").DetectNewline());
-        Assert.Equal("\n", XmlTriviaDocument.Parse("<r>\n  <a/>\n</r>").DetectNewline());
-        Assert.Equal("\n", XmlTriviaDocument.Parse("<r><a/></r>").DetectNewline());
+        XmlTriviaDocument.Parse("<r>\r\n  <a/>\r\n</r>").DetectNewline().ShouldBe("\r\n");
+        XmlTriviaDocument.Parse("<r>\n  <a/>\n</r>").DetectNewline().ShouldBe("\n");
+        XmlTriviaDocument.Parse("<r><a/></r>").DetectNewline().ShouldBe("\n");
     }
 
-    [Fact]
+    [Test]
     public void LookupNamespace_AndNamespaceUri_WalkAncestorsAndRespectUndeclaration()
     {
         const string xml = """
@@ -32,38 +33,38 @@ public sealed class TriviaHelpersTests
         XmlTriviaElement nested = child.ElementByLocalName("nested")!;
         XmlTriviaElement bare = nested.ElementByLocalName("bare")!;
 
-        Assert.Equal("urn:p", root.NamespaceUri);
-        Assert.Equal("urn:default", child.NamespaceUri);
-        Assert.Equal("urn:q", child.LookupNamespace("q"));
-        Assert.Equal("urn:p-shadow", nested.NamespaceUri);
-        Assert.Equal("urn:p", child.LookupNamespace("p"));
-        Assert.Equal(string.Empty, bare.NamespaceUri);
-        Assert.Equal("urn:q", bare.LookupNamespace("q"));
-        Assert.Equal("http://www.w3.org/XML/1998/namespace", bare.LookupNamespace("xml"));
-        Assert.Equal("http://www.w3.org/2000/xmlns/", bare.LookupNamespace("xmlns"));
-        Assert.Equal(string.Empty, bare.LookupNamespace("missing"));
-        Assert.Null(bare.ElementByLocalName("none"));
+        root.NamespaceUri.ShouldBe("urn:p");
+        child.NamespaceUri.ShouldBe("urn:default");
+        child.LookupNamespace("q").ShouldBe("urn:q");
+        nested.NamespaceUri.ShouldBe("urn:p-shadow");
+        child.LookupNamespace("p").ShouldBe("urn:p");
+        bare.NamespaceUri.ShouldBe(string.Empty);
+        bare.LookupNamespace("q").ShouldBe("urn:q");
+        bare.LookupNamespace("xml").ShouldBe("http://www.w3.org/XML/1998/namespace");
+        bare.LookupNamespace("xmlns").ShouldBe("http://www.w3.org/2000/xmlns/");
+        bare.LookupNamespace("missing").ShouldBe(string.Empty);
+        bare.ElementByLocalName("none").ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void ElementByLocalName_MatchesPrefixedAndUnprefixedDirectChildrenOnly()
     {
         XmlTriviaDocument doc = XmlTriviaDocument.Parse("<r xmlns:a=\"urn:a\"><deep><item/></deep><a:item id=\"1\"/></r>");
         XmlTriviaElement? found = doc.Root.ElementByLocalName("item");
-        Assert.NotNull(found);
-        Assert.Equal("a:item", found.Name);
-        Assert.Equal("1", found.GetAttribute("id")?.DecodedValue);
+        found.ShouldNotBeNull();
+        found.Name.ShouldBe("a:item");
+        (found.GetAttribute("id")?.DecodedValue).ShouldBe("1");
     }
 
-    [Fact]
+    [Test]
     public void DetectLeadingIndent_HandlesLineBreaksInlineWhitespaceAndRootFallback()
     {
         XmlTriviaDocument doc = XmlTriviaDocument.Parse("<r>\n    <a/>\n  <b/>  <c/>\n<d/></r>");
-        Assert.Equal("  ", doc.Root.DetectLeadingIndent());
-        Assert.Equal("    ", doc.Root.Element("a")!.DetectLeadingIndent("  ", requireLineBreak: true));
-        Assert.Equal("  ", doc.Root.Element("b")!.DetectLeadingIndent("    ", requireLineBreak: true));
-        Assert.Equal("  ", doc.Root.Element("c")!.DetectLeadingIndent("    ", requireLineBreak: false));
-        Assert.Equal("    ", doc.Root.Element("c")!.DetectLeadingIndent("    ", requireLineBreak: true));
-        Assert.Equal(string.Empty, doc.Root.Element("d")!.DetectLeadingIndent("  ", requireLineBreak: true));
+        doc.Root.DetectLeadingIndent().ShouldBe("  ");
+        doc.Root.Element("a")!.DetectLeadingIndent("  ", requireLineBreak: true).ShouldBe("    ");
+        doc.Root.Element("b")!.DetectLeadingIndent("    ", requireLineBreak: true).ShouldBe("  ");
+        doc.Root.Element("c")!.DetectLeadingIndent("    ", requireLineBreak: false).ShouldBe("  ");
+        doc.Root.Element("c")!.DetectLeadingIndent("    ", requireLineBreak: true).ShouldBe("    ");
+        doc.Root.Element("d")!.DetectLeadingIndent("  ", requireLineBreak: true).ShouldBe(string.Empty);
     }
 }

@@ -1,12 +1,14 @@
 using System.Text;
 using CoreXml.As4;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.As4.Tests;
 
 public sealed class As4StartTagNamespaceTests
 {
-    [Fact]
+    [Test]
     public void EbMs3HeaderSerializer_RejectsDuplicateExpandedAttributesAndUnboundPrefix()
     {
         byte[] dupXml = Encoding.UTF8.GetBytes(
@@ -18,9 +20,9 @@ public sealed class As4StartTagNamespaceTests
                           b:k="2"/>
             """);
 
-        As4Exception dupEx = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(dupXml));
-        Assert.Equal(As4FailureKind.DuplicateElement, dupEx.FailureKind);
-        Assert.Equal("AS4_DUPLICATE_ATTRIBUTE", dupEx.FailureCode);
+        As4Exception dupEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => EbMs3HeaderSerializer.Parse(dupXml));
+        dupEx.FailureKind.ShouldBe(As4FailureKind.DuplicateElement);
+        dupEx.FailureCode.ShouldBe("AS4_DUPLICATE_ATTRIBUTE");
 
         byte[] unboundXml = Encoding.UTF8.GetBytes(
             """
@@ -28,12 +30,12 @@ public sealed class As4StartTagNamespaceTests
                           ghost:k="1"/>
             """);
 
-        As4Exception unboundEx = Assert.Throws<As4Exception>(() => EbMs3HeaderSerializer.Parse(unboundXml));
-        Assert.Equal(As4FailureKind.InvalidMessage, unboundEx.FailureKind);
-        Assert.Equal("AS4_UNDECLARED_NAMESPACE", unboundEx.FailureCode);
+        As4Exception unboundEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() => EbMs3HeaderSerializer.Parse(unboundXml));
+        unboundEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        unboundEx.FailureCode.ShouldBe("AS4_UNDECLARED_NAMESPACE");
     }
 
-    [Fact]
+    [Test]
     public void As4SoapEnvelopeReader_RejectsDuplicateExpandedAttributesAndUnboundPrefix()
     {
         byte[] dupEnvelope = Encoding.UTF8.GetBytes(
@@ -48,10 +50,10 @@ public sealed class As4StartTagNamespaceTests
             </s:Envelope>
             """);
 
-        As4Exception dupEx = Assert.Throws<As4Exception>(() =>
+        As4Exception dupEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4SoapEnvelopeReader.Inspect(dupEnvelope, As4Limits.Default));
-        Assert.Equal(As4FailureKind.InvalidMessage, dupEx.FailureKind);
-        Assert.Equal("AS4_MALFORMED_SOAP", dupEx.FailureCode);
+        dupEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        dupEx.FailureCode.ShouldBe("AS4_MALFORMED_SOAP");
 
         byte[] unboundEnvelope = Encoding.UTF8.GetBytes(
             """
@@ -61,9 +63,9 @@ public sealed class As4StartTagNamespaceTests
             </s:Envelope>
             """);
 
-        As4Exception unboundEx = Assert.Throws<As4Exception>(() =>
+        As4Exception unboundEx = ShouldlyTestExtensions.ShouldThrowExact<As4Exception>(() =>
             As4SoapEnvelopeReader.Inspect(unboundEnvelope, As4Limits.Default));
-        Assert.Equal(As4FailureKind.InvalidMessage, unboundEx.FailureKind);
-        Assert.Equal("AS4_UNDECLARED_NAMESPACE", unboundEx.FailureCode);
+        unboundEx.FailureKind.ShouldBe(As4FailureKind.InvalidMessage);
+        unboundEx.FailureCode.ShouldBe("AS4_UNDECLARED_NAMESPACE");
     }
 }

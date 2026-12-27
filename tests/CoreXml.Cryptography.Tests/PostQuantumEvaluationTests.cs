@@ -8,9 +8,13 @@ using System.Text;
 using System.Text.Json;
 using CoreXml;
 using CoreXml.Cryptography;
-using Xunit;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 using StxElementView = CoreXml.Dom.XmlElementView;
+using NUnit.Framework;
+using NUnit.Framework.Interfaces;
+using NUnit.Framework.Internal;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Cryptography.Tests;
 
@@ -30,21 +34,21 @@ public sealed class PostQuantumEvaluationTests
     private const string DraftMlKem768Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-768";
     private const string DraftMlKem1024Uri = "http://www.w3.org/2026/08/xmldsig-more#ml-kem-1024";
 
-    [Fact]
+    [Test]
     public void PqProviderMatrix_AllSixParameterSets_CertChainsAndStableDefaultRejection_Verified()
     {
         // 1. Verify draft PQ URIs remain rejected by shipping classical default profiles (zero accidental enablement).
-        Assert.False(XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.IsSignatureAlgorithmAllowed(DraftMlDsa65Uri, out _));
-        Assert.False(XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsKeyManagementAlgorithmAllowed(
+        XmlSignatureProfile.EnvelopedRsaSha256ExcC14nV1.IsSignatureAlgorithmAllowed(DraftMlDsa65Uri, out _).ShouldBeFalse();
+        XmlEncryptionProfile.Aes256GcmRsaOaepSha256V1.IsKeyManagementAlgorithmAllowed(
             DraftMlKem768Uri,
             XmlSecurityAlgorithmUris.Sha256,
             XmlSecurityAlgorithmUris.Mgf1Sha256,
-            out _));
+            out _).ShouldBeFalse();
 
         // 2. Verify unsupported-provider simulation fails closed without silently downgrading to classical RSA.
-        var unavailableEx = Assert.Throws<XmlSecurityException>(() =>
+        var unavailableEx = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() =>
             EnsurePqProviderAvailable(isSupported: false, algorithmName: "ML-DSA-65"));
-        Assert.Equal(XmlSecurityFailureKind.UnsupportedProvider, unavailableEx.FailureKind);
+        unavailableEx.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedProvider);
 
         if (!MLDsa.IsSupported || !MLKem.IsSupported)
             return;
@@ -66,16 +70,16 @@ public sealed class PostQuantumEvaluationTests
             byte[] sig = new byte[item.Alg.SignatureSizeInBytes];
             key.SignData(probeMsg.AsSpan(), sig.AsSpan());
 
-            Assert.Equal(item.Pub, rawPub.Length);
-            Assert.Equal(item.Spki, spki.Length);
-            Assert.Equal(item.Sig, sig.Length);
-            Assert.Equal(item.B64, Convert.ToBase64String(sig).Length);
+            rawPub.Length.ShouldBe(item.Pub);
+            spki.Length.ShouldBe(item.Spki);
+            sig.Length.ShouldBe(item.Sig);
+            Convert.ToBase64String(sig).Length.ShouldBe(item.B64);
 
             using MLDsa reimported = MLDsa.ImportSubjectPublicKeyInfo(spki);
-            Assert.True(reimported.VerifyData(probeMsg.AsSpan(), sig.AsSpan()));
+            reimported.VerifyData(probeMsg.AsSpan(), sig.AsSpan()).ShouldBeTrue();
             byte[] tampered = (byte[])probeMsg.Clone();
             tampered[0] ^= 0x01;
-            Assert.False(reimported.VerifyData(tampered.AsSpan(), sig.AsSpan()));
+            reimported.VerifyData(tampered.AsSpan(), sig.AsSpan()).ShouldBeFalse();
         }
 
         (MLKemAlgorithm Alg, int Pub, int Spki, int Ct, int B64)[] kemExpected =
@@ -99,12 +103,12 @@ public sealed class PostQuantumEvaluationTests
                 reimported.Encapsulate(ct, ssEnc);
                 key.Decapsulate(ct, ssDec);
 
-                Assert.Equal(item.Pub, rawPub.Length);
-                Assert.Equal(item.Spki, spki.Length);
-                Assert.Equal(item.Ct, ct.Length);
-                Assert.Equal(item.B64, Convert.ToBase64String(ct).Length);
-                Assert.Equal(32, ssEnc.Length);
-                Assert.True(CryptographicOperations.FixedTimeEquals(ssEnc, ssDec));
+                rawPub.Length.ShouldBe(item.Pub);
+                spki.Length.ShouldBe(item.Spki);
+                ct.Length.ShouldBe(item.Ct);
+                Convert.ToBase64String(ct).Length.ShouldBe(item.B64);
+                ssEnc.Length.ShouldBe(32);
+                CryptographicOperations.FixedTimeEquals(ssEnc, ssDec).ShouldBeTrue();
             }
             finally
             {
@@ -125,7 +129,7 @@ public sealed class PostQuantumEvaluationTests
         leafReq.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
 
         // Direct CertificateRequest.Create(X509Certificate2) currently throws ArgumentException for ML-DSA issuers on .NET 10/11.
-        Assert.Throws<ArgumentException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             leafReq.Create(caCert, DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(15), [1, 2, 3, 4]));
 
         // Explicit X509SignatureGenerator.CreateForMLDsa succeeds and validates cleanly via X509Chain.
@@ -136,10 +140,10 @@ public sealed class PostQuantumEvaluationTests
             chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             chain.ChainPolicy.CustomTrustStore.Add(caCert);
             chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-            Assert.True(chain.Build(leafCert));
+            chain.Build(leafCert).ShouldBeTrue();
         }
         using MLDsa? extractedLeafPub = leafCert.GetMLDsaPublicKey();
-        Assert.NotNull(extractedLeafPub);
+        extractedLeafPub.ShouldNotBeNull();
 
         // ML-KEM-768 recipient certificate signed by ML-DSA-65 CA also builds and validates cleanly.
         using MLKem kemKey = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
@@ -152,16 +156,16 @@ public sealed class PostQuantumEvaluationTests
             chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
             chain.ChainPolicy.CustomTrustStore.Add(caCert);
             chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-            Assert.True(chain.Build(kemCert));
+            chain.Build(kemCert).ShouldBeTrue();
         }
         using MLKem? extractedKemPub = kemCert.GetMLKemPublicKey();
-        Assert.NotNull(extractedKemPub);
+        extractedKemPub.ShouldNotBeNull();
     }
 
     [PqOracleFact]
     public void PureMlDsa_OverCanonicalSignedInfo_BidirectionalInteropAndNegativeControls()
     {
-        Assert.True(MLDsa.IsSupported);
+        MLDsa.IsSupported.ShouldBeTrue();
         string pythonExe = ResolvePythonPqOracle();
 
         // 1. Reproduce the exact #693 600-byte canonical SignedInfo fixture over <Probe Id="T">synthetic</Probe>.
@@ -175,7 +179,7 @@ public sealed class PostQuantumEvaluationTests
                 TargetSelector = XmlTargetSelector.ForIdentifiedElement(new XmlExpandedName("Probe"), XmlIdAttributeRule.Id),
             });
 
-        Assert.Equal("2PMVioELsd68nbQ4z/4kB87Rz4VerEbz6Zq/DSS24DU=", Convert.ToBase64String(probeDigest));
+        Convert.ToBase64String(probeDigest).ShouldBe("2PMVioELsd68nbQ4z/4kB87Rz4VerEbz6Zq/DSS24DU=");
 
         string expectedSignedInfoXml =
             "<ds:SignedInfo xmlns:ds=\"http://www.w3.org/2000/09/xmldsig#\">" +
@@ -190,10 +194,8 @@ public sealed class PostQuantumEvaluationTests
             Encoding.UTF8.GetBytes(expectedSignedInfoXml),
             new XmlCanonicalizationOptions { Algorithm = XmlCanonicalizationAlgorithm.ExclusiveC14n10WithoutComments });
 
-        Assert.Equal(600, canonicalSignedInfo600.Length);
-        Assert.Equal(
-            "51132f580aebd3706a871a8f8aaab456b2f9a6a5f9895a93b1da88c556eb0a0f",
-            Convert.ToHexString(SHA256.HashData(canonicalSignedInfo600)).ToLowerInvariant());
+        canonicalSignedInfo600.Length.ShouldBe(600);
+        Convert.ToHexString(SHA256.HashData(canonicalSignedInfo600)).ToLowerInvariant().ShouldBe(            "51132f580aebd3706a871a8f8aaab456b2f9a6a5f9895a93b1da88c556eb0a0f");
 
         // 2. Full XMLDSig pure ML-DSA bidirectional interop for all three parameter sets (44, 65, 87).
         (MLDsaAlgorithm Alg, string Uri, string PyName)[] cases =
@@ -225,7 +227,7 @@ public sealed class PostQuantumEvaluationTests
 
             using JsonDocument batchResults = RunMlDsaBatchInPython(pythonExe, batchOps);
             JsonElement resultArray = batchResults.RootElement;
-            Assert.Equal(cases.Length * 3, resultArray.GetArrayLength());
+            resultArray.GetArrayLength().ShouldBe(cases.Length * 3);
 
             for (int i = 0; i < preparedMlDsa.Length; i++)
             {
@@ -235,41 +237,41 @@ public sealed class PostQuantumEvaluationTests
                 JsonElement negVerify = resultArray[i * 3 + 2];
 
                 // Direction A: .NET signs full enveloped XML -> Python verifies canonical SignedInfo + reference digest.
-                Assert.True(posVerify.GetProperty("ok").GetBoolean());
+                posVerify.GetProperty("ok").GetBoolean().ShouldBeTrue();
 
                 // Direction B: Python signs full enveloped XML -> .NET verifies with Utf8Canonicalizer + MLDsa.VerifyData.
                 byte[] pySignedXml = Convert.FromBase64String(pySign.GetProperty("signed").GetString()!);
                 byte[] pyRawPub = Convert.FromBase64String(pySign.GetProperty("pub").GetString()!);
                 using MLDsa pyPubKey = MLDsa.ImportMLDsaPublicKey(c.Alg, pyRawPub);
-                Assert.True(VerifyPureMlDsaEnvelopedXml(pySignedXml, "T", c.Uri, pyPubKey, context: ReadOnlySpan<byte>.Empty));
+                VerifyPureMlDsaEnvelopedXml(pySignedXml, "T", c.Uri, pyPubKey, context: ReadOnlySpan<byte>.Empty).ShouldBeTrue();
 
                 // Negative 1 (Pre-hash control): Verifying the pure ML-DSA signature over SHA-256(SignedInfo) MUST fail.
                 byte[] sigBytes = ExtractSignatureValueBytes(c.DotnetSignedXml);
                 byte[] signedInfoBytes = ExtractCanonicalSignedInfo(c.DotnetSignedXml);
                 byte[] preHashed = SHA256.HashData(signedInfoBytes);
-                Assert.False(c.DotnetKey.VerifyData(preHashed.AsSpan(), sigBytes.AsSpan()));
+                c.DotnetKey.VerifyData(preHashed.AsSpan(), sigBytes.AsSpan()).ShouldBeFalse();
 
                 // Negative 2 (Tampered payload content): "synthetic" -> "changed" rejected in BOTH .NET and Python.
-                Assert.False(VerifyPureMlDsaEnvelopedXml(c.TamperedContent, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
-                Assert.False(negVerify.GetProperty("ok").GetBoolean());
+                VerifyPureMlDsaEnvelopedXml(c.TamperedContent, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty).ShouldBeFalse();
+                negVerify.GetProperty("ok").GetBoolean().ShouldBeFalse();
 
                 // Negative 3 (Tampered namespace on target): rejected by canonical digest check.
                 byte[] tamperedNs = Encoding.UTF8.GetBytes(
                     Encoding.UTF8.GetString(c.DotnetSignedXml).Replace("<Probe Id=\"T\">", "<Probe xmlns=\"urn:evil\" Id=\"T\">", StringComparison.Ordinal));
-                Assert.False(VerifyPureMlDsaEnvelopedXml(tamperedNs, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+                VerifyPureMlDsaEnvelopedXml(tamperedNs, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty).ShouldBeFalse();
 
                 // Negative 4 (Explicit context binding): non-empty context fails when verified with empty or wrong context.
                 byte[] ctx = "stx-xml-pq-ctx"u8.ToArray();
                 byte[] ctxSignedXml = BuildPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, c.DotnetKey, ctx);
-                Assert.True(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, ctx));
-                Assert.False(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
-                Assert.False(VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, "wrong-ctx"u8));
+                VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, ctx).ShouldBeTrue();
+                VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty).ShouldBeFalse();
+                VerifyPureMlDsaEnvelopedXml(ctxSignedXml, "T", c.Uri, c.DotnetKey, "wrong-ctx"u8).ShouldBeFalse();
 
                 // Negative 5 (Downgrade / URI-key mismatch / missing signature): rejected fail-closed.
                 byte[] downgradedUri = Encoding.UTF8.GetBytes(
                     Encoding.UTF8.GetString(c.DotnetSignedXml).Replace(c.Uri, XmlSecurityAlgorithmUris.RsaSha256, StringComparison.Ordinal));
-                Assert.False(VerifyPureMlDsaEnvelopedXml(downgradedUri, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
-                Assert.False(VerifyPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty));
+                VerifyPureMlDsaEnvelopedXml(downgradedUri, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty).ShouldBeFalse();
+                VerifyPureMlDsaEnvelopedXml(probeDoc, "T", c.Uri, c.DotnetKey, ReadOnlySpan<byte>.Empty).ShouldBeFalse();
             }
         }
         finally
@@ -282,13 +284,13 @@ public sealed class PostQuantumEvaluationTests
         using MLDsa key44 = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa44);
         using MLDsa key65 = MLDsa.GenerateKey(MLDsaAlgorithm.MLDsa65);
         byte[] signedWith65 = BuildPureMlDsaEnvelopedXml(probeDoc, "T", DraftMlDsa65Uri, key65, ReadOnlySpan<byte>.Empty);
-        Assert.False(VerifyPureMlDsaEnvelopedXml(signedWith65, "T", DraftMlDsa65Uri, key44, ReadOnlySpan<byte>.Empty));
+        VerifyPureMlDsaEnvelopedXml(signedWith65, "T", DraftMlDsa65Uri, key44, ReadOnlySpan<byte>.Empty).ShouldBeFalse();
     }
 
     [PqOracleFact]
     public void MlKem_RecipientKeyEstablishment_Aes256Gcm_BidirectionalInteropAndNegativeControls()
     {
-        Assert.True(MLKem.IsSupported);
+        MLKem.IsSupported.ShouldBeTrue();
         string pythonExe = ResolvePythonPqOracle();
 
         const string secretSentinel = "PQ-CLINICAL-CONFIDENTIAL-774411";
@@ -320,43 +322,43 @@ public sealed class PostQuantumEvaluationTests
                 {
                     // .NET encrypts -> .NET decrypts cleanly
                     byte[] dotnetEncXml = EncryptXmlWithMlKem(plaintextXml, c.Alg, c.Uri, recipientPub, keyId);
-                    Assert.DoesNotContain(secretSentinel, Encoding.UTF8.GetString(dotnetEncXml), StringComparison.Ordinal);
+                    Encoding.UTF8.GetString(dotnetEncXml).ShouldNotContain(secretSentinel,Shouldly.Case.Sensitive);
                     byte[] dotnetDec = DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, keyId);
-                    Assert.Equal(plaintextXml, dotnetDec);
+                    dotnetDec.ShouldBe(plaintextXml);
 
                     // Negative 1: 1-bit flip in KEM ciphertext -> FIPS 203 implicit rejection yields random 32B secret
                     // without throwing in Decapsulate, then AES-256-GCM MUST fail uniformly with zero plaintext leak.
                     byte[] flippedKemCt = FlipOneBitInFirstCipherValue(dotnetEncXml);
-                    var n1 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedKemCt, c.Uri, recipientKey, keyId));
-                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n1.FailureKind);
-                    Assert.DoesNotContain(secretSentinel, n1.ToString(), StringComparison.Ordinal);
+                    var n1 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedKemCt, c.Uri, recipientKey, keyId));
+                    n1.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
+                    n1.ToString().ShouldNotContain(secretSentinel,Shouldly.Case.Sensitive);
 
                     // Negative 2: Malformed KEM ciphertext length rejected uniformly.
                     byte[] badLenKem = ReplaceFirstCipherValue(dotnetEncXml, Convert.ToBase64String(new byte[32]));
-                    var n2 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(badLenKem, c.Uri, recipientKey, keyId));
-                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n2.FailureKind);
+                    var n2 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(badLenKem, c.Uri, recipientKey, keyId));
+                    n2.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
                     // Negative 3: Substituted recipient key rejected uniformly.
-                    var n3 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, otherRecipientKey, keyId));
-                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n3.FailureKind);
+                    var n3 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, otherRecipientKey, keyId));
+                    n3.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
                     // Negative 4: Wrong derivation context (wrong recipient keyId in HKDF info) rejected uniformly.
-                    var n4 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, "wrong-key-id"));
-                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n4.FailureKind);
+                    var n4 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(dotnetEncXml, c.Uri, recipientKey, "wrong-key-id"));
+                    n4.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
                     // Negative 5: Flipped AES-256-GCM authentication tag (last CipherValue) rejected uniformly.
                     byte[] flippedGcmTag = FlipOneBitInLastCipherValue(dotnetEncXml);
-                    var n5 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedGcmTag, c.Uri, recipientKey, keyId));
-                    Assert.Equal(XmlSecurityFailureKind.AuthenticationFailed, n5.FailureKind);
+                    var n5 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(flippedGcmTag, c.Uri, recipientKey, keyId));
+                    n5.FailureKind.ShouldBe(XmlSecurityFailureKind.AuthenticationFailed);
 
                     // Negative 6: Algorithm downgrade (classical RSA-OAEP URI under PQ-only policy) or plaintext downgrade rejected.
                     byte[] downgraded = Encoding.UTF8.GetBytes(
                         Encoding.UTF8.GetString(dotnetEncXml).Replace(c.Uri, XmlSecurityAlgorithmUris.RsaOaep11, StringComparison.Ordinal));
-                    var n6 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(downgraded, c.Uri, recipientKey, keyId));
-                    Assert.Equal(XmlSecurityFailureKind.UnsupportedAlgorithm, n6.FailureKind);
+                    var n6 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(downgraded, c.Uri, recipientKey, keyId));
+                    n6.FailureKind.ShouldBe(XmlSecurityFailureKind.UnsupportedAlgorithm);
 
-                    var n7 = Assert.Throws<XmlSecurityException>(() => DecryptXmlWithMlKem(plaintextXml, c.Uri, recipientKey, keyId));
-                    Assert.Equal(XmlSecurityFailureKind.ProfileMismatch, n7.FailureKind);
+                    var n7 = ShouldlyTestExtensions.ShouldThrowExact<XmlSecurityException>(() => DecryptXmlWithMlKem(plaintextXml, c.Uri, recipientKey, keyId));
+                    n7.FailureKind.ShouldBe(XmlSecurityFailureKind.ProfileMismatch);
                 }
                 finally
                 {
@@ -372,9 +374,9 @@ public sealed class PostQuantumEvaluationTests
             {
                 var c = pyCases[i];
                 byte[] pyEncXml = pyEncXmls[i];
-                Assert.DoesNotContain(secretSentinel, Encoding.UTF8.GetString(pyEncXml), StringComparison.Ordinal);
+                Encoding.UTF8.GetString(pyEncXml).ShouldNotContain(secretSentinel,Shouldly.Case.Sensitive);
                 byte[] dotnetDecFromPy = DecryptXmlWithMlKem(pyEncXml, c.Uri, c.RecipientKey, keyId);
-                Assert.Equal(plaintextXml, dotnetDecFromPy);
+                dotnetDecFromPy.ShouldBe(plaintextXml);
             }
         }
         finally
@@ -749,7 +751,7 @@ public sealed class PostQuantumEvaluationTests
             """;
 
         (int code, string stdout, string stderr) = RunPython(pythonExe, script, JsonSerializer.Serialize(operations));
-        Assert.True(code == 0, $"Python ML-DSA batch failed (exit {code}): {stderr}");
+        (code == 0).ShouldBeTrue($"Python ML-DSA batch failed (exit {code}): {stderr}");
         return JsonDocument.Parse(stdout);
     }
 
@@ -842,12 +844,13 @@ public sealed class PostQuantumEvaluationTests
         {
             proc.StandardInput.Close();
             proc.WaitForExit(5_000);
-            Assert.Fail($"Python failed to emit ML-KEM public keys: {stderrTask.GetAwaiter().GetResult()}");
+            NUnit.Framework.Assert.Fail($"Python failed to emit ML-KEM public keys: {stderrTask.GetAwaiter().GetResult()}");
+            return [];
         }
 
         string[] pyPubs = JsonSerializer.Deserialize<string[]>(pubLine)
             ?? throw new InvalidOperationException("Python ML-KEM oracle returned null public key list.");
-        Assert.Equal(pyCases.Count, pyPubs.Length);
+        pyPubs.Length.ShouldBe(pyCases.Count);
 
         var decryptItems = new object[pyCases.Count];
         var encryptItems = new object[pyCases.Count];
@@ -872,17 +875,17 @@ public sealed class PostQuantumEvaluationTests
         }
 
         string stderr = stderrTask.GetAwaiter().GetResult();
-        Assert.True(proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(resultLine), $"Python ML-KEM batch failed (exit {proc.ExitCode}): {stderr}");
+        (proc.ExitCode == 0 && !string.IsNullOrWhiteSpace(resultLine)).ShouldBeTrue($"Python ML-KEM batch failed (exit {proc.ExitCode}): {stderr}");
         using JsonDocument doc = JsonDocument.Parse(resultLine);
         JsonElement decrypted = doc.RootElement.GetProperty("decrypted");
         JsonElement encrypted = doc.RootElement.GetProperty("encrypted");
-        Assert.Equal(pyCases.Count, decrypted.GetArrayLength());
-        Assert.Equal(pyCases.Count, encrypted.GetArrayLength());
+        decrypted.GetArrayLength().ShouldBe(pyCases.Count);
+        encrypted.GetArrayLength().ShouldBe(pyCases.Count);
 
         var outputs = new byte[pyCases.Count][];
         for (int i = 0; i < pyCases.Count; i++)
         {
-            Assert.Equal(plaintextXml, Convert.FromBase64String(decrypted[i].GetString()!));
+            Convert.FromBase64String(decrypted[i].GetString()!).ShouldBe(plaintextXml);
             outputs[i] = Convert.FromBase64String(encrypted[i].GetString()!);
         }
         return outputs;
@@ -964,7 +967,7 @@ public sealed class PostQuantumEvaluationTests
         return (proc.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
     }
 
-    private sealed class PqOracleFactAttribute : FactAttribute
+    private sealed class PqOracleFactAttribute : TestAttribute, IApplyToTest
     {
         private static readonly Lazy<(string? Python, bool ExplicitlyConfigured)> CachedProbe =
             new(() =>
@@ -973,11 +976,15 @@ public sealed class PostQuantumEvaluationTests
                 return (py, explicitCfg);
             });
 
-        public PqOracleFactAttribute()
+        public new void ApplyToTest(Test test)
         {
+            base.ApplyToTest(test);
             (string? python, bool explicitlyConfigured) = CachedProbe.Value;
             if (python is null && !explicitlyConfigured)
-                Skip = "Offline Python cryptography PQ oracle not available (set STX_SIGNXML_PYTHON to require).";
+            {
+                test.RunState = RunState.Ignored;
+                test.Properties.Set(PropertyNames.SkipReason, "Offline Python cryptography PQ oracle not available (set STX_SIGNXML_PYTHON to require).");
+            }
         }
     }
 }

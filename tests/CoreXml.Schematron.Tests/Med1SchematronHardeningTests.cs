@@ -1,5 +1,7 @@
 using CoreXml.Schematron;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Schematron.Tests;
 
@@ -11,18 +13,18 @@ public sealed class Med1SchematronHardeningTests
         </schema>
         """;
 
-    [Fact]
+    [Test]
     public void StringEntryPoints_RejectLeadingUfeff_WhileUtf8BomBytesRemainValid()
     {
         var resolver = new DictionarySchematronIncludeResolver();
-        Assert.Throws<FormatException>(() => resolver.Add("inc.sch", "\uFEFF<assert xmlns='http://purl.oclc.org/dsdl/schematron' test='true()'>ok</assert>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => resolver.Add("inc.sch", "\uFEFF<assert xmlns='http://purl.oclc.org/dsdl/schematron' test='true()'>ok</assert>"));
 
-        Assert.Throws<FormatException>(() => SchematronSchema.Compile("\uFEFF" + ValidSchematron));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => SchematronSchema.Compile("\uFEFF" + ValidSchematron));
 
         SchematronSchema schema = SchematronSchema.Compile(ValidSchematron);
-        Assert.Throws<FormatException>(() => schema.Validate("\uFEFF<r/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => schema.Validate("\uFEFF<r/>"));
 
         byte[] bomDoc = [0xEF, 0xBB, 0xBF, .. "<r/>"u8];
-        Assert.True(schema.Validate(bomDoc).IsValid);
+        schema.Validate(bomDoc).IsValid.ShouldBeTrue();
     }
 }
