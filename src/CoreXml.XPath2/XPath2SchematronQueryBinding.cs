@@ -241,7 +241,7 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
             {
                 if (c == '|')
                 {
-                    result.Add(pattern.Substring(start, i - start));
+                    result.Add(pattern[start..i]);
                     start = i + 1;
                 }
                 else if (c == 'u' &&
@@ -249,7 +249,7 @@ public sealed class XPath2SchematronQueryBinding : ISchematronQueryBinding
                     (i == 0 || !IsNameChar(pattern[i - 1])) &&
                     (i + 5 == pattern.Length || !IsNameChar(pattern[i + 5])))
                 {
-                    result.Add(pattern.Substring(start, i - start));
+                    result.Add(pattern[start..i]);
                     i += 4;
                     start = i + 1;
                 }

@@ -199,7 +199,7 @@ internal static class SvgUriAndCssSanitizer
             return false;
         }
 
-        rejectReason = $"URI scheme '{scheme.ToString()}:' is blocked.";
+        rejectReason = $"URI scheme '{scheme}:' is blocked.";
         return false;
     }
 
@@ -786,7 +786,7 @@ internal static class SvgUriAndCssSanitizer
 
                     if (!SvgDefaultAllowlists.AllowedCssFunctionsLookup.Contains(ident))
                     {
-                        rejectReason = $"CSS function '{ident.ToString()}()' is not allowed.";
+                        rejectReason = $"CSS function '{ident}()' is not allowed.";
                         return false;
                     }
 
@@ -804,7 +804,7 @@ internal static class SvgUriAndCssSanitizer
                         Ascii.EqualsIgnoreCase(ident, "behavior") ||
                         Ascii.EqualsIgnoreCase(ident, "-moz-binding"))
                     {
-                        rejectReason = $"Forbidden CSS token '{ident.ToString()}:'.";
+                        rejectReason = $"Forbidden CSS token '{ident}:'.";
                         return false;
                     }
                 }
@@ -812,7 +812,7 @@ internal static class SvgUriAndCssSanitizer
                 if (Ascii.EqualsIgnoreCase(ident, "-moz-binding") ||
                     Ascii.EqualsIgnoreCase(ident, "behavior"))
                 {
-                    rejectReason = $"Forbidden CSS token '{ident.ToString()}'.";
+                    rejectReason = $"Forbidden CSS token '{ident}'.";
                     return false;
                 }
 

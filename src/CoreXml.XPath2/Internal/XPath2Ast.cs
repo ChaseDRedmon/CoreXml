@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using CoreXml.XPath;
 
 namespace CoreXml.XPath2.Internal;
 

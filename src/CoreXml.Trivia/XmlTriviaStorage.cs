@@ -230,7 +230,7 @@ internal struct PooledList<T> : IDisposable where T : unmanaged
         if (arr is null || required > arr.Length)
         {
             Grow(required);
-            arr = _array!;
+            arr = _array;
         }
 
         items.CopyTo(arr.AsSpan(count));

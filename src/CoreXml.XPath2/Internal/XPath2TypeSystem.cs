@@ -6,7 +6,7 @@ namespace CoreXml.XPath2.Internal;
 
 internal static class XPath2TypeSystem
 {
-    private static readonly ConditionalWeakTable<XmlXPathDocument, StrongBox<long>> s_documentOrderIds = new();
+    private static readonly ConditionalWeakTable<XmlXPathDocument, StrongBox<long>> s_documentOrderIds = [];
     private static long s_nextDocumentOrderId;
 
     internal static bool TryParseAtomicTarget(ReadOnlySpan<char> localName, out XPath2AtomicTarget target)
@@ -151,14 +151,14 @@ internal static class XPath2TypeSystem
             case XPath2AtomicTarget.QName:
                 return XdmItem.FromQName(CastToQName(atom, srcType, state));
             default:
-                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Unsupported cast target {target}."));
+                throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Unsupported cast target {target}.");
         }
     }
 
     private static long CheckRange(long value, long min, long max, string typeName)
     {
         if (value < min || value > max)
-            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Value is out of range for {typeName}."));
+            throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Value is out of range for {typeName}.");
         return value;
     }
 
@@ -173,7 +173,7 @@ internal static class XPath2TypeSystem
             if (s is "false" or "0") return false;
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:boolean.");
         }
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:boolean."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Cannot cast {srcType} to xs:boolean.");
     }
 
     private static XdmDate CastToDate(XdmItem atom, XdmAtomicType srcType)
@@ -186,7 +186,7 @@ internal static class XPath2TypeSystem
                 return d;
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:date.");
         }
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:date."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Cannot cast {srcType} to xs:date.");
     }
 
     private static XdmDateTime CastToDateTime(XdmItem atom, XdmAtomicType srcType)
@@ -203,7 +203,7 @@ internal static class XPath2TypeSystem
                 return dt;
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:dateTime.");
         }
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:dateTime."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Cannot cast {srcType} to xs:dateTime.");
     }
 
     private static XdmTime CastToTime(XdmItem atom, XdmAtomicType srcType)
@@ -216,7 +216,7 @@ internal static class XPath2TypeSystem
                 return t;
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", "Cannot cast value to xs:time.");
         }
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:time."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Cannot cast {srcType} to xs:time.");
     }
 
     private static bool TryParseDurationForTarget(ReadOnlySpan<char> text, XdmAtomicType targetKind, out XdmDuration result)
@@ -274,7 +274,7 @@ internal static class XPath2TypeSystem
             throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Cannot cast value to {typeName}.");
         }
 
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to {targetKind}."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Cannot cast {srcType} to {targetKind}.");
     }
 
     private static XdmQName CastToQName(XdmItem atom, XdmAtomicType srcType, XPath2ExecutionState state)
@@ -298,7 +298,7 @@ internal static class XPath2TypeSystem
             string nsUri = ResolvePrefix(prefix, state);
             return new XdmQName(localPart, nsUri, prefix);
         }
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Cannot cast {srcType} to xs:QName."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Cannot cast {srcType} to xs:QName.");
     }
 
     private static string ResolvePrefix(string prefix, XPath2ExecutionState state)
@@ -714,7 +714,7 @@ internal static class XPath2TypeSystem
         throw new XmlXPathException(
             XmlXPathFailureKind.InvalidType,
             "XPTY0004",
-            string.Create(CultureInfo.InvariantCulture, $"Operator {op} is not defined for operand types {tl} and {tr}."));
+            $"Operator {op} is not defined for operand types {tl} and {tr}.");
     }
 
     internal static XdmSequence EvaluateComparison(XPath2BinaryOp op, XdmSequence left, XdmSequence right, TimeSpan implicitTimezone, XPath2ExecutionState? state = null)
@@ -960,7 +960,7 @@ internal static class XPath2TypeSystem
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "XPTY0004",
-                string.Create(CultureInfo.InvariantCulture, $"Ordering comparison is not defined for duration types {ta} and {tb}."));
+                $"Ordering comparison is not defined for duration types {ta} and {tb}.");
         }
 
         if (ta == XdmAtomicType.QName && tb == XdmAtomicType.QName && genOp is XPath2BinaryOp.GenEq or XPath2BinaryOp.GenNe)
@@ -969,7 +969,7 @@ internal static class XPath2TypeSystem
         throw new XmlXPathException(
             XmlXPathFailureKind.InvalidType,
             "XPTY0004",
-            string.Create(CultureInfo.InvariantCulture, $"Cannot compare {ta} and {tb}."));
+            $"Cannot compare {ta} and {tb}.");
     }
 
     internal static int CompareAtomicsForAggregate(XdmItem a, XdmItem b, TimeSpan implicitTimezone)
@@ -1007,10 +1007,10 @@ internal static class XPath2TypeSystem
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "FORG0006",
-                string.Create(CultureInfo.InvariantCulture, $"Duration values of type {ta} and {tb} are not orderable."));
+                $"Duration values of type {ta} and {tb} are not orderable.");
         }
 
-        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0006", string.Create(CultureInfo.InvariantCulture, $"Values of type {ta} and {tb} are not orderable."));
+        throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0006", $"Values of type {ta} and {tb} are not orderable.");
     }
 
     internal static int CompareNodeOrder(XmlXPathNode a, XmlXPathNode b)

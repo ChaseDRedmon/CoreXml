@@ -75,7 +75,7 @@ public sealed class SvgSanitizer
 
     private int GetMaxOutputBytes()
     {
-        long maxDocBytes = Math.Max((long)_maxInputBytes * 2L, 65536L);
+        long maxDocBytes = Math.Max(_maxInputBytes * 2L, 65536L);
         return maxDocBytes > int.MaxValue ? int.MaxValue : (int)maxDocBytes;
     }
 
@@ -232,7 +232,7 @@ public sealed class SvgSanitizer
             MaxAttributes = Math.Min(_maxAttributes, int.MaxValue - 1),
             // Dedicated sub-quota for normalized xmlns and xmlns:xlink declarations added by the sanitizer.
             MaxNamespaceDeclarations = 2,
-            MaxDocumentBytes = Math.Max((long)_maxInputBytes * 2L, 65536L),
+            MaxDocumentBytes = Math.Max(_maxInputBytes * 2L, 65536L),
         };
 
         var findings = new SvgFindingRecorder(_maxFindings);
@@ -245,7 +245,7 @@ public sealed class SvgSanitizer
 
         var useGraph = new SvgUseGraphValidator();
         using var nsResolver = new Utf8XmlNamespaceResolver(
-            maxBindings: (int)Math.Min(int.MaxValue, Math.Max((long)_maxAttributes * 2L, 128L)),
+            maxBindings: (int)Math.Min(int.MaxValue, Math.Max(_maxAttributes * 2L, 128L)),
             XmlVersion.Xml10);
         using var startTag = new Utf8XmlStartTag(initialByteCapacity: 512, initialAttributeCapacity: 16, maxBytes: Math.Max(_maxInputBytes, 4096));
         using var writer = new Utf8XmlWriter(output, writerOptions);
@@ -438,7 +438,7 @@ public sealed class SvgSanitizer
 
                             inStyleElement = true;
                             styleElementDepth = writerDepth + 1;
-                            pendingStyleAttrs ??= new List<(string Name, string Value)>(4);
+                            pendingStyleAttrs ??= [with(4)];
                             pendingStyleAttrs.Clear();
                             styleCssBuffer ??= new StringBuilder(256);
                             styleCssBuffer.Clear();
@@ -523,7 +523,7 @@ public sealed class SvgSanitizer
                                 if (firstUseTarget is null)
                                     firstUseTarget = fragId;
                                 else
-                                    (extraUseTargets ??= new List<string>(2)).Add(fragId);
+                                    (extraUseTargets ??= [with(2)]).Add(fragId);
                             }
                         }
 
@@ -1059,7 +1059,7 @@ internal struct SvgFindingRecorder
         if (MaxFindings <= 0)
             return;
 
-        Findings ??= new List<SvgSanitizationFinding>();
+        Findings ??= [];
         if (Findings.Count < MaxFindings)
             Findings.Add(new SvgSanitizationFinding(kind, name, reason));
     }

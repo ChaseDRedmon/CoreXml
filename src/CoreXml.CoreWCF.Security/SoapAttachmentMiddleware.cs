@@ -227,7 +227,7 @@ public sealed class SoapAttachmentMiddleware
                     {
                         if (tag.ElementLocalNameUtf8.SequenceEqual("Include"u8) &&
                             tag.ElementNamespaceUriUtf8.SequenceEqual(XopNamespaceUtf8) &&
-                            tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "href"u8, out ReadOnlySpan<byte> hrefUtf8))
+                            tag.TryGetAttributeValue([], "href"u8, out ReadOnlySpan<byte> hrefUtf8))
                         {
                             xopIncludeDepth = depth;
                             xopIncludeStart = start;
@@ -277,11 +277,11 @@ public sealed class SoapAttachmentMiddleware
         long maxExpandedAttachments = Math.Min(limits.MaxAggregateDecodedBytes, int.MaxValue / 2L);
         long maxRehydratedBytes = Math.Min(
             Array.MaxLength,
-            (long)xmlLimits.MaxInputBytes + (((maxExpandedAttachments + 2L) / 3L) * 4L) + 4096L);
+            xmlLimits.MaxInputBytes + (((maxExpandedAttachments + 2L) / 3L) * 4L) + 4096L);
         int maxRehydratedInt = (int)Math.Min(maxRehydratedBytes, int.MaxValue);
 
         using var output = new XmlPooledBufferWriter(
-            (int)Math.Min((long)soapUtf8.Length + 4096L, Math.Min(maxRehydratedBytes, 64 * 1024)),
+            (int)Math.Min(soapUtf8.Length + 4096L, Math.Min(maxRehydratedBytes, 64 * 1024)),
             zeroBuffersOnDispose: true,
             maxBytes: maxRehydratedInt);
 
@@ -295,7 +295,7 @@ public sealed class SoapAttachmentMiddleware
                 if (start < pos)
                     throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_ATT_INVALID_XOP_INCLUDE");
                 if (start > pos)
-                    AppendBounded(output, soapUtf8.Slice(pos, start - pos));
+                    AppendBounded(output, soapUtf8[pos..start]);
 
                 if (pkg.TryGetAttachmentByContentId(cid, out VerifiedSoapAttachment? att) && att is not null)
                 {

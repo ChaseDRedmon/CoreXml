@@ -192,7 +192,7 @@ public sealed class BuildPathContainmentPolicy
             {
                 return Fail(
                     baseResult.ViolationKind,
-                    string.Create(CultureInfo.InvariantCulture, $"Base directory invalid: {baseResult.Diagnostic}"));
+                    $"Base directory invalid: {baseResult.Diagnostic}");
             }
 
             combinedRelative = baseResult.NormalizedRelativePath + "/" + combinedRelative;
@@ -221,7 +221,7 @@ public sealed class BuildPathContainmentPolicy
             {
                 return Fail(
                     baseResult.ViolationKind,
-                    string.Create(CultureInfo.InvariantCulture, $"Base directory invalid: {baseResult.Diagnostic}"));
+                    $"Base directory invalid: {baseResult.Diagnostic}");
             }
 
             combined = baseResult.NormalizedRelativePath + "/" + combined;

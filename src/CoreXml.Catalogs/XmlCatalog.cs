@@ -1213,7 +1213,7 @@ public sealed class XmlCatalog
 
     private static List<XmlCatalog> PushActive(XmlCatalog catalog)
     {
-        List<XmlCatalog> chain = t_activeChain ??= new List<XmlCatalog>(8);
+        List<XmlCatalog> chain = t_activeChain ??= [with(8)];
         chain.Add(catalog);
         return chain;
     }

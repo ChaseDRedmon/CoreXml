@@ -36,7 +36,7 @@ internal sealed class SvgUseGraphValidator
             return;
         }
 
-        _seenIds ??= new HashSet<string>(StringComparer.Ordinal);
+        _seenIds ??= [with(StringComparer.Ordinal)];
         if (!_seenIds.Add(id))
         {
             throw new SvgSanitizationException(
@@ -78,10 +78,10 @@ internal sealed class SvgUseGraphValidator
 
     private void AddEdge(string fromId, string toId, bool isUseEdge)
     {
-        _edges ??= new Dictionary<string, Dictionary<EdgeKey, int>>(StringComparer.Ordinal);
+        _edges ??= [with(StringComparer.Ordinal)];
         if (!_edges.TryGetValue(fromId, out Dictionary<EdgeKey, int>? map))
         {
-            map = new Dictionary<EdgeKey, int>();
+            map = [];
             _edges[fromId] = map;
         }
 

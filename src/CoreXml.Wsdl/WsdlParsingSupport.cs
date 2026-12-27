@@ -22,8 +22,8 @@ internal static class WsdlParsingSupport
         }
 
         internal WsdlParseOptions Options => _options;
-        internal HashSet<string> ActiveUris { get; } = new(StringComparer.Ordinal);
-        internal HashSet<string> LoadedUris { get; } = new(StringComparer.Ordinal);
+        internal HashSet<string> ActiveUris { get; } = [with(StringComparer.Ordinal)];
+        internal HashSet<string> LoadedUris { get; } = [with(StringComparer.Ordinal)];
         internal List<WsdlSchemaDocument> Schemas { get; } = [];
 
         internal void ChargeDocument(int byteLength, string? uri)
@@ -50,15 +50,10 @@ internal static class WsdlParsingSupport
 
     internal static ReadOnlyMemory<byte> ResolveOfflineDocument(string targetUri, string? baseUri, LoadBudget budget)
     {
-        CatalogRestrictedResolver? resolver = budget.Options.Resolver;
-        if (resolver is null)
-        {
-            throw new WsdlException(
+        CatalogRestrictedResolver? resolver = budget.Options.Resolver ?? throw new WsdlException(
                 $"External WSDL import '{targetUri}' is prohibited without a CatalogRestrictedResolver.",
                 WsdlFailureKind.ExternalResolutionFailed,
                 targetUri);
-        }
-
         try
         {
             CatalogResolutionStatus status = resolver.ResolveUriOrSystemBytes(targetUri, out ReadOnlyMemory<byte> mappedBytes, out _);
@@ -270,7 +265,7 @@ internal static class WsdlParsingSupport
             SkipWhitespace = true,
         };
 
-        List<(string? Namespace, string Location)>? refs = canResolve ? new List<(string? Namespace, string Location)>() : null;
+        List<(string? Namespace, string Location)>? refs = canResolve ? [] : null;
         using (var ns = new Utf8XmlNamespaceResolver())
         {
             var reader = new Utf8XmlReader(utf8Xsd, isFinalBlock: true, new Utf8XmlReaderState(readerOpts));

@@ -294,7 +294,7 @@ internal static class NvdlEngine
                 if (_truncated)
                     return;
 
-                counts ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                counts ??= [with(StringComparer.Ordinal)];
                 counts.TryGetValue(child.LocalName, out int prev);
                 int idx = prev + 1;
                 counts[child.LocalName] = idx;
@@ -381,7 +381,7 @@ internal static class NvdlEngine
                 }
                 else
                 {
-                    foreignAttrs ??= new Dictionary<string, List<XmlAttributeView>>(StringComparer.Ordinal);
+                    foreignAttrs ??= [with(StringComparer.Ordinal)];
                     if (!foreignAttrs.TryGetValue(attr.NamespaceUri, out List<XmlAttributeView>? bucket))
                     {
                         bucket = [];
@@ -437,7 +437,7 @@ internal static class NvdlEngine
                     case XmlDomNodeKind.Element:
                     {
                         XmlElementView child = node.AsElement();
-                        childCounts ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                        childCounts ??= [with(StringComparer.Ordinal)];
                         childCounts.TryGetValue(child.LocalName, out int prev);
                         int idx = prev + 1;
                         childCounts[child.LocalName] = idx;
@@ -528,7 +528,7 @@ internal static class NvdlEngine
                     if (node.Kind == XmlDomNodeKind.Element)
                     {
                         XmlElementView grandChild = node.AsElement();
-                        grandCounts ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                        grandCounts ??= [with(StringComparer.Ordinal)];
                         grandCounts.TryGetValue(grandChild.LocalName, out int prev);
                         int idx = prev + 1;
                         grandCounts[grandChild.LocalName] = idx;
@@ -565,7 +565,7 @@ internal static class NvdlEngine
                 {
                     continue;
                 }
-                foreignAttrs ??= new Dictionary<string, List<XmlAttributeView>>(StringComparer.Ordinal);
+                foreignAttrs ??= [with(StringComparer.Ordinal)];
                 if (!foreignAttrs.TryGetValue(attr.NamespaceUri, out List<XmlAttributeView>? bucket))
                 {
                     bucket = [];

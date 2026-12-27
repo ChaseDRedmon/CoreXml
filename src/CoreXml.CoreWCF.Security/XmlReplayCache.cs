@@ -92,7 +92,7 @@ public sealed class BoundedMemoryReplayCache : IXmlReplayCache
 
             _entries[replayKey] = expiresAtUtc;
             _expiryQueue.Enqueue(replayKey, expiresAtUtc);
-            if (_expiryQueue.Count > Math.Max((long)MaxEntries * 2L, 64L))
+            if (_expiryQueue.Count > Math.Max(MaxEntries * 2L, 64L))
                 RebuildExpiryQueueLocked();
             return XmlReplayCheckResult.Accepted;
         }

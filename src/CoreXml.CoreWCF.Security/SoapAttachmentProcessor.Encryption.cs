@@ -291,7 +291,7 @@ public static partial class SoapAttachmentProcessor
         CancellationToken cancellationToken)
     {
         SoapHeaderSummary summary = InspectSoapForAttachmentVerify(soapWithSecurity, soapProfile, limits, cancellationToken);
-        byte[] savedSec = soapWithSecurity.Slice(summary.SecurityStart, summary.SecurityEnd - summary.SecurityStart).ToArray();
+        byte[] savedSec = soapWithSecurity[summary.SecurityStart..summary.SecurityEnd].ToArray();
         byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithSecurity, summary.SecurityStart, summary.SecurityEnd);
         byte[]? encryptedWithoutSec = null;
         try
@@ -334,7 +334,7 @@ public static partial class SoapAttachmentProcessor
             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_WSSEC_UNSUPPORTED_PROTECTION_ORDER");
         }
 
-        byte[] savedSec = soapWithEncryptedBody.Slice(summary.SecurityStart, summary.SecurityEnd - summary.SecurityStart).ToArray();
+        byte[] savedSec = soapWithEncryptedBody[summary.SecurityStart..summary.SecurityEnd].ToArray();
         byte[] withoutSec = WsSecurityXmlHelpers.RemoveByteRange(soapWithEncryptedBody, summary.SecurityStart, summary.SecurityEnd);
         byte[]? decryptedWithoutSec = null;
         try

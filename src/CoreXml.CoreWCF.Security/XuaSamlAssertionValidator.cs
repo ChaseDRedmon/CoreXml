@@ -689,9 +689,7 @@ public sealed class XuaSamlAssertionValidator
             if (!_signatureProfile.IsSignatureAlgorithmUriAllowed(verifiedSigAlgUri))
                 throw SecurityFailures.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XUA_DUAL_VERIFY_UNSUPPORTED_ALG");
 
-            X509Certificate2? matchedCert = FindTrustedCertificateByThumbprint(verifiedSigner.ThumbprintSha256);
-            if (matchedCert is null)
-                throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_XUA_SIGNER_CERT_REQUIRED");
+            X509Certificate2? matchedCert = FindTrustedCertificateByThumbprint(verifiedSigner.ThumbprintSha256) ?? throw SecurityFailures.Create(XmlSecurityFailureKind.UntrustedSigner, "CXML_XUA_SIGNER_CERT_REQUIRED");
             parameters = new TokenValidationParameters
             {
                 RequireSignedTokens = true,
@@ -1080,7 +1078,7 @@ public sealed class XuaSamlAssertionValidator
                             if (tag.GetAttributeIsNamespaceDeclaration(i))
                             {
                                 ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
-                                    ? ReadOnlySpan<byte>.Empty
+                                    ? []
                                     : tag.GetAttributeLocalNameUtf8(i);
                                 AppendNsBinding(ref nsBuf, ref nsUsed, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
                             }
@@ -1098,7 +1096,7 @@ public sealed class XuaSamlAssertionValidator
                     {
                         inHokSc = local.SequenceEqual("SubjectConfirmation"u8) &&
                             ns.SequenceEqual(Saml2NamespaceUtf8) &&
-                            tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Method"u8, out ReadOnlySpan<byte> method) &&
+                            tag.TryGetAttributeValue([], "Method"u8, out ReadOnlySpan<byte> method) &&
                             method.SequenceEqual(HolderOfKeyConfirmationMethodUtf8);
                     }
                     else if (depth == 4 && inHokSc)
@@ -1117,7 +1115,7 @@ public sealed class XuaSamlAssertionValidator
                             if (tag.GetAttributeIsNamespaceDeclaration(i))
                             {
                                 ReadOnlySpan<byte> declPrefix = tag.GetAttributePrefixUtf8(i).IsEmpty
-                                    ? ReadOnlySpan<byte>.Empty
+                                    ? []
                                     : tag.GetAttributeLocalNameUtf8(i);
                                 AppendNsBinding(ref nsBuf, ref nsUsed, depth, declPrefix, tag.GetAttributeValueUtf8(i), ancestorNs);
                             }
@@ -1139,7 +1137,7 @@ public sealed class XuaSamlAssertionValidator
                             throw SecurityFailures.Create(XmlSecurityFailureKind.AuthenticationFailed, "CXML_XUA_HOK_MISSING_PROOF");
 
                         ReadOnlySpan<byte> kiSlice = BuildKeyInfoWithInheritedNamespaces(
-                            verifiedAssertionBytes.Slice(kiStart, kiEnd - kiStart),
+                            verifiedAssertionBytes[kiStart..kiEnd],
                             kiNameEnd - kiStart,
                             ancestorNs,
                             nsBuf.AsSpan(0, nsUsed),
@@ -1152,9 +1150,9 @@ public sealed class XuaSamlAssertionValidator
                         kiDepth = -1;
                         while (ancestorNs.Count > kiStartBindingCount)
                         {
-                            var removed = ancestorNs[^1];
+                            var (Depth, PrefixOffset, PrefixLength, UriOffset, UriLength) = ancestorNs[^1];
                             ancestorNs.RemoveAt(ancestorNs.Count - 1);
-                            nsUsed = removed.PrefixOffset;
+                            nsUsed = PrefixOffset;
                         }
                     }
 
@@ -1162,9 +1160,9 @@ public sealed class XuaSamlAssertionValidator
                     {
                         while (ancestorNs.Count > 0 && ancestorNs[^1].Depth >= depth)
                         {
-                            var removed = ancestorNs[^1];
+                            var (Depth, PrefixOffset, PrefixLength, UriOffset, UriLength) = ancestorNs[^1];
                             ancestorNs.RemoveAt(ancestorNs.Count - 1);
-                            nsUsed = removed.PrefixOffset;
+                            nsUsed = PrefixOffset;
                         }
                     }
 
@@ -1271,7 +1269,7 @@ public sealed class XuaSamlAssertionValidator
         if (pickedCount == 0)
             return kiSlice;
 
-        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min(pickedCount * 48L, 65536L), zeroBuffersOnDispose: true);
         StackBuffer128<byte> stackNameBufStorage = default;
         Span<byte> stackNameBuf = stackNameBufStorage.AsSpan();
         using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
@@ -1286,9 +1284,9 @@ public sealed class XuaSamlAssertionValidator
             xmlWriter.StartElementUtf8("_"u8);
             for (int p = 0; p < pickedCount; p++)
             {
-                var binding = bindings[picked[p]];
-                ReadOnlySpan<byte> prefix = nsData.Slice(binding.PrefixOffset, binding.PrefixLength);
-                ReadOnlySpan<byte> uri = nsData.Slice(binding.UriOffset, binding.UriLength);
+                var (Depth, PrefixOffset, PrefixLength, UriOffset, UriLength) = bindings[picked[p]];
+                ReadOnlySpan<byte> prefix = nsData.Slice(PrefixOffset, PrefixLength);
+                ReadOnlySpan<byte> uri = nsData.Slice(UriOffset, UriLength);
                 if (prefix.Length == 0)
                 {
                     xmlWriter.AttributeUtf8("xmlns"u8, uri);
@@ -1591,9 +1589,9 @@ public sealed class XuaSamlAssertionValidator
                         if (depth != 4 || stackDepth == 0 || stack[stackDepth - 1].Slot != XuaSlot.Security)
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_XUA_MISPLACED_ASSERTION");
 
-                        bool versionOk = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "Version"u8, out ReadOnlySpan<byte> verUtf8) &&
+                        bool versionOk = tag.TryGetAttributeValue([], "Version"u8, out ReadOnlySpan<byte> verUtf8) &&
                             verUtf8.SequenceEqual("2.0"u8);
-                        bool hasId = tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "ID"u8, out ReadOnlySpan<byte> idUtf8) &&
+                        bool hasId = tag.TryGetAttributeValue([], "ID"u8, out ReadOnlySpan<byte> idUtf8) &&
                             !idUtf8.IsEmpty;
 
                         if (!versionOk || !hasId)
@@ -1749,7 +1747,7 @@ public sealed class XuaSamlAssertionValidator
                         ReadOnlySpan<byte> local = tag.ElementLocalNameUtf8;
                         if (local.SequenceEqual("Assertion"u8))
                         {
-                            if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "IssueInstant"u8, out ReadOnlySpan<byte> issueInstant) ||
+                            if (!tag.TryGetAttributeValue([], "IssueInstant"u8, out ReadOnlySpan<byte> issueInstant) ||
                                 !WsSecurityXmlHelpers.TryParseStrictSaml2UtcTimestamp(XmlWhitespace.Trim(issueInstant), out _))
                             {
                                 throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_INVALID_TIMESTAMP");
@@ -1801,7 +1799,7 @@ public sealed class XuaSamlAssertionValidator
     private static bool ValidateOptionalSamlTimestampAttr(Utf8XmlStartTag tag, ReadOnlySpan<byte> attrLocalName, out DateTimeOffset parsed)
     {
         parsed = default;
-        if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, attrLocalName, out ReadOnlySpan<byte> raw))
+        if (!tag.TryGetAttributeValue([], attrLocalName, out ReadOnlySpan<byte> raw))
             return false;
         if (!WsSecurityXmlHelpers.TryParseStrictSaml2UtcTimestamp(XmlWhitespace.Trim(raw), out parsed))
             throw SecurityFailures.Create(XmlSecurityFailureKind.InvalidInput, "CXML_XUA_INVALID_TIMESTAMP");

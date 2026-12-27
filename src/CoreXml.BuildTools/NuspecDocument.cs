@@ -145,12 +145,7 @@ public sealed class NuspecDocument
             return this;
         }
 
-        XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(metadata);
-        if (anchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert metadata into an empty <metadata> element.");
-        }
-
+        XmlTriviaElement? anchor = BuildToolsXmlHelper.FindLastChildElement(metadata) ?? throw new InvalidOperationException("Cannot insert metadata into an empty <metadata> element.");
         string indent = _newline + anchor.DetectLeadingIndent("    ", requireLineBreak: true);
         string prefix = metadata.Prefix.Length > 0 ? metadata.Prefix + ":" : string.Empty;
         string qualifiedName = prefix.Length > 0 ? prefix + elementName : elementName;
@@ -220,12 +215,7 @@ public sealed class NuspecDocument
             return this;
         }
 
-        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-        if (rootAnchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert <files> into an empty <package> element.");
-        }
-
+        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert <files> into an empty <package> element.");
         string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         string filesElemName = prefix.Length > 0 ? prefix + "files" : "files";
@@ -270,6 +260,6 @@ public sealed class NuspecDocument
     private string? GetMetadataValue(string localName)
     {
         XmlTriviaElement? metadata = Document.Root.ElementByLocalName("metadata");
-        return metadata is null ? null : metadata.ElementByLocalName(localName)?.GetInnerText();
+        return metadata?.ElementByLocalName(localName)?.GetInnerText();
     }
 }

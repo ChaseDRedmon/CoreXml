@@ -158,7 +158,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "XPTY0004",
-                string.Create(CultureInfo.InvariantCulture, $"Expected an XML node item, but got {_atomicType}."));
+                $"Expected an XML node item, but got {_atomicType}.");
         }
         return _node;
     }
@@ -195,7 +195,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                 case XdmAtomicType.String or XdmAtomicType.UntypedAtomic:
                     return ParseDecimal((string)_obj!);
                 default:
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Cannot convert {_atomicType} to xs:decimal."));
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Cannot convert {_atomicType} to xs:decimal.");
             }
         }
 
@@ -238,7 +238,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                 case XdmAtomicType.String or XdmAtomicType.UntypedAtomic:
                     return ParseInteger((string)_obj!);
                 default:
-                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Cannot convert {_atomicType} to xs:integer."));
+                    throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Cannot convert {_atomicType} to xs:integer.");
             }
         }
 
@@ -261,7 +261,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                 XdmAtomicType.Decimal => (double)(decimal)_obj!,
                 XdmAtomicType.Boolean => _bits != 0 ? 1.0 : 0.0,
                 XdmAtomicType.String or XdmAtomicType.UntypedAtomic => ParseDouble((string)_obj!),
-                _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Cannot convert {_atomicType} to xs:double.")),
+                _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Cannot convert {_atomicType} to xs:double."),
             };
         }
 
@@ -284,7 +284,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                 XdmAtomicType.Decimal => (float)(decimal)_obj!,
                 XdmAtomicType.Boolean => _bits != 0 ? 1.0f : 0.0f,
                 XdmAtomicType.String or XdmAtomicType.UntypedAtomic => ParseFloat((string)_obj!),
-                _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", string.Create(CultureInfo.InvariantCulture, $"Cannot convert {_atomicType} to xs:float.")),
+                _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0001", $"Cannot convert {_atomicType} to xs:float."),
             };
         }
 
@@ -310,7 +310,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
             XdmAtomicType.Decimal => (decimal)_obj! != 0m,
             XdmAtomicType.Double => BitConverter.Int64BitsToDouble(_bits) is var d && !double.IsNaN(d) && d != 0.0,
             XdmAtomicType.Float => BitConverter.Int32BitsToSingle((int)_bits) is var f && !float.IsNaN(f) && f != 0.0f,
-            _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0006", string.Create(CultureInfo.InvariantCulture, $"Effective boolean value is not defined for {_atomicType}.")),
+            _ => throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "FORG0006", $"Effective boolean value is not defined for {_atomicType}."),
         };
     }
 
@@ -430,7 +430,7 @@ public readonly struct XdmItem : IEquatable<XdmItem>
                 foreach (XmlXPathNode attr in b.EnumerateAttributes())
                 {
                     state?.ChargeSteps();
-                    attrsB ??= new Dictionary<(string, string), string>();
+                    attrsB ??= [];
                     attrsB[(attr.NamespaceUri, attr.LocalName)] = GetNodeStringValue(attr, state);
                     countB++;
                 }
@@ -739,7 +739,7 @@ public readonly struct XdmSequence : IReadOnlyList<XdmItem>, IEquatable<XdmSeque
         var list = new List<XdmItem>();
         foreach (XdmItem item in items)
             list.Add(item);
-        return list.Count == 0 ? Empty : list.Count == 1 ? Singleton(list[0]) : new XdmSequence(list.ToArray());
+        return list.Count == 0 ? Empty : list.Count == 1 ? Singleton(list[0]) : new XdmSequence([.. list]);
     }
 
     /// <summary>Wraps an already-owned immutable array without copying (internal fast path).</summary>

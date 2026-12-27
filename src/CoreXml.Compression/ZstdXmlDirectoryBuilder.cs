@@ -153,7 +153,7 @@ public sealed class ZstdXmlDirectoryBuilder<TKey> : IDisposable where TKey : not
     public ZstdXmlDirectoryStore<TKey> Build(long version)
     {
         ObjectDisposedException.ThrowIf(_index is null, this);
-        var result = new ZstdXmlDirectoryStore<TKey>(version, _header, _footer, _empty, _entries.ToArray(), _index, _dictionary, _slabBytes);
+        var result = new ZstdXmlDirectoryStore<TKey>(version, _header, _footer, _empty, [.. _entries], _index, _dictionary, _slabBytes);
         Dispose();
         return result;
     }

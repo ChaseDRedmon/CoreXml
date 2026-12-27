@@ -38,7 +38,7 @@ internal static class XsdSchemaParser
             Reader = new Utf8XmlReader(data, isFinalBlock: true, state: new Utf8XmlReaderState(SchemaReaderOptions));
             HasCurrent = false;
             Location = location;
-            Attrs = new Dictionary<string, string>(StringComparer.Ordinal);
+            Attrs = [with(StringComparer.Ordinal)];
             _cachedPrefixMap = null;
             _nsVersion = 0;
             _cachedPrefixVersion = -1;
@@ -1099,7 +1099,7 @@ internal static class XsdSchemaParser
             return uri;
         if (prefix.IsEmpty)
             return string.Empty;
-        throw new XmlSchemaException($"Unbound XML namespace prefix '{prefix.ToString()}'.", XmlSchemaErrorCode.SchemaCompileError, loc);
+        throw new XmlSchemaException($"Unbound XML namespace prefix '{prefix}'.", XmlSchemaErrorCode.SchemaCompileError, loc);
     }
 
     private static XsdQName? ResolveQNameAttr(string? value, Utf8XmlNamespaceResolver ns, string? loc) =>
@@ -1113,7 +1113,7 @@ internal static class XsdSchemaParser
         int colon = trimmed.IndexOf(':');
         if (colon < 0)
         {
-            string defaultNs = ResolvePrefix(ReadOnlySpan<char>.Empty, ns, isAttribute: false, loc);
+            string defaultNs = ResolvePrefix([], ns, isAttribute: false, loc);
             return new XsdQName(defaultNs, trimmed.ToString());
         }
         ReadOnlySpan<char> prefix = trimmed[..colon];

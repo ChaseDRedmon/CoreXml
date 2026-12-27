@@ -59,7 +59,7 @@ internal sealed class XPath2ExecutionState
 {
     private const int MaxPooledNodeListCapacity = 1024;
     private const int MaxPooledItemListCapacity = 1024;
-    private static readonly ConditionalWeakTable<XmlXPathDocument, Dictionary<string, List<int>>> s_idIndexes = new();
+    private static readonly ConditionalWeakTable<XmlXPathDocument, Dictionary<string, List<int>>> s_idIndexes = [];
 
     [ThreadStatic]
     private static XPath2ExecutionState? t_reusableState;
@@ -155,7 +155,7 @@ internal sealed class XPath2ExecutionState
         if (_scratchNodeList1 is { } l1) { _scratchNodeList1 = null; return l1; }
         if (_scratchNodeList2 is { } l2) { _scratchNodeList2 = null; return l2; }
         if (_scratchNodeList3 is { } l3) { _scratchNodeList3 = null; return l3; }
-        return new List<XmlXPathNode>(8);
+        return [with(8)];
     }
 
     internal void ReturnNodeList(List<XmlXPathNode> list)
@@ -166,7 +166,7 @@ internal sealed class XPath2ExecutionState
         if (_scratchNodeList0 is null) { _scratchNodeList0 = list; return; }
         if (_scratchNodeList1 is null) { _scratchNodeList1 = list; return; }
         if (_scratchNodeList2 is null) { _scratchNodeList2 = list; return; }
-        if (_scratchNodeList3 is null) { _scratchNodeList3 = list; }
+        _scratchNodeList3 ??= list;
     }
 
     internal List<XdmItem> RentItemList()
@@ -175,7 +175,7 @@ internal sealed class XPath2ExecutionState
         if (_scratchItemList1 is { } l1) { _scratchItemList1 = null; return l1; }
         if (_scratchItemList2 is { } l2) { _scratchItemList2 = null; return l2; }
         if (_scratchItemList3 is { } l3) { _scratchItemList3 = null; return l3; }
-        return new List<XdmItem>(8);
+        return [with(8)];
     }
 
     internal void ReturnItemList(List<XdmItem> list)
@@ -186,7 +186,7 @@ internal sealed class XPath2ExecutionState
         if (_scratchItemList0 is null) { _scratchItemList0 = list; return; }
         if (_scratchItemList1 is null) { _scratchItemList1 = list; return; }
         if (_scratchItemList2 is null) { _scratchItemList2 = list; return; }
-        if (_scratchItemList3 is null) { _scratchItemList3 = list; }
+        _scratchItemList3 ??= list;
     }
 
     internal DateTimeOffset CurrentDateTime => _currentDateTime ??= DateTimeOffset.UtcNow;
@@ -323,7 +323,7 @@ internal sealed class XPath2ExecutionState
                     string key = tok.Length == raw.Length ? raw : tok.ToString();
                     if (!map.TryGetValue(key, out List<int>? list))
                     {
-                        list = new List<int>(1);
+                        list = [with(1)];
                         map[key] = list;
                     }
                     if (list.Count == 0 || list[^1] != i)

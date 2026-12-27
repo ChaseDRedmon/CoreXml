@@ -61,7 +61,7 @@ internal readonly struct XPathToken(
     public ReadOnlySpan<char> GetSpan(string source) => source.AsSpan(Start, Length);
 
     public ReadOnlySpan<char> GetPrefixSpan(string source) =>
-        ColonOffset < 0 ? ReadOnlySpan<char>.Empty : source.AsSpan(Start, ColonOffset);
+        ColonOffset < 0 ? [] : source.AsSpan(Start, ColonOffset);
 
     public ReadOnlySpan<char> GetLocalNameSpan(string source) =>
         ColonOffset < 0
@@ -332,7 +332,7 @@ internal ref struct XPathLexer
     {
         ScanNcNameContinuation();
         int firstEnd = _pos;
-        ReadOnlySpan<char> firstPart = _source.Slice(start, firstEnd - start);
+        ReadOnlySpan<char> firstPart = _source[start..firstEnd];
 
         // XPath 1.0 §3.7: OperatorName takes precedence when in operator context (before looking for ':' or '(').
         if (IsOperatorContext())

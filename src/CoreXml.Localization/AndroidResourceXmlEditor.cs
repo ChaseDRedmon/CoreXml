@@ -17,9 +17,7 @@ public sealed class AndroidBinaryXmlException : FormatException
 
     /// <summary>Initializes a new instance of <see cref="AndroidBinaryXmlException"/>.</summary>
     public AndroidBinaryXmlException(uint magicHeader)
-        : base(string.Create(
-            CultureInfo.InvariantCulture,
-            $"Input is compiled binary Android AXML (magic header 0x{magicHeader:X8}, bytes 03 00 08 00), not text XML."))
+        : base($"Input is compiled binary Android AXML (magic header 0x{magicHeader:X8}, bytes 03 00 08 00), not text XML.")
     {
         MagicHeader = magicHeader;
     }

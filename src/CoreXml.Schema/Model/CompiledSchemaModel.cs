@@ -124,7 +124,7 @@ internal sealed class CompiledSimpleType : CompiledType
             default: // Collapse
                 ReadOnlySpan<char> trimmed = XmlWhitespace.Trim(rawText);
                 if (trimmed.IsEmpty)
-                    return ValidateNormalized(rawText, rawString, ReadOnlySpan<char>.Empty, string.Empty, prefixLookup, out typedValue, out errorCode, out errorMessage);
+                    return ValidateNormalized(rawText, rawString, [], string.Empty, prefixLookup, out typedValue, out errorCode, out errorMessage);
                 if (trimmed.IndexOfAny('\t', '\n', '\r') < 0 && trimmed.IndexOf("  ", StringComparison.Ordinal) < 0)
                 {
                     string? normalizedString = rawString is not null && trimmed.Length == rawString.Length ? rawString : null;
@@ -441,7 +441,7 @@ internal sealed class CompiledWildcard
         if (!string.Equals(_spec, "##any", StringComparison.Ordinal) &&
             !string.Equals(_spec, "##other", StringComparison.Ordinal))
         {
-            _allowedNamespaces = new HashSet<string>(StringComparer.Ordinal);
+            _allowedNamespaces = [with(StringComparer.Ordinal)];
             ReadOnlySpan<char> specSpan = _spec.AsSpan();
             foreach (Range r in specSpan.SplitAny(XmlWhitespace.CharSearchValues))
             {

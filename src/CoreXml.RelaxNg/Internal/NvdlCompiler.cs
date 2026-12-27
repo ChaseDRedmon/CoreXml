@@ -56,7 +56,7 @@ internal sealed class CompiledNvdlMode
 internal sealed class CompiledNvdlSchema
 {
     internal string StartMode { get; init; } = string.Empty;
-    internal Dictionary<string, CompiledNvdlMode> Modes { get; init; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, CompiledNvdlMode> Modes { get; init; } = [with(StringComparer.Ordinal)];
 }
 
 internal static class NvdlCompiler

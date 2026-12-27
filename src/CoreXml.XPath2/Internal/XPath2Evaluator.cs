@@ -92,7 +92,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                 for (int j = 0; j < part.Count; j++)
                     items.Add(part[j]);
             }
-            return items.Count == 0 ? XdmSequence.Empty : items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned(items.ToArray());
+            return items.Count == 0 ? XdmSequence.Empty : items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned([.. items]);
         }
         finally
         {
@@ -224,7 +224,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                         for (int j = 0; j < mapped.Count; j++)
                             results.Add(mapped[j]);
                     }
-                    return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned(results.ToArray());
+                    return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned([.. results]);
                 }
                 finally
                 {
@@ -331,7 +331,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                 for (int j = 0; j < part.Count; j++)
                     results.Add(part[j]);
             }
-            return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned(results.ToArray());
+            return results.Count == 0 ? XdmSequence.Empty : results.Count == 1 ? XdmSequence.Singleton(results[0]) : XdmSequence.WrapOwned([.. results]);
         }
         finally
         {
@@ -782,7 +782,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                             ? XdmSequence.Empty
                             : allAtomics.Count == 1
                                 ? XdmSequence.Singleton(allAtomics[0])
-                                : XdmSequence.WrapOwned(allAtomics.ToArray());
+                                : XdmSequence.WrapOwned([.. allAtomics]);
                     }
                 }
                 finally
@@ -911,7 +911,7 @@ internal readonly struct XPath2Evaluator(XPath2ExecutionState state)
                     buf.RemoveRange(write, size - write);
             }
 
-            return buf.Count == 1 ? XdmSequence.Singleton(buf[0]) : XdmSequence.WrapOwned(buf.ToArray());
+            return buf.Count == 1 ? XdmSequence.Singleton(buf[0]) : XdmSequence.WrapOwned([.. buf]);
         }
         finally
         {

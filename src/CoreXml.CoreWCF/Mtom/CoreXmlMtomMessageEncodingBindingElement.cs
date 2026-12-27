@@ -1,18 +1,12 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Buffers;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Mtom;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Xml;
 using CoreWCF;
 using CoreWCF.Channels;
@@ -31,7 +25,7 @@ namespace CoreXml.CoreWCF
         private Encoding _writeEncoding;
         private int _mtomThresholdBytes = XmlXopLimits.DefaultMtomThresholdBytes;
         private XmlXopLimits _limits = new();
-        private XmlDictionaryReaderQuotas _readerQuotas = new();
+        private readonly XmlDictionaryReaderQuotas _readerQuotas = new();
 
         /// <summary>Initializes a new <see cref="CoreXmlMtomMessageEncodingBindingElement"/> using SOAP 1.2 WS-Addressing 1.0 and UTF-8.</summary>
         public CoreXmlMtomMessageEncodingBindingElement()
@@ -197,9 +191,7 @@ namespace CoreXml.CoreWCF
         }
 
         private string FormatContentType(string boundary) =>
-            string.Create(
-                CultureInfo.InvariantCulture,
-                $"multipart/related; type=\"application/xop+xml\";start=\"<{_startContentId}>\";boundary=\"{boundary}\";start-info=\"{_startInfo}\"");
+            $"multipart/related; type=\"application/xop+xml\";start=\"<{_startContentId}>\";boundary=\"{boundary}\";start-info=\"{_startInfo}\"";
 
         private static string CreateCsprngBoundary()
         {
@@ -345,7 +337,7 @@ namespace CoreXml.CoreWCF
             ArgumentOutOfRangeException.ThrowIfNegative(maxMessageSize);
 
             if (maxMessageSize == 0)
-                throw new QuotaExceededException(string.Create(CultureInfo.InvariantCulture, $"MTOM buffer size exceeds maxMessageSize (0)."));
+                throw new QuotaExceededException($"MTOM buffer size exceeds maxMessageSize (0).");
 
             using var buffer = new XmlPooledBufferWriter(
                 Math.Min(Math.Max(maxMessageSize, 256), 16 * 1024),

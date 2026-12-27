@@ -10,7 +10,7 @@ internal ref struct XPath2Parser
     private readonly string _source;
     private Span<XPath2Token> _tokens;
     private XPath2Token[]? _rentedTokens;
-    private int _tokenCount;
+    private readonly int _tokenCount;
     private readonly FrozenDictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> _nsLookup;
     private readonly bool _hasNsLookup;
     private readonly int _maxDepth;
@@ -177,7 +177,7 @@ internal ref struct XPath2Parser
             var items = new List<XPath2Expr>(4) { first };
             while (Match(XPath2TokenKind.Comma))
                 items.Add(ParseExprSingle());
-            return new XPath2SequenceExpr(items.ToArray());
+            return new XPath2SequenceExpr([.. items]);
         }
         finally
         {
@@ -229,7 +229,7 @@ internal ref struct XPath2Parser
 
             ExpectKeyword("return");
             XPath2Expr returnExpr = ParseExprSingle();
-            return new XPath2ForExpr(bindings.ToArray(), returnExpr);
+            return new XPath2ForExpr([.. bindings], returnExpr);
         }
         finally
         {
@@ -253,7 +253,7 @@ internal ref struct XPath2Parser
 
         ExpectKeyword("return");
         XPath2Expr returnExpr = ParseExprSingle();
-        return new XPath2LetExpr(bindings.ToArray(), returnExpr);
+        return new XPath2LetExpr([.. bindings], returnExpr);
     }
 
     private XPath2QuantifiedExpr ParseQuantifiedExpr()
@@ -281,7 +281,7 @@ internal ref struct XPath2Parser
 
             ExpectKeyword("satisfies");
             XPath2Expr satisfiesExpr = ParseExprSingle();
-            return new XPath2QuantifiedExpr(isEvery, bindings.ToArray(), satisfiesExpr);
+            return new XPath2QuantifiedExpr(isEvery, [.. bindings], satisfiesExpr);
         }
         finally
         {
@@ -673,7 +673,7 @@ internal ref struct XPath2Parser
 
             var steps = new List<XPath2Expr>(4);
             ParseRelativePathSteps(steps);
-            return new XPath2PathExpr(isAbsolute: true, steps.ToArray());
+            return new XPath2PathExpr(isAbsolute: true, [.. steps]);
         }
 
         if (Match(XPath2TokenKind.SlashSlash))
@@ -686,7 +686,7 @@ internal ref struct XPath2Parser
                     []),
             };
             ParseRelativePathSteps(steps);
-            return new XPath2PathExpr(isAbsolute: true, steps.ToArray());
+            return new XPath2PathExpr(isAbsolute: true, [.. steps]);
         }
 
         XPath2Expr firstStep = ParseStepExpr();
@@ -713,7 +713,7 @@ internal ref struct XPath2Parser
                 break;
             }
         }
-        return new XPath2PathExpr(isAbsolute: false, relSteps.ToArray());
+        return new XPath2PathExpr(isAbsolute: false, [.. relSteps]);
     }
 
     private void ParseRelativePathSteps(List<XPath2Expr> steps)
@@ -889,7 +889,7 @@ internal ref struct XPath2Parser
         }
         while (Match(XPath2TokenKind.Comma));
         Expect(XPath2TokenKind.RParen, "')'");
-        return args.ToArray();
+        return [.. args];
     }
 
     private XPath2Expr[] ParsePredicates()
@@ -903,7 +903,7 @@ internal ref struct XPath2Parser
             preds.Add(ParseExpr());
             Expect(XPath2TokenKind.RBracket, "']'");
         }
-        return preds.ToArray();
+        return [.. preds];
     }
 
     private XPath2NodeTest ParseNodeTest(XPath2Axis axis)
@@ -1196,7 +1196,7 @@ internal ref struct XPath2Parser
             }
             else
             {
-                nsUri = ReadOnlySpan<char>.Empty;
+                nsUri = [];
                 localName = first.GetSpan(_source);
             }
         }
@@ -1206,7 +1206,7 @@ internal ref struct XPath2Parser
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "XPST0051",
-                $"Unknown atomic type '{{{nsUri.ToString()}}}{localName.ToString()}'.",
+                $"Unknown atomic type '{{{nsUri}}}{localName}'.",
                 Current.Position);
         }
 
@@ -1215,7 +1215,7 @@ internal ref struct XPath2Parser
             throw new XmlXPathException(
                 XmlXPathFailureKind.InvalidType,
                 "XPST0051",
-                $"Unsupported XML Schema atomic type 'xs:{localName.ToString()}'.",
+                $"Unsupported XML Schema atomic type 'xs:{localName}'.",
                 Current.Position);
         }
         return target;
@@ -1303,7 +1303,7 @@ internal ref struct XPath2Parser
         throw new XmlXPathException(
             XmlXPathFailureKind.UnknownNamespacePrefix,
             "XPST0081",
-            $"Namespace prefix '{prefix.ToString()}' is not bound in this XPath 2.0 context.",
+            $"Namespace prefix '{prefix}' is not bound in this XPath 2.0 context.",
             pos);
     }
 
@@ -1320,7 +1320,7 @@ internal ref struct XPath2Parser
         throw new XmlXPathException(
             XmlXPathFailureKind.UnknownNamespacePrefix,
             "XPST0081",
-            $"Namespace prefix '{prefix.ToString()}' is not bound in this XPath 2.0 context.",
+            $"Namespace prefix '{prefix}' is not bound in this XPath 2.0 context.",
             pos);
     }
 
@@ -1342,7 +1342,7 @@ internal ref struct XPath2Parser
         _ => throw new XmlXPathException(
             XmlXPathFailureKind.InvalidExpression,
             "XPST0003",
-            $"Unknown XPath 2.0 axis '{name.ToString()}::'.",
+            $"Unknown XPath 2.0 axis '{name}::'.",
             pos),
     };
 }

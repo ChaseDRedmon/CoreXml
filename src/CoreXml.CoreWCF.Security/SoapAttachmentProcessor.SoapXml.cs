@@ -85,7 +85,7 @@ public static partial class SoapAttachmentProcessor
 
                     if (local.SequenceEqual("Document"u8))
                     {
-                        if (tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "id"u8, out ReadOnlySpan<byte> idUtf8) &&
+                        if (tag.TryGetAttributeValue([], "id"u8, out ReadOnlySpan<byte> idUtf8) &&
                             !XmlWhitespace.IsAllXmlWhitespace(idUtf8))
                         {
                             string idVal = Encoding.UTF8.GetString(idUtf8);
@@ -100,7 +100,7 @@ public static partial class SoapAttachmentProcessor
                     else if (local.SequenceEqual("Include"u8) && ns.SequenceEqual(XopNamespaceUtf8))
                     {
                         isXop = true;
-                        if (!tag.TryGetAttributeValue(ReadOnlySpan<byte>.Empty, "href"u8, out ReadOnlySpan<byte> hrefUtf8))
+                        if (!tag.TryGetAttributeValue([], "href"u8, out ReadOnlySpan<byte> hrefUtf8))
                             throw SecurityFailures.Create(XmlSecurityFailureKind.ProfileMismatch, "CXML_ATT_INVALID_XOP_HREF");
 
                         string href = Encoding.UTF8.GetString(hrefUtf8);
@@ -237,7 +237,7 @@ public static partial class SoapAttachmentProcessor
                             if (tag.GetAttributeIsNamespaceDeclaration(i) && !tag.GetAttributePrefixUtf8(i).IsEmpty)
                             {
                                 string pStr = Encoding.UTF8.GetString(tag.GetAttributeLocalNameUtf8(i));
-                                (envPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(pStr);
+                                (envPrefixes ??= [with(StringComparer.Ordinal)]).Add(pStr);
                                 if (envWsuPrefix is null && tag.GetAttributeValueUtf8(i).SequenceEqual(WsuNamespaceUtf8))
                                     envWsuPrefix = pStr;
                             }
@@ -841,7 +841,7 @@ public static partial class SoapAttachmentProcessor
         {
             for (int i = 0; i < descriptors.Count; i++)
                 edits[i] = new WsSecurityXmlHelpers.ByteEdit(descriptors[i].StartOffset, descriptors[i].EndOffset, 0, 0);
-            return WsSecurityXmlHelpers.ApplyByteEdits(source, edits, ReadOnlySpan<byte>.Empty);
+            return WsSecurityXmlHelpers.ApplyByteEdits(source, edits, []);
         }
         finally
         {

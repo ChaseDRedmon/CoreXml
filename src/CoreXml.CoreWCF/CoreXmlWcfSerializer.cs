@@ -1,11 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using System.Threading;
 using System.Xml;
 using CoreWCF;
 using CoreWCF.Channels;
@@ -37,7 +35,7 @@ namespace CoreXml.CoreWCF
         private static int s_coreReaderPoolCount;
 
         private static readonly XmlSerializerOptions s_partOptions = CreatePartOptions();
-        private static readonly ConditionalWeakTable<XmlSerializerContext, XmlSerializerOptions> _contextPartOptionsCache = new();
+        private static readonly ConditionalWeakTable<XmlSerializerContext, XmlSerializerOptions> _contextPartOptionsCache = [];
 
         internal static XmlSerializerOptions DefaultPartOptions => s_partOptions;
 

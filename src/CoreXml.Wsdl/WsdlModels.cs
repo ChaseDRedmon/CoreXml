@@ -340,7 +340,7 @@ public sealed record Wsdl20Operation(
     IReadOnlyList<WsdlQName> InFaultRefs,
     IReadOnlyList<WsdlQName> OutFaultRefs);
 
-/// <summary>WSDL 2.0 <c>interface</c> definition.</summary>
+/// <summary>WSDL 2.0 <see langword="interface"/> definition.</summary>
 public sealed record Wsdl20Interface(
     string Name,
     string NamespaceUri,

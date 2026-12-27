@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using CoreXml.Dom;
 using CoreXml.Internal;
@@ -182,14 +181,14 @@ public sealed class XLinkGraph
             {
                 if (!outgoingByFrom.TryGetValue(label, out List<XLinkArc>? list))
                 {
-                    list = new List<XLinkArc>(wildcards.Count);
+                    list = [with(wildcards.Count)];
                     outgoingByFrom[label] = list;
                 }
 
                 list.AddRange(wildcards);
                 if (list.Count > 1)
                 {
-                    dirtyLabels ??= new HashSet<string>(StringComparer.Ordinal);
+                    dirtyLabels ??= [with(StringComparer.Ordinal)];
                     dirtyLabels.Add(label);
                 }
             }
@@ -201,7 +200,7 @@ public sealed class XLinkGraph
                 outgoingByFrom[label].Sort(static (a, b) => a.Order.CompareTo(b.Order));
         }
 
-        int[] ownersArray = arcOwners.Count == 0 ? [] : arcOwners.ToArray();
+        int[] ownersArray = arcOwners.Count == 0 ? [] : [.. arcOwners];
         return new XLinkGraph(
             simpleLinks,
             extendedLinks,
@@ -221,7 +220,7 @@ public sealed class XLinkGraph
             string? label = locators[i].Label;
             if (!string.IsNullOrEmpty(label))
             {
-                labels ??= new HashSet<string>(StringComparer.Ordinal);
+                labels ??= [with(StringComparer.Ordinal)];
                 labels.Add(label);
             }
         }
@@ -232,7 +231,7 @@ public sealed class XLinkGraph
             string? label = resources[i].Label;
             if (!string.IsNullOrEmpty(label))
             {
-                labels ??= new HashSet<string>(StringComparer.Ordinal);
+                labels ??= [with(StringComparer.Ordinal)];
                 labels.Add(label);
             }
         }
@@ -441,7 +440,7 @@ public sealed class XLinkGraph
                         list.Add(arc);
                         if (list.Count > 1)
                         {
-                            dirtyLabels ??= new HashSet<string>(StringComparer.Ordinal);
+                            dirtyLabels ??= [with(StringComparer.Ordinal)];
                             dirtyLabels.Add(label);
                         }
                     }

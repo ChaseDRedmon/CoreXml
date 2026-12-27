@@ -528,8 +528,7 @@ public static partial class SoapAttachmentProcessor
         }
         catch
         {
-            if (fileSink is not null)
-                fileSink.Dispose();
+            fileSink?.Dispose();
             if (tempPath is not null)
                 VerifiedSoapAttachment.TryDeleteTempFile(tempPath);
             memSink?.Dispose();

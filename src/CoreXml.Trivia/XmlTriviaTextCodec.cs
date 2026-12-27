@@ -296,9 +296,7 @@ internal static class XmlTriviaTextCodec
     {
         if (!XmlName.IsValidXmlChars(text, xmlVersion))
         {
-            throw new FormatException(string.Create(
-                CultureInfo.InvariantCulture,
-                $"Input contains an invalid {(xmlVersion == XmlVersion.Xml11 ? "XML 1.1" : "XML 1.0")} character or unpaired UTF-16 surrogate."));
+            throw new FormatException($"Input contains an invalid {(xmlVersion == XmlVersion.Xml11 ? "XML 1.1" : "XML 1.0")} character or unpaired UTF-16 surrogate.");
         }
     }
 

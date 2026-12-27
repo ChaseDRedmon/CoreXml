@@ -330,7 +330,7 @@ internal sealed class XsdSchemaCompiler
             ag.TargetNamespace = ns;
             foreach (var a in ag.Attributes) RetargetAttribute(a, ns);
             for (int i = 0; i < ag.AttributeGroupRefs.Count; i++) ag.AttributeGroupRefs[i] = RetargetQName(ag.AttributeGroupRefs[i], ns);
-            if (ag.AnyAttribute is not null) ag.AnyAttribute.TargetNamespace = ns;
+            ag.AnyAttribute?.TargetNamespace = ns;
         }
     }
 
@@ -377,7 +377,7 @@ internal sealed class XsdSchemaCompiler
         if (c.Particle is not null) RetargetParticle(c.Particle, ns);
         foreach (var a in c.Attributes) RetargetAttribute(a, ns);
         for (int i = 0; i < c.AttributeGroupRefs.Count; i++) c.AttributeGroupRefs[i] = RetargetQName(c.AttributeGroupRefs[i], ns);
-        if (c.AnyAttribute is not null) c.AnyAttribute.TargetNamespace = ns;
+        c.AnyAttribute?.TargetNamespace = ns;
     }
 
     private void RetargetParticle(XsdParticleAst p, string ns)
@@ -387,7 +387,7 @@ internal sealed class XsdSchemaCompiler
         {
             p.GroupRef = RetargetQName(p.GroupRef, ns);
             if (p.Element is not null) RetargetElement(p.Element, ns);
-            if (p.Wildcard is not null) p.Wildcard.TargetNamespace = ns;
+            p.Wildcard?.TargetNamespace = ns;
             foreach (var child in p.Children) RetargetParticle(child, ns);
         }
         finally
@@ -1433,7 +1433,7 @@ internal sealed class XsdSchemaCompiler
         if (root.Children.Length == 0)
             return;
 
-        _upaCheckedParticles ??= new HashSet<CompiledParticle>(ReferenceEqualityComparer.Instance);
+        _upaCheckedParticles ??= [with(ReferenceEqualityComparer.Instance)];
         if (_upaCheckedParticles.Contains(root))
             return;
 
@@ -1711,7 +1711,7 @@ internal sealed class XsdSchemaCompiler
 
     private void CountAttributeExpansion()
     {
-        long limit = Math.Max((long)_options.MaxParticles, (long)_options.MaxComponents * 4L);
+        long limit = Math.Max(_options.MaxParticles, _options.MaxComponents * 4L);
         if (++_attributeExpansionCount > limit)
         {
             throw new XmlSchemaException(

@@ -18,7 +18,7 @@ internal enum ParticleMatchStatus : byte
 /// </summary>
 internal sealed class ContentModelValidator
 {
-    private readonly List<ParticleCursor> _stack = new(4);
+    private readonly List<ParticleCursor> _stack = [with(4)];
 
     internal ContentModelValidator(CompiledParticle root)
     {
@@ -64,7 +64,7 @@ internal sealed class ContentModelValidator
                                 _stack.RemoveAt(topIdx);
                                 continue;
                             }
-                            failureDetail = string.Create(CultureInfo.InvariantCulture, $"Element '{elementName}' exceeded maxOccurs={top.Particle.MaxOccurs}.");
+                            failureDetail = $"Element '{elementName}' exceeded maxOccurs={top.Particle.MaxOccurs}.";
                             return ParticleMatchStatus.TooManyOccurrences;
                         }
                         top.Occurrences++;
@@ -75,7 +75,7 @@ internal sealed class ContentModelValidator
 
                     if (top.Occurrences < top.Particle.MinOccurs)
                     {
-                        failureDetail = string.Create(CultureInfo.InvariantCulture, $"Expected element '{decl.Name}' (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}), found '{elementName}'.");
+                        failureDetail = $"Expected element '{decl.Name}' (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}), found '{elementName}'.";
                         return ParticleMatchStatus.UnexpectedElement;
                     }
 
@@ -281,7 +281,7 @@ internal sealed class ContentModelValidator
                 case XsdParticleKind.Element:
                     if (top.Occurrences < top.Particle.MinOccurs)
                     {
-                        failureDetail = string.Create(CultureInfo.InvariantCulture, $"Missing required child element '{top.Particle.Element!.Name}' (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}).");
+                        failureDetail = $"Missing required child element '{top.Particle.Element!.Name}' (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}).";
                         return false;
                     }
                     _stack.RemoveAt(_stack.Count - 1);
@@ -290,7 +290,7 @@ internal sealed class ContentModelValidator
                 case XsdParticleKind.Wildcard:
                     if (top.Occurrences < top.Particle.MinOccurs)
                     {
-                        failureDetail = string.Create(CultureInfo.InvariantCulture, $"Missing required xs:any child element (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}).");
+                        failureDetail = $"Missing required xs:any child element (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}).";
                         return false;
                     }
                     _stack.RemoveAt(_stack.Count - 1);
@@ -314,7 +314,7 @@ internal sealed class ContentModelValidator
                     }
                     if (top.Occurrences < top.Particle.MinOccurs && !top.Particle.IsNullable)
                     {
-                        failureDetail = string.Create(CultureInfo.InvariantCulture, $"Incomplete xs:sequence (minOccurs={top.Particle.MinOccurs}, completed={top.Occurrences}).");
+                        failureDetail = $"Incomplete xs:sequence (minOccurs={top.Particle.MinOccurs}, completed={top.Occurrences}).";
                         return false;
                     }
                     _stack.RemoveAt(_stack.Count - 1);
@@ -324,7 +324,7 @@ internal sealed class ContentModelValidator
                 case XsdParticleKind.Choice:
                     if (top.Occurrences < top.Particle.MinOccurs && !top.Particle.IsNullable)
                     {
-                        failureDetail = string.Create(CultureInfo.InvariantCulture, $"Missing required branch in xs:choice (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}).");
+                        failureDetail = $"Missing required branch in xs:choice (minOccurs={top.Particle.MinOccurs}, seen={top.Occurrences}).";
                         return false;
                     }
                     _stack.RemoveAt(_stack.Count - 1);
@@ -422,7 +422,7 @@ internal sealed class ContentModelValidator
     private static string DescribeMissingParticle(CompiledParticle p) => p.Kind switch
     {
         XsdParticleKind.Element => $"Missing required child element '{p.Element!.Name}'.",
-        _ => string.Create(CultureInfo.InvariantCulture, $"Missing required child content for xs:{p.Kind.ToString().ToLowerInvariant()}."),
+        _ => $"Missing required child content for xs:{p.Kind.ToString().ToLowerInvariant()}.",
     };
 
     private struct ParticleCursor(CompiledParticle particle)
