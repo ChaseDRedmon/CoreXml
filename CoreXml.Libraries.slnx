@@ -1,0 +1,83 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <Platform Name="Any CPU" />
+  </Configurations>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".gitattributes" />
+    <File Path=".gitignore" />
+    <File Path="AGENTS.md" />
+    <File Path="CHANGELOG.md" />
+    <File Path="CODE_OF_CONDUCT.md" />
+    <File Path="CONTRIBUTING.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Build.targets" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="LICENSE" />
+    <File Path="nuget.config" />
+    <File Path="README.md" />
+    <File Path="SECURITY.md" />
+    <File Path="THIRD-PARTY-NOTICES.md" />
+    <File Path="TRIBUTES.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/CoreXml.Analyzers/CoreXml.Analyzers.csproj" />
+    <Project Path="src/CoreXml.As4/CoreXml.As4.csproj" />
+    <Project Path="src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj" />
+    <Project Path="src/CoreXml.BuildTools/CoreXml.BuildTools.csproj" />
+    <Project Path="src/CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
+    <Project Path="src/CoreXml.CodeFixes/CoreXml.CodeFixes.csproj" />
+    <Project Path="src/CoreXml.CodeLists/CoreXml.CodeLists.csproj" />
+    <Project Path="src/CoreXml.Compression/CoreXml.Compression.csproj" />
+    <Project Path="src/CoreXml.CoreWCF.Security/CoreXml.CoreWCF.Security.csproj" />
+    <Project Path="src/CoreXml.CoreWCF/CoreXml.CoreWCF.csproj" />
+    <Project Path="src/CoreXml.Cryptography.Legacy/CoreXml.Cryptography.Legacy.csproj" />
+    <Project Path="src/CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj" />
+    <Project Path="src/CoreXml.Cryptography/CoreXml.Cryptography.csproj" />
+    <Project Path="src/CoreXml.DtdInfoset/CoreXml.DtdInfoset.csproj" />
+    <Project Path="src/CoreXml.EInvoicing/CoreXml.EInvoicing.csproj" />
+    <Project Path="src/CoreXml.Epub/CoreXml.Epub.csproj" />
+    <Project Path="src/CoreXml.Fpml/CoreXml.Fpml.csproj" />
+    <Project Path="src/CoreXml.Geospatial.Gml/CoreXml.Geospatial.Gml.csproj" />
+    <Project Path="src/CoreXml.Geospatial.Gpx/CoreXml.Geospatial.Gpx.csproj" />
+    <Project Path="src/CoreXml.Geospatial.Kml/CoreXml.Geospatial.Kml.csproj" />
+    <Project Path="src/CoreXml.Geospatial.Metadata/CoreXml.Geospatial.Metadata.csproj" />
+    <Project Path="src/CoreXml.Http/CoreXml.Http.csproj" />
+    <Project Path="src/CoreXml.Iso20022/CoreXml.Iso20022.csproj" />
+    <Project Path="src/CoreXml.Json.AspNetCore/CoreXml.Json.AspNetCore.csproj" />
+    <Project Path="src/CoreXml.Json/CoreXml.Json.csproj" />
+    <Project Path="src/CoreXml.LegalDocML/CoreXml.LegalDocML.csproj" />
+    <Project Path="src/CoreXml.Linking/CoreXml.Linking.csproj" />
+    <Project Path="src/CoreXml.Localization/CoreXml.Localization.csproj" />
+    <Project Path="src/CoreXml.Manufacturing/CoreXml.Manufacturing.csproj" />
+    <Project Path="src/CoreXml.Media.Broadcast/CoreXml.Media.Broadcast.csproj" />
+    <Project Path="src/CoreXml.Media.Dash/CoreXml.Media.Dash.csproj" />
+    <Project Path="src/CoreXml.Media.Imf/CoreXml.Media.Imf.csproj" />
+    <Project Path="src/CoreXml.Media.TimedText/CoreXml.Media.TimedText.csproj" />
+    <Project Path="src/CoreXml.Niem/CoreXml.Niem.csproj" />
+    <Project Path="src/CoreXml.Packaging.Asic/CoreXml.Packaging.Asic.csproj" />
+    <Project Path="src/CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
+    <Project Path="src/CoreXml.Publishing/CoreXml.Publishing.csproj" />
+    <Project Path="src/CoreXml.RelaxNg/CoreXml.RelaxNg.csproj" />
+    <Project Path="src/CoreXml.ReliableMessaging/CoreXml.ReliableMessaging.csproj" />
+    <Project Path="src/CoreXml.S1000D/CoreXml.S1000D.csproj" />
+    <Project Path="src/CoreXml.Saml2/CoreXml.Saml2.csproj" />
+    <Project Path="src/CoreXml.Schema/CoreXml.Schema.csproj" />
+    <Project Path="src/CoreXml.Schematron/CoreXml.Schematron.csproj" />
+    <Project Path="src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" />
+    <Project Path="src/CoreXml.Svg.Sanitizer/CoreXml.Svg.Sanitizer.csproj" />
+    <Project Path="src/CoreXml.TaxFiling/CoreXml.TaxFiling.csproj" />
+    <Project Path="src/CoreXml.Trivia/CoreXml.Trivia.csproj" />
+    <Project Path="src/CoreXml.Wsdl/CoreXml.Wsdl.csproj" />
+    <Project Path="src/CoreXml.XPath/CoreXml.XPath.csproj" />
+    <Project Path="src/CoreXml.XPath2/CoreXml.XPath2.csproj" />
+    <Project Path="src/CoreXml.Xbrl/CoreXml.Xbrl.csproj" />
+    <Project Path="src/CoreXml/CoreXml.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj" />
+  </Folder>
+</Solution>

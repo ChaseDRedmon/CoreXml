@@ -58,9 +58,10 @@ Browse the full list by domain in the **[Package Catalog (`docs/PACKAGES.md`)](d
 `global.json` pins SDK `11.0.101` (`net10.0` + `net11.0`, **55 active test suites** across `CoreXml.slnx` and `CoreXml.CoreWCF.slnx`):
 
 ```sh
+dotnet build CoreXml.Libraries.slnx -c Release          # libraries only (or: dotnet build CoreXml.slnx -c LibrariesRelease)
 dotnet build CoreXml.slnx -c Release
 dotnet build CoreXml.CoreWCF.slnx -c Release
-dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release --filter "Category!=Corpus"
+dotnet test --project tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for W3C 20130923 corpus setup and full test suite commands.

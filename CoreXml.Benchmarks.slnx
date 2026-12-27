@@ -16,6 +16,7 @@
     <File Path="README.md" />
     <File Path="SECURITY.md" />
     <File Path="THIRD-PARTY-NOTICES.md" />
+    <File Path="TRIBUTES.md" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/CoreXml.AerospaceManufacturing.Benchmarks/CoreXml.AerospaceManufacturing.Benchmarks.csproj" />
