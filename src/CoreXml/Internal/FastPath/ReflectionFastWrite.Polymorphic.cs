@@ -952,7 +952,8 @@ internal static partial class ReflectionFastWrite
             if (entry is not null)
                 WritePolymorphicDiscriminatorToCoreWriter(writer, table, entry, elemNs, isRoot: depth == 0, options?.FrozenNamespaces);
 
-            bool canUseCompiled = !polyPlan.IsCyclicGraph && !selectedPlan.IsCyclicGraph &&
+            bool indented = options is { WriteIndented: true };
+            bool canUseCompiled = !indented && !polyPlan.IsCyclicGraph && !selectedPlan.IsCyclicGraph &&
                 (options is null || (!options.RespectNullableAnnotations && options.XmlEdition == Xml10Edition.Fifth)) &&
                 !selectedPlan.HasDefaultValues && !selectedPlan.HasLeafConverters &&
                 (!legacyIgnoreNull || selectedPlan.AllAutoProperties);
@@ -974,7 +975,9 @@ internal static partial class ReflectionFastWrite
                 }
             }
 
-            WriteBodyToCoreWriterInterpreted(selectedPlan, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            bool wroteChild = WriteBodyToCoreWriterInterpreted(selectedPlan, value, writer, depth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+            if (indented && wroteChild)
+                XmlSerializer.WriteLayoutForSlot(writer, depth, options!);
             writer.WriteEndElement();
         }
         finally

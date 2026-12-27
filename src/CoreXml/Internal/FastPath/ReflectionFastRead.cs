@@ -1250,14 +1250,7 @@ internal static partial class ReflectionFastRead
         // avoids Nullable.GetUnderlyingType, GetCollection, FindConverter, and GetTypeInfoCore lookups.
         if (rootInfo is null &&
             !returnType.IsValueType &&
-            options.Converters.Count == 0 &&
-            !options.IsXml11 &&
-            !options.UseCollectionPropertyNameAsItemName &&
-            !options.PreserveInitOnlyPropertyDefaults &&
-            !options.InferClosedTypePolymorphism &&
-            !options.UsesNestedDiscriminator &&
-            !options.PropertyNameCaseInsensitive &&
-            options.UnionClassifiers.Count == 0 &&
+            (options.FastPathFlags & XmlFastPathOptionFlags.SimpleFastReadCacheEligible) != 0 &&
             options.TryGetCachedTypeInfo(returnType, out XmlTypeInfo? cachedInfo) &&
             Volatile.Read(ref cachedInfo.FastReadPlan) is FastReadPlan cachedPlan &&
             cachedInfo.Converter is null &&
@@ -1266,11 +1259,10 @@ internal static partial class ReflectionFastRead
             !cachedInfo.HasCallbacks &&
             !cachedInfo.HasOverflowMembers &&
             !cachedInfo.HasMixedContent &&
-            ReflectionFastCommon.CanUseFastReadOptions(options, out bool fastDcDto, out bool fastDcEnum, out _) &&
-            IsCompatibleCachedReadPlan(cachedPlan, fastDcEnum, fastDcDto))
+            IsCompatibleCachedReadPlan(cachedPlan, false, false))
         {
             bool allowNestedFast = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true);
-            if (ReflectionFastCommon.CanUseFastReadPlan(cachedPlan, options, allowNestedFast, fastDcDto, fastDcEnum))
+            if (ReflectionFastCommon.CanUseFastReadPlan(cachedPlan, options, allowNestedFast, hasDataContractDateTimeOffsetConverter: false, hasDataContractEnumConverter: false))
             {
                 plan = cachedPlan;
                 return true;

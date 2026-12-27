@@ -1539,19 +1539,23 @@ internal static partial class ReflectionFastWrite
     {
         if (options is not null && depth + 1 >= options.MaxDepth)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        bool indented = options is { WriteIndented: true };
+        int dictDepth = depth + 1;
+        if (indented) XmlSerializer.WriteLayoutForSlot(writer, dictDepth, options!);
         writer.WriteStartElement(p.Name, p.NamespaceUri);
         XmlNamingPolicy? keyPolicy = options?.DictionaryKeyPolicy;
         HashSet<string>? seenKeys = null;
-        int dictDepth = depth + 1;
         int valueDepth = dictDepth + 2;
         Type actualValType = Nullable.GetUnderlyingType(p.ItemType) ?? p.ItemType;
+        bool wroteEntry = false;
 
         if (dictObj is IDictionary nonGenericDict)
         {
             foreach (DictionaryEntry entry in nonGenericDict)
             {
                 string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: true, keyPolicy, ref seenKeys);
-                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, indented, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                wroteEntry = true;
             }
         }
         else
@@ -1559,20 +1563,23 @@ internal static partial class ReflectionFastWrite
             foreach (DictionaryEntry entry in p.CollectionShape!.DictionaryEntries!(dictObj))
             {
                 string attrKey = PrepareDictionaryEntryKeyForWrite(entry.Key, allowNullWhenNoPolicy: false, keyPolicy, ref seenKeys);
-                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                WriteDictionaryEntryToCoreWriter(p, attrKey, entry.Value, actualValType, writer, dictDepth, valueDepth, options, indented, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
+                wroteEntry = true;
             }
         }
+        if (indented && wroteEntry) XmlSerializer.WriteLayoutForSlot(writer, dictDepth, options!);
         writer.WriteEndElement();
     }
 
     private static void WriteDictionaryEntryToCoreWriter(
         FastWriteProp p, string attrKey, object? entryVal, Type actualValType,
         CoreXmlWriter writer, int dictDepth, int valueDepth,
-        XmlSerializerOptions? options, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
+        XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull,
         ref List<object>? activeCycles)
     {
         if (options is not null && dictDepth + 1 >= options.MaxDepth)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        if (indented) XmlSerializer.WriteLayoutForSlot(writer, dictDepth + 1, options!);
         writer.WriteStartElement("Entry", string.Empty);
         CoreXmlFastHelper.WriteStringAttribute(writer, "key", attrKey);
         if (entryVal is null)
@@ -1580,6 +1587,7 @@ internal static partial class ReflectionFastWrite
             ValidateListItem(p.ItemType, entryVal);
             if (options is not null && valueDepth >= options.MaxDepth)
                 ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            if (indented) XmlSerializer.WriteLayoutForSlot(writer, valueDepth, options!);
             CoreXmlFastHelper.WriteNilElement(writer, "Value", string.Empty);
         }
         else
@@ -1589,10 +1597,12 @@ internal static partial class ReflectionFastWrite
             {
                 if (options is not null && valueDepth >= options.MaxDepth)
                     ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                if (indented) XmlSerializer.WriteLayoutForSlot(writer, valueDepth, options!);
                 WriteScalarElementToCoreWriter(writer, "Value", string.Empty, p.Scalar, actualValType, entryVal, options);
             }
             else if (p.Kind == FastPropKind.NestedDictionary)
             {
+                if (indented) XmlSerializer.WriteLayoutForSlot(writer, valueDepth, options!);
                 WriteObjectToCoreWriter(p.ChildPlan!, "Value", string.Empty, entryVal, writer, valueDepth, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
             else
@@ -1604,6 +1614,7 @@ internal static partial class ReflectionFastWrite
                     WriteCollectionToCoreWriter(valProp, entryVal, writer, dictDepth + 1, options, ignoreNull, ignoreDefault, legacyIgnoreNull, ref activeCycles);
             }
         }
+        if (indented) XmlSerializer.WriteLayoutForSlot(writer, dictDepth + 1, options!);
         writer.WriteEndElement();
     }
 
