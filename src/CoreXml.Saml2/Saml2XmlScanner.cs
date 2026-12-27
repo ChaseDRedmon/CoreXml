@@ -237,7 +237,7 @@ internal static class Saml2XmlScanner
                         if (frameCount < inlineFrames.Length)
                             inlineFrames[frameCount] = frame;
                         else
-                            (overflowFrames ??= new List<ElementFrame>(16)).Add(frame);
+                            (overflowFrames ??= [with(16)]).Add(frame);
                         frameCount++;
                         continue;
                     }
@@ -452,7 +452,7 @@ internal static class Saml2XmlScanner
             int required = checked(offset + value.Length);
             if (_arena is null || required > _arena.Length)
             {
-                int nextSize = _arena is null ? Math.Max(256, required) : (int)Math.Min(Math.Max((long)_arena.Length * 2L, required), Array.MaxLength);
+                int nextSize = _arena is null ? Math.Max(256, required) : (int)Math.Min(Math.Max(_arena.Length * 2L, required), Array.MaxLength);
                 byte[] next = ArrayPool<byte>.Shared.Rent(nextSize);
                 if (_arena is not null)
                 {

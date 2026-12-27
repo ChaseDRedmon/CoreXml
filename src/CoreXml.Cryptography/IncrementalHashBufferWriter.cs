@@ -40,9 +40,7 @@ public sealed class IncrementalHashBufferWriter : IBufferWriter<byte>, IDisposab
         var snapshot = new IncrementalHash[teeHashers.Count];
         for (int i = 0; i < snapshot.Length; i++)
         {
-            IncrementalHash? hasher = teeHashers[i];
-            if (hasher is null)
-                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Tee hasher at index {i} cannot be null."), paramName);
+            IncrementalHash? hasher = teeHashers[i] ?? throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Tee hasher at index {i} cannot be null."), paramName);
             snapshot[i] = hasher;
         }
         return snapshot;

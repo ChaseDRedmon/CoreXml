@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Collections.Immutable;
 using System.IO.Pipelines;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
 namespace CoreXml.Cryptography;
@@ -601,7 +600,7 @@ public sealed class XmlDetachedResource
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, (long)maxBytes - total + 1));
+                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, maxBytes - total + 1));
                 int read = await stream.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                     break;
@@ -683,7 +682,7 @@ public sealed class XmlDetachedResource
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, (long)maxBytes - total + 1));
+                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, maxBytes - total + 1));
                 int read = await stream.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken).ConfigureAwait(false);
                 if (read == 0)
                     break;
@@ -753,7 +752,7 @@ public sealed class XmlDetachedResource
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, (long)maxBytes - total + 1));
+                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, maxBytes - total + 1));
                 int read = stream.Read(chunk, 0, toRead);
                 if (read == 0)
                     break;
@@ -785,7 +784,7 @@ public sealed class XmlDetachedResource
             while (true)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, (long)maxBytes - total + 1));
+                int toRead = (int)Math.Min(chunk.Length, Math.Max(1, maxBytes - total + 1));
                 int read = stream.Read(chunk, 0, toRead);
                 if (read == 0)
                     break;
@@ -834,7 +833,7 @@ public sealed class XmlDetachedResource
 
             cancellationToken.ThrowIfCancellationRequested();
             byte probeByte = 0;
-            Span<byte> probe = new Span<byte>(ref probeByte);
+            Span<byte> probe = new(ref probeByte);
             int extra = stream.Read(probe);
             CryptographicOperations.ZeroMemory(probe);
             if (extra == 0)

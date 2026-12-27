@@ -846,7 +846,7 @@ public static class XadesVerifier
                     XadesTimestampInfo unverifiedAts = XadesTimestampCodec.ParseTimestampToken(atsTokenDer, limits);
                     if (!Contains(options.AllowedDigestAlgorithms, unverifiedAts.DigestAlgorithm))
                         throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_XADES_TST_DIGEST_DISALLOWED", "ArchiveTimeStamp uses a disallowed digest algorithm.");
-                    ownedAtsHashers ??= new Dictionary<int, IncrementalHash>();
+                    ownedAtsHashers ??= [];
                     ownedAtsHashers[preIdx] = IncrementalHash.CreateHash(XadesConstants.GetHashAlgorithmName(unverifiedAts.DigestAlgorithm));
                 }
                 preIdx++;

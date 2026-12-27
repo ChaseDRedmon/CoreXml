@@ -108,9 +108,7 @@ public static class XadesSigner
         var seenUris = new HashSet<string>(resources.Count, StringComparer.Ordinal);
         for (int i = 0; i < resources.Count; i++)
         {
-            XmlDetachedResource? res = resources[i];
-            if (res is null)
-                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Detached resource at index {i} is null."), nameof(resources));
+            XmlDetachedResource? res = resources[i] ?? throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Detached resource at index {i} is null."), nameof(resources));
             string uri = res.ReferenceUri;
             if (string.IsNullOrWhiteSpace(uri))
                 throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Detached resource at index {i} has an empty URI."), nameof(resources));
@@ -278,9 +276,9 @@ public static class XadesSigner
                     // Digest in standalone enveloping wrapper context (matches verifier's canonicalization of <ds:Object>).
                     byte[] provisionalEnvDoc = BuildProvisionalSignatureDocument(
                         sigId,
-                        signedInfoXml: ReadOnlySpan<byte>.Empty,
+                        signedInfoXml: [],
                         sigValId,
-                        sigValueBytes: ReadOnlySpan<byte>.Empty,
+                        sigValueBytes: [],
                         keyInfoCert: null,
                         envelopingObjXml,
                         qpXml,
@@ -345,9 +343,9 @@ public static class XadesSigner
             // 3. Build provisional document to canonicalize SignedProperties in its exact final namespace/ancestor context.
             byte[] provisionalSpOnlySig = BuildProvisionalSignatureDocument(
                 sigId,
-                signedInfoXml: ReadOnlySpan<byte>.Empty,
+                signedInfoXml: [],
                 sigValId,
-                sigValueBytes: ReadOnlySpan<byte>.Empty,
+                sigValueBytes: [],
                 keyInfoCert: null,
                 envelopingObjXml,
                 qpXml,
@@ -404,10 +402,10 @@ public static class XadesSigner
                     sigId,
                     signedInfoXml,
                     sigValId,
-                    sigValueBytes: ReadOnlySpan<byte>.Empty,
+                    sigValueBytes: [],
                     keyInfoCert: null,
                     envelopingObjectXml: null,
-                    qpXml: ReadOnlySpan<byte>.Empty,
+                    qpXml: [],
                     limits);
                 using StxDomDocument hostDoc = XadesXmlHelpers.ParseDocumentBounded(xmlPayloadUtf8.Span, limits);
                 byte[] provisionalHost = XadesXmlHelpers.SpliceBeforeRootClose(xmlPayloadUtf8.Span, hostDoc.RootElement, provisionalSiSig);
@@ -428,10 +426,10 @@ public static class XadesSigner
                     sigId,
                     signedInfoXml,
                     sigValId,
-                    sigValueBytes: ReadOnlySpan<byte>.Empty,
+                    sigValueBytes: [],
                     keyInfoCert: null,
                     envelopingObjectXml: null,
-                    qpXml: ReadOnlySpan<byte>.Empty,
+                    qpXml: [],
                     limits);
                 canonicalSignedInfo = Utf8Canonicalizer.CanonicalizeToUtf8Bytes(
                     provisionalSiSig,
@@ -533,9 +531,7 @@ public static class XadesSigner
             if (options.Level >= XadesLevel.BaselineLT)
             {
                 workingLimits = EnsureLimitForProvisional(limits, currentDoc.Length + (256 * 1024));
-                XadesRevocationMaterial revMaterial = await options.RevocationProvider!.GetRevocationMaterialAsync(signerCert, [], cancellationToken).ConfigureAwait(false);
-                if (revMaterial is null)
-                    throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MISSING_REVOCATION_MATERIAL", "Revocation provider returned null material.");
+                XadesRevocationMaterial revMaterial = await options.RevocationProvider!.GetRevocationMaterialAsync(signerCert, [], cancellationToken).ConfigureAwait(false) ?? throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MISSING_REVOCATION_MATERIAL", "Revocation provider returned null material.");
                 if (revMaterial.Certificates.Count == 0)
                     throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_XADES_MISSING_CERT_VALUES", "B-LT requires at least one certificate in CertificateValues.");
                 if (revMaterial.Crls.Count == 0 && revMaterial.OcspResponses.Count == 0)

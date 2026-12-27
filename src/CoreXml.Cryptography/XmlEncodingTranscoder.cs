@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace CoreXml.Cryptography;
@@ -115,7 +114,7 @@ internal static class XmlEncodingTranscoder
                     }
 
                     if (XmlEncoding.TryExtractXmlDeclarationEncoding(declChars, out ReadOnlySpan<char> mismatched))
-                        throw new NotSupportedException($"XML encoding declaration '{mismatched.ToString()}' is incompatible with detected {detected} byte stream.");
+                        throw new NotSupportedException($"XML encoding declaration '{mismatched}' is incompatible with detected {detected} byte stream.");
                 }
                 finally
                 {

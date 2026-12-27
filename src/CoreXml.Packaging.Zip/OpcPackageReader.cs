@@ -19,10 +19,10 @@ public sealed class OpcPackageReader : IDisposable
 
     private readonly XmlZipPackageReader _zip;
     private readonly OpcPackageOptions _options;
-    private readonly Dictionary<string, XmlZipEntryInfo> _partsByCaseKey = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, XmlZipEntryInfo> _partsByCaseKey = [with(StringComparer.Ordinal)];
     private readonly List<string> _partPaths = [];
     private readonly List<OpcRelationship> _packageRelationships;
-    private readonly Dictionary<string, IReadOnlyList<OpcRelationship>> _partRelationships = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<OpcRelationship>> _partRelationships = [with(StringComparer.Ordinal)];
     private bool _disposed;
 
     private OpcPackageReader(XmlZipPackageReader zip, OpcPackageOptions options)

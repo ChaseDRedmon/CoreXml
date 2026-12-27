@@ -75,9 +75,7 @@ public sealed class XmlLegacyKeyManagementProvider : IXmlKeyManagementProvider
         if (cek.Length != context.ContentKeyByteLength || cek.Length <= 0)
             throw new XmlSecurityException(XmlSecurityFailureKind.InvalidInput, "CXML_SEC_INVALID_KEY", "Invalid content encryption key length.");
 
-        RSA? rsa = AcquirePublicKey(recipient, out bool dispose);
-        if (rsa is null)
-            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE", "RSA recipient public key is unavailable.");
+        RSA? rsa = AcquirePublicKey(recipient, out bool dispose) ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE", "RSA recipient public key is unavailable.");
         try
         {
             if (rsa.KeySize < context.KeyConstraints.MinimumRsaKeySizeBits)

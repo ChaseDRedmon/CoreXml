@@ -239,13 +239,13 @@ internal static class AsicSignaturesXmlCodec
         if (extraCount == 0)
             return raw.ToArray();
 
-        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min((long)extraCount * 48L, 65536L), zeroBuffersOnDispose: true);
+        using var attrBuffer = new XmlPooledBufferWriter((int)Math.Min(extraCount * 48L, 65536L), zeroBuffersOnDispose: true);
         using (var xmlWriter = new Utf8XmlWriter(attrBuffer, new XmlWriterOptions
         {
             MaxDepth = 1,
             MaxNameLength = maxNameLen,
             MaxAttributes = extraCount,
-            MaxDocumentBytes = Math.Max((long)docUtf8.Length * 6L + 1024L, 65536L),
+            MaxDocumentBytes = Math.Max(docUtf8.Length * 6L + 1024L, 65536L),
             NamespaceMode = true,
         }))
         {

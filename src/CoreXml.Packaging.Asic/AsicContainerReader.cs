@@ -181,7 +181,7 @@ public sealed class AsicContainerReader : IDisposable
             HashSet<string>? allowedDirs = null;
             if (kind == AsicContainerKind.AsicE && manifest is not null)
             {
-                allowedDirs = new HashSet<string>(StringComparer.Ordinal) { AsicConstants.MetaInfPrefix };
+                allowedDirs = [with(StringComparer.Ordinal), AsicConstants.MetaInfPrefix];
                 foreach (string manifestEntryPath in manifest.FileEntries.Keys)
                 {
                     ReadOnlySpan<char> pathSpan = manifestEntryPath.AsSpan();

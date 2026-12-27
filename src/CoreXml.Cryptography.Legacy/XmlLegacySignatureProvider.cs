@@ -50,9 +50,7 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
         if (!Supports(algorithmUri))
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG", "Unsupported legacy signature algorithm URI.");
         int minBits = Math.Max(_minimumRsaKeySizeBits, keyConstraints.MinimumRsaKeySizeBits);
-        RSA? rsa = AcquireRsaPrivateKey(credentials, out bool dispose);
-        if (rsa is null)
-            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
+        RSA? rsa = AcquireRsaPrivateKey(credentials, out bool dispose) ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
         try
         {
             if (rsa.KeySize < minBits)
@@ -90,9 +88,7 @@ public sealed class XmlLegacyRsaSha1SignatureProvider : IXmlSignatureAlgorithmPr
         ArgumentNullException.ThrowIfNull(credentials);
         if (!Supports(algorithmUri))
             throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_UNSUPPORTED_SIGNATURE_ALG", "Unsupported legacy signature algorithm URI.");
-        RSA? rsa = AcquireRsaPrivateKey(credentials, out bool dispose);
-        if (rsa is null)
-            throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
+        RSA? rsa = AcquireRsaPrivateKey(credentials, out bool dispose) ?? throw new XmlSecurityException(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE", "RSA signing key is unavailable.");
         try
         {
             if (rsa.KeySize < _minimumRsaKeySizeBits)

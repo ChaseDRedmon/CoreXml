@@ -88,9 +88,7 @@ public sealed class XmlMlDsaSignatureProvider : IXmlSignatureAlgorithmProvider
         if (!PqBclInterop.IsMlDsaSupported)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedProvider, "CXML_SEC_UNSUPPORTED_PROVIDER_MLDSA");
 
-        MLDsa? key = AcquireSigningKey(credentials, out bool dispose);
-        if (key is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
+        MLDsa? key = AcquireSigningKey(credentials, out bool dispose) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
         try
         {
             if (key.Algorithm != expectedAlg)
@@ -138,9 +136,7 @@ public sealed class XmlMlDsaSignatureProvider : IXmlSignatureAlgorithmProvider
         if (contextBytes.Length > MaxContextBytes)
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_SIGNATURE_CONTEXT");
 
-        MLDsa? key = AcquireSigningKey(credentials, out bool dispose);
-        if (key is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
+        MLDsa? key = AcquireSigningKey(credentials, out bool dispose) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_SIGNING_KEY_UNAVAILABLE");
         try
         {
             if (key.Algorithm != expectedAlg)

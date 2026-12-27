@@ -992,7 +992,7 @@ public static class XmlStreamingSignature
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_SEC_OVERLAPPING_SIGNATURE_PLACEMENT");
                 }
 
-                string uri = "#" + resolved.TargetId!;
+                string uri = "#" + resolved.TargetId;
                 if (!seenUris.Add(uri))
                     throw XmlSecurityException.Create(XmlSecurityFailureKind.AmbiguousTarget, "CXML_SEC_DUPLICATE_REFERENCE_URI");
 
@@ -1203,9 +1203,6 @@ public static class XmlStreamingSignature
             throw XmlSecurityException.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_SEC_LIMIT_INPUT_BYTES");
 
         var sharedBudget = new CanonicalBudget(limits);
-        XmlVerifiedSigner verifiedSigner;
-        (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs;
-        Dictionary<string, int>? objectOrdinalsById;
         VerifyMultiReferencePrelude(
             xmlInput.Span,
             expectedReferences,
@@ -1217,11 +1214,11 @@ public static class XmlStreamingSignature
             sharedBudget,
             effective.CustomSignatureProvider,
             cancellationToken,
-            out verifiedSigner,
+            out XmlVerifiedSigner verifiedSigner,
             out string sigAlgUri,
             out XmlAlgorithmSecurityTier securityTier,
-            out matchedPairs,
-            out objectOrdinalsById);
+            out (MultiInspectedRef Actual, XmlExpectedReference Expected, XmlTargetSelector? Selector, string? ObjectId)[] matchedPairs,
+            out Dictionary<string, int>? objectOrdinalsById);
 
         // Verify EVERY expected reference digest under strict holdback (dispose/zero all staged selections on ANY failure!).
         var verifiedRefs = ImmutableArray.CreateBuilder<VerifiedXmlReference>(matchedPairs.Length);
@@ -1357,7 +1354,7 @@ public static class XmlStreamingSignature
             if (exp.ReferenceType is not null)
                 allowRefTypeAttr = true;
             if (exp.Kind == XmlReferenceKind.SameDocumentXml)
-                (sameDocTargets ??= new List<XmlTargetSelector>(expectedReferences.Count)).Add(exp.TargetSelector!);
+                (sameDocTargets ??= [with(expectedReferences.Count)]).Add(exp.TargetSelector!);
             else if (exp.Kind is XmlReferenceKind.DetachedBinary or XmlReferenceKind.DetachedBase64 or XmlReferenceKind.DetachedXml)
             {
                 if (exp.DetachedResource!.ReferenceUri.StartsWith("cid:", StringComparison.OrdinalIgnoreCase) && !profile.AllowContentIdReferences)

@@ -153,10 +153,7 @@ public sealed class XmlEncryptionRecipient
             return RsaPublicKey;
         }
 
-        RSA? key = Certificate?.GetRSAPublicKey();
-        if (key is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
-
+        RSA? key = (Certificate?.GetRSAPublicKey()) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
         shouldDispose = true;
         return key;
     }
@@ -169,10 +166,7 @@ public sealed class XmlEncryptionRecipient
             return EcdhPublicKey;
         }
 
-        ECDiffieHellman? key = Certificate?.GetECDiffieHellmanPublicKey();
-        if (key is null)
-            throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
-
+        ECDiffieHellman? key = (Certificate?.GetECDiffieHellmanPublicKey()) ?? throw XmlSecurityException.Create(XmlSecurityFailureKind.UnsupportedAlgorithm, "CXML_SEC_RECIPIENT_KEY_UNAVAILABLE");
         shouldDispose = true;
         return key;
     }
