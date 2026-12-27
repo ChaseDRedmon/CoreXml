@@ -70,21 +70,22 @@ public sealed class XmlXPathDocument
     {
         ArgumentNullException.ThrowIfNull(document);
         int estimated = Math.Max(8, document.RowCount);
-        var list = new List<NodeRecord>(estimated);
-
-        // Index 0: Synthetic XPath Document Root node ('/')
-        list.Add(new NodeRecord
+        var list = new List<NodeRecord>(estimated)
         {
-            Kind = XmlXPathNodeKind.Root,
-            Parent = -1,
-            FirstChild = -1,
-            NextSibling = -1,
-            PreviousSibling = -1,
-            FirstAttribute = 0,
-            AttributeCount = 0,
-            SubtreeEnd = 1,
-            SourceRowIndex = -1,
-        });
+            // Index 0: Synthetic XPath Document Root node ('/')
+            new NodeRecord
+            {
+                Kind = XmlXPathNodeKind.Root,
+                Parent = -1,
+                FirstChild = -1,
+                NextSibling = -1,
+                PreviousSibling = -1,
+                FirstAttribute = 0,
+                AttributeCount = 0,
+                SubtreeEnd = 1,
+                SourceRowIndex = -1,
+            }
+        };
 
         int rootElemOrder = -1;
         int prevTopChild = -1;
@@ -138,7 +139,7 @@ public sealed class XmlXPathDocument
         rootRec.SubtreeEnd = list.Count;
         list[0] = rootRec;
 
-        return new XmlXPathDocument(document, list.ToArray(), rootElemOrder);
+        return new XmlXPathDocument(document, [.. list], rootElemOrder);
     }
 
     /// <summary>Gets the underlying <see cref="XmlDocument"/>.</summary>
@@ -221,7 +222,7 @@ public sealed class XmlXPathDocument
 
         // Deterministic order: default namespace first (empty prefix), then ordinal prefix sort (xml included).
         list.Sort(static (a, b) => string.CompareOrdinal(a.Prefix, b.Prefix));
-        XmlNamespaceView[] arr = list.ToArray();
+        XmlNamespaceView[] arr = [.. list];
         return _namespaceCache.GetOrAdd(elementOrder, arr);
     }
 

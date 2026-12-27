@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.Serialization;
@@ -219,10 +217,7 @@ namespace CoreXml.CoreWCF
                         {
                             name = typeInfo.RootName.Name;
                         }
-                        if (ns == null)
-                        {
-                            ns = typeInfo.RootName.Namespace;
-                        }
+                        ns ??= typeInfo.RootName.Namespace;
                     }
                 }
             }
@@ -231,14 +226,11 @@ namespace CoreXml.CoreWCF
             {
                 name = detailType.Name;
             }
-            if (ns == null)
-            {
-                ns = useDataContract
+            ns ??= useDataContract
                     ? (string.IsNullOrEmpty(detailType.Namespace)
                         ? "http://schemas.datacontract.org/2004/07/"
                         : "http://schemas.datacontract.org/2004/07/" + detailType.Namespace)
                     : string.Empty;
-            }
 
             return (name, ns ?? string.Empty);
         }
@@ -379,7 +371,7 @@ namespace CoreXml.CoreWCF
             _serializerContext = serializerContext;
             _isDataContract = isDataContract;
             _dataContractOptions = dataContractOptions;
-            _faultSerializers = new Dictionary<Type, (FaultDescription, CoreXmlObjectSerializer)>();
+            _faultSerializers = [];
 
             if (operation.Faults != null)
             {

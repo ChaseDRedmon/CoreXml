@@ -74,7 +74,7 @@ internal sealed class RelaxNgDerivativeContext
         var visited = _textSensitivityVisited ??= [];
         visited.Clear();
         byte result = ComputeTextSensitivity(p, visited);
-        long maxCache = (long)_options.MaxActiveDerivativeStates * 16L;
+        long maxCache = _options.MaxActiveDerivativeStates * 16L;
         cache ??= _textSensitivity = [];
         if (cache.Count < maxCache)
             cache[p] = result;
@@ -584,7 +584,7 @@ internal sealed class RelaxNgDerivativeContext
         // Flatten + deduplicate choice conjuncts when combining chains to prevent exponential growth
         if (GetNode(a).Kind == PatternNodeKind.Choice || GetNode(b).Kind == PatternNodeKind.Choice)
         {
-            var items = _choiceScratchList ??= new List<int>(8);
+            var items = _choiceScratchList ??= [with(8)];
             var visited = _choiceScratchVisited ??= [];
             items.Clear();
             visited.Clear();
@@ -735,13 +735,13 @@ internal sealed class RelaxNgValidationState : IDisposable
     private readonly RelaxNgValidationOptions _options;
     private readonly RelaxNgDerivativeContext _engine;
     private readonly Utf8XmlNamespaceResolver _namespaces = new();
-    private readonly List<ElementFrame> _stack = new(16);
-    private readonly List<ElementFrame> _framePool = new(16);
-    private readonly List<StagedAttribute> _pendingAttrs = new(8);
+    private readonly List<ElementFrame> _stack = [with(16)];
+    private readonly List<ElementFrame> _framePool = [with(16)];
+    private readonly List<StagedAttribute> _pendingAttrs = [with(8)];
     private readonly List<RelaxNgDiagnostic> _diagnostics = [];
     private readonly List<RelaxNgDefaultAttribute> _defaultAttrs = [];
     private readonly Utf8LineTracker _lineTracker = new();
-    private readonly Dictionary<string, string> _nameCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _nameCache = [with(StringComparer.Ordinal)];
     private readonly Func<string, string?> _prefixLookup;
 
     private byte[]? _elemNameBuf;
@@ -906,15 +906,15 @@ internal sealed class RelaxNgValidationState : IDisposable
         if (!_truncated)
         {
             if (_inStartTag)
-                CommitStartTag(ReadOnlySpan<byte>.Empty);
+                CommitStartTag([]);
             if (!_truncated && (!_rootSeen || !(_patternId == CompiledRelaxNgGrammar.EmptyId || _engine.IsNullable(_patternId))))
             {
                 if (_engine.LimitExceeded)
-                    EmitLimitExceeded(0, ReadOnlySpan<byte>.Empty);
+                    EmitLimitExceeded(0, []);
                 else if (!_rootSeen)
-                    EmitDiagnostic(RelaxNgSeverity.Error, RelaxNgErrorCode.MissingRequiredElement, "XML document has no root element matching the RELAX NG start pattern.", "/", 0, "rng-start", ReadOnlySpan<byte>.Empty);
+                    EmitDiagnostic(RelaxNgSeverity.Error, RelaxNgErrorCode.MissingRequiredElement, "XML document has no root element matching the RELAX NG start pattern.", "/", 0, "rng-start", []);
                 else
-                    EmitDiagnostic(RelaxNgSeverity.Error, RelaxNgErrorCode.MissingRequiredElement, "XML document ended before satisfying the RELAX NG schema.", "/", _chunkBaseOffset, "rng-end", ReadOnlySpan<byte>.Empty);
+                    EmitDiagnostic(RelaxNgSeverity.Error, RelaxNgErrorCode.MissingRequiredElement, "XML document ended before satisfying the RELAX NG schema.", "/", _chunkBaseOffset, "rng-end", []);
             }
         }
 
@@ -1000,7 +1000,7 @@ internal sealed class RelaxNgValidationState : IDisposable
             Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
-                _ = _namespaces.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
+                _ = _namespaces.DeclareAttributeValue([], ref reader);
                 return;
             }
         }
@@ -1063,7 +1063,7 @@ internal sealed class RelaxNgValidationState : IDisposable
         {
             ElementFrame parent = _stack[^1];
             parentSkipped = parent.SkipSubtree;
-            parent.ChildCounts ??= new Dictionary<(string Ns, string Local), int>();
+            parent.ChildCounts ??= [];
             ref int prev = ref CollectionsMarshal.GetValueRefOrAddDefault(parent.ChildCounts, (ns, local), out _);
             siblingIndex = ++prev;
         }
@@ -1710,14 +1710,14 @@ internal static class RelaxNgStreamingRunner
         try
         {
             if (reader.TokenType != XmlTokenType.None)
-                state.ConsumeToken(ref reader, ReadOnlySpan<byte>.Empty, baseOffset: 0);
+                state.ConsumeToken(ref reader, [], baseOffset: 0);
             while (!state.ShouldStopEarly && reader.Read())
-                state.ConsumeToken(ref reader, ReadOnlySpan<byte>.Empty, baseOffset: 0);
+                state.ConsumeToken(ref reader, [], baseOffset: 0);
         }
         catch (Exception ex) when (ex is XmlProcessingException or FormatException or InvalidOperationException)
         {
             (RelaxNgErrorCode code, string rule) = ClassifyReaderError(ex);
-            state.RecordFatalError(code, ex.Message, reader.BytesConsumed, rule, ReadOnlySpan<byte>.Empty);
+            state.RecordFatalError(code, ex.Message, reader.BytesConsumed, rule, []);
         }
         return state.Complete();
     }
@@ -1932,7 +1932,7 @@ internal static class RelaxNgStreamingRunner
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
             {
-                state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", ReadOnlySpan<byte>.Empty);
+                state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", []);
                 break;
             }
             ReadOnlySequence<byte> buffer = result.Buffer;
@@ -1945,7 +1945,7 @@ internal static class RelaxNgStreamingRunner
                     utf8Xml.AdvanceTo(buffer.Start);
                     if (!cancellationToken.IsCancellationRequested && options.CancellationToken.IsCancellationRequested)
                     {
-                        state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", ReadOnlySpan<byte>.Empty);
+                        state.RecordFatalError(RelaxNgErrorCode.Cancelled, "RELAX NG validation was cancelled.", totalConsumed, "rng-cancelled", []);
                         break;
                     }
                     throw new OperationCanceledException(cancellationToken);
@@ -1962,7 +1962,7 @@ internal static class RelaxNgStreamingRunner
                         string.Create(CultureInfo.InvariantCulture, $"XML document exceeded MaxDocumentBytes ({options.MaxDocumentBytes})."),
                         totalConsumed + buffer.Length,
                         "stx-limit-max-document-bytes",
-                        ReadOnlySpan<byte>.Empty);
+                        []);
                     break;
                 }
 
@@ -2042,7 +2042,7 @@ internal static class RelaxNgStreamingRunner
         }
         else
         {
-            singleSpan = ReadOnlySpan<byte>.Empty;
+            singleSpan = [];
         }
 
         try

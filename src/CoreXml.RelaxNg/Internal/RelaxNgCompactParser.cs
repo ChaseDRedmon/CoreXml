@@ -542,8 +542,7 @@ internal static class RelaxNgCompactParser
                 if (expectRBrace && _current.Kind == TokenKind.RBrace)
                     break;
 
-                if (pendingDefault is null)
-                    pendingDefault = ParseLeadingAnnotations(depth + 1);
+                pendingDefault ??= ParseLeadingAnnotations(depth + 1);
 
                 if (expectRBrace && _current.Kind == TokenKind.RBrace)
                     break;
@@ -684,8 +683,7 @@ internal static class RelaxNgCompactParser
         private PatternAst ParsePrimary(string? pendingDefault, ref int loadedDocuments, ref long totalBytes, ref int patternCount, int depth)
         {
             CheckDepth(depth, _current.Line, _current.Column);
-            if (pendingDefault is null)
-                pendingDefault = ParseLeadingAnnotations(depth + 1);
+            pendingDefault ??= ParseLeadingAnnotations(depth + 1);
 
             int line = _current.Line;
             int col = _current.Column;

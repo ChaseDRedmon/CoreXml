@@ -66,7 +66,7 @@ internal sealed class CompiledPattern
 internal sealed class CompiledPhase
 {
     internal string Id { get; init; } = string.Empty;
-    internal HashSet<string> ActivePatternIds { get; init; } = new(StringComparer.Ordinal);
+    internal HashSet<string> ActivePatternIds { get; init; } = [with(StringComparer.Ordinal)];
     internal CompiledLet[] Lets { get; init; } = [];
 }
 
@@ -76,9 +76,9 @@ internal sealed class CompiledSchematronSchema
     internal string? DefaultPhase { get; init; }
     internal XmlNamespaceContext Namespaces { get; init; } = XmlNamespaceContext.Empty;
     internal CompiledLet[] SchemaLets { get; init; } = [];
-    internal Dictionary<string, CompiledPhase> Phases { get; init; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, CompiledPhase> Phases { get; init; } = [with(StringComparer.Ordinal)];
     internal string[] PhaseNames { get; init; } = [];
     internal CompiledPattern[] Patterns { get; init; } = [];
-    internal Dictionary<string, CompiledDiagnostic> Diagnostics { get; init; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, CompiledDiagnostic> Diagnostics { get; init; } = [with(StringComparer.Ordinal)];
     internal ISchematronQueryBinding? QueryBinding { get; init; }
 }

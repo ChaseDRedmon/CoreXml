@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
-using CoreXml;
 using CoreXml.Serialization;
 
 namespace CoreXml.Http;

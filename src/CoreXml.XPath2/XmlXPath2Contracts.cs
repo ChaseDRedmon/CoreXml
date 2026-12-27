@@ -299,7 +299,7 @@ public sealed class XmlXPath2Context
             throw new InvalidOperationException("Cannot mutate XmlXPath2Context.Default.");
         ArgumentException.ThrowIfNullOrWhiteSpace(localName);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        (_variables ??= new Dictionary<(string, string), XdmSequence>())[(namespaceUri, localName)] = value;
+        (_variables ??= [])[(namespaceUri, localName)] = value;
         return this;
     }
 
@@ -314,7 +314,7 @@ public sealed class XmlXPath2Context
         ArgumentException.ThrowIfNullOrWhiteSpace(localName);
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        (_functions ??= new Dictionary<(string, string), Func<IReadOnlyList<XdmSequence>, XmlXPathNode, XdmSequence>>())[(namespaceUri, localName)] = handler;
+        (_functions ??= [])[(namespaceUri, localName)] = handler;
         return this;
     }
 

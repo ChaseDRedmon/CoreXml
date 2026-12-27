@@ -434,7 +434,7 @@ public static class WsRmHeaderCodec
         if (messageNumber == 0 || messageNumber > maxMessageNumber || messageNumber == ulong.MaxValue)
         {
             throw new WsRmException(
-                string.Create(CultureInfo.InvariantCulture, $"MessageNumber {messageNumber} is outside [1, {maxMessageNumber}]."),
+                $"MessageNumber {messageNumber} is outside [1, {maxMessageNumber}].",
                 WsRmFailureKind.MessageNumberOverflow);
         }
     }

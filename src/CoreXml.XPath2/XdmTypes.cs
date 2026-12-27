@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using CoreXml.Schema;
-using CoreXml.XPath;
 
 namespace CoreXml.XPath2;
 
@@ -122,7 +121,7 @@ internal static class XdmTemporalHelpers
         if (span.Length < 8 || span[2] != ':' || span[5] != ':')
             return false;
 
-        if (!TryParseFixedDigits(span.Slice(0, 2), out hour) ||
+        if (!TryParseFixedDigits(span[..2], out hour) ||
             !TryParseFixedDigits(span.Slice(3, 2), out minute) ||
             !TryParseFixedDigits(span.Slice(6, 2), out int wholeSec))
             return false;
@@ -138,7 +137,7 @@ internal static class XdmTemporalHelpers
                 pos++;
             if (pos == fracStart)
                 return false;
-            fracDigits = span.Slice(fracStart, pos - fracStart);
+            fracDigits = span[fracStart..pos];
             int parseFracLen = Math.Min(fracDigits.Length, 27);
             if (!decimal.TryParse(span.Slice(fracStart - 1, parseFracLen + 1), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out frac))
                 return false;
@@ -502,7 +501,7 @@ public readonly struct XdmDuration : IEquatable<XdmDuration>, IComparable<XdmDur
                 if (intEnd == numStart || pos >= s.Length)
                     return false;
 
-                ReadOnlySpan<char> numSpan = s.Slice(numStart, pos - numStart);
+                ReadOnlySpan<char> numSpan = s[numStart..pos];
                 char designator = s[pos++];
                 if (hasDot && !(inTime && designator == 'S'))
                     return false;
@@ -935,7 +934,8 @@ public readonly struct XdmTime : IEquatable<XdmTime>, IComparable<XdmTime>
         decimal rem = totalSecs - dayDelta * 86400m;
         if (rem < 0m)
         {
-            dayDelta = checked(dayDelta - 1);
+            if (dayDelta == long.MinValue)
+                throw new OverflowException("Arithmetic operation resulted in an overflow.");
             rem += 86400m;
         }
         if (rem >= 86400m)

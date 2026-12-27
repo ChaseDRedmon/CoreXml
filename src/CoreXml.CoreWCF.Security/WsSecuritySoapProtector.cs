@@ -34,7 +34,7 @@ public sealed class ValidatedSoapEnvelope : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _envelopeUtf8!;
+            return _envelopeUtf8;
         }
     }
 
@@ -44,7 +44,7 @@ public sealed class ValidatedSoapEnvelope : IDisposable
         get
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            return _verifiedBodyUtf8!;
+            return _verifiedBodyUtf8;
         }
     }
 
@@ -1244,7 +1244,7 @@ public static class WsSecuritySoapProtector
                             if (forProtection && depth == 1 && !tag.GetAttributePrefixUtf8(i).IsEmpty)
                             {
                                 string pStr = Encoding.UTF8.GetString(tag.GetAttributeLocalNameUtf8(i));
-                                (envelopeBoundPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(pStr);
+                                (envelopeBoundPrefixes ??= [with(StringComparer.Ordinal)]).Add(pStr);
                                 if (envelopeWsuPrefix is null && aVal.SequenceEqual(WsuNamespaceUtf8))
                                     envelopeWsuPrefix = pStr;
                             }
@@ -1652,7 +1652,7 @@ public static class WsSecuritySoapProtector
                                 case SlotKind.ReplyTo: replyToSpan = span; break;
                                 case SlotKind.FaultTo: faultToSpan = span; break;
                                 case SlotKind.From: fromSpan = span; break;
-                                case SlotKind.ReferenceParameter: (referenceParams ??= new List<RefParamSpan>(2)).Add(new RefParamSpan(frame.ExpandedName!, span)); break;
+                                case SlotKind.ReferenceParameter: (referenceParams ??= [with(2)]).Add(new RefParamSpan(frame.ExpandedName!, span)); break;
                                 case SlotKind.DirectSignature: directSigSpan = span; break;
                                 case SlotKind.DirectAssertion: directAssertionSpan = span; break;
                             }
@@ -1757,8 +1757,7 @@ public static class WsSecuritySoapProtector
         char[]? rentedChars = null;
         StackBuffer512<byte> stackBytesStorage = default;
         Span<byte> stackBytes = stackBytesStorage.AsSpan();
-        byte[]? rentedBytes = null;
-        ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out rentedBytes);
+        ReadOnlySpan<byte> span = WsSecurityXmlHelpers.CopySelectionUtf8(selection, stackBytes, out byte[]? rentedBytes);
         try
         {
             var reader = new Utf8XmlReader(span, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions
@@ -1954,7 +1953,7 @@ public static class WsSecuritySoapProtector
         }
         else
         {
-            overflowEdits = new List<WsSecurityXmlHelpers.ByteEdit>(stackEdits.Length + 8);
+            overflowEdits = [with(stackEdits.Length + 8)];
             for (int i = 0; i < stackEdits.Length; i++)
                 overflowEdits.Add(stackEdits[i]);
             overflowEdits.Add(edit);

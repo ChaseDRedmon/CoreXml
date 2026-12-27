@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using CoreXml.CoreWCF;
 
 namespace CoreXml.CoreWCF.Security;
 

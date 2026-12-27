@@ -432,7 +432,7 @@ public sealed class XmlSpanPatcher
     {
         if (_editCount == 0)
         {
-            return Document.RawBuffer.ToArray();
+            return [.. Document.RawBuffer];
         }
 
         int exactLength = GetExactOutputLength();
@@ -664,28 +664,28 @@ public sealed class XmlSpanPatcher
         int index = BinarySearchRangeStart(span.Start);
         if (index >= 0)
         {
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing edit at {_rangeEdits[index].Span}."));
+            throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {_rangeEdits[index].Span}.");
         }
 
         int insertAt = ~index;
         if (insertAt > 0 && _rangeEdits[insertAt - 1].Span.End > span.Start)
         {
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing edit at {_rangeEdits[insertAt - 1].Span}."));
+            throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {_rangeEdits[insertAt - 1].Span}.");
         }
 
         if (insertAt < _rangeEdits.Count && _rangeEdits[insertAt].Span.Start < span.End)
         {
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing edit at {_rangeEdits[insertAt].Span}."));
+            throw new InvalidOperationException($"Edit at {span} conflicts with an existing edit at {_rangeEdits[insertAt].Span}.");
         }
 
         if (HasAnyOffsetStrictlyBetween(_emptyReplacementOffsets, span.Start, span.End))
         {
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing empty-span replacement."));
+            throw new InvalidOperationException($"Edit at {span} conflicts with an existing empty-span replacement.");
         }
 
         if (HasAnyOffsetStrictlyBetween(_insertionOffsets, span.Start, span.End))
         {
-            throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Edit at {span} conflicts with an existing insertion."));
+            throw new InvalidOperationException($"Edit at {span} conflicts with an existing insertion.");
         }
 
         return insertAt;

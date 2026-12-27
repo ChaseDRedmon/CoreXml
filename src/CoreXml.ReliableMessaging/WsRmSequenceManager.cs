@@ -142,7 +142,7 @@ public sealed class WsRmSequenceManager
     private readonly Lock _gate = new();
     private readonly WsRmLimits _limits;
     private readonly WsRmVersion _version;
-    private readonly Dictionary<string, SequenceEntry> _sequences = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, SequenceEntry> _sequences = [with(StringComparer.Ordinal)];
 
     private sealed class SequenceEntry
     {
@@ -255,7 +255,7 @@ public sealed class WsRmSequenceManager
             if (entry.HighestOutbound >= _limits.MaxMessageNumber || entry.HighestOutbound >= ulong.MaxValue - 1)
             {
                 throw new WsRmException(
-                    string.Create(CultureInfo.InvariantCulture, $"Outbound message number exceeds MaxMessageNumber ({_limits.MaxMessageNumber})."),
+                    $"Outbound message number exceeds MaxMessageNumber ({_limits.MaxMessageNumber}).",
                     WsRmFailureKind.MessageNumberOverflow);
             }
 
@@ -275,7 +275,7 @@ public sealed class WsRmSequenceManager
         if (messageNumber == 0 || messageNumber > _limits.MaxMessageNumber || messageNumber == ulong.MaxValue)
         {
             throw new WsRmException(
-                string.Create(CultureInfo.InvariantCulture, $"Message number {messageNumber} is outside [1, {_limits.MaxMessageNumber}]."),
+                $"Message number {messageNumber} is outside [1, {_limits.MaxMessageNumber}].",
                 WsRmFailureKind.MessageNumberOverflow);
         }
 
@@ -287,7 +287,7 @@ public sealed class WsRmSequenceManager
             if (entry.LastMessageNumber is { } last && messageNumber > last)
             {
                 throw new WsRmException(
-                    string.Create(CultureInfo.InvariantCulture, $"Message number {messageNumber} exceeds declared LastMsgNumber {last}."),
+                    $"Message number {messageNumber} exceeds declared LastMsgNumber {last}.",
                     WsRmFailureKind.SequenceClosed);
             }
 
@@ -332,7 +332,7 @@ public sealed class WsRmSequenceManager
                 if (entry.HighestContiguous > entry.HighestReceived)
                     entry.HighestReceived = entry.HighestContiguous;
 
-                return new WsRmDeliveryResult(WsRmDeliveryStatus.Delivered, delivered.ToArray(), entry.HighestContiguous, entry.HighestReceived);
+                return new WsRmDeliveryResult(WsRmDeliveryStatus.Delivered, [.. delivered], entry.HighestContiguous, entry.HighestReceived);
             }
 
             if (entry.PendingOutOfOrder.Count >= _limits.MaxWindowSize)
@@ -481,7 +481,7 @@ public sealed class WsRmSequenceManager
                 entry.DeliveredCount,
                 ack.AcknowledgementRanges,
                 ack.Nacks,
-                entry.OutboundAcked.ToArray());
+                [.. entry.OutboundAcked]);
         }
     }
 
@@ -539,10 +539,10 @@ public sealed class WsRmSequenceManager
             }
 
             if (nackList.Count > 0)
-                nacks = nackList.ToArray();
+                nacks = [.. nackList];
         }
 
-        return new WsRmSequenceAcknowledgement(entry.Identifier, ranges.ToArray(), nacks, final, None: false);
+        return new WsRmSequenceAcknowledgement(entry.Identifier, [.. ranges], nacks, final, None: false);
     }
 
     private static void AppendRangeBounded(List<WsRmMessageRange> ranges, WsRmMessageRange next, int maxRanges)
@@ -611,7 +611,7 @@ public sealed class WsRmSequenceManager
 
     private bool TryCheckActiveCapacity(out WsRmException? error)
     {
-        long maxRetained = Math.Min((long)_limits.MaxActiveSequences * 4L, 1_000_000L);
+        long maxRetained = Math.Min(_limits.MaxActiveSequences * 4L, 1_000_000L);
         if (_sequences.Count >= maxRetained)
         {
             error = new WsRmException(

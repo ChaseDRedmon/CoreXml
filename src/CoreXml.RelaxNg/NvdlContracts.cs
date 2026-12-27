@@ -176,7 +176,7 @@ public sealed class NvdlDiagnostic
 
     /// <inheritdoc/>
     public override string ToString() =>
-        string.Create(CultureInfo.InvariantCulture, $"[{Severity} {ValidatorKind} {Code}] {{{NamespaceUri}}} {Path}: {Message}");
+        $"[{Severity} {ValidatorKind} {Code}] {{{NamespaceUri}}} {Path}: {Message}";
 }
 
 /// <summary>Result of validating a compound XML document against a compiled <see cref="NvdlSchema"/>.</summary>

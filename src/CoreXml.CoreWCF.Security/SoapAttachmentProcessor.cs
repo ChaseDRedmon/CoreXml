@@ -81,7 +81,7 @@ public static partial class SoapAttachmentProcessor
             throw new ArgumentOutOfRangeException(nameof(options), "TimestampLifetime must be positive and within MaxTimestampLifetime.");
         if (attachments.Count == 0)
             throw new ArgumentException("At least one attachment is required.", nameof(attachments));
-        if ((long)attachments.Count + 1L > options.Limits.MaxParts)
+        if (attachments.Count + 1L > options.Limits.MaxParts)
             throw SecurityFailures.Create(XmlSecurityFailureKind.LimitExceeded, "CXML_ATT_LIMIT_PARTS");
 
         string rootCid = NormalizeContentIdToken(options.RootContentId);
@@ -835,7 +835,7 @@ public static partial class SoapAttachmentProcessor
 
     internal static XmlSecurityLimits CreateAttachmentCryptoLimits(SoapAttachmentLimits limits)
     {
-        long headerOverhead = Math.Max((long)limits.MaxHeaderBytesPerPart, 0L) + 4096L;
+        long headerOverhead = Math.Max(limits.MaxHeaderBytesPerPart, 0L) + 4096L;
         long maxPartLong = limits.MaxDecodedBytesPerPart > long.MaxValue - headerOverhead
             ? long.MaxValue
             : limits.MaxDecodedBytesPerPart + headerOverhead;

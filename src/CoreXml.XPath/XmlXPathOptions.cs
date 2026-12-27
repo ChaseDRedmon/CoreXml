@@ -120,7 +120,7 @@ public sealed class XmlNamespaceContext
 
     private XmlNamespaceContext(bool readOnly)
     {
-        _bindings = new Dictionary<string, string>(StringComparer.Ordinal);
+        _bindings = [with(StringComparer.Ordinal)];
         _readOnly = readOnly;
     }
 
@@ -333,7 +333,7 @@ public sealed class XmlXPathContext
             throw new InvalidOperationException("Cannot mutate XmlXPathContext.Default.");
         ArgumentException.ThrowIfNullOrWhiteSpace(localName);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        (_variables ??= new Dictionary<(string, string), XmlXPathValue>())[((namespaceUri, localName))] = value;
+        (_variables ??= [])[((namespaceUri, localName))] = value;
         return this;
     }
 
@@ -348,7 +348,7 @@ public sealed class XmlXPathContext
         ArgumentException.ThrowIfNullOrWhiteSpace(localName);
         ArgumentNullException.ThrowIfNull(handler);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        (_functions ??= new Dictionary<(string, string), Func<IReadOnlyList<XmlXPathValue>, XmlXPathNode, XmlXPathValue>>())[((namespaceUri, localName))] = handler;
+        (_functions ??= [])[((namespaceUri, localName))] = handler;
         return this;
     }
 

@@ -90,11 +90,11 @@ internal static class Wsdl20Parser
         return new Wsdl20Document(
             builder.TargetNamespace,
             documentUri,
-            budget.Schemas.ToArray(),
+            [.. budget.Schemas],
             compiledSchema,
-            builder.Interfaces.ToArray(),
-            builder.Bindings.ToArray(),
-            builder.Services.ToArray());
+            [.. builder.Interfaces],
+            [.. builder.Bindings],
+            [.. builder.Services]);
     }
 
     private static void ParseDocument(
@@ -403,7 +403,7 @@ internal static class Wsdl20Parser
             }
 
             if (!string.IsNullOrEmpty(name))
-                _builder.Interfaces.Add(new Wsdl20Interface(name, _localTargetNs, extendsList.ToArray(), faults.ToArray(), operations.ToArray()));
+                _builder.Interfaces.Add(new Wsdl20Interface(name, _localTargetNs, [.. extendsList], [.. faults], [.. operations]));
         }
 
         private Wsdl20Operation ParseOperation()
@@ -485,7 +485,7 @@ internal static class Wsdl20Parser
                 _ns.PopScope();
             }
 
-            return new Wsdl20Operation(opName ?? string.Empty, pattern, style, inputElem, outputElem, inFaults.ToArray(), outFaults.ToArray());
+            return new Wsdl20Operation(opName ?? string.Empty, pattern, style, inputElem, outputElem, [.. inFaults], [.. outFaults]);
         }
 
         private void ParseBinding()
@@ -580,7 +580,7 @@ internal static class Wsdl20Parser
                     bType,
                     soapVersion,
                     soapProtocol,
-                    ops.ToArray()));
+                    [.. ops]));
             }
         }
 
@@ -658,7 +658,7 @@ internal static class Wsdl20Parser
                     sName,
                     _localTargetNs,
                     iface is not null ? WsdlParsingSupport.ParseQName(iface, _ns, _localTargetNs) : default,
-                    endpoints.ToArray()));
+                    [.. endpoints]));
             }
         }
 

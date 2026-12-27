@@ -1,11 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
-using System.Linq;
 using System.Reflection;
 using CoreXml.Serialization;
 using CoreWCF;
@@ -39,7 +35,7 @@ namespace CoreXml.CoreWCF
         // alive through this static registry. The observation contract is unchanged while a
         // host is running, because its dispatch operations are reachable from it.
         private static readonly System.Threading.Lock _appliedLock = new();
-        private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = new List<WeakReference<DispatchOperation>>();
+        private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = [];
 
         /// <summary>
         /// Creates the behavior using reflection-backed <see cref="CoreXml"/> serialization.

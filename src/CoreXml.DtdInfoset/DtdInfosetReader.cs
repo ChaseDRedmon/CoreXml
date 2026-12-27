@@ -266,9 +266,7 @@ public static class DtdInfosetReader
     private static bool ShouldWrapCustomExternalResolver(
         bool hasNamedEntities,
         IXmlExternalResourceResolver? resolver) =>
-        hasNamedEntities &&
-        resolver is not null &&
-        resolver is not CatalogJailedDtdResolver and not CatalogExternalResourceResolver;
+        hasNamedEntities && resolver is not null and not CatalogJailedDtdResolver and not CatalogExternalResourceResolver;
 
     private static XmlSerializerOptions BuildSerializerOptions(
         DtdInfosetOptions options,

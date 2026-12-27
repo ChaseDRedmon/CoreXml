@@ -95,13 +95,13 @@ internal static class Wsdl11Parser
             builder.Name,
             builder.TargetNamespace,
             documentUri,
-            builder.Imports.ToArray(),
-            budget.Schemas.ToArray(),
+            [.. builder.Imports],
+            [.. budget.Schemas],
             compiledSchema,
-            builder.Messages.ToArray(),
-            builder.PortTypes.ToArray(),
-            builder.Bindings.ToArray(),
-            builder.Services.ToArray());
+            [.. builder.Messages],
+            [.. builder.PortTypes],
+            [.. builder.Bindings],
+            [.. builder.Services]);
     }
 
     private static void ParseDocument(
@@ -413,7 +413,7 @@ internal static class Wsdl11Parser
             }
 
             if (!string.IsNullOrEmpty(msgName))
-                _builder.Messages.Add(new Wsdl11Message(msgName, _localTargetNs, parts.ToArray()));
+                _builder.Messages.Add(new Wsdl11Message(msgName, _localTargetNs, [.. parts]));
         }
 
         private void ParsePortType()
@@ -462,7 +462,7 @@ internal static class Wsdl11Parser
             }
 
             if (!string.IsNullOrEmpty(ptName))
-                _builder.PortTypes.Add(new Wsdl11PortType(ptName, _localTargetNs, ops.ToArray()));
+                _builder.PortTypes.Add(new Wsdl11PortType(ptName, _localTargetNs, [.. ops]));
         }
 
         private Wsdl11Operation ParsePortTypeOperation()
@@ -529,7 +529,7 @@ internal static class Wsdl11Parser
                 _ns.PopScope();
             }
 
-            return new Wsdl11Operation(opName ?? string.Empty, inputMsg, outputMsg, faults.ToArray());
+            return new Wsdl11Operation(opName ?? string.Empty, inputMsg, outputMsg, [.. faults]);
         }
 
         private void ParseBinding()
@@ -631,7 +631,7 @@ internal static class Wsdl11Parser
                     soapVersion,
                     bindingStyle,
                     transport,
-                    operations.ToArray()));
+                    [.. operations]));
             }
         }
 
@@ -754,7 +754,7 @@ internal static class Wsdl11Parser
                 outputUse,
                 inputEnc,
                 outputEnc,
-                faultNames.ToArray());
+                [.. faultNames]);
         }
 
         private void ParseBodyUse(
@@ -1043,7 +1043,7 @@ internal static class Wsdl11Parser
             }
 
             if (!string.IsNullOrEmpty(sName))
-                _builder.Services.Add(new Wsdl11Service(sName, _localTargetNs, ports.ToArray()));
+                _builder.Services.Add(new Wsdl11Service(sName, _localTargetNs, [.. ports]));
         }
 
         private static WsdlBindingStyle ParseStyle(string style)

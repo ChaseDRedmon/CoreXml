@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System;
-using System.Collections.Generic;
 using System.Globalization;
 using System.Xml;
 using CoreWCF;
@@ -79,7 +77,7 @@ namespace CoreXml.CoreWCF
     /// </summary>
     public sealed class WsAddressingEndpointReference
     {
-        private static readonly XmlElement[] s_emptyElements = Array.Empty<XmlElement>();
+        private static readonly XmlElement[] s_emptyElements = [];
 
         /// <summary>Gets the well-known anonymous endpoint reference.</summary>
         public static WsAddressingEndpointReference Anonymous { get; } = new WsAddressingEndpointReference(WsAddressing10.AnonymousUri);
@@ -251,7 +249,7 @@ namespace CoreXml.CoreWCF
 
             if (!string.IsNullOrEmpty(element.Prefix))
             {
-                (usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(element.Prefix);
+                (usedPrefixes ??= [with(StringComparer.Ordinal)]).Add(element.Prefix);
             }
 
             if (element.HasAttributes)
@@ -262,23 +260,23 @@ namespace CoreXml.CoreWCF
                     XmlAttribute attr = attrs[i];
                     if (string.Equals(attr.Name, "xmlns", StringComparison.Ordinal))
                     {
-                        (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add("xmlns");
+                        (emittedDecls ??= [with(StringComparer.Ordinal)]).Add("xmlns");
                         childHasDefaultNamespace = !string.IsNullOrEmpty(attr.Value);
                         writer.Attribute(attr.Name, attr.Value);
                     }
                     else if (string.Equals(attr.Prefix, "xmlns", StringComparison.Ordinal))
                     {
-                        (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(attr.Name);
-                        (usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(attr.LocalName);
+                        (emittedDecls ??= [with(StringComparer.Ordinal)]).Add(attr.Name);
+                        (usedPrefixes ??= [with(StringComparer.Ordinal)]).Add(attr.LocalName);
                         if (!string.IsNullOrEmpty(attr.Value))
                         {
-                            (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal)).TryAdd(attr.Value, attr.LocalName);
+                            (uriToPrefix ??= [with(StringComparer.Ordinal)]).TryAdd(attr.Value, attr.LocalName);
                         }
                         writer.Attribute(attr.Name, attr.Value);
                     }
                     else if (!string.IsNullOrEmpty(attr.Prefix))
                     {
-                        (usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal)).Add(attr.Prefix);
+                        (usedPrefixes ??= [with(StringComparer.Ordinal)]).Add(attr.Prefix);
                     }
                 }
             }
@@ -289,20 +287,20 @@ namespace CoreXml.CoreWCF
                 if (!string.IsNullOrEmpty(element.NamespaceURI))
                 {
                     writer.Attribute(ownDeclName, element.NamespaceURI);
-                    (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(ownDeclName);
+                    (emittedDecls ??= [with(StringComparer.Ordinal)]).Add(ownDeclName);
                     if (string.IsNullOrEmpty(element.Prefix))
                     {
                         childHasDefaultNamespace = true;
                     }
                     else
                     {
-                        (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal)).TryAdd(element.NamespaceURI, element.Prefix);
+                        (uriToPrefix ??= [with(StringComparer.Ordinal)]).TryAdd(element.NamespaceURI, element.Prefix);
                     }
                 }
                 else if (string.IsNullOrEmpty(element.Prefix) && parentHasDefaultNamespace)
                 {
                     writer.Attribute("xmlns", string.Empty);
-                    (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add("xmlns");
+                    (emittedDecls ??= [with(StringComparer.Ordinal)]).Add("xmlns");
                     childHasDefaultNamespace = false;
                 }
             }
@@ -324,10 +322,9 @@ namespace CoreXml.CoreWCF
                     {
                         if (!string.IsNullOrEmpty(attr.NamespaceURI))
                         {
-                            string? prefix;
-                            if (uriToPrefix == null || !uriToPrefix.TryGetValue(attr.NamespaceURI, out prefix))
+                            if (uriToPrefix == null || !uriToPrefix.TryGetValue(attr.NamespaceURI, out string? prefix))
                             {
-                                usedPrefixes ??= new HashSet<string>(StringComparer.Ordinal);
+                                usedPrefixes ??= [with(StringComparer.Ordinal)];
                                 do
                                 {
                                     prefix = "p" + syntheticCounter.ToString(CultureInfo.InvariantCulture);
@@ -337,8 +334,8 @@ namespace CoreXml.CoreWCF
 
                                 string declName = "xmlns:" + prefix;
                                 writer.Attribute(declName, attr.NamespaceURI);
-                                (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(declName);
-                                (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal))[attr.NamespaceURI] = prefix;
+                                (emittedDecls ??= [with(StringComparer.Ordinal)]).Add(declName);
+                                (uriToPrefix ??= [with(StringComparer.Ordinal)])[attr.NamespaceURI] = prefix;
                             }
 
                             writer.Attribute(prefix + ":" + attr.LocalName, attr.Value);
@@ -357,8 +354,8 @@ namespace CoreXml.CoreWCF
                             if (emittedDecls == null || !emittedDecls.Contains(attrDeclName))
                             {
                                 writer.Attribute(attrDeclName, attr.NamespaceURI);
-                                (emittedDecls ??= new HashSet<string>(StringComparer.Ordinal)).Add(attrDeclName);
-                                (uriToPrefix ??= new Dictionary<string, string>(StringComparer.Ordinal)).TryAdd(attr.NamespaceURI, attr.Prefix);
+                                (emittedDecls ??= [with(StringComparer.Ordinal)]).Add(attrDeclName);
+                                (uriToPrefix ??= [with(StringComparer.Ordinal)]).TryAdd(attr.NamespaceURI, attr.Prefix);
                             }
                         }
 
@@ -443,7 +440,7 @@ namespace CoreXml.CoreWCF
                         {
                             throw new FormatException("WS-Addressing 1.0 endpoint reference contains duplicate wsa:ReferenceParameters (InvalidAddressingHeader / InvalidCardinality).");
                         }
-                        refParams = new List<XmlElement>();
+                        refParams = [];
                         ReadChildElements(reader, ownerDoc, refParams);
                         continue;
                     }
@@ -453,7 +450,7 @@ namespace CoreXml.CoreWCF
                         {
                             throw new FormatException("WS-Addressing 1.0 endpoint reference contains duplicate wsa:Metadata (InvalidAddressingHeader / InvalidCardinality).");
                         }
-                        metadata = new List<XmlElement>();
+                        metadata = [];
                         ReadChildElements(reader, ownerDoc, metadata);
                         continue;
                     }
@@ -565,7 +562,7 @@ namespace CoreXml.CoreWCF
         public string? MessageId { get; set; }
 
         /// <summary>Gets the list of <c>wsa:RelatesTo</c> correlation headers.</summary>
-        public IList<WsAddressingRelatesTo> RelatesTo { get; } = new List<WsAddressingRelatesTo>();
+        public IList<WsAddressingRelatesTo> RelatesTo { get; } = [];
 
         /// <summary>Gets or sets the <c>wsa:ReplyTo</c> endpoint reference.</summary>
         public WsAddressingEndpointReference? ReplyTo { get; set; }
@@ -580,7 +577,7 @@ namespace CoreXml.CoreWCF
         /// Gets the SOAP reference parameter headers carrying <c>wsa:IsReferenceParameter="true"</c>
         /// (populated from inbound messages or propagated to outbound replies/callbacks).
         /// </summary>
-        public IList<XmlElement> ReferenceParameters { get; } = new List<XmlElement>();
+        public IList<XmlElement> ReferenceParameters { get; } = [];
 
         /// <summary>Validates required WS-Addressing 1.0 message addressing properties.</summary>
         public void Validate(bool requireAction = true, bool requireMessageId = false, bool requireTo = false)
@@ -659,7 +656,7 @@ namespace CoreXml.CoreWCF
                 Action = action.Trim(),
                 To = target.Address,
                 MessageId = string.IsNullOrWhiteSpace(messageId)
-                    ? string.Create(CultureInfo.InvariantCulture, $"urn:uuid:{Guid.NewGuid():D}")
+                    ? $"urn:uuid:{Guid.NewGuid():D}"
                     : messageId.Trim(),
             };
 
@@ -883,7 +880,7 @@ namespace CoreXml.CoreWCF
         }
 
         private static MessageHeaderException CreateDuplicateAddressingHeaderException(string headerLocalName) =>
-            new MessageHeaderException(
+            new(
                 $"Duplicate WS-Addressing 1.0 header 'wsa:{headerLocalName}' (InvalidAddressingHeader / InvalidCardinality).",
                 headerLocalName,
                 WsAddressing10.Namespace,

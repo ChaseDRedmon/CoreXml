@@ -50,9 +50,9 @@ internal sealed class StreamingValidationState : IDisposable
     private readonly XmlSchemaValidationOptions _options;
     private readonly Utf8XmlNamespaceResolver _namespaces = new();
     private readonly IdentityConstraintTracker _identity;
-    private readonly List<ElementFrame> _stack = new(16);
-    private readonly List<ElementFrame> _framePool = new(16);
-    private readonly List<StagedAttribute> _pendingAttrs = new(8);
+    private readonly List<ElementFrame> _stack = [with(16)];
+    private readonly List<ElementFrame> _framePool = [with(16)];
+    private readonly List<StagedAttribute> _pendingAttrs = [with(8)];
     private readonly HashSet<XsdQName> _seenDeclaredAttrs = [];
     private readonly List<XmlSchemaValidationDiagnostic> _diagnostics = [];
     private readonly Utf8LineTracker _lineTracker = new();
@@ -200,11 +200,11 @@ internal sealed class StreamingValidationState : IDisposable
         if (!_truncated)
         {
             if (_inStartTag)
-                CommitStartTag(ReadOnlySpan<byte>.Empty);
+                CommitStartTag([]);
             if (_options.ValidateIdConstraints)
             {
                 _identity.VerifyEndOfDocument((code, msg, rule, path, off) =>
-                    EmitDiagnostic(XmlSchemaSeverity.Error, code, msg, path, off, rule, ReadOnlySpan<byte>.Empty));
+                    EmitDiagnostic(XmlSchemaSeverity.Error, code, msg, path, off, rule, []));
             }
         }
 
@@ -302,7 +302,7 @@ internal sealed class StreamingValidationState : IDisposable
             Span<byte> buf = bufStorage.AsSpan(5);
             if (reader.TryCopyLocalNameTo(buf, out int w) && w == 5 && buf.SequenceEqual(Utf8XmlNamespaceResolver.XmlnsPrefixUtf8))
             {
-                _ = _namespaces.DeclareAttributeValue(ReadOnlySpan<byte>.Empty, ref reader);
+                _ = _namespaces.DeclareAttributeValue([], ref reader);
                 return;
             }
         }

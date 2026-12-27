@@ -233,7 +233,7 @@ internal static class XPath2Functions
                         distinct.Add(atom);
                     }
                 }
-                result = distinct.Count == 0 ? XdmSequence.Empty : distinct.Count == 1 ? XdmSequence.Singleton(distinct[0]) : XdmSequence.WrapOwned(distinct.ToArray());
+                result = distinct.Count == 0 ? XdmSequence.Empty : distinct.Count == 1 ? XdmSequence.Singleton(distinct[0]) : XdmSequence.WrapOwned([.. distinct]);
                 return true;
             }
             case "index-of":
@@ -258,7 +258,7 @@ internal static class XPath2Functions
                         indices.Add(XdmItem.FromInteger(i + 1));
                     }
                 }
-                result = indices.Count == 0 ? XdmSequence.Empty : indices.Count == 1 ? XdmSequence.Singleton(indices[0]) : XdmSequence.WrapOwned(indices.ToArray());
+                result = indices.Count == 0 ? XdmSequence.Empty : indices.Count == 1 ? XdmSequence.Singleton(indices[0]) : XdmSequence.WrapOwned([.. indices]);
                 return true;
             }
             case "deep-equal":
@@ -404,7 +404,7 @@ internal static class XPath2Functions
                 {
                     state.ChargeSteps();
                     string part = seq[i].GetStringValue(state);
-                    long stepAdd = (i > 0 ? (long)sep.Length : 0L) + part.Length;
+                    long stepAdd = (i > 0 ? sep.Length : 0L) + part.Length;
                     state.EnsureStringLengthOnly(totalAdded + stepAdd);
                     totalAdded += stepAdd;
                     if (i > 0) sb.Append(sep);
@@ -578,7 +578,7 @@ internal static class XPath2Functions
                     state.CheckSequenceLength(items.Count + 1L);
                     items.Add(XdmItem.FromInteger(r.Value));
                 }
-                result = XdmSequence.WrapOwned(items.ToArray());
+                result = XdmSequence.WrapOwned([.. items]);
                 return true;
             }
             case "encode-for-uri":
@@ -869,7 +869,7 @@ internal static class XPath2Functions
                     state.CheckSequenceLength(prefixes.Count + 1L);
                     prefixes.Add(XdmItem.FromString(ns.LocalName));
                 }
-                result = prefixes.Count == 0 ? XdmSequence.Empty : XdmSequence.WrapOwned(prefixes.ToArray());
+                result = prefixes.Count == 0 ? XdmSequence.Empty : XdmSequence.WrapOwned([.. prefixes]);
                 return true;
             }
             case "namespace-uri-for-prefix":
@@ -1009,18 +1009,17 @@ internal static class XPath2Functions
         RegexOptions rxOpts = RegexOptions.NonBacktracking | RegexOptions.CultureInvariant;
         for (int i = 0; i < flags.Length; i++)
         {
-            switch (flags[i])
+            rxOpts |= flags[i] switch
             {
-                case 's': rxOpts |= RegexOptions.Singleline; break;
-                case 'm': rxOpts |= RegexOptions.Multiline; break;
-                case 'i': rxOpts |= RegexOptions.IgnoreCase; break;
-                case 'x': rxOpts |= RegexOptions.IgnorePatternWhitespace; break;
-                default:
-                    throw new XmlXPathException(
-                        XmlXPathFailureKind.InvalidExpression,
-                        "FORX0001",
-                        $"Unsupported regex flag '{flags[i]}'.");
-            }
+                's' => RegexOptions.Singleline,
+                'm' => RegexOptions.Multiline,
+                'i' => RegexOptions.IgnoreCase,
+                'x' => RegexOptions.IgnorePatternWhitespace,
+                _ => throw new XmlXPathException(
+                    XmlXPathFailureKind.InvalidExpression,
+                    "FORX0001",
+                    $"Unsupported regex flag '{flags[i]}'."),
+            };
         }
 
         var key = (pattern, rxOpts, options.RegexMatchTimeout);
@@ -1125,7 +1124,7 @@ internal static class XPath2Functions
                     continue;
                 }
 
-                (optionsStack ??= new List<bool>(4)).Add(ignoreWs);
+                (optionsStack ??= [with(4)]).Add(ignoreWs);
                 if (pos < pattern.Length && pattern[pos] == '?')
                 {
                     pos++;
@@ -1457,7 +1456,7 @@ internal static class XPath2Functions
                     throw new XmlXPathException(XmlXPathFailureKind.InvalidExpression, "FORX0003", "Pattern in fn:tokenize() matched a zero-length string.");
 
                 state.CheckSequenceLength(tokens.Count + 1L);
-                string tok = input.Substring(lastPos, m.Index - lastPos);
+                string tok = input[lastPos..m.Index];
                 state.CheckAndChargeString(tok.Length);
                 tokens.Add(XdmItem.FromString(tok));
                 lastPos = m.Index + m.Length;
@@ -1468,7 +1467,7 @@ internal static class XPath2Functions
             state.CheckAndChargeString(last.Length);
             tokens.Add(XdmItem.FromString(last));
 
-            return tokens.Count == 1 ? XdmSequence.Singleton(tokens[0]) : XdmSequence.WrapOwned(tokens.ToArray());
+            return tokens.Count == 1 ? XdmSequence.Singleton(tokens[0]) : XdmSequence.WrapOwned([.. tokens]);
         }
         catch (RegexMatchTimeoutException ex)
         {
@@ -1930,7 +1929,7 @@ internal static class XPath2Functions
                 items.Add(XdmItem.FromNode(doc.GetNode(prev)));
             }
         }
-        return items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned(items.ToArray());
+        return items.Count == 1 ? XdmSequence.Singleton(items[0]) : XdmSequence.WrapOwned([.. items]);
     }
 
     private static bool MatchesXmlLang(XmlXPathNode node, string testLang, XPath2ExecutionState state)
@@ -2144,7 +2143,7 @@ internal static class XPath2Functions
     private static string OptionalSingleString(XdmSequence seq, string fn, XPath2ExecutionState state)
     {
         if (seq.Count == 0) return string.Empty;
-        if (seq.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", string.Create(CultureInfo.InvariantCulture, $"Function '{fn}()' expects at most one item."));
+        if (seq.Count != 1) throw new XmlXPathException(XmlXPathFailureKind.InvalidType, "XPTY0004", $"Function '{fn}()' expects at most one item.");
         return seq[0].GetStringValue(state);
     }
 
@@ -2171,7 +2170,7 @@ internal static class XPath2Functions
         {
             XdmAtomicType t = item.AtomicType!.Value;
             if (!XdmItem.IsNumericType(t))
-                return (_nonNumeric ??= new HashSet<XdmItem>(new DistinctValueComparer(state))).Add(item);
+                return (_nonNumeric ??= [with(new DistinctValueComparer(state))]).Add(item);
 
             long doubleBits = XdmItem.NormalizeDoubleHashBits(item.AsDouble());
             if (t == XdmAtomicType.Double)

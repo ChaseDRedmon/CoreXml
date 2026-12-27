@@ -172,7 +172,7 @@ public sealed class XmlTriviaDocument
     }
 
     /// <summary>Returns a copy of the exact untouched UTF-8 source bytes.</summary>
-    public byte[] ToUtf8Bytes() => _sourceBytes.ToArray();
+    public byte[] ToUtf8Bytes() => [.. _sourceBytes];
 
     /// <summary>Decodes the exact untouched UTF-8 source bytes (without emitting a BOM character) as a string.</summary>
     public string ToXmlString()

@@ -295,12 +295,7 @@ public sealed class MsBuildProjectEditor
             return this;
         }
 
-        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-        if (rootAnchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert a property into an empty <Project> element.");
-        }
-
+        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert a property into an empty <Project> element.");
         string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         _patcher.InsertElementAfter(rootAnchor, writer =>
@@ -384,10 +379,7 @@ public sealed class MsBuildProjectEditor
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(existingProject);
         ArgumentException.ThrowIfNullOrWhiteSpace(newProject);
-        if (containment is not null)
-        {
-            containment.ResolveAndEnsureContained(newProject, projectRelativeDirectory);
-        }
+        containment?.ResolveAndEnsureContained(newProject, projectRelativeDirectory);
 
         IReadOnlyList<MsBuildImportEntry> imports = GetImports();
         for (int i = 0; i < imports.Count; i++)
@@ -516,12 +508,7 @@ public sealed class MsBuildProjectEditor
             return this;
         }
 
-        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root);
-        if (rootAnchor is null)
-        {
-            throw new InvalidOperationException("Cannot insert an item into an empty <Project> element.");
-        }
-
+        XmlTriviaElement? rootAnchor = BuildToolsXmlHelper.FindLastChildElement(Document.Root) ?? throw new InvalidOperationException("Cannot insert an item into an empty <Project> element.");
         string groupIndent = _newline + rootAnchor.DetectLeadingIndent("  ", requireLineBreak: true);
         string childIndent = groupIndent + "  ";
         _patcher.InsertElementAfter(rootAnchor, writer =>

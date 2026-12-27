@@ -102,7 +102,7 @@ public interface IRelaxNgResourceResolver
 /// <summary>In-memory dictionary-backed <see cref="IRelaxNgResourceResolver"/> with zero filesystem or network I/O.</summary>
 public sealed class DictionaryRelaxNgResourceResolver : IRelaxNgResourceResolver
 {
-    private readonly Dictionary<string, ReadOnlyMemory<byte>> _entries = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ReadOnlyMemory<byte>> _entries = [with(StringComparer.Ordinal)];
 
     /// <summary>Registers a resource as UTF-8 bytes under the exact <paramref name="href"/> key.</summary>
     public DictionaryRelaxNgResourceResolver Add(string href, ReadOnlyMemory<byte> utf8Content)

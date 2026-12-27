@@ -99,16 +99,11 @@ public sealed class CatalogRestrictedResolver
         if (_virtualProvider is not null)
         {
             string virtualKey = XmlCatalogPathGuard.NormalizeVirtualPath(targetUri, _options);
-            ReadOnlyMemory<byte>? virtualBytes = _virtualProvider(virtualKey);
-            if (virtualBytes is null)
-            {
-                throw XmlCatalogPathGuard.CreateException(
+            ReadOnlyMemory<byte>? virtualBytes = _virtualProvider(virtualKey) ?? throw XmlCatalogPathGuard.CreateException(
                     _options,
                     XmlCatalogFailureKind.ResourceNotFound,
                     "Requested virtual catalog resource was not found.",
                     $"Virtual catalog resource not found: '{virtualKey}'.");
-            }
-
             if (virtualBytes.Value.Length > _options.MaxCatalogBytes)
             {
                 throw XmlCatalogPathGuard.CreateException(
