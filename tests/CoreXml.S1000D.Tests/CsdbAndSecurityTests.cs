@@ -3,7 +3,9 @@ using System.Text;
 using CoreXml.Dom;
 using CoreXml.Packaging.Zip;
 using CoreXml.S1000D;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.S1000D.Tests;
 
@@ -84,54 +86,54 @@ public sealed class CsdbAndSecurityTests
         return ms.ToArray();
     }
 
-    [Fact]
+    [Test]
     public void CsdbPackageReader_zip_validates_brex_sanitizes_svg_and_blocks_ssrf()
     {
         byte[] zipBytes = BuildSyntheticCsdbZip();
         using var ms = new MemoryStream(zipBytes);
         using CsdbPackageReader csdb = CsdbPackageReader.OpenZip(ms);
 
-        Assert.True(csdb.IsZipBacked);
+        csdb.IsZipBacked.ShouldBeTrue();
         BrexValidationResult brexRes = csdb.ValidateBrex(DmcParser.Parse(SampleDmc));
-        Assert.True(brexRes.IsValid);
+        brexRes.IsValid.ShouldBeTrue();
 
         // Resolve valid in-CSDB xlink:href
         ReadOnlyMemory<byte>? dmBytes = csdb.TryReadDataModuleBytes(DmcParser.Parse(SampleDmc));
-        Assert.NotNull(dmBytes);
+        dmBytes.ShouldNotBeNull();
         using (XmlDocument dmDoc = XmlDocument.Parse(dmBytes.Value.Span))
         {
             IReadOnlyList<CsdbIcnReference> refs = csdb.ResolveIcnReferences(dmDoc);
-            Assert.Single(refs);
-            Assert.NotNull(refs[0].ParsedIcn);
-            Assert.True(refs[0].ParsedIcn!.HasExtendedIssueNumber);
+            refs.ShouldHaveSingleItem();
+            refs[0].ParsedIcn.ShouldNotBeNull();
+            refs[0].ParsedIcn!.HasExtendedIssueNumber.ShouldBeTrue();
         }
 
         // SVG ICN sanitization strips script & onclick
         SanitizedIcnResult sanitized = csdb.ReadAndSanitizeSvgIcn(SampleIcn);
         string cleanSvg = Encoding.UTF8.GetString(sanitized.SanitizedUtf8Bytes);
-        Assert.DoesNotContain("script", cleanSvg, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("onclick", cleanSvg, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(1, sanitized.Report.StrippedElementCount);
-        Assert.Equal(1, sanitized.Report.StrippedAttributeCount);
+        cleanSvg.ShouldNotContain("script",Shouldly.Case.Insensitive);
+        cleanSvg.ShouldNotContain("onclick",Shouldly.Case.Insensitive);
+        sanitized.Report.StrippedElementCount.ShouldBe(1);
+        sanitized.Report.StrippedAttributeCount.ShouldBe(1);
 
         // SSRF blocked on direct xlink:href WITHOUT xlink:type="simple"
         const string evilUrl = "https://169.254.169.254/latest/meta-data/iam/";
         using (XmlDocument ssrfDoc = XmlDocument.Parse($"<dmodule xmlns:xlink=\"http://www.w3.org/1999/xlink\"><graphic xlink:href=\"{evilUrl}\"/></dmodule>"))
         {
-            S1000DException ssrfEx = Assert.Throws<S1000DException>(() => csdb.ResolveIcnReferences(ssrfDoc));
-            Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, ssrfEx.FailureKind);
-            Assert.DoesNotContain(evilUrl, ssrfEx.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain("169.254", ssrfEx.Message, StringComparison.Ordinal);
-            Assert.Null(ssrfEx.InnerException);
+            S1000DException ssrfEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ResolveIcnReferences(ssrfDoc));
+            ssrfEx.FailureKind.ShouldBe(S1000DFailureKind.ExternalReferenceProhibited);
+            ssrfEx.Message.ShouldNotContain(evilUrl,Shouldly.Case.Sensitive);
+            ssrfEx.Message.ShouldNotContain("169.254",Shouldly.Case.Sensitive);
+            ssrfEx.InnerException.ShouldBeNull();
         }
 
         // Path traversal blocked
-        S1000DException travEx = Assert.Throws<S1000DException>(() => csdb.ReadAndSanitizeSvgIcn("../outside-secret.svg"));
-        Assert.Equal(S1000DFailureKind.PathTraversalBlocked, travEx.FailureKind);
-        Assert.DoesNotContain("outside-secret", travEx.Message, StringComparison.Ordinal);
+        S1000DException travEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ReadAndSanitizeSvgIcn("../outside-secret.svg"));
+        travEx.FailureKind.ShouldBe(S1000DFailureKind.PathTraversalBlocked);
+        travEx.Message.ShouldNotContain("outside-secret",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void CsdbPackageReader_refuses_dtd_by_default_and_supports_opt_in_jailed_unparsed_icns()
     {
         byte[] zipBytes = BuildSyntheticCsdbZip();
@@ -140,9 +142,9 @@ public sealed class CsdbAndSecurityTests
         using (var msDefault = new MemoryStream(zipBytes))
         using (CsdbPackageReader csdbDefault = CsdbPackageReader.OpenZip(msDefault))
         {
-            S1000DException disabledEx = Assert.Throws<S1000DException>(() => csdbDefault.ReadWithDtdInfoset("dm_dtd.xml"));
-            Assert.Equal(S1000DFailureKind.DtdProhibited, disabledEx.FailureKind);
-            Assert.Null(disabledEx.InnerException);
+            S1000DException disabledEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdbDefault.ReadWithDtdInfoset("dm_dtd.xml"));
+            disabledEx.FailureKind.ShouldBe(S1000DFailureKind.DtdProhibited);
+            disabledEx.InnerException.ShouldBeNull();
         }
 
         // Opt-in catalog-jailed mode extracts unparsed ICN entities, blocks XXE network fetch and entity bombs
@@ -156,25 +158,25 @@ public sealed class CsdbAndSecurityTests
 
         using (CsdbDtdDocumentResult result = csdbOptIn.ReadWithDtdInfoset("dm_dtd.xml"))
         {
-            Assert.Single(result.UnparsedEntities);
-            Assert.Equal("fig1", result.UnparsedEntities[0].EntityName);
-            Assert.Equal("svg", result.UnparsedEntities[0].NotationName);
-            Assert.NotNull(result.UnparsedEntities[0].ParsedIcn);
+            result.UnparsedEntities.ShouldHaveSingleItem();
+            result.UnparsedEntities[0].EntityName.ShouldBe("fig1");
+            result.UnparsedEntities[0].NotationName.ShouldBe("svg");
+            result.UnparsedEntities[0].ParsedIcn.ShouldNotBeNull();
         }
 
         // External network XXE refused without leaking URL
-        S1000DException xxeEx = Assert.Throws<S1000DException>(() => csdbOptIn.ReadWithDtdInfoset("dm_xxe.xml"));
-        Assert.Equal(S1000DFailureKind.DtdProhibited, xxeEx.FailureKind);
-        Assert.DoesNotContain("evil.example", xxeEx.Message, StringComparison.Ordinal);
-        Assert.Null(xxeEx.InnerException);
+        S1000DException xxeEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdbOptIn.ReadWithDtdInfoset("dm_xxe.xml"));
+        xxeEx.FailureKind.ShouldBe(S1000DFailureKind.DtdProhibited);
+        xxeEx.Message.ShouldNotContain("evil.example",Shouldly.Case.Sensitive);
+        xxeEx.InnerException.ShouldBeNull();
 
         // Entity bomb refused
-        S1000DException bombEx = Assert.Throws<S1000DException>(() => csdbOptIn.ReadWithDtdInfoset("dm_bomb.xml"));
-        Assert.Equal(S1000DFailureKind.DtdProhibited, bombEx.FailureKind);
-        Assert.Null(bombEx.InnerException);
+        S1000DException bombEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdbOptIn.ReadWithDtdInfoset("dm_bomb.xml"));
+        bombEx.FailureKind.ShouldBe(S1000DFailureKind.DtdProhibited);
+        bombEx.InnerException.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void CsdbPackageReader_directory_mode_enforces_containment_symlink_and_privacy_safe_errors()
     {
         string tempBase = Path.Combine(Path.GetTempPath(), "stx-s1000d-test-" + Guid.NewGuid().ToString("N"));
@@ -202,40 +204,40 @@ public sealed class CsdbAndSecurityTests
             }
 
             using CsdbPackageReader csdb = CsdbPackageReader.OpenDirectory(csdbRoot);
-            Assert.False(csdb.IsZipBacked);
+            csdb.IsZipBacked.ShouldBeFalse();
 
             // Sibling prefix-confusion / traversal attempt
-            S1000DException sibEx = Assert.Throws<S1000DException>(() => csdb.ReadAssetBytes("../csdb2/itar_secret.xml", 4096));
-            Assert.Equal(S1000DFailureKind.PathTraversalBlocked, sibEx.FailureKind);
-            Assert.DoesNotContain(tempBase, sibEx.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain("itar_secret", sibEx.Message, StringComparison.Ordinal);
-            Assert.Null(sibEx.InnerException);
+            S1000DException sibEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ReadAssetBytes("../csdb2/itar_secret.xml", 4096));
+            sibEx.FailureKind.ShouldBe(S1000DFailureKind.PathTraversalBlocked);
+            sibEx.Message.ShouldNotContain(tempBase,Shouldly.Case.Sensitive);
+            sibEx.Message.ShouldNotContain("itar_secret",Shouldly.Case.Sensitive);
+            sibEx.InnerException.ShouldBeNull();
 
             // Missing file error does not leak local filesystem path
-            S1000DException missEx = Assert.Throws<S1000DException>(() => csdb.ReadAssetBytes("missing_private_doc.xml", 4096));
-            Assert.Equal(S1000DFailureKind.AssetNotFound, missEx.FailureKind);
-            Assert.DoesNotContain(tempBase, missEx.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain("missing_private_doc", missEx.Message, StringComparison.Ordinal);
-            Assert.Null(missEx.InnerException);
+            S1000DException missEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ReadAssetBytes("missing_private_doc.xml", 4096));
+            missEx.FailureKind.ShouldBe(S1000DFailureKind.AssetNotFound);
+            missEx.Message.ShouldNotContain(tempBase,Shouldly.Case.Sensitive);
+            missEx.Message.ShouldNotContain("missing_private_doc",Shouldly.Case.Sensitive);
+            missEx.InnerException.ShouldBeNull();
 
             if (symlinkCreated)
             {
-                S1000DException symEx = Assert.Throws<S1000DException>(() => csdb.ReadAssetBytes("escape_link.xml", 4096));
-                Assert.Equal(S1000DFailureKind.PathTraversalBlocked, symEx.FailureKind);
-                Assert.DoesNotContain(tempBase, symEx.Message, StringComparison.Ordinal);
-                Assert.DoesNotContain("ITAR-SECRET", symEx.Message, StringComparison.Ordinal);
-                Assert.Null(symEx.InnerException);
+                S1000DException symEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ReadAssetBytes("escape_link.xml", 4096));
+                symEx.FailureKind.ShouldBe(S1000DFailureKind.PathTraversalBlocked);
+                symEx.Message.ShouldNotContain(tempBase,Shouldly.Case.Sensitive);
+                symEx.Message.ShouldNotContain("ITAR-SECRET",Shouldly.Case.Sensitive);
+                symEx.InnerException.ShouldBeNull();
             }
 
             // Caller CatalogOptions is not mutated
             var callerCatOpts = new CoreXml.Catalogs.XmlCatalogOptions { PrivacySafeDiagnostics = false };
             using (CsdbPackageReader csdb2 = CsdbPackageReader.OpenDirectory(csdbRoot, new CsdbPackageOptions { CatalogOptions = callerCatOpts }))
             {
-                Assert.False(callerCatOpts.PrivacySafeDiagnostics);
-                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes(" //evil.example/a.svg", 1024));
-                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes("a%2e%2e/secret.svg", 1024));
-                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes("a.svg?x=1", 1024));
-                Assert.Throws<S1000DException>(() => csdb2.ReadAssetBytes("a.svg#frag", 1024));
+                callerCatOpts.PrivacySafeDiagnostics.ShouldBeFalse();
+                ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb2.ReadAssetBytes(" //evil.example/a.svg", 1024));
+                ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb2.ReadAssetBytes("a%2e%2e/secret.svg", 1024));
+                ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb2.ReadAssetBytes("a.svg?x=1", 1024));
+                ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb2.ReadAssetBytes("a.svg#frag", 1024));
             }
         }
         finally
@@ -245,7 +247,7 @@ public sealed class CsdbAndSecurityTests
         }
     }
 
-    [Fact]
+    [Test]
     public void CsdbPackageReader_rejects_control_chars_in_dtd_unparsed_entity_system_id()
     {
         using var ms = new MemoryStream();
@@ -256,12 +258,12 @@ public sealed class CsdbAndSecurityTests
 
         ms.Position = 0;
         using CsdbPackageReader csdb = CsdbPackageReader.OpenZip(ms, new CsdbPackageOptions { EnableDtdInfosetForUnparsedEntities = true });
-        S1000DException ex = Assert.Throws<S1000DException>(() => csdb.ReadWithDtdInfoset("bad_sysid.xml"));
-        Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, ex.FailureKind);
-        Assert.Null(ex.InnerException);
+        S1000DException ex = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ReadWithDtdInfoset("bad_sysid.xml"));
+        ex.FailureKind.ShouldBe(S1000DFailureKind.ExternalReferenceProhibited);
+        ex.InnerException.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void CsdbPackageReader_ReadAssetBytes_EnforcesExactMaxBytesBoundary()
     {
         byte[] payload = Encoding.UTF8.GetBytes("<dmodule><content/></dmodule>");
@@ -273,21 +275,19 @@ public sealed class CsdbAndSecurityTests
 
         ms.Position = 0;
         using CsdbPackageReader csdb = CsdbPackageReader.OpenZip(ms);
-        Assert.Equal(payload, csdb.ReadAssetBytes("dm.xml", payload.Length));
+        csdb.ReadAssetBytes("dm.xml", payload.Length).ShouldBe(payload);
 
-        S1000DException over = Assert.Throws<S1000DException>(() => csdb.ReadAssetBytes("dm.xml", payload.Length - 1));
-        Assert.Equal(S1000DFailureKind.LimitExceeded, over.FailureKind);
+        S1000DException over = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => csdb.ReadAssetBytes("dm.xml", payload.Length - 1));
+        over.FailureKind.ShouldBe(S1000DFailureKind.LimitExceeded);
     }
-
-    [Theory]
-    [InlineData("file://host/share", S1000DFailureKind.ExternalReferenceProhibited)]
-    [InlineData("file://host/share/dm.xml", S1000DFailureKind.ExternalReferenceProhibited)]
-    [InlineData(" file://host/share/dm.xml", S1000DFailureKind.ExternalReferenceProhibited)]
-    [InlineData("file:///etc/passwd", S1000DFailureKind.ExternalReferenceProhibited)]
-    [InlineData("https://evil.example/dm.xml", S1000DFailureKind.ExternalReferenceProhibited)]
-    [InlineData(@"\\host\share\dm.xml", S1000DFailureKind.PathTraversalBlocked)]
-    [InlineData("//host/share/dm.xml", S1000DFailureKind.PathTraversalBlocked)]
-    [InlineData(" //evil.example/a.svg", S1000DFailureKind.PathTraversalBlocked)]
+    [TestCase("file://host/share",S1000DFailureKind.ExternalReferenceProhibited)]
+    [TestCase("file://host/share/dm.xml",S1000DFailureKind.ExternalReferenceProhibited)]
+    [TestCase(" file://host/share/dm.xml",S1000DFailureKind.ExternalReferenceProhibited)]
+    [TestCase("file:///etc/passwd",S1000DFailureKind.ExternalReferenceProhibited)]
+    [TestCase("https://evil.example/dm.xml",S1000DFailureKind.ExternalReferenceProhibited)]
+    [TestCase(@"\\host\share\dm.xml",S1000DFailureKind.PathTraversalBlocked)]
+    [TestCase("//host/share/dm.xml",S1000DFailureKind.PathTraversalBlocked)]
+    [TestCase(" //evil.example/a.svg",S1000DFailureKind.PathTraversalBlocked)]
     public void CsdbPackageReader_classifies_file_host_share_as_external_reference_and_unc_as_traversal(
         string disallowedRef,
         S1000DFailureKind expectedFailureKind)
@@ -296,17 +296,17 @@ public sealed class CsdbAndSecurityTests
         using (var ms = new MemoryStream(zipBytes))
         using (CsdbPackageReader zipCsdb = CsdbPackageReader.OpenZip(ms))
         {
-            S1000DException zipEx = Assert.Throws<S1000DException>(() => zipCsdb.ReadAssetBytes(disallowedRef, 1024));
-            Assert.Equal(expectedFailureKind, zipEx.FailureKind);
-            Assert.DoesNotContain("host/share", zipEx.Message, StringComparison.Ordinal);
-            Assert.Null(zipEx.InnerException);
+            S1000DException zipEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => zipCsdb.ReadAssetBytes(disallowedRef, 1024));
+            zipEx.FailureKind.ShouldBe(expectedFailureKind);
+            zipEx.Message.ShouldNotContain("host/share",Shouldly.Case.Sensitive);
+            zipEx.InnerException.ShouldBeNull();
 
             if (expectedFailureKind == S1000DFailureKind.ExternalReferenceProhibited)
             {
                 using XmlDocument doc = XmlDocument.Parse($"<dmodule xmlns:xlink=\"http://www.w3.org/1999/xlink\"><graphic xlink:href=\"{disallowedRef}\"/></dmodule>");
-                S1000DException icnEx = Assert.Throws<S1000DException>(() => zipCsdb.ResolveIcnReferences(doc));
-                Assert.Equal(S1000DFailureKind.ExternalReferenceProhibited, icnEx.FailureKind);
-                Assert.Null(icnEx.InnerException);
+                S1000DException icnEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => zipCsdb.ResolveIcnReferences(doc));
+                icnEx.FailureKind.ShouldBe(S1000DFailureKind.ExternalReferenceProhibited);
+                icnEx.InnerException.ShouldBeNull();
             }
         }
 
@@ -315,10 +315,10 @@ public sealed class CsdbAndSecurityTests
         try
         {
             using CsdbPackageReader dirCsdb = CsdbPackageReader.OpenDirectory(tempDir);
-            S1000DException dirEx = Assert.Throws<S1000DException>(() => dirCsdb.ReadAssetBytes(disallowedRef, 1024));
-            Assert.Equal(expectedFailureKind, dirEx.FailureKind);
-            Assert.DoesNotContain("host/share", dirEx.Message, StringComparison.Ordinal);
-            Assert.Null(dirEx.InnerException);
+            S1000DException dirEx = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => dirCsdb.ReadAssetBytes(disallowedRef, 1024));
+            dirEx.FailureKind.ShouldBe(expectedFailureKind);
+            dirEx.Message.ShouldNotContain("host/share",Shouldly.Case.Sensitive);
+            dirEx.InnerException.ShouldBeNull();
         }
         finally
         {

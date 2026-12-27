@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml.Geospatial.Kml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Kml.Tests;
 
@@ -8,65 +10,65 @@ public sealed class Med4MaxDocumentBytesTests
 {
     private const string MinimalKml = "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Placemark><name>A</name></Placemark></kml>";
 
-    [Fact]
+    [Test]
     public void Issue1319_KmlReader_EnforcesMaxDocumentBytesAcrossSpanStringAndStream()
     {
         byte[] exactBytes = Encoding.UTF8.GetBytes(MinimalKml);
         var exactOpts = new KmlOptions { MaxDocumentBytes = exactBytes.Length };
 
         // Exact limit succeeds across all entry points.
-        Assert.NotNull(KmlReader.Read(exactBytes.AsSpan(), exactOpts));
-        Assert.NotNull(KmlReader.Read(MinimalKml, exactOpts));
+        KmlReader.Read(exactBytes.AsSpan(), exactOpts).ShouldNotBeNull();
+        KmlReader.Read(MinimalKml, exactOpts).ShouldNotBeNull();
         using (var msExact = new MemoryStream(exactBytes, writable: false))
-            Assert.NotNull(KmlReader.Read(msExact, exactOpts));
+            KmlReader.Read(msExact, exactOpts).ShouldNotBeNull();
         using (var shortExact = new ChunkedTrackingStream(exactBytes, maxChunk: 1))
-            Assert.NotNull(KmlReader.Read(shortExact, exactOpts));
+            KmlReader.Read(shortExact, exactOpts).ShouldNotBeNull();
 
         // 1 byte over the limit fails closed with LimitExceeded across all entry points.
         var strictOpts = new KmlOptions { MaxDocumentBytes = exactBytes.Length - 1 };
 
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(exactBytes.AsSpan(), strictOpts)).FailureKind);
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(MinimalKml, strictOpts)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(exactBytes.AsSpan(), strictOpts)).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(MinimalKml, strictOpts)).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
 
         using (var msOver = new MemoryStream(exactBytes, writable: false))
-            Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(msOver, strictOpts)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(msOver, strictOpts)).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
 
         using var shortOver = new ChunkedTrackingStream(exactBytes, maxChunk: 1);
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(shortOver, strictOpts, leaveOpen: true)).FailureKind);
-        Assert.False(shortOver.Disposed);
-        Assert.Equal(strictOpts.MaxDocumentBytes + 1, shortOver.TotalBytesDelivered);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(shortOver, strictOpts, leaveOpen: true)).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
+        shortOver.Disposed.ShouldBeFalse();
+        shortOver.TotalBytesDelivered.ShouldBe(strictOpts.MaxDocumentBytes + 1);
     }
 
-    [Fact]
+    [Test]
     public void Issue1319_KmlReader_StreamDisposalAndInfiniteStreamBoundedBudget()
     {
         var opts = new KmlOptions { MaxDocumentBytes = 128 };
         var infinite = new InfiniteFillerStream(Encoding.UTF8.GetBytes("<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Placemark><description>"));
 
-        KmlException ex = Assert.Throws<KmlException>(() => KmlReader.Read(infinite, opts, leaveOpen: false));
-        Assert.Equal(KmlFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.True(infinite.Disposed);
-        Assert.Equal(opts.MaxDocumentBytes + 1, infinite.TotalBytesDelivered);
+        KmlException ex = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(infinite, opts, leaveOpen: false));
+        ex.FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
+        infinite.Disposed.ShouldBeTrue();
+        infinite.TotalBytesDelivered.ShouldBe(opts.MaxDocumentBytes + 1);
     }
 
-    [Fact]
+    [Test]
     public void Issue1319_KmlReader_MultibyteUtf8String_EnforcesUtf8ByteBudget()
     {
         // Multi-byte UTF-8 characters make byte count exceed MaxDocumentBytes even when string.Length does not.
         string xml = "<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Placemark><name>αβγδεζηθικλμνξοπρστυφχψω</name></Placemark></kml>";
         int utf8Len = Encoding.UTF8.GetByteCount(xml);
-        Assert.True(xml.Length < utf8Len);
+        (xml.Length < utf8Len).ShouldBeTrue();
 
         var opts = new KmlOptions { MaxDocumentBytes = xml.Length };
-        KmlException ex = Assert.Throws<KmlException>(() => KmlReader.Read(xml, opts));
-        Assert.Equal(KmlFailureKind.LimitExceeded, ex.FailureKind);
+        KmlException ex = ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(xml, opts));
+        ex.FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
 
         // long.MaxValue MaxDocumentBytes must not overflow remaining calculations.
         using var msMax = new MemoryStream(Encoding.UTF8.GetBytes(MinimalKml), writable: false);
-        Assert.NotNull(KmlReader.Read(msMax, new KmlOptions { MaxDocumentBytes = long.MaxValue }));
+        KmlReader.Read(msMax, new KmlOptions { MaxDocumentBytes = long.MaxValue }).ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Issue1319_KmlReader_MultiCdataElementText_IsCappedByTextBudget()
     {
         // 17 x 1 MiB CDATA chunks inside a single <description> exceed 16 MiB element text cap even when MaxDocumentBytes is default (256 MiB).
@@ -79,9 +81,9 @@ public sealed class Med4MaxDocumentBytesTests
         sb.Append("</description></Placemark></kml>");
 
         byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(utf8.AsSpan())).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(utf8.AsSpan())).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
         using var ms = new MemoryStream(utf8, writable: false);
-        Assert.Equal(KmlFailureKind.LimitExceeded, Assert.Throws<KmlException>(() => KmlReader.Read(ms)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<KmlException>(() => KmlReader.Read(ms)).FailureKind.ShouldBe(KmlFailureKind.LimitExceeded);
     }
 
     private sealed class ChunkedTrackingStream(byte[] data, int maxChunk) : Stream

@@ -1,14 +1,14 @@
 using CoreXml.TaxFiling;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.TaxFiling.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("0000")]
-    [InlineData("0999")]
-    [InlineData("202")]
+    [TestCase("0000")]
+    [TestCase("0999")]
+    [TestCase("202")]
     public void IrsMef_RejectsZeroOrLeadingZeroTaxYr(string taxYr)
     {
         string xml = $"""
@@ -20,11 +20,11 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         TaxFilingValidationResult res = IrsMefValidator.ValidateManifest(xml);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void IrsMef_AcceptsValidFourDigitTaxYr()
     {
         const string xml = """
@@ -36,6 +36,6 @@ public sealed class TemporalVerticalHardeningTests
             """;
 
         TaxFilingValidationResult res = IrsMefValidator.ValidateManifest(xml);
-        Assert.DoesNotContain(res.Diagnostics, d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal));
+        res.Diagnostics.Any(d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal)).ShouldBeFalse();
     }
 }

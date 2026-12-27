@@ -1,6 +1,8 @@
 using System.Text;
 using CoreXml.CodeLists;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CodeLists.Tests;
 
@@ -98,7 +100,7 @@ public sealed class CodeListsTests
         </gc:CodeList>
         """;
 
-    [Fact]
+    [Test]
     public void GenericodeReader_parses_stream_and_skips_extensions_without_truncating()
     {
         byte[] bytes = Encoding.UTF8.GetBytes(CurrencyGenericode);
@@ -106,25 +108,25 @@ public sealed class CodeListsTests
 
         CodeListTable table = GenericodeReader.Read(stream);
 
-        Assert.Equal("CurrencyCode", table.Identification.ShortName);
-        Assert.Equal("2026-1", table.Identification.Version);
-        Assert.Equal(3, table.Columns.Count);
-        Assert.Equal(3, table.RowCount);
-        Assert.Equal("code", table.PrimaryKeyColumnId);
-        Assert.False(table.ContainsCode("BAD"));
-        Assert.True(table.ContainsCode("USD"));
-        Assert.True(table.ContainsCode("EUR"));
-        Assert.True(table.ContainsCode("€UR"));
-        Assert.True(table.ContainsCodeInColumn("numeric", "978"));
-        Assert.True(table.TryGetRow("EUR", out CodeListRow? row));
-        Assert.NotNull(row);
-        Assert.True(row.TryGetValue("name", out string? name));
-        Assert.Equal("Euro €", name);
-        Assert.True(row.TryGetValue("name"u8, out string? nameUtf8));
-        Assert.Equal("Euro €", nameUtf8);
+        table.Identification.ShortName.ShouldBe("CurrencyCode");
+        table.Identification.Version.ShouldBe("2026-1");
+        table.Columns.Count.ShouldBe(3);
+        table.RowCount.ShouldBe(3);
+        table.PrimaryKeyColumnId.ShouldBe("code");
+        table.ContainsCode("BAD").ShouldBeFalse();
+        table.ContainsCode("USD").ShouldBeTrue();
+        table.ContainsCode("EUR").ShouldBeTrue();
+        table.ContainsCode("€UR").ShouldBeTrue();
+        table.ContainsCodeInColumn("numeric", "978").ShouldBeTrue();
+        table.TryGetRow("EUR", out CodeListRow? row).ShouldBeTrue();
+        row.ShouldNotBeNull();
+        row.TryGetValue("name", out string? name).ShouldBeTrue();
+        name.ShouldBe("Euro €");
+        row.TryGetValue("name"u8, out string? nameUtf8).ShouldBeTrue();
+        nameUtf8.ShouldBe("Euro €");
     }
 
-    [Fact]
+    [Test]
     public void CodeListTable_warm_span_and_utf8_lookups_allocate_zero_bytes()
     {
         CodeListTable table = GenericodeReader.Read(Encoding.UTF8.GetBytes(CurrencyGenericode));
@@ -154,40 +156,38 @@ public sealed class CodeListsTests
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 500; i++)
         {
-            Assert.True(table.ContainsCode(charHit));
-            Assert.False(table.ContainsCode(charMiss));
-            Assert.True(table.ContainsCode(unicodeCharHit));
-            Assert.True(table.ContainsCode(utf8Hit));
-            Assert.False(table.ContainsCode(utf8Miss));
-            Assert.True(table.ContainsCode(unicodeUtf8Hit));
-            Assert.False(table.ContainsCode(invalidUtf8));
-            Assert.True(table.TryGetRow(utf8Hit, out CodeListRow? row));
-            Assert.NotNull(row);
-            Assert.True(table.TryGetRow(charHit, out _));
-            Assert.True(table.ContainsCodeInColumn(colUtf8, valUtf8));
+            table.ContainsCode(charHit).ShouldBeTrue();
+            table.ContainsCode(charMiss).ShouldBeFalse();
+            table.ContainsCode(unicodeCharHit).ShouldBeTrue();
+            table.ContainsCode(utf8Hit).ShouldBeTrue();
+            table.ContainsCode(utf8Miss).ShouldBeFalse();
+            table.ContainsCode(unicodeUtf8Hit).ShouldBeTrue();
+            table.ContainsCode(invalidUtf8).ShouldBeFalse();
+            table.TryGetRow(utf8Hit, out CodeListRow? row).ShouldBeTrue();
+            row.ShouldNotBeNull();
+            table.TryGetRow(charHit, out _).ShouldBeTrue();
+            table.ContainsCodeInColumn(colUtf8, valUtf8).ShouldBeTrue();
         }
         long after = GC.GetAllocatedBytesForCurrentThread();
 
-        Assert.Equal(0, after - before);
+        (after - before).ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void GenericodeReader_rejects_dtd_and_enforces_limits()
     {
         const string withDtd = "<!DOCTYPE gc [<!ENTITY x 'boom'>]><gc:CodeList xmlns:gc=\"http://docs.oasis-open.org/codelist/ns/genericode/1.0/\"/>";
-        CodeListsException dtdEx = Assert.Throws<CodeListsException>(() => GenericodeReader.Read(withDtd));
-        Assert.Equal(CodeListsFailureKind.DtdProhibited, dtdEx.FailureKind);
+        CodeListsException dtdEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(withDtd));
+        dtdEx.FailureKind.ShouldBe(CodeListsFailureKind.DtdProhibited);
 
-        CodeListsException rowEx = Assert.Throws<CodeListsException>(
-            () => GenericodeReader.Read(CurrencyGenericode, new CodeListOptions { MaxRows = 2 }));
-        Assert.Equal(CodeListsFailureKind.LimitExceeded, rowEx.FailureKind);
+        CodeListsException rowEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(            () => GenericodeReader.Read(CurrencyGenericode, new CodeListOptions { MaxRows = 2 }));
+        rowEx.FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
 
-        CodeListsException colEx = Assert.Throws<CodeListsException>(
-            () => GenericodeReader.Read(CurrencyGenericode, new CodeListOptions { MaxColumns = 2 }));
-        Assert.Equal(CodeListsFailureKind.LimitExceeded, colEx.FailureKind);
+        CodeListsException colEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(            () => GenericodeReader.Read(CurrencyGenericode, new CodeListOptions { MaxColumns = 2 }));
+        colEx.FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void CvaValidator_validates_ubl24_invoice_with_xpath10_and_skips_extensions()
     {
         var tables = new Dictionary<string, CodeListTable>(StringComparer.Ordinal)
@@ -225,8 +225,8 @@ public sealed class CodeListsTests
             """;
 
         CvaCompiledDocument compiled = CvaCompiler.Compile(cvaXml, tables);
-        Assert.Equal(CvaXPathVersion.XPath10, compiled.XPathVersion);
-        Assert.Equal(4, compiled.Contexts.Count);
+        compiled.XPathVersion.ShouldBe(CvaXPathVersion.XPath10);
+        compiled.Contexts.Count.ShouldBe(4);
 
         var validator = new CvaValidator(compiled);
 
@@ -244,8 +244,8 @@ public sealed class CodeListsTests
             """;
 
         CvaValidationResult ok = validator.Validate(validUbl);
-        Assert.True(ok.IsValid);
-        Assert.Equal(4, ok.NodesChecked);
+        ok.IsValid.ShouldBeTrue();
+        ok.NodesChecked.ShouldBe(4);
 
         const string badUbl = """
             <inv:Invoice xmlns:inv="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
@@ -261,15 +261,15 @@ public sealed class CodeListsTests
             """;
 
         CvaValidationResult bad = validator.Validate(badUbl);
-        Assert.False(bad.IsValid);
-        Assert.Equal(2, bad.Violations.Count);
-        Assert.Equal("XYZ", bad.Violations[0].CodeValue);
-        Assert.Equal("Invalid document currency.", bad.Violations[0].Message);
-        Assert.Equal("error", bad.Violations[0].Mark);
-        Assert.Equal("99", bad.Violations[1].CodeValue);
+        bad.IsValid.ShouldBeFalse();
+        bad.Violations.Count.ShouldBe(2);
+        bad.Violations[0].CodeValue.ShouldBe("XYZ");
+        bad.Violations[0].Message.ShouldBe("Invalid document currency.");
+        bad.Violations[0].Mark.ShouldBe("error");
+        bad.Violations[1].CodeValue.ShouldBe("99");
     }
 
-    [Fact]
+    [Test]
     public void CvaValidator_validates_cii_and_niem_with_xpath20_and_refuses_xslt_and_dtd()
     {
         var tables = new Dictionary<string, CodeListTable>(StringComparer.Ordinal)
@@ -296,7 +296,7 @@ public sealed class CodeListsTests
             """;
 
         CvaCompiledDocument compiled = CvaCompiler.Compile(cvaXPath2, tables);
-        Assert.Equal(CvaXPathVersion.XPath20, compiled.XPathVersion);
+        compiled.XPathVersion.ShouldBe(CvaXPathVersion.XPath20);
 
         var validator = new CvaValidator(compiled);
         const string ciiDoc = """
@@ -315,9 +315,9 @@ public sealed class CodeListsTests
             """;
 
         CvaValidationResult result = validator.Validate(ciiDoc);
-        Assert.False(result.IsValid);
-        Assert.Single(result.Violations);
-        Assert.Equal("ZZZ", result.Violations[0].CodeValue);
+        result.IsValid.ShouldBeFalse();
+        result.Violations.ShouldHaveSingleItem();
+        result.Violations[0].CodeValue.ShouldBe("ZZZ");
 
         // Fail-closed XSLT binding rejection
         const string xsltCva = """
@@ -325,18 +325,17 @@ public sealed class CodeListsTests
               <ValueLists/><Contexts/>
             </cva:ContextValueAssociation>
             """;
-        CodeListsException xsltEx = Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(xsltCva, tables));
-        Assert.Equal(CodeListsFailureKind.UnsupportedFeature, xsltEx.FailureKind);
+        CodeListsException xsltEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => CvaCompiler.Compile(xsltCva, tables));
+        xsltEx.FailureKind.ShouldBe(CodeListsFailureKind.UnsupportedFeature);
 
         // DTD refusal in CVA
         const string dtdCva = "<!DOCTYPE cva [<!ENTITY e 'x'>]><cva:ContextValueAssociation xmlns:cva=\"http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/\"/>";
-        CodeListsException dtdEx = Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(dtdCva, tables));
-        Assert.Equal(CodeListsFailureKind.DtdProhibited, dtdEx.FailureKind);
+        CodeListsException dtdEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => CvaCompiler.Compile(dtdCva, tables));
+        dtdEx.FailureKind.ShouldBe(CodeListsFailureKind.DtdProhibited);
 
         // DTD refusal in validated XML instance
-        CodeListsException instDtdEx = Assert.Throws<CodeListsException>(
-            () => validator.Validate("<!DOCTYPE inv [<!ENTITY e 'x'>]><inv/>"));
-        Assert.Equal(CodeListsFailureKind.DtdProhibited, instDtdEx.FailureKind);
+        CodeListsException instDtdEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(            () => validator.Validate("<!DOCTYPE inv [<!ENTITY e 'x'>]><inv/>"));
+        instDtdEx.FailureKind.ShouldBe(CodeListsFailureKind.DtdProhibited);
 
         // Cyclic Include rejection
         const string includeCva = """
@@ -346,12 +345,11 @@ public sealed class CodeListsTests
             </cva:ContextValueAssociation>
             """;
         byte[] selfBytes = Encoding.UTF8.GetBytes(includeCva);
-        CodeListsException cycleEx = Assert.Throws<CodeListsException>(
-            () => CvaCompiler.Compile(selfBytes, tables, new CvaOptions { IncludeResolver = u => string.Equals(u, "self.cva", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)selfBytes : null }));
-        Assert.Equal(CodeListsFailureKind.CompilationError, cycleEx.FailureKind);
+        CodeListsException cycleEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(            () => CvaCompiler.Compile(selfBytes, tables, new CvaOptions { IncludeResolver = u => string.Equals(u, "self.cva", StringComparison.Ordinal) ? (ReadOnlyMemory<byte>?)selfBytes : null }));
+        cycleEx.FailureKind.ShouldBe(CodeListsFailureKind.CompilationError);
     }
 
-    [Fact]
+    [Test]
     public void CodeLists_rejects_unindexed_key_duplicate_valuelist_out_of_order_rows_and_duplicate_values()
     {
         CodeListTable currencies = GenericodeReader.Read(CurrencyGenericode);
@@ -364,7 +362,7 @@ public sealed class CodeListsTests
               <Contexts><Context item="cbc:CurrencyCode" values="cur"/></Contexts>
             </cva:ContextValueAssociation>
             """;
-        Assert.Equal(CodeListsFailureKind.CompilationError, Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(badKeyCva, tables)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => CvaCompiler.Compile(badKeyCva, tables)).FailureKind.ShouldBe(CodeListsFailureKind.CompilationError);
 
         // Duplicate ValueList xml:id rejected.
         const string dupListCva = """
@@ -376,7 +374,7 @@ public sealed class CodeListsTests
               <Contexts/>
             </cva:ContextValueAssociation>
             """;
-        Assert.Equal(CodeListsFailureKind.CompilationError, Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(dupListCva, tables)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => CvaCompiler.Compile(dupListCva, tables)).FailureKind.ShouldBe(CodeListsFailureKind.CompilationError);
 
         // Union item expression normalization across both branches.
         const string unionCva = """
@@ -387,10 +385,10 @@ public sealed class CodeListsTests
             """;
         var unionValidator = new CvaValidator(CvaCompiler.Compile(unionCva, tables));
         CvaValidationResult unionRes = unionValidator.Validate("<r xmlns:cbc=\"urn:ubl:cbc\"><cbc:PrimaryCurrency>EUR</cbc:PrimaryCurrency><cbc:SecondaryCurrency>BAD</cbc:SecondaryCurrency></r>");
-        Assert.False(unionRes.IsValid);
-        Assert.Equal(2, unionRes.NodesChecked);
-        Assert.Single(unionRes.Violations);
-        Assert.Equal("BAD", unionRes.Violations[0].CodeValue);
+        unionRes.IsValid.ShouldBeFalse();
+        unionRes.NodesChecked.ShouldBe(2);
+        unionRes.Violations.ShouldHaveSingleItem();
+        unionRes.Violations[0].CodeValue.ShouldBe("BAD");
 
         // Out-of-order SimpleCodeList before ColumnSet rejected.
         const string outOfOrderGc = """
@@ -399,7 +397,7 @@ public sealed class CodeListsTests
               <ColumnSet><Column Id="code" Use="required"><ShortName>Code</ShortName></Column></ColumnSet>
             </gc:CodeList>
             """;
-        Assert.Equal(CodeListsFailureKind.InvalidDocument, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(outOfOrderGc)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(outOfOrderGc)).FailureKind.ShouldBe(CodeListsFailureKind.InvalidDocument);
 
         // Duplicate Value ColumnRef within one Row rejected.
         const string dupValGc = """
@@ -413,29 +411,29 @@ public sealed class CodeListsTests
               </SimpleCodeList>
             </gc:CodeList>
             """;
-        Assert.Equal(CodeListsFailureKind.InvalidDocument, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(dupValGc)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(dupValGc)).FailureKind.ShouldBe(CodeListsFailureKind.InvalidDocument);
 
         // MaxBytes == long.MaxValue does not overflow in Stream overload.
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(CurrencyGenericode));
-        Assert.Equal(3, GenericodeReader.Read(stream, new CodeListOptions { MaxBytes = long.MaxValue }).RowCount);
+        GenericodeReader.Read(stream, new CodeListOptions { MaxBytes = long.MaxValue }).RowCount.ShouldBe(3);
     }
 
-    [Fact]
+    [Test]
     public void GenericodeReader_ReadStream_EnforcesExactMaxBytesBoundary()
     {
         byte[] payload = Encoding.UTF8.GetBytes(CurrencyGenericode);
 
         using (var exactSeekable = new MemoryStream(payload))
-            Assert.Equal(3, GenericodeReader.Read(exactSeekable, new CodeListOptions { MaxBytes = payload.Length }).RowCount);
+            GenericodeReader.Read(exactSeekable, new CodeListOptions { MaxBytes = payload.Length }).RowCount.ShouldBe(3);
 
         using (var overSeekable = new MemoryStream(payload))
-            Assert.Equal(CodeListsFailureKind.LimitExceeded, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(overSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(overSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
 
         using (var exactNonSeekable = new NonSeekableReadStream(payload))
-            Assert.Equal(3, GenericodeReader.Read(exactNonSeekable, new CodeListOptions { MaxBytes = payload.Length }).RowCount);
+            GenericodeReader.Read(exactNonSeekable, new CodeListOptions { MaxBytes = payload.Length }).RowCount.ShouldBe(3);
 
         using (var overNonSeekable = new NonSeekableReadStream(payload))
-            Assert.Equal(CodeListsFailureKind.LimitExceeded, Assert.Throws<CodeListsException>(() => GenericodeReader.Read(overNonSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(overNonSeekable, new CodeListOptions { MaxBytes = payload.Length - 1 })).FailureKind.ShouldBe(CodeListsFailureKind.LimitExceeded);
     }
 
     private sealed class NonSeekableReadStream(byte[] data) : Stream

@@ -1,6 +1,8 @@
 using CoreXml.Dom;
 using CoreXml.S1000D;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.S1000D.Tests;
 
@@ -18,115 +20,111 @@ public sealed class Med4ApplicabilityRegexTests
         return ApplicabilityEvaluator.ParseApplicElement(doc.RootElement, options);
     }
 
-    [Fact]
+    [Test]
     public void Issue1316_S1000D_OversizedPattern_ThrowsLimitExceeded()
     {
         string oversized = new('a', 257);
-        S1000DException ex = Assert.Throws<S1000DException>(() => ParseCodeAssert(oversized, "a", out _));
-        Assert.Equal(S1000DFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("S1000D_PATTERN_TOO_LONG", ex.FailureCode);
+        S1000DException ex = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => ParseCodeAssert(oversized, "a", out _));
+        ex.FailureKind.ShouldBe(S1000DFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("S1000D_PATTERN_TOO_LONG");
     }
-
-    [Theory]
-    [InlineData("a{1025}")]
-    [InlineData("a{1,1025}")]
-    [InlineData("a{1025,}")]
-    [InlineData("a{99999999999999999999}")]
-    [InlineData("[[a].{10000000}")]
-    [InlineData("[-[a].{10000000}")]
-    [InlineData("[^-[a].{10000000}")]
-    [InlineData("[!--[b].{10000000}")]
-    [InlineData("[]a].{10000000}")]
-    [InlineData("[^]a].{10000000}")]
-    [InlineData("[a-[b]].{10000000}")]
-    [InlineData(@"\c[a{10000000}]")]
-    [InlineData(@"[\c\]a{10000000}]")]
-    [InlineData("(?x)#[\na{10000000}\n#]")]
-    [InlineData("(?x:#[\na{10000000}\n#])")]
-    [InlineData("(?x:#[\na{10000000}\n#]\n)")]
-    [InlineData("((a){50}){50}")]
-    [InlineData("((a){300}){300}")]
-    [InlineData("(((a){50}){50}){50}")]
-    [InlineData("((a?){100}){100}")]
-    [InlineData("((a){50}(?#comment)){50}")]
-    [InlineData("(?x)((a) # comment\n {50}) {50}")]
+    [TestCase("a{1025}")]
+    [TestCase("a{1,1025}")]
+    [TestCase("a{1025,}")]
+    [TestCase("a{99999999999999999999}")]
+    [TestCase("[[a].{10000000}")]
+    [TestCase("[-[a].{10000000}")]
+    [TestCase("[^-[a].{10000000}")]
+    [TestCase("[!--[b].{10000000}")]
+    [TestCase("[]a].{10000000}")]
+    [TestCase("[^]a].{10000000}")]
+    [TestCase("[a-[b]].{10000000}")]
+    [TestCase(@"\c[a{10000000}]")]
+    [TestCase(@"[\c\]a{10000000}]")]
+    [TestCase("(?x)#[\na{10000000}\n#]")]
+    [TestCase("(?x:#[\na{10000000}\n#])")]
+    [TestCase("(?x:#[\na{10000000}\n#]\n)")]
+    [TestCase("((a){50}){50}")]
+    [TestCase("((a){300}){300}")]
+    [TestCase("(((a){50}){50}){50}")]
+    [TestCase("((a?){100}){100}")]
+    [TestCase("((a){50}(?#comment)){50}")]
+    [TestCase("(?x)((a) # comment\n {50}) {50}")]
     public void Issue1316_S1000D_OversizedQuantifier_ThrowsLimitExceeded(string pattern)
     {
-        S1000DException ex = Assert.Throws<S1000DException>(() => ParseCodeAssert(pattern, "a", out _));
-        Assert.Equal(S1000DFailureKind.LimitExceeded, ex.FailureKind);
-        Assert.Equal("S1000D_PATTERN_QUANTIFIER_LIMIT", ex.FailureCode);
+        S1000DException ex = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => ParseCodeAssert(pattern, "a", out _));
+        ex.FailureKind.ShouldBe(S1000DFailureKind.LimitExceeded);
+        ex.FailureCode.ShouldBe("S1000D_PATTERN_QUANTIFIER_LIMIT");
     }
-
-    [Theory]
-    [InlineData("[unclosed")]
-    [InlineData("[]")]
-    [InlineData("a(b")]
-    [InlineData("a)b")]
-    [InlineData("[a-[b]c]")]
-    [InlineData(@"a\")]
-    [InlineData(@"\c")]
-    [InlineData(@"[\c]")]
-    [InlineData(@"\p{Lu")]
-    [InlineData("(?")]
-    [InlineData("(?x")]
+    [TestCase("[unclosed")]
+    [TestCase("[]")]
+    [TestCase("a(b")]
+    [TestCase("a)b")]
+    [TestCase("[a-[b]c]")]
+    [TestCase(@"a\")]
+    [TestCase(@"\c")]
+    [TestCase(@"[\c]")]
+    [TestCase(@"\p{Lu")]
+    [TestCase("(?")]
+    [TestCase("(?x")]
     public void Issue1316_S1000D_UnbalancedOrInvalidPattern_ThrowsInvalidApplicability(string pattern)
     {
-        S1000DException ex = Assert.Throws<S1000DException>(() => ParseCodeAssert(pattern, "a", out _));
-        Assert.Equal(S1000DFailureKind.InvalidApplicability, ex.FailureKind);
-        Assert.Equal("S1000D_PATTERN_INVALID", ex.FailureCode);
+        S1000DException ex = ShouldlyTestExtensions.ShouldThrowExact<S1000DException>(() => ParseCodeAssert(pattern, "a", out _));
+        ex.FailureKind.ShouldBe(S1000DFailureKind.InvalidApplicability);
+        ex.FailureCode.ShouldBe("S1000D_PATTERN_INVALID");
     }
 
-    [Fact]
+    [Test]
     public void Issue1316_S1000D_BoundedValidPatterns_Succeed()
     {
         ApplicabilityNode node = ParseCodeAssert("^PN-[0-9]{4}$", "PN-1234", out ApplicabilityEvaluationOptions opts);
-        Assert.True(ApplicabilityEvaluator.Evaluate(
+        ApplicabilityEvaluator.Evaluate(
             node,
             new Dictionary<(ApplicabilityPropertyType, string), string>
             {
                 [(ApplicabilityPropertyType.ProductAttribute, "code")] = "PN-1234",
             },
-            opts).IsApplicable);
+            opts).IsApplicable.ShouldBeTrue();
 
         ApplicabilityNode subNode = ParseCodeAssert("^[a-z-[aeiou]]{1,8}$", "bcdf", out ApplicabilityEvaluationOptions subOpts);
-        Assert.True(ApplicabilityEvaluator.Evaluate(
+        ApplicabilityEvaluator.Evaluate(
             subNode,
             new Dictionary<(ApplicabilityPropertyType, string), string>
             {
                 [(ApplicabilityPropertyType.ProductAttribute, "code")] = "bcdf",
             },
-            subOpts).IsApplicable);
+            subOpts).IsApplicable.ShouldBeTrue();
 
         // Quantifier right at the upper limit (1024) is permitted.
         string exact1024 = new('x', 1024);
         ApplicabilityNode boundNode = ParseCodeAssert("^x{1024}$", exact1024, out ApplicabilityEvaluationOptions boundOpts);
-        Assert.True(ApplicabilityEvaluator.Evaluate(
+        ApplicabilityEvaluator.Evaluate(
             boundNode,
             new Dictionary<(ApplicabilityPropertyType, string), string>
             {
                 [(ApplicabilityPropertyType.ProductAttribute, "code")] = exact1024,
             },
-            boundOpts).IsApplicable);
+            boundOpts).IsApplicable.ShouldBeTrue();
 
         // Valid (?x) ignore-whitespace comments and scoped options work without false positives.
         ApplicabilityNode wsNode = ParseCodeAssert("(?x)^ PN - [0-9]{4} # part number\n $", "PN-5678", out ApplicabilityEvaluationOptions wsOpts);
-        Assert.True(ApplicabilityEvaluator.Evaluate(
+        ApplicabilityEvaluator.Evaluate(
             wsNode,
             new Dictionary<(ApplicabilityPropertyType, string), string>
             {
                 [(ApplicabilityPropertyType.ProductAttribute, "code")] = "PN-5678",
             },
-            wsOpts).IsApplicable);
+            wsOpts).IsApplicable.ShouldBeTrue();
 
         // Alternation takes the max branch (600 <= 1024) rather than summing mutually exclusive branches (600 + 600 = 1200 > 1024).
         string exact600 = new('x', 600);
         ApplicabilityNode altNode = ParseCodeAssert("^(?:x{600}|y{600})$", exact600, out ApplicabilityEvaluationOptions altOpts);
-        Assert.True(ApplicabilityEvaluator.Evaluate(
+        ApplicabilityEvaluator.Evaluate(
             altNode,
             new Dictionary<(ApplicabilityPropertyType, string), string>
             {
                 [(ApplicabilityPropertyType.ProductAttribute, "code")] = exact600,
             },
-            altOpts).IsApplicable);
+            altOpts).IsApplicable.ShouldBeTrue();
     }
 }

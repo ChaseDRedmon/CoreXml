@@ -2,7 +2,9 @@ using System.Text;
 using CoreXml.Catalogs;
 using CoreXml.Dom;
 using CoreXml.Geospatial.Gml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Gml.Tests;
 
@@ -96,11 +98,9 @@ public sealed class GmlTests
         public override void SetLength(long value) => throw new NotSupportedException();
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(3)]
-    [InlineData(7)]
+    [TestCase(1)]
+    [TestCase(3)]
+    [TestCase(7)]
     public void ChunkDecoder_HandlesSplitTokensAcrossArbitraryBoundaries(int chunkSize)
     {
         byte[] raw = Encoding.UTF8.GetBytes("  -122.4194 37.7749 1.25e-4\t-3.5e+2\n0.0 90.0  ");
@@ -130,12 +130,12 @@ public sealed class GmlTests
         if (decoder.TryFlushFinal(out double tail))
             actual.Add(tail);
 
-        Assert.Equal(expected.Length, actual.Count);
+        actual.Count.ShouldBe(expected.Length);
         for (int i = 0; i < expected.Length; i++)
-            Assert.Equal(expected[i], actual[i], 10);
+            Math.Round(actual[i], 10, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(expected[i], 10, MidpointRounding.AwayFromZero));
     }
 
-    [Fact]
+    [Test]
     public void StreamReader_ParsesPosListAcrossSmallBufferRefills_AndValidatesSrsMetadata()
     {
         const string xml = """
@@ -146,12 +146,12 @@ public sealed class GmlTests
 
         using var stream = new ByteByByteStream(Encoding.UTF8.GetBytes(xml), maxChunk: 3);
         using var reader = new GmlCoordinateStreamReader(stream, bufferSize: 256);
-        Assert.True(reader.MoveNextPosList());
-        Assert.Equal("urn:ogc:def:crs:EPSG::4326", reader.CurrentSrs.SrsName);
-        Assert.Equal(3, reader.CurrentSrs.SrsDimension);
-        Assert.Equal(["lat", "lon", "h"], reader.CurrentSrs.AxisLabels);
-        Assert.Equal(["deg", "deg", "m"], reader.CurrentSrs.UomLabels);
-        Assert.Equal(2, reader.CurrentSrs.Count);
+        reader.MoveNextPosList().ShouldBeTrue();
+        reader.CurrentSrs.SrsName.ShouldBe("urn:ogc:def:crs:EPSG::4326");
+        reader.CurrentSrs.SrsDimension.ShouldBe(3);
+        reader.CurrentSrs.AxisLabels.ShouldBe(["lat", "lon", "h"]);
+        reader.CurrentSrs.UomLabels.ShouldBe(["deg", "deg", "m"]);
+        reader.CurrentSrs.Count.ShouldBe(2);
 
         var values = new List<double>();
         Span<double> buf = stackalloc double[4];
@@ -162,18 +162,18 @@ public sealed class GmlTests
                 values.Add(buf[i]);
         }
 
-        Assert.Equal([45.123456, -121.654321, 1500.5, 45.234567, -121.543210, 1600.0], values);
-        Assert.False(reader.MoveNextPosList());
-        Assert.True(reader.PeakRentedBytes <= 512);
+        values.ShouldBe([45.123456, -121.654321, 1500.5, 45.234567, -121.543210, 1600.0]);
+        reader.MoveNextPosList().ShouldBeFalse();
+        (reader.PeakRentedBytes <= 512).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void StreamReader_StreamsOneMillionCoords_WithConstantHeapScratch()
     {
         const int coords = 1_000_000;
         using var stream = new SyntheticPosListStream(coords);
         using var reader = new GmlCoordinateStreamReader(stream);
-        Assert.True(reader.MoveNextPosList());
+        reader.MoveNextPosList().ShouldBeTrue();
 
         Span<double> buf = stackalloc double[1024];
         long total = 0;
@@ -181,70 +181,70 @@ public sealed class GmlTests
         while ((n = reader.ReadDoubles(buf)) > 0)
             total += n;
 
-        Assert.Equal(coords * 2L, total);
-        Assert.Equal(coords * 2L, reader.TotalDoublesRead);
-        Assert.True(reader.PeakRentedBytes <= 65536 + 256);
-        Assert.False(reader.MoveNextPosList());
+        total.ShouldBe(coords * 2L);
+        reader.TotalDoublesRead.ShouldBe(coords * 2L);
+        (reader.PeakRentedBytes <= 65536 + 256).ShouldBeTrue();
+        reader.MoveNextPosList().ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void StreamReader_RejectsSrsDimensionMismatchNonFiniteAndMaxLimit()
     {
         const string badDim = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"3\">1 2 3 4</gml:posList>";
-        Assert.Equal(GmlFailureKind.InvalidCoordinate, Assert.Throws<GmlException>(() => ReadAll(badDim)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(badDim)).FailureKind.ShouldBe(GmlFailureKind.InvalidCoordinate);
 
         const string badCount = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\" count=\"3\">1 2 3 4</gml:posList>";
-        Assert.Equal(GmlFailureKind.InvalidCoordinate, Assert.Throws<GmlException>(() => ReadAll(badCount)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(badCount)).FailureKind.ShouldBe(GmlFailureKind.InvalidCoordinate);
 
         const string nanXml = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\">1 NaN</gml:posList>";
-        Assert.Equal(GmlFailureKind.InvalidCoordinate, Assert.Throws<GmlException>(() => ReadAll(nanXml)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(nanXml)).FailureKind.ShouldBe(GmlFailureKind.InvalidCoordinate);
 
         const string infXml = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\">1 Infinity</gml:posList>";
-        Assert.Equal(GmlFailureKind.InvalidCoordinate, Assert.Throws<GmlException>(() => ReadAll(infXml)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(infXml)).FailureKind.ShouldBe(GmlFailureKind.InvalidCoordinate);
 
         const string tooMany = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\">1 2 3 4 5 6</gml:posList>";
-        Assert.Equal(GmlFailureKind.LimitExceeded, Assert.Throws<GmlException>(() => ReadAll(tooMany, new GmlCoordinateOptions { MaxCoordinateCount = 4 })).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(tooMany, new GmlCoordinateOptions { MaxCoordinateCount = 4 })).FailureKind.ShouldBe(GmlFailureKind.LimitExceeded);
 
         const string hugeCount = "<gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\" srsDimension=\"2\" count=\"9223372036854775807\">1 2</gml:posList>";
-        Assert.Equal(GmlFailureKind.InvalidCoordinate, Assert.Throws<GmlException>(() => ReadAll(hugeCount)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(hugeCount)).FailureKind.ShouldBe(GmlFailureKind.InvalidCoordinate);
 
         const string dtd = "<!DOCTYPE gml:posList><gml:posList xmlns:gml=\"http://www.opengis.net/gml/3.2\">1 2</gml:posList>";
-        Assert.Equal(GmlFailureKind.InvalidXml, Assert.Throws<GmlException>(() => ReadAll(dtd)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => ReadAll(dtd)).FailureKind.ShouldBe(GmlFailureKind.InvalidXml);
     }
 
-    [Fact]
+    [Test]
     public void ChunkDecoder_ZeroLengthDestination_DoesNotDuplicateCarryBytes()
     {
         var decoder = new GmlPosListChunkDecoder();
         Span<double> dest = stackalloc double[4];
         decoder.Decode("12."u8, isFinalBlock: false, dest, out int c1, out int w1);
-        Assert.Equal(3, c1);
-        Assert.Equal(0, w1);
+        c1.ShouldBe(3);
+        w1.ShouldBe(0);
 
         decoder.Decode("34 56"u8, isFinalBlock: false, Span<double>.Empty, out int c2, out int w2);
-        Assert.Equal(0, c2);
-        Assert.Equal(0, w2);
+        c2.ShouldBe(0);
+        w2.ShouldBe(0);
 
         decoder.Decode("34 56"u8, isFinalBlock: true, dest, out _, out int w3);
-        Assert.Equal(2, w3);
-        Assert.Equal(12.34, dest[0], 10);
-        Assert.Equal(56.0, dest[1], 10);
+        w3.ShouldBe(2);
+        Math.Round(dest[0], 10, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(12.34, 10, MidpointRounding.AwayFromZero));
+        Math.Round(dest[1], 10, MidpointRounding.AwayFromZero).ShouldBe(Math.Round(56.0, 10, MidpointRounding.AwayFromZero));
     }
 
-    [Fact]
+    [Test]
     public void ChunkDecoder_RejectsTokenExceedingMaxTokenBytes()
     {
         var decoder = new GmlPosListChunkDecoder(new GmlCoordinateOptions { MaxTokenBytes = 16 });
         byte[] longToken = Encoding.UTF8.GetBytes("12345678901234567890 ");
-        GmlException ex = Assert.Throws<GmlException>(() =>
+        GmlException ex = ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() =>
         {
             Span<double> dest = stackalloc double[2];
             decoder.Decode(longToken, isFinalBlock: false, dest, out _, out _);
         });
-        Assert.Equal(GmlFailureKind.LimitExceeded, ex.FailureKind);
+        ex.FailureKind.ShouldBe(GmlFailureKind.LimitExceeded);
     }
 
-    [Fact]
+    [Test]
     public void StreamReader_DecodesXmlEntityReferencesAndClearsIncompatibleInheritedLabels()
     {
         const string xml = """
@@ -254,18 +254,18 @@ public sealed class GmlTests
             """;
         using var ms = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var reader = new GmlCoordinateStreamReader(ms);
-        Assert.True(reader.MoveNextPosList());
-        Assert.Equal(2, reader.CurrentSrs.SrsDimension);
-        Assert.Empty(reader.CurrentSrs.AxisLabels);
-        Assert.Empty(reader.CurrentSrs.UomLabels);
+        reader.MoveNextPosList().ShouldBeTrue();
+        reader.CurrentSrs.SrsDimension.ShouldBe(2);
+        reader.CurrentSrs.AxisLabels.ShouldBeEmpty();
+        reader.CurrentSrs.UomLabels.ShouldBeEmpty();
 
         Span<double> buf = stackalloc double[8];
         int n = reader.ReadDoubles(buf);
-        Assert.Equal(4, n);
-        Assert.Equal([1.5, 2.5, 3.5, 4.5], buf[..n].ToArray());
+        n.ShouldBe(4);
+        buf[..n].ToArray().ShouldBe([1.5, 2.5, 3.5, 4.5]);
     }
 
-    [Fact]
+    [Test]
     public void ReferenceResolver_DoesNotDoubleVisitForwardSibling()
     {
         const string xml = """
@@ -279,11 +279,11 @@ public sealed class GmlTests
         using XmlDocument doc = XmlDocument.Parse(xml);
         var resolver = new GmlReferenceResolver(doc);
         GmlTraversalResult res = resolver.Traverse(resolver.IdIndex.Resolve("#a"));
-        Assert.Equal(2, res.VisitedElements.Count);
-        Assert.Equal(1, res.ExpandedReferences);
+        res.VisitedElements.Count.ShouldBe(2);
+        res.ExpandedReferences.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void ReferenceResolver_DetectsCycle_AllowsDiamondDag_AndUsesOfflineCatalog()
     {
         const string cycleXml = """
@@ -295,8 +295,8 @@ public sealed class GmlTests
         using (XmlDocument cycleDoc = XmlDocument.Parse(cycleXml))
         {
             var resolver = new GmlReferenceResolver(cycleDoc);
-            GmlException ex = Assert.Throws<GmlException>(() => resolver.Traverse(resolver.IdIndex.Resolve("#a")));
-            Assert.Equal(GmlFailureKind.CycleDetected, ex.FailureKind);
+            GmlException ex = ShouldlyTestExtensions.ShouldThrowExact<GmlException>(() => resolver.Traverse(resolver.IdIndex.Resolve("#a")));
+            ex.FailureKind.ShouldBe(GmlFailureKind.CycleDetected);
         }
 
         const string validDiamondXml = """
@@ -311,8 +311,8 @@ public sealed class GmlTests
         {
             var resolver = new GmlReferenceResolver(diamondDoc);
             GmlTraversalResult res = resolver.Traverse(resolver.IdIndex.Resolve("#a"));
-            Assert.Equal(1, res.SharedDagHits);
-            Assert.Equal(4, res.ExpandedReferences);
+            res.SharedDagHits.ShouldBe(1);
+            res.ExpandedReferences.ShouldBe(4);
         }
 
         const string catalogXml = """
@@ -334,18 +334,18 @@ public sealed class GmlTests
         using (XmlDocument doc = XmlDocument.Parse("<root xmlns:gml=\"http://www.opengis.net/gml/3.2\"/>"))
         {
             var resolver = new GmlReferenceResolver(doc, new GmlReferenceOptions { CatalogResolver = restricted });
-            Assert.True(resolver.TryResolveOfflineResource("http://example.invalid/gml/feature.xml", out ReadOnlyMemory<byte> resolved, out _));
-            Assert.Equal(payload, resolved.ToArray());
-            Assert.True(resolver.TryResolveOfflineResource("http://example.invalid/gml/sys-feature.xml", out ReadOnlyMemory<byte> sysResolved, out _));
-            Assert.Equal(payload, sysResolved.ToArray());
+            resolver.TryResolveOfflineResource("http://example.invalid/gml/feature.xml", out ReadOnlyMemory<byte> resolved, out _).ShouldBeTrue();
+            resolved.ToArray().ShouldBe(payload);
+            resolver.TryResolveOfflineResource("http://example.invalid/gml/sys-feature.xml", out ReadOnlyMemory<byte> sysResolved, out _).ShouldBeTrue();
+            sysResolved.ToArray().ShouldBe(payload);
             requested.Clear();
-            Assert.False(resolver.TryResolveOfflineResource("http://example.invalid/gml/missing-uri.xml", out _, out _));
-            Assert.Equal(["offline/missing.xml"], requested);
-            Assert.False(resolver.TryResolveOfflineResource("http://evil.invalid/fetch.xml", out _, out _));
+            resolver.TryResolveOfflineResource("http://example.invalid/gml/missing-uri.xml", out _, out _).ShouldBeFalse();
+            requested.ShouldBe(["offline/missing.xml"]);
+            resolver.TryResolveOfflineResource("http://evil.invalid/fetch.xml", out _, out _).ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void CityGmlAndOwsBindings_ParseSyntheticPayloads()
     {
         const string cityXml = """
@@ -364,12 +364,12 @@ public sealed class GmlTests
         using (XmlDocument doc = XmlDocument.Parse(cityXml))
         {
             CityGmlModel model = CityGmlOwsBindings.ReadCityModel(doc);
-            Assert.Equal("Synthetic District", model.Name);
-            Assert.Single(model.Buildings);
-            Assert.Equal("BLDG-1", model.Buildings[0].GmlId);
-            Assert.Equal(24.5, model.Buildings[0].MeasuredHeight);
-            Assert.Equal(6, model.Buildings[0].StoreysAboveGround);
-            Assert.Equal("EPSG:25832", model.Buildings[0].SrsMetadata?.SrsName);
+            model.Name.ShouldBe("Synthetic District");
+            model.Buildings.ShouldHaveSingleItem();
+            model.Buildings[0].GmlId.ShouldBe("BLDG-1");
+            model.Buildings[0].MeasuredHeight.ShouldBe(24.5);
+            model.Buildings[0].StoreysAboveGround.ShouldBe(6);
+            (model.Buildings[0].SrsMetadata?.SrsName).ShouldBe("EPSG:25832");
         }
 
         const string owsXml = """
@@ -382,9 +382,9 @@ public sealed class GmlTests
         using (XmlDocument owsDoc = XmlDocument.Parse(owsXml))
         {
             OwsExceptionReport report = CityGmlOwsBindings.ReadOwsExceptionReport(owsDoc);
-            Assert.Equal("2.0.0", report.Version);
-            Assert.Single(report.Exceptions);
-            Assert.Equal("InvalidParameterValue", report.Exceptions[0].ExceptionCode);
+            report.Version.ShouldBe("2.0.0");
+            report.Exceptions.ShouldHaveSingleItem();
+            report.Exceptions[0].ExceptionCode.ShouldBe("InvalidParameterValue");
         }
     }
 

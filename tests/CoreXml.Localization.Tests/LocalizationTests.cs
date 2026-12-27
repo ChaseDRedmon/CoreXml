@@ -3,13 +3,15 @@ using System.Text;
 using CoreXml;
 using CoreXml.Localization;
 using CoreXml.Trivia;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Localization.Tests;
 
 public sealed class LocalizationTests
 {
-    [Fact]
+    [Test]
     public void ResxSafeReader_and_Writer_round_trip_safe_entries_and_minimal_diff()
     {
         string tempRoot = CreateTempDirectory();
@@ -27,11 +29,11 @@ public sealed class LocalizationTests
 
             byte[] written = ResxSafeWriter.WriteToUtf8Bytes(entries, tempRoot);
             IReadOnlyList<ResxEntry> readBack = ResxSafeReader.Read(written, new ResxReaderOptions { RepositoryRoot = tempRoot });
-            Assert.Equal(3, readBack.Count);
-            Assert.Equal("Hello & welcome!", readBack[0].Value);
-            Assert.Equal(ResxEntryKind.Primitive, readBack[1].Kind);
-            Assert.Equal(ResxEntryKind.FileRef, readBack[2].Kind);
-            Assert.Equal("assets/banner.txt", readBack[2].FileRef!.RelativePath);
+            readBack.Count.ShouldBe(3);
+            readBack[0].Value.ShouldBe("Hello & welcome!");
+            readBack[1].Kind.ShouldBe(ResxEntryKind.Primitive);
+            readBack[2].Kind.ShouldBe(ResxEntryKind.FileRef);
+            readBack[2].FileRef!.RelativePath.ShouldBe("assets/banner.txt");
 
             const string existing =
                 "<?xml version='1.0' encoding='utf-8'?>\r\n" +
@@ -47,20 +49,18 @@ public sealed class LocalizationTests
                 "</root>\r\n";
             byte[] patched = ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(existing), "A", "new");
             string expected = existing.Replace("<value>old</value>", "<value>new</value>", StringComparison.Ordinal);
-            Assert.Equal(expected, Encoding.UTF8.GetString(patched));
+            Encoding.UTF8.GetString(patched).ShouldBe(expected);
         }
         finally
         {
             DeleteTempDirectory(tempRoot);
         }
     }
-
-    [Theory]
-    [InlineData("application/x-microsoft.net.object.binary.base64")]
-    [InlineData("APPLICATION/X-MICROSOFT.NET.OBJECT.BINARY.BASE64")]
-    [InlineData("application/x-microsoft.net.object.soap.base64")]
-    [InlineData("application/x-microsoft.net.object.bytearray.base64")]
-    [InlineData("application/octet-stream")]
+    [TestCase("application/x-microsoft.net.object.binary.base64")]
+    [TestCase("APPLICATION/X-MICROSOFT.NET.OBJECT.BINARY.BASE64")]
+    [TestCase("application/x-microsoft.net.object.soap.base64")]
+    [TestCase("application/x-microsoft.net.object.bytearray.base64")]
+    [TestCase("application/octet-stream")]
     public void ResxSafeReader_permanently_rejects_unsafe_mimetypes(string mimeType)
     {
         string xml = $"""
@@ -71,18 +71,16 @@ public sealed class LocalizationTests
             </root>
             """;
 
-        ResxSecurityException ex = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml));
-        Assert.Equal(ResxSecurityFailureKind.UnsafeMimeType, ex.FailureKind);
-        Assert.Equal("RcePayload", ex.EntryName);
+        ResxSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(xml));
+        ex.FailureKind.ShouldBe(ResxSecurityFailureKind.UnsafeMimeType);
+        ex.EntryName.ShouldBe("RcePayload");
     }
-
-    [Theory]
-    [InlineData("System.Drawing.Bitmap, System.Drawing")]
-    [InlineData("System.Diagnostics.Process, System")]
-    [InlineData("System.Windows.Data.ObjectDataProvider, PresentationFramework")]
-    [InlineData("Contoso.EvilTypeConverter, Contoso.Evil")]
-    [InlineData("System.Int32, EvilAssembly")]
-    [InlineData("System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib")]
+    [TestCase("System.Drawing.Bitmap, System.Drawing")]
+    [TestCase("System.Diagnostics.Process, System")]
+    [TestCase("System.Windows.Data.ObjectDataProvider, PresentationFramework")]
+    [TestCase("Contoso.EvilTypeConverter, Contoso.Evil")]
+    [TestCase("System.Int32, EvilAssembly")]
+    [TestCase("System.Collections.Generic.List`1[[System.String, mscorlib]], mscorlib")]
     public void ResxSafeReader_permanently_rejects_arbitrary_type_converters(string unsafeType)
     {
         string xml = $"""
@@ -93,11 +91,11 @@ public sealed class LocalizationTests
             </root>
             """;
 
-        ResxSecurityException ex = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml));
-        Assert.Equal(ResxSecurityFailureKind.UnsafeType, ex.FailureKind);
+        ResxSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(xml));
+        ex.FailureKind.ShouldBe(ResxSecurityFailureKind.UnsafeType);
     }
 
-    [Fact]
+    [Test]
     public void ResxSafeReader_rejects_escaping_and_symlink_filerefs_and_dtd()
     {
         string tempRoot = CreateTempDirectory();
@@ -121,13 +119,13 @@ public sealed class LocalizationTests
             foreach (string bad in badPaths)
             {
                 string xml = $"<root><data name=\"F\" type=\"System.Resources.ResXFileRef, System.Windows.Forms\"><value>{bad}</value></data></root>";
-                ResxSecurityException ex = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml, new ResxReaderOptions { RepositoryRoot = tempRoot }));
-                Assert.Equal(ResxSecurityFailureKind.UnsafeFileRefPath, ex.FailureKind);
+                ResxSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(xml, new ResxReaderOptions { RepositoryRoot = tempRoot }));
+                ex.FailureKind.ShouldBe(ResxSecurityFailureKind.UnsafeFileRefPath);
             }
 
             const string dtd = "<!DOCTYPE root [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><root><data name=\"A\"><value>&e;</value></data></root>";
-            ResxSecurityException dtdEx = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(dtd));
-            Assert.Equal(ResxSecurityFailureKind.DtdProhibited, dtdEx.FailureKind);
+            ResxSecurityException dtdEx = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(dtd));
+            dtdEx.FailureKind.ShouldBe(ResxSecurityFailureKind.DtdProhibited);
         }
         finally
         {
@@ -136,7 +134,7 @@ public sealed class LocalizationTests
         }
     }
 
-    [Fact]
+    [Test]
     public void ResxSafeReader_rejects_dangling_symlinks_control_chars_and_encoded_traversal()
     {
         string tempRoot = CreateTempDirectory();
@@ -161,18 +159,18 @@ public sealed class LocalizationTests
             foreach (string bad in badPaths)
             {
                 string xml = $"<root><data name=\"F\" type=\"System.Resources.ResXFileRef, System.Windows.Forms\"><value>{bad}</value></data></root>";
-                ResxSecurityException ex = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml, new ResxReaderOptions { RepositoryRoot = tempRoot }));
-                Assert.Equal(ResxSecurityFailureKind.UnsafeFileRefPath, ex.FailureKind);
+                ResxSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(xml, new ResxReaderOptions { RepositoryRoot = tempRoot }));
+                ex.FailureKind.ShouldBe(ResxSecurityFailureKind.UnsafeFileRefPath);
             }
 
             // '#' is treated as literal filename content, never silently stripped as a URI fragment.
             const string hashTraversal = "<root><data name=\"F\" type=\"System.Resources.ResXFileRef, System.Windows.Forms\"><value>dir/file#../../etc/passwd;System.String, mscorlib;utf-8</value></data></root>";
-            ResxSecurityException hashEx = Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(hashTraversal, new ResxReaderOptions { RepositoryRoot = tempRoot }));
-            Assert.Equal(ResxSecurityFailureKind.UnsafeFileRefPath, hashEx.FailureKind);
+            ResxSecurityException hashEx = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(hashTraversal, new ResxReaderOptions { RepositoryRoot = tempRoot }));
+            hashEx.FailureKind.ShouldBe(ResxSecurityFailureKind.UnsafeFileRefPath);
 
             const string hashLiteral = "<root><data name=\"F\" type=\"System.Resources.ResXFileRef, System.Windows.Forms\"><value>dir/file#v2.txt;System.String, mscorlib;utf-8</value></data></root>";
             IReadOnlyList<ResxEntry> entries = ResxSafeReader.Read(hashLiteral, new ResxReaderOptions { RepositoryRoot = tempRoot });
-            Assert.Equal("dir/file#v2.txt", Assert.Single(entries).FileRef!.RelativePath);
+            entries.ShouldHaveSingleItem().FileRef!.RelativePath.ShouldBe("dir/file#v2.txt");
         }
         finally
         {
@@ -181,7 +179,7 @@ public sealed class LocalizationTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Xliff12Document_preserves_inline_codes_trivia_and_validates_bcp47()
     {
         const string xliff12 =
@@ -200,28 +198,26 @@ public sealed class LocalizationTests
             "</xliff>\n";
 
         Xliff12Document doc = Xliff12Document.Parse(xliff12);
-        Assert.Single(doc.Files);
-        Assert.Equal("en-US", doc.Files[0].SourceLanguage);
-        Assert.Equal("fr-CA", doc.Files[0].TargetLanguage);
+        doc.Files.ShouldHaveSingleItem();
+        doc.Files[0].SourceLanguage.ShouldBe("en-US");
+        doc.Files[0].TargetLanguage.ShouldBe("fr-CA");
         Xliff12TransUnit u1 = doc.Files[0].Units[0];
-        Assert.True(u1.Source.PreserveWhitespace);
-        Assert.Equal(["g", "ph", "x"], u1.Source.InlineCodes.Select(static c => c.Name).ToArray());
+        u1.Source.PreserveWhitespace.ShouldBeTrue();
+        u1.Source.InlineCodes.Select(static c => c.Name).ToArray().ShouldBe(["g", "ph", "x"]);
 
         doc.SetTargetRawXml("u1", "  Salut <g id=\"1\"><ph id=\"2\">{0}</ph></g>  ", preserveWhitespace: true);
         doc.SetTargetText("u2", "Pas encore", preserveWhitespace: true);
         string patched = doc.ToXmlString();
-        Assert.Contains("<!-- XLIFF 1.2 comment -->", patched, StringComparison.Ordinal);
-        Assert.Contains("  Salut <g id=\"1\"><ph id=\"2\">{0}</ph></g>  ", patched, StringComparison.Ordinal);
-        Assert.Contains("<target xml:space=\"preserve\">Pas encore</target>", patched, StringComparison.Ordinal);
+        patched.ShouldContain("<!-- XLIFF 1.2 comment -->",Shouldly.Case.Sensitive);
+        patched.ShouldContain("  Salut <g id=\"1\"><ph id=\"2\">{0}</ph></g>  ",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<target xml:space=\"preserve\">Pas encore</target>",Shouldly.Case.Sensitive);
 
-        Assert.Throws<FormatException>(() => Xliff12Document.Parse("<xliff version=\"1.2\"><file original=\"a\" source-language=\"en_US\"><body/></file></xliff>"));
-        Assert.Throws<XmlProcessingException>(() => Xliff12Document.Parse("<!DOCTYPE xliff []><xliff version=\"1.2\"/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Xliff12Document.Parse("<xliff version=\"1.2\"><file original=\"a\" source-language=\"en_US\"><body/></file></xliff>"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Xliff12Document.Parse("<!DOCTYPE xliff []><xliff version=\"1.2\"/>"));
     }
-
-    [Theory]
-    [InlineData("2.0")]
-    [InlineData("2.1")]
-    [InlineData("2.2")]
+    [TestCase("2.0")]
+    [TestCase("2.1")]
+    [TestCase("2.2")]
     public void Xliff2Document_supports_20_21_22_inline_codes_and_minimal_diff(string version)
     {
         string xml = $"""
@@ -240,28 +236,28 @@ public sealed class LocalizationTests
             """;
 
         Xliff2Document doc = Xliff2Document.Parse(xml);
-        Assert.Equal(version, doc.Version);
-        Assert.Equal(Xliff2Document.Xliff20Namespace, doc.NamespaceUri);
+        doc.Version.ShouldBe(version);
+        doc.NamespaceUri.ShouldBe(Xliff2Document.Xliff20Namespace);
         IReadOnlyList<XliffInlineCode> codes = doc.Files[0].Units[0].Segments[0].Source.InlineCodes;
-        Assert.Equal(["pc", "ph", "sc", "ec"], codes.Select(static c => c.Name).ToArray());
+        codes.Select(static c => c.Name).ToArray().ShouldBe(["pc", "ph", "sc", "ec"]);
 
         doc.SetTargetText("u1", "s1", "Jetzt klicken", state: "translated", preserveWhitespace: true);
         string patched = doc.ToXmlString();
-        Assert.Contains($"<!-- XLIFF {version} -->", patched, StringComparison.Ordinal);
-        Assert.Contains("state=\"translated\"", patched, StringComparison.Ordinal);
-        Assert.Contains("xml:space=\"preserve\">Jetzt klicken</target>", patched, StringComparison.Ordinal);
+        patched.ShouldContain($"<!-- XLIFF {version} -->",Shouldly.Case.Sensitive);
+        patched.ShouldContain("state=\"translated\"",Shouldly.Case.Sensitive);
+        patched.ShouldContain("xml:space=\"preserve\">Jetzt klicken</target>",Shouldly.Case.Sensitive);
 
-        Assert.Throws<FormatException>(() => Xliff2Document.Parse("<xliff version=\"3.0\" srcLang=\"en\" />"));
-        Assert.Throws<FormatException>(() => Xliff2Document.Parse("<xliff version=\"2.1\" srcLang=\"123\" />"));
-        Assert.Throws<XmlProcessingException>(() => Xliff2Document.Parse("<!DOCTYPE xliff []><xliff version=\"2.0\" srcLang=\"en\"/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Xliff2Document.Parse("<xliff version=\"3.0\" srcLang=\"en\" />"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Xliff2Document.Parse("<xliff version=\"2.1\" srcLang=\"123\" />"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Xliff2Document.Parse("<!DOCTYPE xliff []><xliff version=\"2.0\" srcLang=\"en\"/>"));
     }
 
-    [Fact]
+    [Test]
     public void AndroidResourceXmlEditor_rejects_binary_axml_and_handles_escaping_and_xliff_g()
     {
         byte[] axml = [0x03, 0x00, 0x08, 0x00, 0x10, 0x00, 0x00, 0x00];
-        AndroidBinaryXmlException binEx = Assert.Throws<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse(axml));
-        Assert.Equal(AndroidBinaryXmlException.AxmlMagicHeader, binEx.MagicHeader);
+        AndroidBinaryXmlException binEx = ShouldlyTestExtensions.ShouldThrowExact<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse(axml));
+        binEx.MagicHeader.ShouldBe(AndroidBinaryXmlException.AxmlMagicHeader);
 
         const string stringsXml =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
@@ -275,45 +271,43 @@ public sealed class LocalizationTests
             "</resources>\n";
 
         AndroidResourceXmlEditor editor = AndroidResourceXmlEditor.Parse(stringsXml);
-        Assert.Equal(2, editor.Strings.Count);
-        Assert.Single(editor.Strings[0].Placeholders);
-        Assert.Equal("name", editor.Strings[0].Placeholders[0].Id);
-        Assert.Equal("%1$s", editor.Strings[0].Placeholders[0].Content);
-        Assert.Single(AndroidResourceXmlEditor.GetAttributesByPrefix(editor.Strings[0].Element, "tools"));
-        Assert.Single(AndroidResourceXmlEditor.GetAttributesByPrefix(editor.Strings[1].Element, "android"));
-        Assert.Single(AndroidResourceXmlEditor.GetAttributesByPrefix(editor.Strings[1].Element, "app"));
+        editor.Strings.Count.ShouldBe(2);
+        editor.Strings[0].Placeholders.ShouldHaveSingleItem();
+        editor.Strings[0].Placeholders[0].Id.ShouldBe("name");
+        editor.Strings[0].Placeholders[0].Content.ShouldBe("%1$s");
+        AndroidResourceXmlEditor.GetAttributesByPrefix(editor.Strings[0].Element, "tools").ShouldHaveSingleItem();
+        AndroidResourceXmlEditor.GetAttributesByPrefix(editor.Strings[1].Element, "android").ShouldHaveSingleItem();
+        AndroidResourceXmlEditor.GetAttributesByPrefix(editor.Strings[1].Element, "app").ShouldHaveSingleItem();
 
         string escaped = AndroidResourceXmlEditor.EscapeAndroidString("@Don't \"ask\" %1$s\nline\\2");
-        Assert.Equal(@"\@Don\'t \""ask\"" %1$s\nline\\2", escaped);
-        Assert.Equal("@Don't \"ask\" %1$s\nline\\2", AndroidResourceXmlEditor.UnescapeAndroidString(escaped));
-        Assert.Equal(@"\?attr/color", AndroidResourceXmlEditor.EscapeAndroidString("?attr/color"));
+        escaped.ShouldBe(@"\@Don\'t \""ask\"" %1$s\nline\\2");
+        AndroidResourceXmlEditor.UnescapeAndroidString(escaped).ShouldBe("@Don't \"ask\" %1$s\nline\\2");
+        AndroidResourceXmlEditor.EscapeAndroidString("?attr/color").ShouldBe(@"\?attr/color");
 
         editor.SetString("unchanged", "?What's \"new\" %2$d");
         editor.AddString("added", "Ok'ay");
         string patched = editor.ToXmlString();
-        Assert.Contains("<!-- Android strings -->", patched, StringComparison.Ordinal);
-        Assert.Contains(@"\?What\'s \""new\"" %2$d", patched, StringComparison.Ordinal);
-        Assert.Contains(@"<string name=""added"">Ok\'ay</string>", patched, StringComparison.Ordinal);
+        patched.ShouldContain("<!-- Android strings -->",Shouldly.Case.Sensitive);
+        patched.ShouldContain(@"\?What\'s \""new\"" %2$d",Shouldly.Case.Sensitive);
+        patched.ShouldContain(@"<string name=""added"">Ok\'ay</string>",Shouldly.Case.Sensitive);
 
-        Assert.Throws<XmlProcessingException>(() => AndroidResourceXmlEditor.Parse("<!DOCTYPE resources []><resources/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => AndroidResourceXmlEditor.Parse("<!DOCTYPE resources []><resources/>"));
     }
-
-    [Theory]
-    [InlineData("application/x-microsoft.net.object.binary.base64", null)]
-    [InlineData("application/x-microsoft.net.object.soap.base64", null)]
-    [InlineData("application/x-microsoft.net.object.bytearray.base64", null)]
-    [InlineData(null, "System.Drawing.Bitmap, System.Drawing")]
+    [TestCase("application/x-microsoft.net.object.binary.base64",null)]
+    [TestCase("application/x-microsoft.net.object.soap.base64",null)]
+    [TestCase("application/x-microsoft.net.object.bytearray.base64",null)]
+    [TestCase(null,"System.Drawing.Bitmap, System.Drawing")]
     public void ResxSafeReader_and_UpdateEntryMinimalDiff_reject_unsafe_metadata_elements(string? mimeType, string? unsafeType)
     {
         string attr = mimeType is not null ? $"mimetype=\"{mimeType}\"" : $"type=\"{unsafeType}\"";
         string xml = $"<root><metadata name=\"Designer\" {attr}><value>AAEAAAD/////</value></metadata><data name=\"A\"><value>ok</value></data></root>";
 
         ResxSecurityFailureKind expected = mimeType is not null ? ResxSecurityFailureKind.UnsafeMimeType : ResxSecurityFailureKind.UnsafeType;
-        Assert.Equal(expected, Assert.Throws<ResxSecurityException>(() => ResxSafeReader.Read(xml)).FailureKind);
-        Assert.Equal(expected, Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(xml), "A", "new")).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeReader.Read(xml)).FailureKind.ShouldBe(expected);
+        ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(xml), "A", "new")).FailureKind.ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void ResxSafeWriter_validates_fileref_updates_semicolons_and_wraps_dtd()
     {
         string tempRoot = CreateTempDirectory();
@@ -328,30 +322,23 @@ public sealed class LocalizationTests
                 "<value>assets/a.txt;System.String, mscorlib;utf-8</value></data></root>";
 
             var opts = new ResxReaderOptions { RepositoryRoot = tempRoot };
-            ResxSecurityException ex = Assert.Throws<ResxSecurityException>(
-                () => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(existing), "Banner", "../../etc/passwd;System.String, mscorlib;utf-8", options: opts));
-            Assert.Equal(ResxSecurityFailureKind.UnsafeFileRefPath, ex.FailureKind);
+            ResxSecurityException ex = ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(                () => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(existing), "Banner", "../../etc/passwd;System.String, mscorlib;utf-8", options: opts));
+            ex.FailureKind.ShouldBe(ResxSecurityFailureKind.UnsafeFileRefPath);
 
             byte[] validUpdate = ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(existing), "Banner", "assets/b.txt;System.String, mscorlib;utf-8", options: opts);
-            Assert.Contains("assets/b.txt", Encoding.UTF8.GetString(validUpdate), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(validUpdate).ShouldContain("assets/b.txt",Shouldly.Case.Sensitive);
 
             // Reject semicolon smuggling inside ResxFileRef.RelativePath
             var smuggled = new ResxEntry("Bad", ResxEntryKind.FileRef, string.Empty, FileRef: new ResxFileRef("assets/a.txt;../../etc/passwd", "System.String, mscorlib", "utf-8"));
-            Assert.Equal(
-                ResxSecurityFailureKind.UnsafeFileRefPath,
-                Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.WriteToUtf8Bytes([smuggled], tempRoot)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeWriter.WriteToUtf8Bytes([smuggled], tempRoot)).FailureKind.ShouldBe(                ResxSecurityFailureKind.UnsafeFileRefPath);
 
             // Reject DEL control char in ResXFileRef path
             var delPath = new ResxEntry("Del", ResxEntryKind.FileRef, "assets/a\u007Fb.txt;System.String, mscorlib;utf-8");
-            Assert.Equal(
-                ResxSecurityFailureKind.UnsafeFileRefPath,
-                Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.WriteToUtf8Bytes([delPath], tempRoot)).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeWriter.WriteToUtf8Bytes([delPath], tempRoot)).FailureKind.ShouldBe(                ResxSecurityFailureKind.UnsafeFileRefPath);
 
             // UpdateEntryMinimalDiff wraps DtdProhibited in ResxSecurityException
             const string dtd = "<!DOCTYPE root []><root><data name=\"A\"><value>1</value></data></root>";
-            Assert.Equal(
-                ResxSecurityFailureKind.DtdProhibited,
-                Assert.Throws<ResxSecurityException>(() => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(dtd), "A", "2")).FailureKind);
+            ShouldlyTestExtensions.ShouldThrowExact<ResxSecurityException>(() => ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(dtd), "A", "2")).FailureKind.ShouldBe(                ResxSecurityFailureKind.DtdProhibited);
         }
         finally
         {
@@ -359,7 +346,7 @@ public sealed class LocalizationTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Xliff_SetTargetRawXml_preserves_target_attributes_and_rejects_lone_x_or_i_bcp47()
     {
         const string xliff12 =
@@ -370,9 +357,9 @@ public sealed class LocalizationTests
         Xliff12Document d12 = Xliff12Document.Parse(xliff12);
         d12.SetTargetRawXml("u1", "  <g id=\"1\">New</g>  ", preserveWhitespace: false);
         string p12 = d12.ToXmlString();
-        Assert.Contains("state=\"needs-review-translation\"", p12, StringComparison.Ordinal);
-        Assert.Contains("xml:lang=\"fr\"", p12, StringComparison.Ordinal);
-        Assert.Contains("xml:space=\"preserve\"", p12, StringComparison.Ordinal);
+        p12.ShouldContain("state=\"needs-review-translation\"",Shouldly.Case.Sensitive);
+        p12.ShouldContain("xml:lang=\"fr\"",Shouldly.Case.Sensitive);
+        p12.ShouldContain("xml:space=\"preserve\"",Shouldly.Case.Sensitive);
 
         const string xliff2 =
             "<xliff version=\"2.1\" srcLang=\"en\" trgLang=\"de\" xmlns=\"urn:oasis:names:tc:xliff:document:2.0\">" +
@@ -381,22 +368,22 @@ public sealed class LocalizationTests
         Xliff2Document d2 = Xliff2Document.Parse(xliff2);
         d2.SetTargetRawXml("u1", "s1", "  <ph id=\"1\"/>Neu  ", preserveWhitespace: false);
         string p2 = d2.ToXmlString();
-        Assert.Contains("xml:lang=\"de\"", p2, StringComparison.Ordinal);
-        Assert.Contains("xml:space=\"preserve\"", p2, StringComparison.Ordinal);
-        Assert.Contains("subState=\"custom\"", p2, StringComparison.Ordinal);
+        p2.ShouldContain("xml:lang=\"de\"",Shouldly.Case.Sensitive);
+        p2.ShouldContain("xml:space=\"preserve\"",Shouldly.Case.Sensitive);
+        p2.ShouldContain("subState=\"custom\"",Shouldly.Case.Sensitive);
 
-        Assert.Throws<FormatException>(() => Xliff12Document.Parse("<xliff version=\"1.2\"><file original=\"a\" source-language=\"x\"><body/></file></xliff>"));
-        Assert.Throws<FormatException>(() => Xliff2Document.Parse("<xliff version=\"2.1\" srcLang=\"i\" />"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Xliff12Document.Parse("<xliff version=\"1.2\"><file original=\"a\" source-language=\"x\"><body/></file></xliff>"));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Xliff2Document.Parse("<xliff version=\"2.1\" srcLang=\"i\" />"));
     }
 
-    [Fact]
+    [Test]
     public void AndroidResourceXmlEditor_Parse_string_rejects_latin1_decoded_axml_header()
     {
-        Assert.Throws<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0000\u0008\u0000rest"));
-        Assert.Throws<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0008rest"));
+        ShouldlyTestExtensions.ShouldThrowExact<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0000\u0008\u0000rest"));
+        ShouldlyTestExtensions.ShouldThrowExact<AndroidBinaryXmlException>(() => AndroidResourceXmlEditor.Parse("\u0003\u0008rest"));
     }
 
-    [Fact]
+    [Test]
     public void Localization_editors_auto_escape_and_reject_malformed_raw_xml()
     {
         const string payload = "a&b<c>\"d\"'e'";
@@ -412,14 +399,14 @@ public sealed class LocalizationTests
         byte[] withComment = ResxSafeWriter.UpdateEntryMinimalDiff(Encoding.UTF8.GetBytes(resx), "Existing", payload, comment: payload);
         byte[] withNew = ResxSafeWriter.UpdateEntryMinimalDiff(withComment, "New\"<&Key", payload, comment: "c<&\"");
         string resxText = Encoding.UTF8.GetString(withNew);
-        Assert.Contains("\r\n    <comment>", resxText, StringComparison.Ordinal);
+        resxText.ShouldContain("\r\n    <comment>",Shouldly.Case.Sensitive);
         IReadOnlyList<ResxEntry> readBack = ResxSafeReader.Read(withNew);
-        Assert.Equal(2, readBack.Count);
-        Assert.Equal(payload, readBack[0].Value);
-        Assert.Equal(payload, readBack[0].Comment);
-        Assert.Equal("New\"<&Key", readBack[1].Name);
-        Assert.Equal(payload, readBack[1].Value);
-        Assert.Equal("c<&\"", readBack[1].Comment);
+        readBack.Count.ShouldBe(2);
+        readBack[0].Value.ShouldBe(payload);
+        readBack[0].Comment.ShouldBe(payload);
+        readBack[1].Name.ShouldBe("New\"<&Key");
+        readBack[1].Value.ShouldBe(payload);
+        readBack[1].Comment.ShouldBe("c<&\"");
 
         // Android AddString auto-escaping & SetStringWithPlaceholders rejects malformed markup / DTD.
         AndroidResourceXmlEditor android = AndroidResourceXmlEditor.Parse("<resources xmlns:xliff=\"urn:oasis:names:tc:xliff:document:1.2\"><string name=\"a\">1</string></resources>");
@@ -428,25 +415,25 @@ public sealed class LocalizationTests
         AndroidResourceXmlEditor androidReparsed = AndroidResourceXmlEditor.Parse(android.ToXmlString());
         AndroidStringEntry added = androidReparsed.Strings.Single(static s => string.Equals(s.Name, "b\"<&", StringComparison.Ordinal));
         AndroidStringEntry replaced = androidReparsed.Strings.Single(static s => string.Equals(s.Name, "a", StringComparison.Ordinal));
-        Assert.Equal("val<&>\\\"", added.RawInnerXml.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal).Replace("&amp;", "&", StringComparison.Ordinal));
-        Assert.False(replaced.Translatable);
-        Assert.Throws<XmlProcessingException>(() => AndroidResourceXmlEditor.Parse("<resources><string name=\"a\">1</string></resources>").SetStringWithPlaceholders("a", "<unclosed>"));
+        added.RawInnerXml.Replace("&lt;", "<", StringComparison.Ordinal).Replace("&gt;", ">", StringComparison.Ordinal).Replace("&amp;", "&", StringComparison.Ordinal).ShouldBe("val<&>\\\"");
+        replaced.Translatable.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => AndroidResourceXmlEditor.Parse("<resources><string name=\"a\">1</string></resources>").SetStringWithPlaceholders("a", "<unclosed>"));
 
         // XLIFF 1.2 & 2.x insert auto-escaped target text and reject malformed target raw XML.
         const string x12Xml = "<xliff version=\"1.2\" xmlns=\"urn:oasis:names:tc:xliff:document:1.2\"><file original=\"a\" source-language=\"en\"><body><trans-unit id=\"u1\"><source>Hi</source></trans-unit></body></file></xliff>";
         Xliff12Document x12 = Xliff12Document.Parse(x12Xml);
         x12.SetTargetText("u1", payload, preserveWhitespace: true);
-        Assert.Equal(payload, Xliff12Document.Parse(x12.ToXmlString()).Files[0].Units[0].Target!.PlainText);
-        Assert.Throws<XmlProcessingException>(() => Xliff12Document.Parse(x12Xml).SetTargetRawXml("u1", "<g id=\"1\">unclosed"));
+        Xliff12Document.Parse(x12.ToXmlString()).Files[0].Units[0].Target!.PlainText.ShouldBe(payload);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Xliff12Document.Parse(x12Xml).SetTargetRawXml("u1", "<g id=\"1\">unclosed"));
 
         const string x2Xml = "<xliff version=\"2.1\" srcLang=\"en\" xmlns=\"urn:oasis:names:tc:xliff:document:2.0\"><file id=\"f1\"><unit id=\"u1\"><segment id=\"s1\"><source>Hi</source></segment></unit></file></xliff>";
         Xliff2Document x2 = Xliff2Document.Parse(x2Xml);
         x2.SetTargetText("u1", "s1", payload, state: "translated", preserveWhitespace: true);
-        Assert.Equal(payload, Xliff2Document.Parse(x2.ToXmlString()).Files[0].Units[0].Segments[0].Target!.PlainText);
-        Assert.Throws<XmlProcessingException>(() => Xliff2Document.Parse(x2Xml).SetTargetRawXml("u1", "s1", "<ph id=\"1\">unclosed"));
+        Xliff2Document.Parse(x2.ToXmlString()).Files[0].Units[0].Segments[0].Target!.PlainText.ShouldBe(payload);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Xliff2Document.Parse(x2Xml).SetTargetRawXml("u1", "s1", "<ph id=\"1\">unclosed"));
     }
 
-    [Fact]
+    [Test]
     public void Issue1278_Xliff12AndXliff2_DeepNestedGroupsAndInlineCodes_TraverseIterativelyInOrder()
     {
         const int nesting = 300;
@@ -467,13 +454,13 @@ public sealed class LocalizationTests
         sb12.Append("</body></file></xliff>");
 
         Xliff12Document d12 = Xliff12Document.Parse(sb12.ToString(), opts);
-        Assert.Equal(["u0", "u1", "u2"], d12.Files[0].Units.Select(u => u.Id).ToArray());
+        d12.Files[0].Units.Select(u => u.Id).ToArray().ShouldBe(["u0", "u1", "u2"]);
         IReadOnlyList<XliffInlineCode> codes12 = d12.Files[0].Units[1].Source.InlineCodes;
-        Assert.Equal(nesting, codes12.Count);
-        Assert.Equal("g0", codes12[0].Id);
-        Assert.Equal(0, codes12[0].Depth);
-        Assert.Equal($"g{nesting - 1}", codes12[nesting - 1].Id);
-        Assert.Equal(nesting - 1, codes12[nesting - 1].Depth);
+        codes12.Count.ShouldBe(nesting);
+        codes12[0].Id.ShouldBe("g0");
+        codes12[0].Depth.ShouldBe(0);
+        codes12[nesting - 1].Id.ShouldBe($"g{nesting - 1}");
+        codes12[nesting - 1].Depth.ShouldBe(nesting - 1);
 
         // XLIFF 2.1: deeply nested <group> + deeply nested <pc> inline codes + sibling order check
         var sb2 = new StringBuilder();
@@ -490,13 +477,13 @@ public sealed class LocalizationTests
         sb2.Append("</file></xliff>");
 
         Xliff2Document d2 = Xliff2Document.Parse(sb2.ToString(), opts);
-        Assert.Equal(["u0", "u1", "u2"], d2.Files[0].Units.Select(u => u.Id).ToArray());
+        d2.Files[0].Units.Select(u => u.Id).ToArray().ShouldBe(["u0", "u1", "u2"]);
         IReadOnlyList<XliffInlineCode> codes2 = d2.Files[0].Units[1].Segments[0].Source.InlineCodes;
-        Assert.Equal(nesting, codes2.Count);
-        Assert.Equal("p0", codes2[0].Id);
-        Assert.Equal(0, codes2[0].Depth);
-        Assert.Equal($"p{nesting - 1}", codes2[nesting - 1].Id);
-        Assert.Equal(nesting - 1, codes2[nesting - 1].Depth);
+        codes2.Count.ShouldBe(nesting);
+        codes2[0].Id.ShouldBe("p0");
+        codes2[0].Depth.ShouldBe(0);
+        codes2[nesting - 1].Id.ShouldBe($"p{nesting - 1}");
+        codes2[nesting - 1].Depth.ShouldBe(nesting - 1);
     }
 
     private static string CreateTempDirectory()

@@ -1,5 +1,7 @@
 using CoreXml.Xbrl;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Xbrl.Tests;
 
@@ -36,30 +38,30 @@ public sealed class InlineXbrlExtractorTests
         </html>
         """;
 
-    [Fact]
+    [Test]
     public void Extract_ValidInlineXbrl_AppliesScaleSignFormatContinuationsEscapeAndFootnotes()
     {
         XbrlInstance inst = InlineXbrlExtractor.Extract(ValidIxbrl);
-        Assert.Equal(4, inst.Facts.Count);
+        inst.Facts.Count.ShouldBe(4);
 
         XbrlFact rev = inst.Facts.Single(f => string.Equals(f.Id, "f_rev", StringComparison.Ordinal));
-        Assert.Equal("-1234560000", rev.RawValue);
-        Assert.Equal(-1234560000m, rev.DecimalValue);
-        Assert.Equal(["fn1"], rev.FootnoteRefs);
+        rev.RawValue.ShouldBe("-1234560000");
+        rev.DecimalValue.ShouldBe(-1234560000m);
+        rev.FootnoteRefs.ShouldBe(["fn1"]);
 
         XbrlFact txt = inst.Facts.Single(f => string.Equals(f.Id, "f_txt", StringComparison.Ordinal));
-        Assert.Equal("Part 1 Part 2 Part 3", txt.RawValue);
-        Assert.Equal("en", txt.Language);
+        txt.RawValue.ShouldBe("Part 1 Part 2 Part 3");
+        txt.Language.ShouldBe("en");
 
         XbrlFact html = inst.Facts.Single(f => string.Equals(f.Id, "f_html", StringComparison.Ordinal));
-        Assert.True(html.IsEscaped);
-        Assert.Equal("<b>Bold</b> text", html.RawValue);
+        html.IsEscaped.ShouldBeTrue();
+        html.RawValue.ShouldBe("<b>Bold</b> text");
 
         XbrlFact date = inst.Facts.Single(f => string.Equals(f.Id, "f_date", StringComparison.Ordinal));
-        Assert.Equal("2025-12-31", date.RawValue);
+        date.RawValue.ShouldBe("2025-12-31");
     }
 
-    [Fact]
+    [Test]
     public void Extract_CyclicContinuation_ThrowsContinuationCycle()
     {
         const string cyclic = """
@@ -75,11 +77,11 @@ public sealed class InlineXbrlExtractorTests
             </html>
             """;
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(cyclic));
-        Assert.Equal(XbrlFailureKind.ContinuationCycle, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(cyclic));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.ContinuationCycle);
     }
 
-    [Fact]
+    [Test]
     public void Extract_ContinuationDepthExceeded_Throws()
     {
         const string deep = """
@@ -97,11 +99,11 @@ public sealed class InlineXbrlExtractorTests
             """;
 
         var limits = new XbrlLimits { MaxContinuationDepth = 2 };
-        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(deep, limits));
-        Assert.Equal(XbrlFailureKind.ContinuationDepthExceeded, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(deep, limits));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.ContinuationDepthExceeded);
     }
 
-    [Fact]
+    [Test]
     public void Extract_MissingXmlLangOnNonNumeric_Throws()
     {
         const string noLang = """
@@ -115,11 +117,11 @@ public sealed class InlineXbrlExtractorTests
             </html>
             """;
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(noLang));
-        Assert.Equal(XbrlFailureKind.MissingLanguage, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(noLang));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.MissingLanguage);
     }
 
-    [Fact]
+    [Test]
     public void Extract_DtdPayload_Rejected()
     {
         const string dtd = """
@@ -127,11 +129,11 @@ public sealed class InlineXbrlExtractorTests
             <html xmlns="http://www.w3.org/1999/xhtml"/>
             """;
 
-        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(dtd));
-        Assert.Equal(XbrlFailureKind.DtdProhibited, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(dtd));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.DtdProhibited);
     }
 
-    [Fact]
+    [Test]
     public void Extract_EmptyScale_DoubleNegative_NestedExclude_BadIxtNs_And_MixedPeriod()
     {
         const string header = """
@@ -144,20 +146,20 @@ public sealed class InlineXbrlExtractorTests
 
         // Empty scaled nonFraction must fail instead of extracting 0m.
         string emptyScale = header + """<ix:nonFraction name="eg:A" contextRef="c1" unitRef="u1" decimals="0" scale="3"/></body></html>""";
-        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(emptyScale)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(emptyScale)).FailureKind.ShouldBe(XbrlFailureKind.InvalidFormat);
 
         // sign="-" combined with already-negative value must fail.
         string doubleNeg = header + """<ix:nonFraction name="eg:A" contextRef="c1" unitRef="u1" decimals="0" sign="-">-123</ix:nonFraction></body></html>""";
-        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(doubleNeg)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(doubleNeg)).FailureKind.ShouldBe(XbrlFailureKind.InvalidFormat);
 
         // Unknown ixt namespace must fail.
         string badNs = header + """<ix:nonFraction name="eg:A" contextRef="c1" unitRef="u1" decimals="0" format="bad:numdotdecimal">10</ix:nonFraction></body></html>""";
-        Assert.Equal(XbrlFailureKind.InvalidFormat, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(badNs)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(badNs)).FailureKind.ShouldBe(XbrlFailureKind.InvalidFormat);
 
         // Nested ix:exclude inside child element under escape="true" must be stripped.
         string nestedExclude = header + """<ix:nonNumeric name="eg:P" contextRef="c1" escape="true"><div>keep <ix:exclude>drop</ix:exclude>end</div></ix:nonNumeric></body></html>""";
         XbrlInstance inst = InlineXbrlExtractor.Extract(nestedExclude);
-        Assert.Equal("<div>keep end</div>", inst.Facts[0].RawValue);
+        inst.Facts[0].RawValue.ShouldBe("<div>keep end</div>");
 
         // Mixed forever + instant period in iXBRL context must fail.
         const string mixedPeriod = """
@@ -167,10 +169,10 @@ public sealed class InlineXbrlExtractorTests
               </ix:resources></ix:header></body>
             </html>
             """;
-        Assert.Equal(XbrlFailureKind.InvalidInstance, Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(mixedPeriod)).FailureKind);
+        ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(mixedPeriod)).FailureKind.ShouldBe(XbrlFailureKind.InvalidInstance);
     }
 
-    [Fact]
+    [Test]
     public void Extract_EscapedInnerMarkup_PreservesEscapingNamespacesSelfClosingAndNestedExclude()
     {
         const string ixbrl = """
@@ -189,14 +191,12 @@ public sealed class InlineXbrlExtractorTests
             """;
 
         XbrlInstance inst = InlineXbrlExtractor.Extract(ixbrl);
-        XbrlFact fact = Assert.Single(inst.Facts);
-        Assert.True(fact.IsEscaped);
-        Assert.Equal(
-            """<div xmlns:custom="urn:custom" class="a&amp;&quot;b&quot;"><custom:tag>hi &lt;world&gt; &amp; &lt;raw&gt;</custom:tag><br/></div><span xmlns="">plain</span>""",
-            fact.RawValue);
+        XbrlFact fact = inst.Facts.ShouldHaveSingleItem();
+        fact.IsEscaped.ShouldBeTrue();
+        fact.RawValue.ShouldBe(            """<div xmlns:custom="urn:custom" class="a&amp;&quot;b&quot;"><custom:tag>hi &lt;world&gt; &amp; &lt;raw&gt;</custom:tag><br/></div><span xmlns="">plain</span>""");
     }
 
-    [Fact]
+    [Test]
     public void Extract_EscapedDenseAngleBracketsNearMaxDocumentBytes_ThrowsLimitExceeded()
     {
         string denseAngleBrackets = new string('<', 200) + new string('>', 200);
@@ -218,16 +218,16 @@ public sealed class InlineXbrlExtractorTests
         int rawBytes = System.Text.Encoding.UTF8.GetByteCount(ixbrl);
         // Raw input fits comfortably under MaxDocumentBytes, while 4x &lt;/&gt; escaping expands beyond it.
         var tightLimits = new XbrlLimits { MaxDocumentBytes = rawBytes + 64 };
-        XbrlException ex = Assert.Throws<XbrlException>(() => InlineXbrlExtractor.Extract(ixbrl, tightLimits));
-        Assert.Equal(XbrlFailureKind.LimitExceeded, ex.FailureKind);
+        XbrlException ex = ShouldlyTestExtensions.ShouldThrowExact<XbrlException>(() => InlineXbrlExtractor.Extract(ixbrl, tightLimits));
+        ex.FailureKind.ShouldBe(XbrlFailureKind.LimitExceeded);
 
         // With sufficient budget for the escaped fragment, extraction succeeds cleanly.
         var generousLimits = new XbrlLimits { MaxDocumentBytes = rawBytes + 2048 };
         XbrlInstance ok = InlineXbrlExtractor.Extract(ixbrl, generousLimits);
-        XbrlFact fact = Assert.Single(ok.Facts);
-        Assert.True(fact.IsEscaped);
-        Assert.Equal(400 * 4, fact.RawValue.Length);
-        Assert.StartsWith("&lt;&lt;", fact.RawValue, StringComparison.Ordinal);
-        Assert.EndsWith("&gt;&gt;", fact.RawValue, StringComparison.Ordinal);
+        XbrlFact fact = ok.Facts.ShouldHaveSingleItem();
+        fact.IsEscaped.ShouldBeTrue();
+        fact.RawValue.Length.ShouldBe(400 * 4);
+        fact.RawValue.ShouldStartWith("&lt;&lt;",Shouldly.Case.Sensitive);
+        fact.RawValue.ShouldEndWith("&gt;&gt;",Shouldly.Case.Sensitive);
     }
 }

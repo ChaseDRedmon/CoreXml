@@ -2,7 +2,9 @@ using System.IO.Compression;
 using System.Text;
 using CoreXml.Packaging.Zip;
 using CoreXml.TaxFiling;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.TaxFiling.Tests;
 
@@ -30,30 +32,28 @@ public sealed class TaxFilingTests
         </CRS_OECD>
         """;
 
-    [Fact]
+    [Test]
     public void CrsV3_ValidStreamsCorrectly_EvenWithTinyChunks()
     {
         byte[] utf8 = Encoding.UTF8.GetBytes(ValidCrsV3);
         using var chunked = new TinyChunkStream(utf8, 17);
         TaxFilingValidationResult res = CrsV3Validator.Validate(chunked);
-        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
-        Assert.Equal("3.0", res.SchemaVersion);
-        Assert.Equal(1, res.RecordCount);
-        Assert.Equal(1051.00m, res.ControlTotal);
+        res.IsValid.ShouldBeTrue(string.Join("; ", res.Diagnostics));
+        res.SchemaVersion.ShouldBe("3.0");
+        res.RecordCount.ShouldBe(1);
+        res.ControlTotal.ShouldBe(1051.00m);
     }
-
-    [Theory]
-    [InlineData("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v2\" version=\"2.0\"><MessageSpec/></CRS_OECD>")]
-    [InlineData("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v3\" version=\"2.0\"><MessageSpec/></CRS_OECD>")]
-    [InlineData("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v1\" version=\"1.0\"><MessageSpec/></CRS_OECD>")]
+    [TestCase("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v2\" version=\"2.0\"><MessageSpec/></CRS_OECD>")]
+    [TestCase("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v3\" version=\"2.0\"><MessageSpec/></CRS_OECD>")]
+    [TestCase("<CRS_OECD xmlns=\"urn:oecd:ties:crs:v1\" version=\"1.0\"><MessageSpec/></CRS_OECD>")]
     public void CrsV3_ExplicitlyRejectsLegacyV2AndV1(string xml)
     {
         TaxFilingValidationResult res = CrsV3Validator.Validate(xml);
-        Assert.False(res.IsValid);
-        Assert.Contains(res.Diagnostics, d => string.Equals(d.Code, "CRS-LEGACY-VERSION", StringComparison.Ordinal));
+        res.IsValid.ShouldBeFalse();
+        res.Diagnostics.Any(d => string.Equals(d.Code, "CRS-LEGACY-VERSION", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Fatca201_AndCbcV2_ValidateAndRejectLegacyOrDuplicate()
     {
         const string fatca = """
@@ -76,12 +76,12 @@ public sealed class TaxFilingTests
             </FATCA_OECD>
             """;
         TaxFilingValidationResult fRes = Fatca201Validator.Validate(fatca);
-        Assert.True(fRes.IsValid, string.Join("; ", fRes.Diagnostics));
-        Assert.Equal(250.00m, fRes.ControlTotal);
+        fRes.IsValid.ShouldBeTrue(string.Join("; ", fRes.Diagnostics));
+        fRes.ControlTotal.ShouldBe(250.00m);
 
         TaxFilingValidationResult dupFatca = Fatca201Validator.Validate(fatca.Replace("</FATCA>", "</FATCA><MessageSpec/>", StringComparison.Ordinal));
-        Assert.False(dupFatca.IsValid);
-        Assert.Contains(dupFatca.Diagnostics, d => string.Equals(d.Code, "FATCA-DUP-HEADER", StringComparison.Ordinal));
+        dupFatca.IsValid.ShouldBeFalse();
+        dupFatca.Diagnostics.Any(d => string.Equals(d.Code, "FATCA-DUP-HEADER", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string cbc = """
             <CBC_OECD xmlns="urn:oecd:ties:cbc:v2" version="2.0">
@@ -101,14 +101,14 @@ public sealed class TaxFilingTests
               </CbcBody>
             </CBC_OECD>
             """;
-        Assert.True(CbcV2Validator.Validate(cbc).IsValid);
+        CbcV2Validator.Validate(cbc).IsValid.ShouldBeTrue();
 
         TaxFilingValidationResult cbcV1 = CbcV2Validator.Validate("<CBC_OECD xmlns=\"urn:oecd:ties:cbc:v1\" version=\"1.0\"/>");
-        Assert.False(cbcV1.IsValid);
-        Assert.Contains(cbcV1.Diagnostics, d => string.Equals(d.Code, "CBC-LEGACY-VERSION", StringComparison.Ordinal));
+        cbcV1.IsValid.ShouldBeFalse();
+        cbcV1.Diagnostics.Any(d => string.Equals(d.Code, "CBC-LEGACY-VERSION", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Saft20_ReconcilesExactDecimalTotalsAndSkipsExtensions()
     {
         const string saft = """
@@ -137,18 +137,18 @@ public sealed class TaxFilingTests
             </AuditFile>
             """;
         TaxFilingValidationResult ok = Saft20Validator.Validate(saft);
-        Assert.True(ok.IsValid, string.Join("; ", ok.Diagnostics));
-        Assert.Equal(2, ok.RecordCount);
-        Assert.Equal(150.75m, ok.DebitTotal);
-        Assert.Equal(150.75m, ok.CreditTotal);
+        ok.IsValid.ShouldBeTrue(string.Join("; ", ok.Diagnostics));
+        ok.RecordCount.ShouldBe(2);
+        ok.DebitTotal.ShouldBe(150.75m);
+        ok.CreditTotal.ShouldBe(150.75m);
 
         string unbalanced = saft.Replace("<Amount>50.50</Amount></CreditAmount>", "<Amount>49.50</Amount></CreditAmount>", StringComparison.Ordinal);
         TaxFilingValidationResult bad = Saft20Validator.Validate(unbalanced);
-        Assert.False(bad.IsValid);
-        Assert.Contains(bad.Diagnostics, d => string.Equals(d.Code, "SAFT-UNBALANCED", StringComparison.Ordinal));
+        bad.IsValid.ShouldBeFalse();
+        bad.Diagnostics.Any(d => string.Equals(d.Code, "SAFT-UNBALANCED", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void IrsMef_ValidManifestAndZip_AndRejectsBombAndZipSlip()
     {
         const string manifest = """
@@ -161,8 +161,8 @@ public sealed class TaxFilingTests
             </IRSSubmissionManifest>
             """;
         TaxFilingValidationResult mRes = IrsMefValidator.ValidateManifest(manifest);
-        Assert.True(mRes.IsValid, string.Join("; ", mRes.Diagnostics));
-        Assert.Equal("12345620260010000001", mRes.SubmissionId);
+        mRes.IsValid.ShouldBeTrue(string.Join("; ", mRes.Diagnostics));
+        mRes.SubmissionId.ShouldBe("12345620260010000001");
 
         using var goodZip = new MemoryStream();
         using (XmlZipPackageWriter writer = XmlZipPackageWriter.Create(goodZip, leaveOpen: true))
@@ -173,8 +173,8 @@ public sealed class TaxFilingTests
 
         goodZip.Position = 0;
         TaxFilingValidationResult zipOk = IrsMefValidator.ValidateSubmissionZip(goodZip);
-        Assert.True(zipOk.IsValid, string.Join("; ", zipOk.Diagnostics));
-        Assert.Equal(2, zipOk.ZipEntryCount);
+        zipOk.IsValid.ShouldBeTrue(string.Join("; ", zipOk.Diagnostics));
+        zipOk.ZipEntryCount.ShouldBe(2);
 
         // Zip-slip traversal entry.
         using var slipZip = new MemoryStream();
@@ -187,7 +187,7 @@ public sealed class TaxFilingTests
 
         slipZip.Position = 0;
         TaxFilingValidationResult slipRes = IrsMefValidator.ValidateSubmissionZip(slipZip);
-        Assert.False(slipRes.IsValid);
+        slipRes.IsValid.ShouldBeFalse();
 
         // Compression bomb ratio rejection.
         using var bombZip = new MemoryStream();
@@ -203,22 +203,22 @@ public sealed class TaxFilingTests
         TaxFilingValidationResult bombRes = IrsMefValidator.ValidateSubmissionZip(
             bombZip,
             new TaxFilingValidationOptions { MaxZipCompressionRatio = 5.0 });
-        Assert.False(bombRes.IsValid);
-        Assert.Contains(bombRes.Diagnostics, d => d.Code.StartsWith("MEF-ZIP-", StringComparison.Ordinal));
+        bombRes.IsValid.ShouldBeFalse();
+        bombRes.Diagnostics.Any(d => d.Code.StartsWith("MEF-ZIP-", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void TaxValidators_RefuseDtdAndXxe()
     {
         const string xxe = "<!DOCTYPE CRS_OECD [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><CRS_OECD>&e;</CRS_OECD>";
-        Assert.Contains(CrsV3Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
-        Assert.Contains(Fatca201Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
-        Assert.Contains(CbcV2Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
-        Assert.Contains(Saft20Validator.Validate(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
-        Assert.Contains(IrsMefValidator.ValidateManifest(xxe).Diagnostics, d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal));
+        CrsV3Validator.Validate(xxe).Diagnostics.Any(d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
+        Fatca201Validator.Validate(xxe).Diagnostics.Any(d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
+        CbcV2Validator.Validate(xxe).Diagnostics.Any(d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
+        Saft20Validator.Validate(xxe).Diagnostics.Any(d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
+        IrsMefValidator.ValidateManifest(xxe).Diagnostics.Any(d => string.Equals(d.Code, "TAX-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void StreamingTaxScanner_HandlesSplitTokenInHalfToFullBufferWindow()
     {
         // With BufferSize=4096 and chunk size=3000 (in [2048, 4095]), a ~3200-byte attribute token forces consumed==0 before EOF.
@@ -227,72 +227,72 @@ public sealed class TaxFilingTests
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
         using var chunked = new TinyChunkStream(utf8, 3000);
         TaxFilingValidationResult res = CrsV3Validator.Validate(chunked, new TaxFilingValidationOptions { BufferSize = 4096 });
-        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
-        Assert.Equal(1, res.RecordCount);
+        res.IsValid.ShouldBeTrue(string.Join("; ", res.Diagnostics));
+        res.RecordCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void TaxValidators_RejectScale29_EmptyElements_AndMissingReconciliationHeaders()
     {
         string crsScale29 = ValidCrsV3.Replace("1000.25", "0.00000000000000000000000000009", StringComparison.Ordinal);
         TaxFilingValidationResult s29Res = CrsV3Validator.Validate(crsScale29);
-        Assert.False(s29Res.IsValid);
-        Assert.Contains(s29Res.Diagnostics, d => string.Equals(d.Code, "CRS-DECIMAL", StringComparison.Ordinal));
+        s29Res.IsValid.ShouldBeFalse();
+        s29Res.Diagnostics.Any(d => string.Equals(d.Code, "CRS-DECIMAL", StringComparison.Ordinal)).ShouldBeTrue();
 
         string crsEmptyBalance = ValidCrsV3.Replace("<AccountBalance currCode=\"EUR\">1000.25</AccountBalance>", "<AccountBalance currCode=\"EUR\"/>", StringComparison.Ordinal);
-        Assert.False(CrsV3Validator.Validate(crsEmptyBalance).IsValid);
+        CrsV3Validator.Validate(crsEmptyBalance).IsValid.ShouldBeFalse();
 
         string crsNoIndic = ValidCrsV3.Replace("<MessageTypeIndic>CRS701</MessageTypeIndic>", string.Empty, StringComparison.Ordinal);
         TaxFilingValidationResult noIndicRes = CrsV3Validator.Validate(crsNoIndic);
-        Assert.False(noIndicRes.IsValid);
-        Assert.Contains(noIndicRes.Diagnostics, d => string.Equals(d.Code, "CRS-MSG-INDIC", StringComparison.Ordinal));
+        noIndicRes.IsValid.ShouldBeFalse();
+        noIndicRes.Diagnostics.Any(d => string.Equals(d.Code, "CRS-MSG-INDIC", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string saftMissingGl = "<AuditFile xmlns=\"urn:OECD:StandardAuditFile-Tax:2.00\"><Header><AuditFileVersion>2.00</AuditFileVersion><AuditFileCountry>NO</AuditFileCountry><DefaultCurrencyCode>NOK</DefaultCurrencyCode></Header></AuditFile>";
         TaxFilingValidationResult missGlRes = Saft20Validator.Validate(saftMissingGl);
-        Assert.False(missGlRes.IsValid);
-        Assert.Contains(missGlRes.Diagnostics, d => string.Equals(d.Code, "SAFT-GL-MISSING", StringComparison.Ordinal));
+        missGlRes.IsValid.ShouldBeFalse();
+        missGlRes.Diagnostics.Any(d => string.Equals(d.Code, "SAFT-GL-MISSING", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string saftDupGl = "<AuditFile xmlns=\"urn:OECD:StandardAuditFile-Tax:2.00\"><Header><AuditFileVersion>2.00</AuditFileVersion></Header><GeneralLedgerEntries><NumberOfEntries>0</NumberOfEntries><TotalDebit>0.00</TotalDebit><TotalCredit>0.00</TotalCredit></GeneralLedgerEntries><GeneralLedgerEntries/></AuditFile>";
         TaxFilingValidationResult dupGlRes = Saft20Validator.Validate(saftDupGl);
-        Assert.False(dupGlRes.IsValid);
-        Assert.Contains(dupGlRes.Diagnostics, d => string.Equals(d.Code, "SAFT-DUP-HEADER", StringComparison.Ordinal));
+        dupGlRes.IsValid.ShouldBeFalse();
+        dupGlRes.Diagnostics.Any(d => string.Equals(d.Code, "SAFT-DUP-HEADER", StringComparison.Ordinal)).ShouldBeTrue();
 
         const string emptyManifest = "<IRSSubmissionManifest xmlns=\"http://www.irs.gov/efile\"><SubmissionId/><EFIN/><TaxYr/></IRSSubmissionManifest>";
         TaxFilingValidationResult emRes = IrsMefValidator.ValidateManifest(emptyManifest);
-        Assert.False(emRes.IsValid);
-        Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-SUB-ID", StringComparison.Ordinal));
-        Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-EFIN", StringComparison.Ordinal));
-        Assert.Contains(emRes.Diagnostics, d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal));
+        emRes.IsValid.ShouldBeFalse();
+        emRes.Diagnostics.Any(d => string.Equals(d.Code, "MEF-SUB-ID", StringComparison.Ordinal)).ShouldBeTrue();
+        emRes.Diagnostics.Any(d => string.Equals(d.Code, "MEF-EFIN", StringComparison.Ordinal)).ShouldBeTrue();
+        emRes.Diagnostics.Any(d => string.Equals(d.Code, "MEF-TAX-YR", StringComparison.Ordinal)).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void TaxValidators_ReportingPeriod_EnforcesStrictIsoDate()
     {
         string leapXml = ValidCrsV3.Replace("2025-12-31", " 2024-02-29 ", StringComparison.Ordinal);
         TaxFilingValidationResult leapRes = CrsV3Validator.Validate(leapXml);
-        Assert.True(leapRes.IsValid, string.Join("; ", leapRes.Diagnostics));
+        leapRes.IsValid.ShouldBeTrue(string.Join("; ", leapRes.Diagnostics));
 
         foreach (string badDate in new[] { "2025-02-29", "2025-12-31Z", "2025/12/31", "2025-12-31+02:00" })
         {
             string badXml = ValidCrsV3.Replace("2025-12-31", badDate, StringComparison.Ordinal);
             TaxFilingValidationResult badRes = CrsV3Validator.Validate(badXml);
-            Assert.False(badRes.IsValid, $"Expected reject for ReportingPeriod '{badDate}'");
+            badRes.IsValid.ShouldBeFalse($"Expected reject for ReportingPeriod '{badDate}'");
         }
     }
 
-    [Fact]
+    [Test]
     public void TaxFilingValidationOptions_MaxDepth_IsClampedToPreventOverflow()
     {
         var opts = new TaxFilingValidationOptions();
         opts.MaxDepth = 1;
         opts.MaxDepth = 1024;
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 0);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = -1);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = 1025);
-        Assert.Throws<ArgumentOutOfRangeException>(() => opts.MaxDepth = int.MaxValue);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = 0);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = -1);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = 1025);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => opts.MaxDepth = int.MaxValue);
 
         TaxFilingValidationResult res = CrsV3Validator.Validate(ValidCrsV3, opts);
-        Assert.True(res.IsValid, string.Join("; ", res.Diagnostics));
+        res.IsValid.ShouldBeTrue(string.Join("; ", res.Diagnostics));
     }
 
     private sealed class TinyChunkStream(byte[] data, int maxChunk) : Stream

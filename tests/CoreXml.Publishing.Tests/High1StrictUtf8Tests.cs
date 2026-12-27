@@ -1,14 +1,16 @@
 using CoreXml.Publishing;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Publishing.Tests;
 
 public sealed class High1StrictUtf8Tests
 {
-    [Fact]
+    [Test]
     public void DitavalFilter_ParseStringWithUnpairedSurrogate_ThrowsPublishingInvalidXml()
     {
-        PublishingException ex = Assert.Throws<PublishingException>(() => DitavalFilter.Parse("<val>bad\uD800</val>"));
-        Assert.Equal(PublishingFailureKind.InvalidXml, ex.FailureKind);
+        PublishingException ex = ShouldlyTestExtensions.ShouldThrowExact<PublishingException>(() => DitavalFilter.Parse("<val>bad\uD800</val>"));
+        ex.FailureKind.ShouldBe(PublishingFailureKind.InvalidXml);
     }
 }

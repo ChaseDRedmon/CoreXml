@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using CoreXml.CodeLists;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.CodeLists.Tests;
 
@@ -21,8 +23,8 @@ public sealed class High1CodeListsHashSeedTests
         // Every concatenation of these blocks produces the exact same 32-bit FNV-1a hash (2166136261u).
         const string BlockA = "cmqhaeb3";
         const string BlockB = "anamaeej";
-        Assert.Equal(2166136261u, ComputeFnv1a32(Encoding.ASCII.GetBytes(BlockA)));
-        Assert.Equal(2166136261u, ComputeFnv1a32(Encoding.ASCII.GetBytes(BlockB)));
+        ComputeFnv1a32(Encoding.ASCII.GetBytes(BlockA)).ShouldBe(2166136261u);
+        ComputeFnv1a32(Encoding.ASCII.GetBytes(BlockB)).ShouldBe(2166136261u);
 
         int count = 1 << bitCount;
         var keys = new List<string>(count);
@@ -37,7 +39,7 @@ public sealed class High1CodeListsHashSeedTests
         return keys;
     }
 
-    [Fact]
+    [Test]
     public void Utf8OrdinalIndex_Fnv1a32CollisionSet_BuildsAndLooksUpCleanlyInLinearTime()
     {
         const int bitCount = 11; // 2,048 distinct keys sharing identical 32-bit FNV-1a hash
@@ -47,7 +49,7 @@ public sealed class High1CodeListsHashSeedTests
         // Prove all 2,048 distinct keys truly collide under unseeded 32-bit FNV-1a.
         uint expectedFnv = ComputeFnv1a32(Encoding.ASCII.GetBytes(collidingKeys[0]));
         for (int i = 1; i < collidingKeys.Count; i++)
-            Assert.Equal(expectedFnv, ComputeFnv1a32(Encoding.ASCII.GetBytes(collidingKeys[i])));
+            ComputeFnv1a32(Encoding.ASCII.GetBytes(collidingKeys[i])).ShouldBe(expectedFnv);
 
         var sb = new StringBuilder(keyCount * 96);
         sb.Append("""
@@ -70,40 +72,40 @@ public sealed class High1CodeListsHashSeedTests
 
         var sw = Stopwatch.StartNew();
         CodeListTable table = GenericodeReader.Read(sb.ToString());
-        Assert.Equal(keyCount, table.RowCount);
+        table.RowCount.ShouldBe(keyCount);
 
         foreach (string key in collidingKeys)
         {
             byte[] utf8 = Encoding.ASCII.GetBytes(key);
-            Assert.True(table.ContainsCode(utf8));
-            Assert.True(table.TryGetRow(utf8, out CodeListRow? row));
-            Assert.NotNull(row);
-            Assert.True(row!.TryGetValue("code"u8, out string? cell));
-            Assert.Equal(key, cell);
+            table.ContainsCode(utf8).ShouldBeTrue();
+            table.TryGetRow(utf8, out CodeListRow? row).ShouldBeTrue();
+            row.ShouldNotBeNull();
+            row!.TryGetValue("code"u8, out string? cell).ShouldBeTrue();
+            cell.ShouldBe(key);
         }
 
-        Assert.False(table.ContainsCode("not-present"u8));
+        table.ContainsCode("not-present"u8).ShouldBeFalse();
         sw.Stop();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Lookup over 2048 FNV-1a collisions took unexpectedly long: {sw.Elapsed}.");
+        (sw.Elapsed < TimeSpan.FromSeconds(10)).ShouldBeTrue($"Lookup over 2048 FNV-1a collisions took unexpectedly long: {sw.Elapsed}.");
     }
 
-    [Fact]
+    [Test]
     public void GenericodeAndCva_UnpairedSurrogatesAndInvalidUtf8_ThrowCodeListsSyntaxError()
     {
         string badGc = "<gc:CodeList xmlns:gc=\"http://docs.oasis-open.org/codelist/ns/genericode/1.0/\">bad\uD800</gc:CodeList>";
-        CodeListsException gcStrEx = Assert.Throws<CodeListsException>(() => GenericodeReader.Read(badGc));
-        Assert.Equal(CodeListsFailureKind.SyntaxError, gcStrEx.FailureKind);
+        CodeListsException gcStrEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(badGc));
+        gcStrEx.FailureKind.ShouldBe(CodeListsFailureKind.SyntaxError);
 
         byte[] badGcBytes = [.. "<gc:CodeList xmlns:gc=\"http://docs.oasis-open.org/codelist/ns/genericode/1.0/\">"u8, 0xFF, .. "</gc:CodeList>"u8];
-        CodeListsException gcBytesEx = Assert.Throws<CodeListsException>(() => GenericodeReader.Read(badGcBytes));
-        Assert.Equal(CodeListsFailureKind.SyntaxError, gcBytesEx.FailureKind);
+        CodeListsException gcBytesEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => GenericodeReader.Read(badGcBytes));
+        gcBytesEx.FailureKind.ShouldBe(CodeListsFailureKind.SyntaxError);
 
         string badCva = "<cva:ContextValueAssociation xmlns:cva=\"http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/\">bad\uDC00</cva:ContextValueAssociation>";
-        CodeListsException cvaStrEx = Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(badCva, _ => null));
-        Assert.Equal(CodeListsFailureKind.SyntaxError, cvaStrEx.FailureKind);
+        CodeListsException cvaStrEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => CvaCompiler.Compile(badCva, _ => null));
+        cvaStrEx.FailureKind.ShouldBe(CodeListsFailureKind.SyntaxError);
 
         byte[] badCvaBytes = [.. "<cva:ContextValueAssociation xmlns:cva=\"http://docs.oasis-open.org/codelist/ns/ContextValueAssociation/1.0/\">"u8, 0xFF, .. "</cva:ContextValueAssociation>"u8];
-        CodeListsException cvaBytesEx = Assert.Throws<CodeListsException>(() => CvaCompiler.Compile(badCvaBytes, _ => null));
-        Assert.Equal(CodeListsFailureKind.SyntaxError, cvaBytesEx.FailureKind);
+        CodeListsException cvaBytesEx = ShouldlyTestExtensions.ShouldThrowExact<CodeListsException>(() => CvaCompiler.Compile(badCvaBytes, _ => null));
+        cvaBytesEx.FailureKind.ShouldBe(CodeListsFailureKind.SyntaxError);
     }
 }

@@ -1,53 +1,53 @@
 using System.Text;
 using CoreXml.LegalDocML;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.LegalDocML.Tests;
 
 public sealed class LegalDocMLTests
 {
-    [Fact]
+    [Test]
     public void FrbrUri_ParsesAndFormatsWorkExpressionManifestation()
     {
         FrbrUri work = FrbrUri.Parse("/akn/us/act/2024-01-15/101");
-        Assert.Equal(FrbrLevel.Work, work.Level);
-        Assert.Equal("us", work.Country);
-        Assert.Equal("act", work.DocType);
-        Assert.Equal("2024-01-15", work.Date);
-        Assert.Equal("101", work.Number);
+        work.Level.ShouldBe(FrbrLevel.Work);
+        work.Country.ShouldBe("us");
+        work.DocType.ShouldBe("act");
+        work.Date.ShouldBe("2024-01-15");
+        work.Number.ShouldBe("101");
 
         FrbrUri leapWork = FrbrUri.Parse("/akn/us/act/2024-02-29/1");
-        Assert.Equal("2024-02-29", leapWork.Date);
+        leapWork.Date.ShouldBe("2024-02-29");
 
         FrbrUri manif = FrbrUri.Parse("/akn/eu/directive/sub/ep/2025-05-01/42/eng@2026-01-01.xml~sec_1");
-        Assert.Equal(FrbrLevel.Manifestation, manif.Level);
-        Assert.Equal("sub", manif.Subtype);
-        Assert.Equal("ep", manif.Actor);
-        Assert.Equal("eng", manif.Language);
-        Assert.Equal("2026-01-01", manif.Version);
-        Assert.Equal("xml", manif.Format);
-        Assert.Equal("sec_1", manif.Fragment);
-        Assert.Equal("/akn/eu/directive/sub/ep/2025-05-01/42", manif.ToWorkUri().FormatUri());
-        Assert.Equal("/akn/eu/directive/sub/ep/2025-05-01/42/eng@2026-01-01.xml~sec_1", manif.FormatUri());
+        manif.Level.ShouldBe(FrbrLevel.Manifestation);
+        manif.Subtype.ShouldBe("sub");
+        manif.Actor.ShouldBe("ep");
+        manif.Language.ShouldBe("eng");
+        manif.Version.ShouldBe("2026-01-01");
+        manif.Format.ShouldBe("xml");
+        manif.Fragment.ShouldBe("sec_1");
+        manif.ToWorkUri().FormatUri().ShouldBe("/akn/eu/directive/sub/ep/2025-05-01/42");
+        manif.FormatUri().ShouldBe("/akn/eu/directive/sub/ep/2025-05-01/42/eng@2026-01-01.xml~sec_1");
     }
-
-    [Theory]
-    [InlineData("http://example.com/akn/us/act/2024/1")]
-    [InlineData("file:///etc/passwd")]
-    [InlineData("/akn/us/act/../2024/1")]
-    [InlineData("/akn/us/act/2024-99-99/1")]
-    [InlineData("/akn/us/act/2025-02-29/1")]
-    [InlineData("/akn/us/act/2024-01-15Z/1")]
-    [InlineData("/akn/us/act/2024/1/en@2024")]
-    [InlineData("/akn/us/act/2024/1\n")]
-    [InlineData("/akn/us/act/2024/1/eng@2025.xml~sec$bad")]
-    [InlineData("/akn/us/act/2024/1/eng@2025.xml~../x")]
+    [TestCase("http://example.com/akn/us/act/2024/1")]
+    [TestCase("file:///etc/passwd")]
+    [TestCase("/akn/us/act/../2024/1")]
+    [TestCase("/akn/us/act/2024-99-99/1")]
+    [TestCase("/akn/us/act/2025-02-29/1")]
+    [TestCase("/akn/us/act/2024-01-15Z/1")]
+    [TestCase("/akn/us/act/2024/1/en@2024")]
+    [TestCase("/akn/us/act/2024/1\n")]
+    [TestCase("/akn/us/act/2024/1/eng@2025.xml~sec$bad")]
+    [TestCase("/akn/us/act/2024/1/eng@2025.xml~../x")]
     public void FrbrUri_RejectsInvalidOrExternalUris(string input)
     {
-        Assert.False(FrbrUri.TryParse(input, out _));
+        FrbrUri.TryParse(input, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void AkomaNtosoDocument_PreservesMixedContentAndEvaluatesTemporalAmendments()
     {
         const string akn = """
@@ -80,14 +80,14 @@ public sealed class LegalDocMLTests
             """;
 
         AkomaNtosoDocument doc = AkomaNtosoDocument.Parse(akn);
-        Assert.True(doc.IsValid, string.Join("; ", doc.Diagnostics));
-        Assert.Equal("act", doc.DocumentType);
-        Assert.Equal(2, doc.Amendments.Count);
-        Assert.Equal("The agency may publish records.", doc.EvaluateAsOf(new DateOnly(2025, 12, 31))["sec_1"]);
-        Assert.Equal("The agency shall publish records.", doc.EvaluateAsOf(new DateOnly(2026, 1, 1))["sec_1"]);
+        doc.IsValid.ShouldBeTrue(string.Join("; ", doc.Diagnostics));
+        doc.DocumentType.ShouldBe("act");
+        doc.Amendments.Count.ShouldBe(2);
+        doc.EvaluateAsOf(new DateOnly(2025, 12, 31))["sec_1"].ShouldBe("The agency may publish records.");
+        doc.EvaluateAsOf(new DateOnly(2026, 1, 1))["sec_1"].ShouldBe("The agency shall publish records.");
     }
 
-    [Fact]
+    [Test]
     public void AkomaNtosoRedliner_PreservesUntouchedBytesAndRejectsDuplicateTargets()
     {
         const string input = "<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep comment --><akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"sec_1\"><content><p eId=\"p_1\">Old text</p></content></section><section eId=\"sec_2\" keep='yes'/></body></act></akomaNtoso>";
@@ -95,13 +95,13 @@ public sealed class LegalDocMLTests
             input,
             [new AkomaNtosoAmendmentEdit("p_1", "chg_1", TemporalAmendmentKind.Substitution, "Old", "New & Improved", new DateOnly(2026, 6, 1))]);
 
-        Assert.StartsWith("<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep comment -->", patched, StringComparison.Ordinal);
-        Assert.Contains("keep='yes'", patched, StringComparison.Ordinal);
-        Assert.Contains("status=\"amended\"", patched, StringComparison.Ordinal);
-        Assert.Contains("<del eId=\"chg_1_del\" period=\"#2026-06-01\">Old</del>", patched, StringComparison.Ordinal);
-        Assert.Contains("<ins eId=\"chg_1_ins\" period=\"#2026-06-01\">New &amp; Improved</ins>", patched, StringComparison.Ordinal);
+        patched.ShouldStartWith("<?xml version='1.0' encoding='utf-8'?>\r\n<!-- keep comment -->",Shouldly.Case.Sensitive);
+        patched.ShouldContain("keep='yes'",Shouldly.Case.Sensitive);
+        patched.ShouldContain("status=\"amended\"",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<del eId=\"chg_1_del\" period=\"#2026-06-01\">Old</del>",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<ins eId=\"chg_1_ins\" period=\"#2026-06-01\">New &amp; Improved</ins>",Shouldly.Case.Sensitive);
 
-        Assert.Throws<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendments(
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendments(
             Encoding.UTF8.GetBytes(input),
             [
                 new AkomaNtosoAmendmentEdit("p_1", "c1", TemporalAmendmentKind.Insertion, null, "A"),
@@ -109,22 +109,22 @@ public sealed class LegalDocMLTests
             ]));
     }
 
-    [Fact]
+    [Test]
     public void LegalDocML_RefusesDtdAndXxe()
     {
         const string xxe = "<!DOCTYPE akomaNtoso [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><akomaNtoso>&e;</akomaNtoso>";
         AkomaNtosoDocument doc = AkomaNtosoDocument.Parse(xxe);
-        Assert.False(doc.IsValid);
-        Assert.Contains(doc.Diagnostics, d => string.Equals(d.Code, "AKN-DTD-PROHIBITED", StringComparison.Ordinal));
-        Assert.ThrowsAny<Exception>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(xxe), new AkomaNtosoAmendmentEdit("p_1", "c1", TemporalAmendmentKind.Repeal, null, null)));
+        doc.IsValid.ShouldBeFalse();
+        doc.Diagnostics.Any(d => string.Equals(d.Code, "AKN-DTD-PROHIBITED", StringComparison.Ordinal)).ShouldBeTrue();
+        Should.Throw<Exception>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(xxe), new AkomaNtosoAmendmentEdit("p_1", "c1", TemporalAmendmentKind.Repeal, null, null)));
         const string aknDupEid = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"dup\"/><section eId=\"dup\"/></body></act></akomaNtoso>";
-        Assert.Throws<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknDupEid), new AkomaNtosoAmendmentEdit("dup", "c1", TemporalAmendmentKind.Repeal, null, null)));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknDupEid), new AkomaNtosoAmendmentEdit("dup", "c1", TemporalAmendmentKind.Repeal, null, null)));
         const string aknValid = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"s1\"><content><p eId=\"p1\">ok</p></content></section></body></act></akomaNtoso>";
-        Assert.Throws<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "c1", TemporalAmendmentKind.Insertion, null, "bad\x01text")));
-        Assert.Throws<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "bad\x01id", TemporalAmendmentKind.Insertion, null, "ok")));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "c1", TemporalAmendmentKind.Insertion, null, "bad\x01text")));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => AkomaNtosoRedliner.ApplyAmendment(Encoding.UTF8.GetBytes(aknValid), new AkomaNtosoAmendmentEdit("p1", "bad\x01id", TemporalAmendmentKind.Insertion, null, "ok")));
     }
 
-    [Fact]
+    [Test]
     public void AkomaNtosoRedliner_AutoEscapesAndResistsInjection()
     {
         const string input = "<akomaNtoso xmlns=\"http://docs.oasis-open.org/legaldocml/ns/akn/3.0\"><act><body><section eId=\"s1\"><content><p eId=\"p1\">old</p></content></section></body></act></akomaNtoso>";
@@ -132,9 +132,9 @@ public sealed class LegalDocMLTests
             input,
             [new AkomaNtosoAmendmentEdit("p1", "c\"<>&1", TemporalAmendmentKind.Substitution, "", "new <tag attr=\"x\"/> & 'y'")]);
 
-        Assert.Contains("<del eId=\"c&quot;&lt;&gt;&amp;1_del\"></del>", patched, StringComparison.Ordinal);
-        Assert.Contains("<ins eId=\"c&quot;&lt;&gt;&amp;1_ins\">new &lt;tag attr=\"x\"/&gt; &amp; 'y'</ins>", patched, StringComparison.Ordinal);
+        patched.ShouldContain("<del eId=\"c&quot;&lt;&gt;&amp;1_del\"></del>",Shouldly.Case.Sensitive);
+        patched.ShouldContain("<ins eId=\"c&quot;&lt;&gt;&amp;1_ins\">new &lt;tag attr=\"x\"/&gt; &amp; 'y'</ins>",Shouldly.Case.Sensitive);
         AkomaNtosoDocument reparsed = AkomaNtosoDocument.Parse(patched);
-        Assert.True(reparsed.IsValid, string.Join("; ", reparsed.Diagnostics));
+        reparsed.IsValid.ShouldBeTrue(string.Join("; ", reparsed.Diagnostics));
     }
 }

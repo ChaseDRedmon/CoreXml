@@ -1,5 +1,7 @@
 using CoreXml.Geospatial.Gpx;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Geospatial.Gpx.Tests;
 
@@ -44,21 +46,21 @@ public sealed class GpxWriterDisposalTests
         }
     }
 
-    [Fact]
+    [Test]
     public void StreamConstructor_InvalidOptions_ThrowsBeforeTouchingStreamAndLeavesOpen()
     {
         using var stream = new FaultingStream();
 
-        Assert.Throws<InvalidOperationException>(() => new GpxWriter(stream, new GpxOptions { MaxDepth = 0 }, leaveOpen: false));
-        Assert.Throws<InvalidOperationException>(() => new GpxWriter(stream, new GpxOptions { MaxDocumentBytes = 0 }, leaveOpen: false));
-        Assert.Throws<InvalidOperationException>(() => new GpxWriter(stream, new GpxOptions { MinElevation = 100, MaxElevation = 10 }, leaveOpen: false));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new GpxWriter(stream, new GpxOptions { MaxDepth = 0 }, leaveOpen: false));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new GpxWriter(stream, new GpxOptions { MaxDocumentBytes = 0 }, leaveOpen: false));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new GpxWriter(stream, new GpxOptions { MinElevation = 100, MaxElevation = 10 }, leaveOpen: false));
 
-        Assert.Equal(0, stream.WriteCalls);
-        Assert.Equal(0, stream.FlushCalls);
-        Assert.False(stream.Disposed);
+        stream.WriteCalls.ShouldBe(0);
+        stream.FlushCalls.ShouldBe(0);
+        stream.Disposed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Dispose_WhenFlushThrowsIOException_ClosesOwnedStreamAndIsIdempotent()
     {
         using var owned = new FaultingStream(throwOnFlush: true);
@@ -66,21 +68,21 @@ public sealed class GpxWriterDisposalTests
         writer.WriteStartDocument();
         writer.WriteWaypoint(new GpxPoint { Latitude = 45.0, Longitude = -122.0, Name = "Peak" });
 
-        Assert.Throws<IOException>(() => writer.Dispose());
-        Assert.True(owned.Disposed);
-        Assert.Equal(1, owned.DisposeCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.Dispose());
+        owned.Disposed.ShouldBeTrue();
+        owned.DisposeCalls.ShouldBe(1);
 
         // Double-dispose must remain idempotent after faulted flush.
         writer.Dispose();
-        Assert.Equal(1, owned.DisposeCalls);
+        owned.DisposeCalls.ShouldBe(1);
 
         // Static GpxWriter.Write must surface IOException (not InvalidOperationException from Dispose) and close owned stream.
         using var staticOwned = new FaultingStream(throwOnFlush: true);
         var doc = new GpxDocument();
         doc.Waypoints.Add(new GpxPoint { Latitude = 10.0, Longitude = 20.0 });
-        Assert.Throws<IOException>(() => GpxWriter.Write(staticOwned, doc, leaveOpen: false));
-        Assert.True(staticOwned.Disposed);
-        Assert.Equal(1, staticOwned.DisposeCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => GpxWriter.Write(staticOwned, doc, leaveOpen: false));
+        staticOwned.Disposed.ShouldBeTrue();
+        staticOwned.DisposeCalls.ShouldBe(1);
 
         // leaveOpen: true must leave destination open even when flush throws.
         using var borrowed = new FaultingStream(throwOnFlush: true);
@@ -88,15 +90,15 @@ public sealed class GpxWriterDisposalTests
         borrowedWriter.WriteStartDocument();
         borrowedWriter.WriteWaypoint(new GpxPoint { Latitude = 1.0, Longitude = 2.0 });
 
-        Assert.Throws<IOException>(() => borrowedWriter.Dispose());
-        Assert.False(borrowed.Disposed);
-        Assert.Equal(0, borrowed.DisposeCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => borrowedWriter.Dispose());
+        borrowed.Disposed.ShouldBeFalse();
+        borrowed.DisposeCalls.ShouldBe(0);
 
         borrowedWriter.Dispose();
-        Assert.False(borrowed.Disposed);
+        borrowed.Disposed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Dispose_WhenWriteThrowsIOException_ClosesOwnedStreamAndIsIdempotent()
     {
         using var owned = new FaultingStream(throwOnWrite: true);
@@ -104,23 +106,23 @@ public sealed class GpxWriterDisposalTests
         writer.WriteStartDocument();
         writer.WriteWaypoint(new GpxPoint { Latitude = 45.0, Longitude = -122.0 });
 
-        Assert.Throws<IOException>(() => writer.Dispose());
-        Assert.True(owned.Disposed);
-        Assert.Equal(1, owned.DisposeCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.Dispose());
+        owned.Disposed.ShouldBeTrue();
+        owned.DisposeCalls.ShouldBe(1);
 
         writer.Dispose();
-        Assert.Equal(1, owned.DisposeCalls);
+        owned.DisposeCalls.ShouldBe(1);
 
         using var borrowed = new FaultingStream(throwOnWrite: true);
         var borrowedWriter = new GpxWriter(borrowed, leaveOpen: true);
         borrowedWriter.WriteStartDocument();
         borrowedWriter.WriteWaypoint(new GpxPoint { Latitude = 1.0, Longitude = 2.0 });
 
-        Assert.Throws<IOException>(() => borrowedWriter.Dispose());
-        Assert.False(borrowed.Disposed);
-        Assert.Equal(0, borrowed.DisposeCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => borrowedWriter.Dispose());
+        borrowed.Disposed.ShouldBeFalse();
+        borrowed.DisposeCalls.ShouldBe(0);
 
         borrowedWriter.Dispose();
-        Assert.False(borrowed.Disposed);
+        borrowed.Disposed.ShouldBeFalse();
     }
 }

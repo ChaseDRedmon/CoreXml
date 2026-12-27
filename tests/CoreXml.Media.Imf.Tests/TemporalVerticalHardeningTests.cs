@@ -1,22 +1,23 @@
 using System.Text;
 using CoreXml.Media.Imf;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Media.Imf.Tests;
 
 public sealed class TemporalVerticalHardeningTests
 {
-    [Theory]
-    [InlineData("2026-01-01")]
-    [InlineData("2026-01-01T00:00:10z")]
-    [InlineData("2026-01-01t00:00:10Z")]
+    [TestCase("2026-01-01")]
+    [TestCase("2026-01-01T00:00:10z")]
+    [TestCase("2026-01-01t00:00:10Z")]
     public void ImfPackageReader_RejectsNonStrictIssueDate(string bad)
     {
         byte[] xml = Encoding.UTF8.GetBytes($"<PackingList xmlns=\"http://www.smpte-ra.org/schemas/2067-2/2020/PKL\"><Id>urn:uuid:1</Id><IssueDate>{bad}</IssueDate><AssetList/></PackingList>");
-        Assert.Null(ImfPackageReader.ReadPackingList(xml).IssueDate);
+        ImfPackageReader.ReadPackingList(xml).IssueDate.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void ImfPackageReader_Resource_RejectsOutOfBoundsDurationAndPreservesExplicitZero()
     {
         byte[] entryGtIntrinsic = Encoding.UTF8.GetBytes("""
@@ -27,7 +28,7 @@ public sealed class TemporalVerticalHardeningTests
               </ResourceList></MainImageSequence></SequenceList></Segment></SegmentList>
             </CompositionPlaylist>
             """);
-        Assert.Equal("IMF_INVALID_DURATION", Assert.Throws<ImfException>(() => ImfPackageReader.ReadCompositionPlaylist(entryGtIntrinsic)).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<ImfException>(() => ImfPackageReader.ReadCompositionPlaylist(entryGtIntrinsic)).ErrorCode.ShouldBe("IMF_INVALID_DURATION");
 
         byte[] sumGtIntrinsic = Encoding.UTF8.GetBytes("""
             <CompositionPlaylist xmlns="http://www.smpte-ra.org/schemas/2067-3/2016">
@@ -37,7 +38,7 @@ public sealed class TemporalVerticalHardeningTests
               </ResourceList></MainImageSequence></SequenceList></Segment></SegmentList>
             </CompositionPlaylist>
             """);
-        Assert.Equal("IMF_INVALID_DURATION", Assert.Throws<ImfException>(() => ImfPackageReader.ReadCompositionPlaylist(sumGtIntrinsic)).ErrorCode);
+        ShouldlyTestExtensions.ShouldThrowExact<ImfException>(() => ImfPackageReader.ReadCompositionPlaylist(sumGtIntrinsic)).ErrorCode.ShouldBe("IMF_INVALID_DURATION");
 
         byte[] explicitZero = Encoding.UTF8.GetBytes("""
             <CompositionPlaylist xmlns="http://www.smpte-ra.org/schemas/2067-3/2016">
@@ -48,6 +49,6 @@ public sealed class TemporalVerticalHardeningTests
             </CompositionPlaylist>
             """);
         ImfCompositionPlaylist cpl = ImfPackageReader.ReadCompositionPlaylist(explicitZero);
-        Assert.Equal(0, cpl.Segments[0].Sequences[0].Resources[0].SourceDuration);
+        cpl.Segments[0].Sequences[0].Resources[0].SourceDuration.ShouldBe(0);
     }
 }
