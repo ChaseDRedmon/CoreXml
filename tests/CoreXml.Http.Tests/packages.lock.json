@@ -149,13 +149,13 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "corexml.http": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -164,8 +164,8 @@
       "corexml.testsupport": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.SourceGeneration": "[0.2.0, )",
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.SourceGeneration": "[0.3.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.3.0, )",
           "NUnit": "[5.0.0, )",
           "Shouldly": "[4.3.0, )"
@@ -330,13 +330,13 @@
       "corexml.aspnetcore": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "corexml.http": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -345,8 +345,8 @@
       "corexml.testsupport": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.SourceGeneration": "[0.2.0, )",
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.SourceGeneration": "[0.3.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.3.0, )",
           "NUnit": "[5.0.0, )",
           "Shouldly": "[4.3.0, )"

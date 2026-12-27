@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added (`0.3.0` Milestone)
+## [0.3.0] - 2026-12-27
+
+Pre-1.0 `0.3.0` release of the `CoreXml` ecosystem (**52 `src/*` projects**, **51 packable NuGet packages**: 50 on `net10.0`, all 51 including `net11.0`-only `CoreXml.Compression` on `net11.0`). All shipped assemblies are strong-name signed (`PublicKeyToken=cb1b1974a756f606`) with zero `unsafe` blocks in `src/`.
+
+### Added
 - **Full SourceGen, DataContract & Reflection Fast-Path Parity (`#1347`–`#1351`; PRs `#1371`, `#1372`, `#1374`–`#1377`):**
   - Extended `CoreXml.SourceGeneration` direct UTF-8 `TrySerialize`/`TryDeserialize`/`CoreReader`/`CoreWriter` fast paths to cover all extended scalars (`char`, `Half`, `Int128`, `UInt128`, `DateOnly`, `TimeOnly`, `Uri`, `Version`, `XmlHexBinary`, `Memory<byte>`, `ReadOnlyMemory<byte>`, and `.NET 11` `BFloat16`/`Decimal32`/`Decimal64`/`Decimal128`), `[Flags]` and wide enums (`>256` members, `ulong > long.MaxValue`, non-ASCII `[XmlEnum]`), set/collection containers (`HashSet<T>`, `ISet<T>`, `IReadOnlySet<T>`, `Collection<T>`, `ImmutableArray<T>`, `IReadOnlyCollection<T>`) with nullable reference/value collection items (`List<int?>`, `Order?[]?`), mapped fields, compile-time naming policies (`CamelCase`/`SnakeCase`/`KebabCase`), `WhenWritingDefault`/`Never`, `[XmlUnmappedMemberHandling]`, `internal` models, root scalars/collections, and `DataContract` fast-path parity (enums, `DateTimeOffset`, extended scalars, modern collections, `init`-only setters).
 - **Polymorphic, C# 15 `closed`, Choice, Union & Value-Type Fast Paths (`#1352`–`#1355`; PRs `#1370`, `#1379`, `#1383`, `#1385`, `#1387`–`#1392`):**

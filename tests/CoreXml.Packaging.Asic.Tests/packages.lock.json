@@ -149,30 +149,30 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.XPath": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.XPath": "[0.3.0, )"
         }
       },
       "corexml.cryptography.xades": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.Cryptography": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.Cryptography": "[0.3.0, )"
         }
       },
       "corexml.packaging.asic": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.Cryptography": "[0.2.0, )",
-          "CoreXml.Cryptography.XAdES": "[0.2.0, )",
-          "CoreXml.Packaging.Zip": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.Cryptography": "[0.3.0, )",
+          "CoreXml.Cryptography.XAdES": "[0.3.0, )",
+          "CoreXml.Packaging.Zip": "[0.3.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -181,8 +181,8 @@
       "corexml.testsupport": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.SourceGeneration": "[0.2.0, )",
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.SourceGeneration": "[0.3.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.3.0, )",
           "NUnit": "[5.0.0, )",
           "Shouldly": "[4.3.0, )"
@@ -191,7 +191,7 @@
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {
@@ -353,30 +353,30 @@
       "corexml.cryptography": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.XPath": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.XPath": "[0.3.0, )"
         }
       },
       "corexml.cryptography.xades": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.Cryptography": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.Cryptography": "[0.3.0, )"
         }
       },
       "corexml.packaging.asic": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.Cryptography": "[0.2.0, )",
-          "CoreXml.Cryptography.XAdES": "[0.2.0, )",
-          "CoreXml.Packaging.Zip": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.Cryptography": "[0.3.0, )",
+          "CoreXml.Cryptography.XAdES": "[0.3.0, )",
+          "CoreXml.Packaging.Zip": "[0.3.0, )"
         }
       },
       "corexml.packaging.zip": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "corexml.sourcegeneration": {
@@ -385,8 +385,8 @@
       "corexml.testsupport": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )",
-          "CoreXml.SourceGeneration": "[0.2.0, )",
+          "CoreXml": "[0.3.0, )",
+          "CoreXml.SourceGeneration": "[0.3.0, )",
           "Microsoft.CodeAnalysis.CSharp": "[5.3.0, )",
           "NUnit": "[5.0.0, )",
           "Shouldly": "[4.3.0, )"
@@ -395,7 +395,7 @@
       "corexml.xpath": {
         "type": "Project",
         "dependencies": {
-          "CoreXml": "[0.2.0, )"
+          "CoreXml": "[0.3.0, )"
         }
       },
       "Microsoft.CodeAnalysis.CSharp": {
