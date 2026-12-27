@@ -3,11 +3,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.PublicDiagnosticCorpusAudit;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -22,18 +23,18 @@ public sealed class PublicDiagnosticAuditContractTests
         Hash("ID=ordinary-control\nTYPE=not-wf\n"u8.ToArray()), "ordinary-rule", "invalid-version-number", 0, 0, "Synthetic report binding, not execution.");
     private static readonly DiagnosticCase ErrorPin = Pin with { Length = 38 };
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Exact_public_policy_and_owned_error_schema_distinguish_generations()
     {
         foreach (string raw in new[] { "Standalone entity reference origin is outside the supported profile.", "Undeclared raw entity references within parameter entities are outside the supported standalone profile." })
         {
-            Assert.Equal("unsupported-dtd-profile-policy", PublicPolicy(Element(Node(new { Message = raw + " Line 2, position 3.", Line = 2, Column = 3 }))));
-            Assert.Null(PublicPolicy(Element(Node(new { Message = raw + " Line 2, position 4.", Line = 2, Column = 3 }))));
-            Assert.Null(PublicPolicy(Element(Node(new { Message = raw + " extra", Line = 2, Column = 3 }))));
+            PublicPolicy(Element(Node(new { Message = raw + " Line 2, position 3.", Line = 2, Column = 3 }))).ShouldBe("unsupported-dtd-profile-policy");
+            PublicPolicy(Element(Node(new { Message = raw + " Line 2, position 4.", Line = 2, Column = 3 }))).ShouldBeNull();
+            PublicPolicy(Element(Node(new { Message = raw + " extra", Line = 2, Column = 3 }))).ShouldBeNull();
         }
-        Assert.Null(PublicPolicy(Element(Node(new { Message = "Standalone entity reference 'word' requires a declaration outside a parameter entity.", Line = 1, Column = 2 }))));
-        Assert.False(DiagnosticCorpusAuditTests.OwnedContract(Element(new JsonObject())));
-        Assert.True(DiagnosticCorpusAuditTests.OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = "CoreXml.XmlProcessingException" })));
+        PublicPolicy(Element(Node(new { Message = "Standalone entity reference 'word' requires a declaration outside a parameter entity.", Line = 1, Column = 2 }))).ShouldBeNull();
+        DiagnosticCorpusAuditTests.OwnedContract(Element(new JsonObject())).ShouldBeFalse();
+        DiagnosticCorpusAuditTests.OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = "CoreXml.XmlProcessingException" })).ShouldBeTrue();
         foreach (JsonNode? marker in new JsonNode?[] { null, "System.Xml.XmlException", "OtherException" })
             Reject(() => DiagnosticCorpusAuditTests.OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = marker?.DeepClone() })));
         foreach (bool owned in new[] { false, true })
@@ -57,20 +58,20 @@ public sealed class PublicDiagnosticAuditContractTests
             {
                 var altered = value.DeepClone(); change(altered["Error"]!); Reject(() => Observation(Element(altered), true));
             }
-            var outer = value["Error"]!; Assert.True(SameError(Element(outer), Element(outer.DeepClone()), false, true));
-            var alteredUri = outer.DeepClone(); alteredUri["SourceUri"] = "other-source"; Assert.False(SameError(Element(outer), Element(alteredUri), false, true));
-            var alteredWording = outer.DeepClone(); alteredWording["Message"] = "other diagnostic"; Assert.False(SameError(Element(outer), Element(alteredWording), true, true));
+            var outer = value["Error"]!; SameError(Element(outer), Element(outer.DeepClone()), false, true).ShouldBeTrue();
+            var alteredUri = outer.DeepClone(); alteredUri["SourceUri"] = "other-source"; SameError(Element(outer), Element(alteredUri), false, true).ShouldBeFalse();
+            var alteredWording = outer.DeepClone(); alteredWording["Message"] = "other diagnostic"; SameError(Element(outer), Element(alteredWording), true, true).ShouldBeFalse();
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Public_candidates_retain_raw_causes_and_recompute_rule_and_match_flags()
     {
         foreach (bool capped in new[] { false, true })
         {
             var value = CandidateFixture(capped); string before = value.ToJsonString();
-            Candidate(Element(value), ErrorPin, capped, false); Assert.Equal(before, value.ToJsonString());
-            Assert.Equal("raw inner cause", Text(value["Observation"]!["Error"]!["Cause"]!, "Message")); Assert.Equal("report-only-missing-rule-evidence", Text(value, "Gate"));
+            Candidate(Element(value), ErrorPin, capped, false); value.ToJsonString().ShouldBe(before);
+            Text(value["Observation"]!["Error"]!["Cause"]!, "Message").ShouldBe("raw inner cause"); Text(value, "Gate").ShouldBe("report-only-missing-rule-evidence");
             foreach (var item in Observations(value))
             {
                 item["Category"] = "invalid-version-number"; item["DiagnosticBasis"] = "exact-owned-public-diagnostic: Invalid XML version.";
@@ -114,7 +115,7 @@ public sealed class PublicDiagnosticAuditContractTests
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Complete_report_binding_retains_null_uri_and_indeterminate_status()
     {
         var (ordinary, capped) = Reports(); var result = Compare(ordinary, capped);
@@ -153,7 +154,7 @@ public sealed class PublicDiagnosticAuditContractTests
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Raw_report_coordinates_and_uri_differences_are_not_normalized()
     {
         foreach ((bool right, int? routeIndex) in new (bool, int?)[] { (false, null), (true, null), (true, 0), (true, 1) })
@@ -195,7 +196,7 @@ public sealed class PublicDiagnosticAuditContractTests
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Report_source_and_archive_identity_checks_are_independent()
     {
         foreach (Action<JsonNode> change in new Action<JsonNode>[]
@@ -224,7 +225,7 @@ public sealed class PublicDiagnosticAuditContractTests
         finally { File.Delete(path); Directory.Delete(directory); }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Report_json_and_source_definition_shape_controls_are_retained()
     {
         string directory = Directory.CreateTempSubdirectory("stx-public-report-").FullName;
@@ -234,18 +235,18 @@ public sealed class PublicDiagnosticAuditContractTests
             foreach (string invalid in new[] { "{\"ordinary\":1,\"ordinary\":2}", "{\"ordinary\":NaN}", "{\"ordinary\":Infinity}" })
             { File.WriteAllText(path, invalid); Reject(() => { using var _ = ReadReport(path, 1024); }); }
             byte[] raw = "{\"ordinary\":\"metadata\"}"u8.ToArray(); File.WriteAllBytes(path, raw);
-            using var document = ReadReport(path, 1024); Expect(document.RootElement, "ordinary", "metadata"); Assert.Equal(Hash(raw), Hash(ReadBounded(path, 1024)));
+            using var document = ReadReport(path, 1024); Expect(document.RootElement, "ordinary", "metadata"); Hash(ReadBounded(path, 1024)).ShouldBe(Hash(raw));
         }
         finally { File.Delete(path); Directory.Delete(directory); }
-        var (pins, sha) = Definitions(); Assert.Equal(16, pins.Count);
+        var (pins, sha) = Definitions(); pins.Count.ShouldBe(16);
         string root = CorpusRepository.Root; byte[] definitionBytes = File.ReadAllBytes(Path.Combine(root, "tools/XmlConformance/DiagnosticOracle.cs"));
-        Assert.Equal(sha, Hash(definitionBytes));
+        Hash(definitionBytes).ShouldBe(sha);
         string producer = File.ReadAllText(Path.Combine(root, "tools/XmlConformance/SelectedDiagnostics.cs"));
         const string header = "foreach (var rule in new (string Message, string Category)[] {";
-        int start = producer.IndexOf(header, StringComparison.Ordinal); Assert.True(start >= 0);
-        int end = producer.IndexOf("})", start, StringComparison.Ordinal); Assert.True(end > start);
+        int start = producer.IndexOf(header, StringComparison.Ordinal); (start >= 0).ShouldBeTrue();
+        int end = producer.IndexOf("})", start, StringComparison.Ordinal); (end > start).ShouldBeTrue();
         var ordered = Regex.Matches(producer[start..end], "\\(\"(?<msg>[^\"]+)\", \"(?<cat>[^\"]+)\"\\)", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)).Select(m => (m.Groups["msg"].Value, m.Groups["cat"].Value));
-        Assert.Equal(Rules, ordered);
+        ordered.ShouldBe(Rules);
         // The C# oracle is compiled, not parsed by a Python source-text grammar.
         // Exact source and compiled-pin hashes reject empty/drifted definitions.
         Reject(() => CheckDefinitions([], pins.Values));
@@ -255,7 +256,7 @@ public sealed class PublicDiagnosticAuditContractTests
         Reject(() => CheckDefinitions("ordinary synthetic metadata source"u8.ToArray(), pins.Values));
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Public_routing_generation_and_identity_precede_definitions_and_archive()
     {
         JsonNode[] generations = [DiagnosticAuditContractTests.Routing(null), DiagnosticAuditContractTests.Routing("historical-native-reader-source-v1"),
@@ -270,22 +271,22 @@ public sealed class PublicDiagnosticAuditContractTests
         {
             foreach (var a in generations)
             {
-                Assert.Same(sentinel, Assert.Throws<InvalidOperationException>(() => Check(a, a.DeepClone())));
-                Assert.Throws<FileNotFoundException>(() => Verify(Element(a), Element(a.DeepClone()), nonexistent));
-                foreach (var b in generations.Where(b => !ReferenceEquals(a, b))) Assert.ThrowsAny<XunitException>(() => Check(a, b));
+                ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Check(a, a.DeepClone())).ShouldBeSameAs(sentinel);
+                ShouldlyTestExtensions.ShouldThrowExact<FileNotFoundException>(() => Verify(Element(a), Element(a.DeepClone()), nonexistent));
+                foreach (var b in generations.Where(b => !ReferenceEquals(a, b))) Should.Throw<ShouldAssertException>(() => Check(a, b));
             }
-            Assert.Equal(3, definitionCalls);
+            definitionCalls.ShouldBe(3);
             foreach (string field in new[] { "Sha256", "InformationalVersion", "SourceRevisionBuildAssertion" })
             {
                 var altered = generations[1].DeepClone(); var identity = altered["HistoricalReaderProvenance"]!["Identity"]!;
                 string value = string.Equals(field, "Sha256", StringComparison.Ordinal) ? new string('c', 64) : "other-fixture-assertion";
                 identity["Tool"]![field] = value; identity["Components"]![0]![field] = value;
-                Assert.ThrowsAny<XunitException>(() => Check(generations[1], altered));
+                Should.Throw<ShouldAssertException>(() => Check(generations[1], altered));
             }
             var wrong = generations[1].DeepClone(); wrong["HistoricalReaderProvenance"]!["Scope"] = "name-event metadata";
-            Assert.ThrowsAny<XunitException>(() => Validate(Element(wrong), new Dictionary<string, DiagnosticCase>(StringComparer.Ordinal), null!, false));
-            Assert.ThrowsAny<XunitException>(() => Check(wrong, wrong));
-            Assert.Equal(3, definitionCalls);
+            Should.Throw<ShouldAssertException>(() => Validate(Element(wrong), new Dictionary<string, DiagnosticCase>(StringComparer.Ordinal), null!, false));
+            Should.Throw<ShouldAssertException>(() => Check(wrong, wrong));
+            definitionCalls.ShouldBe(3);
         }
         finally { Directory.Delete(directory); }
     }
@@ -348,19 +349,19 @@ public sealed class PublicDiagnosticAuditContractTests
         // pinned original archive/manifest and all 16 trusted definitions.
         CheckArchiveLayout(archive, count, Hash(ManifestBytes));
         var result = CompareAuthenticated(Element(ordinary), Element(capped), new Dictionary<string, DiagnosticCase>(StringComparer.Ordinal) { [Pin.Id] = Pin }, archive, new string('d', 64), Hash(stream.ToArray()), Hash(ManifestBytes));
-        Assert.Equal(oldOrdinary, ordinary.ToJsonString()); Assert.Equal(oldCapped, capped.ToJsonString()); return result;
+        ordinary.ToJsonString().ShouldBe(oldOrdinary); capped.ToJsonString().ShouldBe(oldCapped); return result;
     }
     private static JsonElement CheckComparison(JsonElement value, string status)
     {
         Expect(value, "Status", "report-consistency-only"); Expect(value, "Acceptance", "unverified"); Expect(value, "NormativeAcceptance", "not-assessed-separate-gate");
-        var row = Assert.Single(value.GetProperty("Results").EnumerateArray()); Expect(row, "ObservationStatus", status); return row;
+        var row = value.GetProperty("Results").EnumerateArray().ShouldHaveSingleItem(); Expect(row, "ObservationStatus", status); return row;
     }
     private static string Text(JsonNode node, string name) => node[name]!.GetValue<string>();
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;
     private static JsonElement Element(JsonNode node) => JsonSerializer.SerializeToElement(node);
     private static void Reject(Action action)
     {
-        var error = Xunit.Record.Exception(action);
-        Assert.True(error is XunitException or KeyNotFoundException or InvalidOperationException or JsonException or FormatException or ArgumentException, $"Expected report metadata refusal; observed {error}.");
+        var error = TestRecord.Exception(action);
+        (error is ShouldAssertException or KeyNotFoundException or InvalidOperationException or JsonException or FormatException or ArgumentException).ShouldBeTrue($"Expected report metadata refusal; observed {error}.");
     }
 }

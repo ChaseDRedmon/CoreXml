@@ -2,7 +2,9 @@ using System.Text;
 using CoreXml;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -23,33 +25,27 @@ public sealed class NativeDtdExternalNameTests
             yield return new object[] { $"<!ENTITY{space}good{space}{id}{space}NDATA{space}missing:name>", true };
         }
     }
-
-    [Theory]
-    [MemberData(nameof(ExternalDeclarations))]
+    [TestCaseSource(nameof(ExternalDeclarations))]
     public void Unused_external_declarations_have_native_controls_and_finite_name_policy(string subset, bool refused)
     {
         CheckSubset(subset, refused);
     }
-
-    [Theory]
-    [InlineData("<!ENTITY good SYSTEM 'urn:a>b'><!NOTATION bad:name PUBLIC 'public only'>", true)]
-    [InlineData("<!NOTATION bad:name PUBLIC 'public only'><!ENTITY good PUBLIC 'id' 'urn:a>b'>", true)]
-    [InlineData("<!ENTITY good SYSTEM 'urn:x' NDATA undeclared>", false)]
-    [InlineData("<!ENTITY bad:name SYSTEM 'urn:x' NDATA also:bad>", true)]
-    [InlineData("<!ENTITY good SYSTEM \"urn:a'b>c\">", false)]
-    [InlineData("<!ENTITY good SYSTEM 'urn:a\"b>c'>", false)]
-    [InlineData("<!-- <!ENTITY bad:name SYSTEM 'urn:x'> --><?probe <!ENTITY bad:name SYSTEM 'urn:x'> ?>", false)]
-    [InlineData("<!ENTITY good \"<!ENTITY bad:name SYSTEM 'urn:x'>\">", false)]
-    [InlineData("<!NOTATION good PUBLIC 'public only'><!ENTITY good SYSTEM 'urn:x' NDATA good>", false)]
+    [TestCase("<!ENTITY good SYSTEM 'urn:a>b'><!NOTATION bad:name PUBLIC 'public only'>",true)]
+    [TestCase("<!NOTATION bad:name PUBLIC 'public only'><!ENTITY good PUBLIC 'id' 'urn:a>b'>",true)]
+    [TestCase("<!ENTITY good SYSTEM 'urn:x' NDATA undeclared>",false)]
+    [TestCase("<!ENTITY bad:name SYSTEM 'urn:x' NDATA also:bad>",true)]
+    [TestCase("<!ENTITY good SYSTEM \"urn:a'b>c\">",false)]
+    [TestCase("<!ENTITY good SYSTEM 'urn:a\"b>c'>",false)]
+    [TestCase("<!-- <!ENTITY bad:name SYSTEM 'urn:x'> --><?probe <!ENTITY bad:name SYSTEM 'urn:x'> ?>",false)]
+    [TestCase("<!ENTITY good \"<!ENTITY bad:name SYSTEM 'urn:x'>\">",false)]
+    [TestCase("<!NOTATION good PUBLIC 'public only'><!ENTITY good SYSTEM 'urn:x' NDATA good>",false)]
     public void Quoted_boundaries_and_existing_PUBLIC_only_notation_are_not_naively_scanned(string subset, bool refused)
     {
         CheckSubset(subset, refused);
     }
-
-    [Theory]
-    [InlineData("<!-- % -->")]
-    [InlineData("<?probe % ?>")]
-    [InlineData("<!ENTITY opaque SYSTEM 'urn:100%25'>")]
+    [TestCase("<!-- % -->")]
+    [TestCase("<?probe % ?>")]
+    [TestCase("<!ENTITY opaque SYSTEM 'urn:100%25'>")]
     public void Unsupported_or_percent_prefix_and_suffix_delegate_the_entire_subset(string unsupported)
     {
         foreach (string colon in new[]
@@ -64,10 +60,8 @@ public sealed class NativeDtdExternalNameTests
         // These native-accepted normative negatives document the guard ceiling;
         // they must not be counted as namespace standards passes.
     }
-
-    [Theory]
-    [InlineData("<!ELEMENT r (child*)>")]
-    [InlineData("<!ATTLIST r a CDATA #IMPLIED>")]
+    [TestCase("<!ELEMENT r (child*)>")]
+    [TestCase("<!ATTLIST r a CDATA #IMPLIED>")]
     public void Supported_prefix_and_suffix_do_not_hide_external_declaration_or_NDATA_names(string supported)
     {
         // These are the original supported inputs formerly classified as fallback.
@@ -81,13 +75,11 @@ public sealed class NativeDtdExternalNameTests
             CheckSubset(colon + supported, refused: true);
         }
     }
-
-    [Theory]
-    [InlineData("<!ENTITY good PUBLIC 'public-id'>")]
-    [InlineData("<!ENTITY good PUBLIC 'public-id' NDATA note>")]
-    [InlineData("<!ENTITY good 'literal' NDATA note>")]
-    [InlineData("<!ENTITY bad:name 'literal' NDATA note>")]
-    [InlineData("<!ENTITY good 'literal' NDATA missing:name>")]
+    [TestCase("<!ENTITY good PUBLIC 'public-id'>")]
+    [TestCase("<!ENTITY good PUBLIC 'public-id' NDATA note>")]
+    [TestCase("<!ENTITY good 'literal' NDATA note>")]
+    [TestCase("<!ENTITY bad:name 'literal' NDATA note>")]
+    [TestCase("<!ENTITY good 'literal' NDATA missing:name>")]
     public void Malformed_external_entity_syntax_is_rejected_by_native_grammar_not_the_name_guard(string subset)
     {
         // Historical "production" denotes the nonshipping guarded native reader.
@@ -97,21 +89,19 @@ public sealed class NativeDtdExternalNameTests
             using var source = new Source(Document(subset), route);
             using var reader = production ? source.Create() : null;
             using var native = production ? null : source.CreateNative();
-            var error = Assert.Throws<XmlException>(() =>
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() =>
             {
                 if (production)
-                    while (reader!.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
+                    while (reader!.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
                 else
-                    while (native!.Read()) Assert.NotEqual(XmlNodeType.DocumentType, native.NodeType);
+                    while (native!.Read()) native.NodeType.ShouldNotBe(XmlNodeType.DocumentType);
             });
-            Assert.False(error.Message.StartsWith(ColonError, StringComparison.Ordinal));
+            error.Message.StartsWith(ColonError, StringComparison.Ordinal).ShouldBeFalse();
             if (production) AssertTerminal(reader!, source);
         }
     }
-
-    [Theory]
-    [InlineData("SYSTEM 'https://never-request.invalid/entity'")]
-    [InlineData("PUBLIC 'id' 'https://never-request.invalid/entity'")]
+    [TestCase("SYSTEM 'https://never-request.invalid/entity'")]
+    [TestCase("PUBLIC 'id' 'https://never-request.invalid/entity'")]
     public void Actual_content_reference_is_denied_without_resolving_external_resources(string identifier)
     {
         foreach (int route in new[] { 0, 1, 2 })
@@ -123,12 +113,12 @@ public sealed class NativeDtdExternalNameTests
                 while (native.Read()) { }
             using var source = new Source(xml, route);
             using var reader = source.Create();
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-            Assert.True(reader.Read());
-            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            var error = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
-            Assert.Contains("External XML entities and DTDs are not permitted.", error.Message);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+            reader.Read().ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => { while (reader.Read()) { } });
+            error.Message.ShouldContain("External XML entities and DTDs are not permitted.",Shouldly.Case.Sensitive);
             AssertTerminal(reader, source);
         }
     }
@@ -145,59 +135,59 @@ public sealed class NativeDtdExternalNameTests
                 AssertSubset(native, subset);
             using var source = new Source(Document(subset), route);
             using var reader = source.Create();
-            Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Initial);
             if (refused)
             {
                 // First Read must throw: no DocumentType or root was returned.
-                var error = Assert.Throws<XmlException>(() => reader.Read());
-                Assert.StartsWith(subset.Contains("missing:name", StringComparison.Ordinal)
-                    ? "DTD unparsed entity notation references must not contain a colon." : ColonError, error.Message);
-                Assert.True(error.LineNumber > 0);
-                Assert.True(error.LinePosition > 0);
+                var error = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.Read());
+                error.Message.ShouldStartWith(subset.Contains("missing:name", StringComparison.Ordinal)
+                    ? "DTD unparsed entity notation references must not contain a colon." : ColonError,Shouldly.Case.Sensitive);
+                (error.LineNumber > 0).ShouldBeTrue();
+                (error.LinePosition > 0).ShouldBeTrue();
                 AssertTerminal(reader, source);
             }
             else
             {
                 AssertSubset(reader, subset);
                 reader.Close();
-                Assert.False(source.Disposed);
+                source.Disposed.ShouldBeFalse();
             }
         }
     }
 
     private static void AssertSubset(XmlReader reader, string subset)
     {
-        Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
-        Assert.Equal(subset.Replace("\r\n", "\n").Replace('\r', '\n'), reader.Value); // XML EOL normalization; not structured declarations.
-        Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.Element, reader.NodeType);
-        Assert.Equal("r", reader.Name);
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(XmlNodeType.DocumentType);
+        reader.Value.ShouldBe(subset.Replace("\r\n", "\n").Replace('\r', '\n')); // XML EOL normalization; not structured declarations.
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(XmlNodeType.Element);
+        reader.Name.ShouldBe("r");
+        reader.Read().ShouldBeFalse();
     }
 
     private static void AssertSubset(CoreXmlReader reader, string subset)
     {
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-        Assert.Equal(subset.Replace("\r\n", "\n").Replace('\r', '\n'), reader.Value); // XML EOL normalization; not structured declarations.
-        Assert.True(reader.Read());
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.Equal("r", reader.Name);
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+        reader.Value.ShouldBe(subset.Replace("\r\n", "\n").Replace('\r', '\n')); // XML EOL normalization; not structured declarations.
+        reader.Read().ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        reader.Name.ShouldBe("r");
+        reader.Read().ShouldBeFalse();
     }
 
     private static void AssertTerminal(CoreXmlReader reader, Source source)
     {
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         int calls = source.Calls;
-        Assert.False(reader.Read());
-        Assert.False(reader.Read());
+        reader.Read().ShouldBeFalse();
+        reader.Read().ShouldBeFalse();
         reader.Close();
         reader.Close();
-        Assert.Equal(calls, source.Calls);
-        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
-        Assert.False(source.Disposed);
+        source.Calls.ShouldBe(calls);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Closed);
+        source.Disposed.ShouldBeFalse();
     }
 
     // 0: TextReader, 1: ordinary Stream, 2: one-byte short-read Stream.

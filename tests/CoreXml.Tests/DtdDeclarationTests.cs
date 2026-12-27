@@ -1,215 +1,198 @@
 using System.Net;
 using CoreXml.Internal.Reader;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class DtdDeclarationTests
 {
-    [Theory]
-    [InlineData("EMPTY", "Empty", "EMPTY")]
-    [InlineData("ANY", "Any", "ANY")]
-    [InlineData("(#PCDATA)", "Mixed", "(#PCDATA)")]
-    [InlineData("( #PCDATA )*", "Mixed", "(#PCDATA)*")]
-    [InlineData("( #PCDATA | p:a | b )*", "Mixed", "(#PCDATA|p:a|b)*")]
-    [InlineData("(#PCDATA|a|a)*", "Mixed", "(#PCDATA|a|a)*")]
-    [InlineData("(a)", "Children", "(a)")]
-    [InlineData("( a ?)", "Malformed", "")]
-    [InlineData("( a? )", "Children", "(a?)")]
-    [InlineData("(a,b*)+", "Children", "(a,b*)+")]
-    [InlineData("(a|b)?", "Children", "(a|b)?")]
-    [InlineData("(a?, (b | c)+)*", "Children", "(a?,(b|c)+)*")]
-    [InlineData("(((p:a)))", "Children", "(((p:a)))")]
-    [InlineData("(a|a)", "Children", "(a|a)")]
-    [InlineData("(a*,a)", "Children", "(a*,a)")]
+    [TestCase("EMPTY","Empty","EMPTY")]
+    [TestCase("ANY","Any","ANY")]
+    [TestCase("(#PCDATA)","Mixed","(#PCDATA)")]
+    [TestCase("( #PCDATA )*","Mixed","(#PCDATA)*")]
+    [TestCase("( #PCDATA | p:a | b )*","Mixed","(#PCDATA|p:a|b)*")]
+    [TestCase("(#PCDATA|a|a)*","Mixed","(#PCDATA|a|a)*")]
+    [TestCase("(a)","Children","(a)")]
+    [TestCase("( a ?)","Malformed","")]
+    [TestCase("( a? )","Children","(a?)")]
+    [TestCase("(a,b*)+","Children","(a,b*)+")]
+    [TestCase("(a|b)?","Children","(a|b)?")]
+    [TestCase("(a?, (b | c)+)*","Children","(a?,(b|c)+)*")]
+    [TestCase("(((p:a)))","Children","(((p:a)))")]
+    [TestCase("(a|a)","Children","(a|a)")]
+    [TestCase("(a*,a)","Children","(a*,a)")]
     public void Content_models_preserve_tokens_without_claiming_validity(string content, string kind, string tokens)
     {
         if (string.Equals(kind, "Malformed", StringComparison.Ordinal)) { Reject("<!ELEMENT r " + content + ">", "MalformedSubset"); return; }
         foreach (int buffer in new[] { 1, 2, 3, 7, 64 })
         {
             var element = Parse("<!ELEMENT p:r " + content + ">", buffer).Elements["p:r"];
-            Assert.Equal(Enum.Parse<DtdContentKind>(kind), element.ContentKind);
-            Assert.Equal(tokens, element.ContentModel);
-            Assert.Equal(new SourceLocation("subset", 1, 1, 0), element.Origin.Location);
-            Assert.False(element.Origin.IsExternalMarkupDeclaration);
+            element.ContentKind.ShouldBe(Enum.Parse<DtdContentKind>(kind));
+            element.ContentModel.ShouldBe(tokens);
+            element.Origin.Location.ShouldBe(new SourceLocation("subset", 1, 1, 0));
+            element.Origin.IsExternalMarkupDeclaration.ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("()")]
-    [InlineData("(a|)")]
-    [InlineData("(a,)")]
-    [InlineData("(|a)")]
-    [InlineData("(a,b|c)")]
-    [InlineData("(a|b,c)")]
-    [InlineData("(#PCDATA|a)")]
-    [InlineData("(#PCDATA)+")]
-    [InlineData("(#PCDATA)?")]
-    [InlineData("(#PCDATA) *")]
-    [InlineData("(#PCDATA|a) *")]
-    [InlineData("(#pcdata)")]
-    [InlineData("(#PCDATA,a)*")]
-    [InlineData("((#PCDATA))")]
-    [InlineData("(a**)")]
-    [InlineData("(a)*+")]
-    [InlineData("EMPTY?")]
-    [InlineData("ANYTHING")]
-    [InlineData("a")]
-    [InlineData("(a b)")]
-    [InlineData("(a:b:c)")]
-    [InlineData("(:a)")]
-    [InlineData("(a:)")]
-    [InlineData("(1bad)")]
-    [InlineData("(%type;)")]
-    [InlineData("(&type;)")]
+    [TestCase("()")]
+    [TestCase("(a|)")]
+    [TestCase("(a,)")]
+    [TestCase("(|a)")]
+    [TestCase("(a,b|c)")]
+    [TestCase("(a|b,c)")]
+    [TestCase("(#PCDATA|a)")]
+    [TestCase("(#PCDATA)+")]
+    [TestCase("(#PCDATA)?")]
+    [TestCase("(#PCDATA) *")]
+    [TestCase("(#PCDATA|a) *")]
+    [TestCase("(#pcdata)")]
+    [TestCase("(#PCDATA,a)*")]
+    [TestCase("((#PCDATA))")]
+    [TestCase("(a**)")]
+    [TestCase("(a)*+")]
+    [TestCase("EMPTY?")]
+    [TestCase("ANYTHING")]
+    [TestCase("a")]
+    [TestCase("(a b)")]
+    [TestCase("(a:b:c)")]
+    [TestCase("(:a)")]
+    [TestCase("(a:)")]
+    [TestCase("(1bad)")]
+    [TestCase("(%type;)")]
+    [TestCase("(&type;)")]
     public void Invalid_element_grammar_is_not_approximated(string content) => Reject("<!ELEMENT r " + content + ">", "MalformedSubset");
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(64)]
-    [InlineData(1024)]
+    [TestCase(1)]
+    [TestCase(64)]
+    [TestCase(1024)]
     public void Content_model_depth_is_bounded_without_CLR_recursion(int depth)
     {
         string content = new string('(', depth) + "a" + new string(')', depth);
         using var source = new StringReader("<!ELEMENT r " + content + ">");
         using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Equal(content, new InternalSubsetReader(input, contentModelDepthLimit: depth).ReadModel().Elements["r"].ContentModel);
+        new InternalSubsetReader(input, contentModelDepthLimit: depth).ReadModel().Elements["r"].ContentModel.ShouldBe(content);
 
         string excess = "<!ELEMENT r (" + content + ")>";
         using var badSource = new RecordingReader(excess);
         using var badInput = new ParserInput(badSource, bufferSize: 1);
-        Assert.Equal(ParserErrorCode.ContentModelNestingLimit,
-            Assert.Throws<ParserFailure>(() => new InternalSubsetReader(badInput, contentModelDepthLimit: depth).ReadModel()).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(badInput, contentModelDepthLimit: depth).ReadModel()).Code.ShouldBe(ParserErrorCode.ContentModelNestingLimit);
         AssertTerminal(badInput, badSource);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    [InlineData(1025)]
-    [InlineData(int.MaxValue)]
+    [TestCase(0)]
+    [TestCase(-1)]
+    [TestCase(1025)]
+    [TestCase(int.MaxValue)]
     public void Invalid_content_depth_configuration_does_not_consume_input(int depth)
     {
         using var source = new RecordingReader("unread");
         using var input = new ParserInput(source);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new InternalSubsetReader(input, contentModelDepthLimit: depth));
-        Assert.Equal(0, source.Supplied);
-        Assert.Equal(ParserInputState.Active, input.State);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new InternalSubsetReader(input, contentModelDepthLimit: depth));
+        source.Supplied.ShouldBe(0);
+        input.State.ShouldBe(ParserInputState.Active);
     }
 
-    [Fact]
+    [Test]
     public void Default_content_depth_and_wide_models_have_independent_limits()
     {
         string atLimit = new string('(', 64) + "a" + new string(')', 64);
-        Assert.Equal(atLimit, Parse("<!ELEMENT r " + atLimit + ">").Elements["r"].ContentModel);
+        Parse("<!ELEMENT r " + atLimit + ">").Elements["r"].ContentModel.ShouldBe(atLimit);
         Reject("<!ELEMENT r (" + atLimit + ")>", "ContentModelNestingLimit");
         string wide = "(" + string.Join(",", Enumerable.Repeat("a", 10000)) + ")";
-        Assert.Equal(wide, Parse("<!ELEMENT r " + wide + ">", 64).Elements["r"].ContentModel);
+        Parse("<!ELEMENT r " + wide + ">", 64).Elements["r"].ContentModel.ShouldBe(wide);
     }
-
-    [Theory]
-    [InlineData("SYSTEM 'file:///never-open'", null, "file:///never-open")]
-    [InlineData("SYSTEM ''", null, "")]
-    [InlineData("PUBLIC ''", "", null)]
-    [InlineData("PUBLIC '  A\r\n  B  '", "  A\n  B  ", null)]
-    [InlineData("PUBLIC '#public' '%23system'", "#public", "%23system")]
-    [InlineData("PUBLIC \"-'()+,./:=?;!*#@$_%\"", "-'()+,./:=?;!*#@$_%", null)]
-    [InlineData("SYSTEM \"spaces < > &name; %p; %23 ' \t😀\"", null, "spaces < > &name; %p; %23 ' \t😀")]
-    [InlineData("SYSTEM 'a\r\nb\rc'", null, "a\nb\nc")]
-    [InlineData("PUBLIC 'id' \"https://example.invalid/never-open\"", "id", "https://example.invalid/never-open")]
+    [TestCase("SYSTEM 'file:///never-open'",null,"file:///never-open")]
+    [TestCase("SYSTEM ''",null,"")]
+    [TestCase("PUBLIC ''","",null)]
+    [TestCase("PUBLIC '  A\r\n  B  '","  A\n  B  ",null)]
+    [TestCase("PUBLIC '#public' '%23system'","#public","%23system")]
+    [TestCase("PUBLIC \"-'()+,./:=?;!*#@$_%\"","-'()+,./:=?;!*#@$_%",null)]
+    [TestCase("SYSTEM \"spaces < > &name; %p; %23 ' \t😀\"",null,"spaces < > &name; %p; %23 ' \t😀")]
+    [TestCase("SYSTEM 'a\r\nb\rc'",null,"a\nb\nc")]
+    [TestCase("PUBLIC 'id' \"https://example.invalid/never-open\"","id","https://example.invalid/never-open")]
     public void Notation_identifiers_are_inert_XML_literals_not_resolved_URIs(string declaration, string? publicId, string? systemId)
     {
         foreach (int buffer in new[] { 1, 2, 3, 7, 64 })
         {
             var notation = Parse("<!NOTATION n " + declaration + ">", buffer).Notations["n"];
-            Assert.Equal(publicId, notation.PublicId);
-            Assert.Equal(systemId, notation.SystemId);
-            Assert.False(notation.Origin.IsExternalMarkupDeclaration);
+            notation.PublicId.ShouldBe(publicId);
+            notation.SystemId.ShouldBe(systemId);
+            notation.Origin.IsExternalMarkupDeclaration.ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("PUBLIC 'a\"b'")]
-    [InlineData("PUBLIC 'a\"b' 'system'")]
-    [InlineData("PUBLIC 'a\tb'")]
-    [InlineData("PUBLIC 'a&b'")]
-    [InlineData("PUBLIC 'é'")]
-    [InlineData("PUBLIC 'a\\b'")]
-    [InlineData("PUBLIC 'id''system'")]
-    [InlineData("SYSTEM 'id#fragment'")]
-    [InlineData("PUBLIC 'id' 'id#fragment'")]
-    [InlineData("SYSTEM '&#65;'")]
-    [InlineData("SYSTEM id")]
-    [InlineData("SYSTEM")]
-    [InlineData("PUBLIC 'id' 'x' 'extra'")]
-    [InlineData("PUBLIC 'id' PUBLIC 'other'")]
-    [InlineData("PUBLICX 'id'")]
-    [InlineData("system 'id'")]
+    [TestCase("PUBLIC 'a\"b'")]
+    [TestCase("PUBLIC 'a\"b' 'system'")]
+    [TestCase("PUBLIC 'a\tb'")]
+    [TestCase("PUBLIC 'a&b'")]
+    [TestCase("PUBLIC 'é'")]
+    [TestCase("PUBLIC 'a\\b'")]
+    [TestCase("PUBLIC 'id''system'")]
+    [TestCase("SYSTEM 'id#fragment'")]
+    [TestCase("PUBLIC 'id' 'id#fragment'")]
+    [TestCase("SYSTEM '&#65;'")]
+    [TestCase("SYSTEM id")]
+    [TestCase("SYSTEM")]
+    [TestCase("PUBLIC 'id' 'x' 'extra'")]
+    [TestCase("PUBLIC 'id' PUBLIC 'other'")]
+    [TestCase("PUBLICX 'id'")]
+    [TestCase("system 'id'")]
     public void Invalid_notation_identifiers_are_rejected(string declaration) => Reject("<!NOTATION n " + declaration + ">",
         declaration is "SYSTEM 'id#fragment'" or "PUBLIC 'id' 'id#fragment'" or "SYSTEM '&#65;'"
             ? "SystemIdentifierFragment" : "MalformedSubset");
-
-    [Theory]
-    [InlineData("<!NOTATION a:b SYSTEM 'id'>", "ColonInDtdDeclarationName")]
-    [InlineData("<!NOTATION :a PUBLIC 'id'>", "ColonInDtdDeclarationName")]
-    [InlineData("<!NOTATION 1bad PUBLIC 'id'>")]
-    [InlineData("<!ELEMENT r EMPTY><!ELEMENT r (a|)>")]
-    [InlineData("<!NOTATION n SYSTEM 'first'><!NOTATION n PUBLIC 'a\"b'>")]
+    [TestCase("<!NOTATION a:b SYSTEM 'id'>","ColonInDtdDeclarationName")]
+    [TestCase("<!NOTATION :a PUBLIC 'id'>","ColonInDtdDeclarationName")]
+    [TestCase("<!NOTATION 1bad PUBLIC 'id'>")]
+    [TestCase("<!ELEMENT r EMPTY><!ELEMENT r (a|)>")]
+    [TestCase("<!NOTATION n SYSTEM 'first'><!NOTATION n PUBLIC 'a\"b'>")]
     public void Names_duplicates_and_resource_policy_remain_strict(string subset, string code = "MalformedSubset") => Reject(subset, code);
 
-    [Fact]
+    [Test]
     public void Notation_and_unused_external_entity_publish_inert_metadata_together()
     {
         const string subset = "<!NOTATION n SYSTEM 'metadata'><!ENTITY e SYSTEM 'file:///never-open'>";
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
-        Assert.Equal("metadata", model.Notations["n"].SystemId);
-        Assert.Equal("file:///never-open", model.Entities[("e", false)].SystemId);
-        Assert.Equal(ParserInputState.EndOfInput, input.State);
+        model.Notations["n"].SystemId.ShouldBe("metadata");
+        model.Entities[("e", false)].SystemId.ShouldBe("file:///never-open");
+        input.State.ShouldBe(ParserInputState.EndOfInput);
     }
-
-    [Theory]
-    [InlineData("<!ELEMENT é EMPTY>")]
-    [InlineData("<!ELEMENT r (é)>")]
-    [InlineData("<!ELEMENT r (#PCDATA|é)*>")]
-    [InlineData("<!NOTATION é SYSTEM 'id'>")]
+    [TestCase("<!ELEMENT é EMPTY>")]
+    [TestCase("<!ELEMENT r (é)>")]
+    [TestCase("<!ELEMENT r (#PCDATA|é)*>")]
+    [TestCase("<!NOTATION é SYSTEM 'id'>")]
     public void Fifth_edition_names_in_elements_models_and_notations_are_supported(string subset)
     {
         using var source = new RecordingReader(subset);
         using var input = new ParserInput(source, bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
-        Assert.Equal(1, model.Elements.Count + model.Notations.Count);
-        Assert.Equal(ParserInputState.EndOfInput, input.State);
-        Assert.False(source.IsDisposed);
+        (model.Elements.Count + model.Notations.Count).ShouldBe(1);
+        input.State.ShouldBe(ParserInputState.EndOfInput);
+        source.IsDisposed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("<!ELEM", "ENT r EMPTY>")]
-    [InlineData("<!ELEMENT r EMPT", "Y>")]
-    [InlineData("<!ELEMENT r (a|", "b)>")]
-    [InlineData("<!ELEMENT r ((a)", ")>")]
-    [InlineData("<!ELEMENT r (#PCDATA|a)", "*>")]
-    [InlineData("<!ELEMENT r (a)*", ">")]
-    [InlineData("<!NOTA", "TION n PUBLIC 'id'>")]
-    [InlineData("<!NOTATION n SYST", "EM 'id'>")]
-    [InlineData("<!NOTATION n PUBLIC 'id", "'>")]
-    [InlineData("<!NOTATION n SYSTEM 'id", "'>")]
-    [InlineData("<!NOTATION n PUBLIC 'id' 'system'", ">")]
+    [TestCase("<!ELEM","ENT r EMPTY>")]
+    [TestCase("<!ELEMENT r EMPT","Y>")]
+    [TestCase("<!ELEMENT r (a|","b)>")]
+    [TestCase("<!ELEMENT r ((a)",")>")]
+    [TestCase("<!ELEMENT r (#PCDATA|a)","*>")]
+    [TestCase("<!ELEMENT r (a)*",">")]
+    [TestCase("<!NOTA","TION n PUBLIC 'id'>")]
+    [TestCase("<!NOTATION n SYST","EM 'id'>")]
+    [TestCase("<!NOTATION n PUBLIC 'id","'>")]
+    [TestCase("<!NOTATION n SYSTEM 'id","'>")]
+    [TestCase("<!NOTATION n PUBLIC 'id' 'system'",">")]
     public void No_declaration_token_or_literal_can_join_parent_entity_text(string fragment, string parent)
     {
         using var source = new RecordingReader(parent);
         using var input = new ParserInput(source);
         input.PushEntity(new("fragment", true, fragment));
         DtdModel? result = null;
-        Assert.Equal(ParserErrorCode.TruncatedToken,
-            Assert.Throws<ParserFailure>(() => result = new InternalSubsetReader(input).ReadModel()).Code);
-        Assert.Null(result);
-        Assert.Equal(0, source.Supplied);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => result = new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
+        result.ShouldBeNull();
+        source.Supplied.ShouldBe(0);
         AssertTerminal(input, source);
     }
 
-    [Fact]
+    [Test]
     public void Declaration_maps_are_read_only_and_first_origins_survive_nested_reuse()
     {
         const string subset = "<!ELEMENT r EMPTY><!NOTATION n SYSTEM 'first'>"
@@ -219,58 +202,54 @@ public sealed class DtdDeclarationTests
         using var input = new ParserInput(source, bufferSize: 1, baseUri: "subset");
         var locations = new List<SourceLocation>();
         var model = new InternalSubsetReader(input, (_, location) => locations.Add(location)).ReadModel();
-        Assert.Equal(2, locations.Count);
-        Assert.NotEqual(locations[0].EntityId, locations[1].EntityId);
-        Assert.Equal(DtdContentKind.Empty, model.Elements["r"].ContentKind);
-        Assert.Equal("first", model.Notations["n"].SystemId);
-        Assert.False(model.Elements["r"].Origin.IsExternalMarkupDeclaration);
-        Assert.False(model.Notations["n"].Origin.IsExternalMarkupDeclaration);
-        Assert.Equal(locations[0].EntityId, model.Elements["child"].Origin.Location.EntityId);
-        Assert.Equal(locations[0].EntityId, model.Notations["m"].Origin.Location.EntityId);
-        Assert.True(model.Elements["child"].Origin.IsExternalMarkupDeclaration);
-        Assert.True(model.Notations["m"].Origin.IsExternalMarkupDeclaration);
-        Assert.Equal("subset", model.Notations["m"].Origin.Location.BaseUri);
-        Assert.False(model.Elements["root"].Origin.IsExternalMarkupDeclaration);
-        Assert.False(model.Notations["root"].Origin.IsExternalMarkupDeclaration);
-        var elements = Assert.IsAssignableFrom<IDictionary<string, DtdElementDefinition>>(model.Elements);
-        var notations = Assert.IsAssignableFrom<IDictionary<string, DtdNotationDefinition>>(model.Notations);
-        Assert.Throws<NotSupportedException>(() => elements.Clear());
-        Assert.Throws<NotSupportedException>(() => notations.Clear());
+        locations.Count.ShouldBe(2);
+        locations[1].EntityId.ShouldNotBe(locations[0].EntityId);
+        model.Elements["r"].ContentKind.ShouldBe(DtdContentKind.Empty);
+        model.Notations["n"].SystemId.ShouldBe("first");
+        model.Elements["r"].Origin.IsExternalMarkupDeclaration.ShouldBeFalse();
+        model.Notations["n"].Origin.IsExternalMarkupDeclaration.ShouldBeFalse();
+        model.Elements["child"].Origin.Location.EntityId.ShouldBe(locations[0].EntityId);
+        model.Notations["m"].Origin.Location.EntityId.ShouldBe(locations[0].EntityId);
+        model.Elements["child"].Origin.IsExternalMarkupDeclaration.ShouldBeTrue();
+        model.Notations["m"].Origin.IsExternalMarkupDeclaration.ShouldBeTrue();
+        model.Notations["m"].Origin.Location.BaseUri.ShouldBe("subset");
+        model.Elements["root"].Origin.IsExternalMarkupDeclaration.ShouldBeFalse();
+        model.Notations["root"].Origin.IsExternalMarkupDeclaration.ShouldBeFalse();
+        var elements = model.Elements.ShouldBeAssignableTo<IDictionary<string, DtdElementDefinition>>();
+        var notations = model.Notations.ShouldBeAssignableTo<IDictionary<string, DtdNotationDefinition>>();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => elements.Clear());
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => notations.Clear());
     }
-
-    [Theory]
-    [InlineData("SYSTEM 'file:///never-open'")]
-    [InlineData("PUBLIC '  A\n  B  '")]
-    [InlineData("PUBLIC 'id' 'https://example.invalid/never-open'")]
+    [TestCase("SYSTEM 'file:///never-open'")]
+    [TestCase("PUBLIC '  A\n  B  '")]
+    [TestCase("PUBLIC 'id' 'https://example.invalid/never-open'")]
     public void Native_notation_metadata_matches_without_external_resolution(string notation)
     {
         var candidate = Parse("<!NOTATION n " + notation + ">").Notations["n"];
         var resolver = new DenyingResolver();
         var document = new XmlDocument { XmlResolver = resolver };
         document.LoadXml("<!DOCTYPE r [<!NOTATION n " + notation + ">]><r/>");
-        var native = Assert.IsType<XmlNotation>(document.DocumentType!.Notations.GetNamedItem("n"));
-        Assert.Equal(native.PublicId, candidate.PublicId);
-        Assert.Equal(native.SystemId, candidate.SystemId);
-        Assert.Equal(0, resolver.Calls);
+        var native = document.DocumentType!.Notations.GetNamedItem("n").ShouldBeOfType<XmlNotation>();
+        candidate.PublicId.ShouldBe(native.PublicId);
+        candidate.SystemId.ShouldBe(native.SystemId);
+        resolver.Calls.ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData("EMPTY")]
-    [InlineData("ANY")]
-    [InlineData("(#PCDATA)")]
-    [InlineData("(#PCDATA)*")]
-    [InlineData("(#PCDATA|a|b)*")]
-    [InlineData("(a)")]
-    [InlineData("(a?,(b|c)+)*")]
+    [TestCase("EMPTY")]
+    [TestCase("ANY")]
+    [TestCase("(#PCDATA)")]
+    [TestCase("(#PCDATA)*")]
+    [TestCase("(#PCDATA|a|b)*")]
+    [TestCase("(a)")]
+    [TestCase("(a?,(b|c)+)*")]
     public void Bounded_element_grammar_fixtures_are_accepted_by_native_nonvalidating_reader(string content)
     {
-        Assert.Equal(content, Parse("<!ELEMENT r " + content + ">").Elements["r"].ContentModel);
+        Parse("<!ELEMENT r " + content + ">").Elements["r"].ContentModel.ShouldBe(content);
         using var source = new StringReader("<!DOCTYPE r [<!ELEMENT r " + content + ">]><r/>");
         using var native = XmlReader.Create(source, new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
         while (native.Read()) { }
     }
 
-    [Fact]
+    [Test]
     public void Identifier_characters_and_PE_normalization_share_existing_boundaries()
     {
         foreach (char ch in new[] { '\0', '\u0001', '\uFFFE', '\uFFFF', '\uDC00', '\uD800' })
@@ -278,46 +257,43 @@ public sealed class DtdDeclarationTests
         using var source = new RecordingReader("\uDC00'>");
         using var input = new ParserInput(source);
         input.PushEntity(new("fragment", true, "<!NOTATION n SYSTEM '\uD800"));
-        Assert.Equal(ParserErrorCode.TruncatedToken, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
-        Assert.Equal(0, source.Supplied);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
+        source.Supplied.ShouldBe(0);
         AssertTerminal(input, source);
 
         const string subset = "<!ENTITY % defs \"<!NOTATION n PUBLIC 'a&#13;&#10;b' 'system&#13;&#10;id'>\">%defs;";
         var notation = Parse(subset).Notations["n"];
-        Assert.Equal("a\r\nb", notation.PublicId);
-        Assert.Equal("system\r\nid", notation.SystemId);
-        Assert.True(notation.Origin.IsFromParameterEntity);
+        notation.PublicId.ShouldBe("a\r\nb");
+        notation.SystemId.ShouldBe("system\r\nid");
+        notation.Origin.IsFromParameterEntity.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(7)]
-    [InlineData(64)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(7)]
+    [TestCase(64)]
     public void Declaration_refills_and_PE_publication_preserve_character_quota_boundaries(int buffer)
     {
         const string subset = "<!ELEMENT r (a,b?)><!NOTATION n PUBLIC 'id' 'file:///never-open'>";
         using var exactSource = new StringReader(subset);
         using var exact = new ParserInput(exactSource, documentLimit: subset.Length, bufferSize: buffer);
         var model = new InternalSubsetReader(exact).ReadModel();
-        Assert.Single(model.Elements);
-        Assert.Single(model.Notations);
-        Assert.Equal(subset.Length, exact.Budget.DocumentCharacters);
+        (model.Elements).ShouldHaveSingleItem();
+        (model.Notations).ShouldHaveSingleItem();
+        exact.Budget.DocumentCharacters.ShouldBe(subset.Length);
 
         using var excessSource = new RecordingReader(subset);
         using var excess = new ParserInput(excessSource, documentLimit: subset.Length - 1, bufferSize: buffer);
         DtdModel? rejected = null;
-        Assert.Equal(ParserErrorCode.DocumentLimit,
-            Assert.Throws<ParserFailure>(() => rejected = new InternalSubsetReader(excess).ReadModel()).Code);
-        Assert.Null(rejected);
-        Assert.Equal(subset.Length, excessSource.Supplied); // Only the one excess source character admitted.
-        Assert.True(excess.Budget.DocumentCharacters <= subset.Length - 1);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => rejected = new InternalSubsetReader(excess).ReadModel()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
+        rejected.ShouldBeNull();
+        excessSource.Supplied.ShouldBe(subset.Length); // Only the one excess source character admitted.
+        (excess.Budget.DocumentCharacters <= subset.Length - 1).ShouldBeTrue();
         AssertTerminal(excess, excessSource);
 
         using var peSource = new RecordingReader("<!ENTITY % defs \"" + subset + "\">%defs;");
         using var pe = new ParserInput(peSource, entityLimit: subset.Length - 1, bufferSize: buffer);
-        Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(pe).ReadModel()).Code);
-        Assert.Equal(0, pe.Budget.EntityCharacters); // Entire replacement rejected before publication.
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(pe).ReadModel()).Code.ShouldBe(ParserErrorCode.EntityLimit);
+        pe.Budget.EntityCharacters.ShouldBe(0); // Entire replacement rejected before publication.
         AssertTerminal(pe, peSource);
     }
 
@@ -332,19 +308,19 @@ public sealed class DtdDeclarationTests
     {
         using var source = new RecordingReader(subset);
         using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
         AssertTerminal(input, source);
     }
 
     private static void AssertTerminal(ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;
-        Assert.Equal(ParserInputState.Error, input.State);
-        Assert.Equal(0, input.EntityDepth);
-        Assert.Equal(0, input.BufferedCharacters);
-        Assert.Equal(-1, input.Read());
-        Assert.Equal(calls, source.Requests.Count);
-        Assert.False(source.IsDisposed);
+        input.State.ShouldBe(ParserInputState.Error);
+        input.EntityDepth.ShouldBe(0);
+        input.BufferedCharacters.ShouldBe(0);
+        input.Read().ShouldBe(-1);
+        source.Requests.Count.ShouldBe(calls);
+        source.IsDisposed.ShouldBeFalse();
     }
 
     private sealed class DenyingResolver : XmlResolver

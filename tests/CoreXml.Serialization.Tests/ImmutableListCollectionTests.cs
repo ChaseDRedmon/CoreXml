@@ -7,8 +7,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -16,27 +18,27 @@ public sealed class ImmutableListCollectionTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-    [Fact]
+    [Test]
     public void Native_ImmutableList_values_roundtrip_through_synchronous_metadata_and_transport_routes()
     {
         const string xml = "<Root><Values><Item>3</Item><Item>4</Item><Item>3</Item></Values></Root>";
         var first = Serializer.Deserialize<ImmutableListRoot>(xml)!;
         Native(first.Values!, 3, 4, 3);
         var second = Serializer.Deserialize<ImmutableListRoot>(xml)!;
-        Assert.NotSame(first.Values, second.Values);
+        second.Values.ShouldNotBeSameAs(first.Values);
         const string rootXml = "<ImmutableList><Item>3</Item><Item>4</Item><Item>3</Item></ImmutableList>";
         Native(Serializer.Deserialize<ImmutableList<int>>(rootXml)!, 3, 4, 3);
-        Native(Assert.IsType<ImmutableList<int>>(Serializer.Deserialize(rootXml, typeof(ImmutableList<int>))), 3, 4, 3);
+        Native(Serializer.Deserialize(rootXml, typeof(ImmutableList<int>)).ShouldBeOfType<ImmutableList<int>>(), 3, 4, 3);
         Wire(rootXml, Serializer.Serialize(first.Values));
         Wire(rootXml, Serializer.Serialize(first.Values, typeof(ImmutableList<int>)));
         var readOnly = (ICollection<int>)first.Values!;
-        Assert.True(readOnly.IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => readOnly.Add(9));
-        Assert.Throws<NotSupportedException>(() => readOnly.Clear());
+        readOnly.IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => readOnly.Add(9));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => readOnly.Clear());
         var list = (IList)first.Values!;
-        Assert.True(list.IsReadOnly); Assert.True(list.IsFixedSize);
-        Assert.Throws<NotSupportedException>(() => list.Add(9));
-        Assert.Throws<NotSupportedException>(() => list[0] = 9);
+        list.IsReadOnly.ShouldBeTrue(); list.IsFixedSize.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => list.Add(9));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => list[0] = 9);
         Native(first.Values!, 3, 4, 3);
         Native(first.Values!.Add(9), 3, 4, 3, 9);
         Native(first.Values!, 3, 4, 3);
@@ -47,27 +49,27 @@ public sealed class ImmutableListCollectionTests
         foreach (var info in new XmlTypeInfo[] { reflection, manual, ImmutableListDefaultContext.Default.ImmutableListFixture, ImmutableListMetadataContext.Default.ImmutableListFixture })
         {
             var options = new XmlSerializerOptions();
-            var value = Assert.IsType<ImmutableListFixture>(Serializer.Deserialize(fixture, options, info));
+            var value = Serializer.Deserialize(fixture, options, info).ShouldBeOfType<ImmutableListFixture>();
             Fixture(value); Wire(fixture, Serializer.Serialize(value, options, info));
-            Fixture(Assert.IsType<ImmutableListFixture>(Serializer.Deserialize(fixture.AsSpan(), options, info)));
+            Fixture(Serializer.Deserialize(fixture.AsSpan(), options, info).ShouldBeOfType<ImmutableListFixture>());
             byte[] bytes = Serializer.SerializeToUtf8Bytes(value, options, info);
             Wire(fixture, Encoding.UTF8.GetString(bytes));
-            Fixture(Assert.IsType<ImmutableListFixture>(Serializer.Deserialize(bytes.AsSpan(), options, info)));
+            Fixture(Serializer.Deserialize(bytes.AsSpan(), options, info).ShouldBeOfType<ImmutableListFixture>());
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(fixture));
-            Fixture(Assert.IsType<ImmutableListFixture>(Serializer.Deserialize(input, options, info))); Assert.True(input.CanRead);
-            using var output = new MemoryStream(); Serializer.Serialize(output, value, options, info); Assert.True(output.CanWrite);
+            Fixture(Serializer.Deserialize(input, options, info).ShouldBeOfType<ImmutableListFixture>()); input.CanRead.ShouldBeTrue();
+            using var output = new MemoryStream(); Serializer.Serialize(output, value, options, info); output.CanWrite.ShouldBeTrue();
             Wire(fixture, Encoding.UTF8.GetString(output.ToArray()));
         }
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { ImmutableListDefaultContext.Default, ImmutableListMetadataContext.Default })
         {
-            Assert.NotNull(context.GetTypeInfo(typeof(ImmutableListLeaf)));
+            context.GetTypeInfo(typeof(ImmutableListLeaf)).ShouldNotBeNull();
             var value = Serializer.Deserialize<ImmutableListFixture>(fixture, context)!; Fixture(value);
             Wire(fixture, Serializer.Serialize(value, context));
             Fixture(Serializer.Deserialize<ImmutableListFixture>(fixture.AsSpan(), context)!);
             var bytes = Serializer.SerializeToUtf8Bytes(value, context); Wire(fixture, Encoding.UTF8.GetString(bytes));
             Fixture(Serializer.Deserialize<ImmutableListFixture>(bytes.AsSpan(), context)!);
-            using var input = new MemoryStream(Encoding.UTF8.GetBytes(fixture)); Fixture(Serializer.Deserialize<ImmutableListFixture>(input, context)!); Assert.True(input.CanRead);
-            using var output = new MemoryStream(); Serializer.Serialize(output, value, context); Assert.True(output.CanWrite); Wire(fixture, Encoding.UTF8.GetString(output.ToArray()));
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(fixture)); Fixture(Serializer.Deserialize<ImmutableListFixture>(input, context)!); input.CanRead.ShouldBeTrue();
+            using var output = new MemoryStream(); Serializer.Serialize(output, value, context); output.CanWrite.ShouldBeTrue(); Wire(fixture, Encoding.UTF8.GetString(output.ToArray()));
         }
         Fixture(Serializer.Deserialize<ImmutableListFixture>(fixture)!);
         Fixture(Serializer.Deserialize<ImmutableListFixture>(fixture.AsSpan())!);
@@ -77,16 +79,16 @@ public sealed class ImmutableListCollectionTests
 
         Native(Serializer.Deserialize<ImmutableListRoot>("<Root/>")!.Values!, 42);
         foreach (string empty in new[] { "<Values/>", "<Values></Values>" })
-            Assert.Empty(Assert.IsType<ImmutableList<int>>(Serializer.Deserialize<ImmutableListRoot>("<Root>" + empty + "</Root>")!.Values));
+            Serializer.Deserialize<ImmutableListRoot>("<Root>" + empty + "</Root>")!.Values.ShouldBeOfType<ImmutableList<int>>().ShouldBeEmpty();
         foreach (string empty in new[] { "<ImmutableList/>", "<ImmutableList></ImmutableList>" })
-            Assert.Empty(Assert.IsType<ImmutableList<int>>(Serializer.Deserialize<ImmutableList<int>>(empty)));
-        Assert.Null(Serializer.Deserialize<ImmutableListRoot>($"<Root><Values xmlns:i='{Xsi}' i:nil='true'/></Root>")!.Values);
-        Assert.Null(Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}'><Item i:nil='true'/></ImmutableList>"));
+            Serializer.Deserialize<ImmutableList<int>>(empty).ShouldBeOfType<ImmutableList<int>>().ShouldBeEmpty();
+        Serializer.Deserialize<ImmutableListRoot>($"<Root><Values xmlns:i='{Xsi}' i:nil='true'/></Root>")!.Values.ShouldBeNull();
+        Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}' i:nil='true'/>").ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}'><Item i:nil='true'/></ImmutableList>"));
         var getter = new GetterOnly();
         var getterInfo = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => getter, new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!.Properties);
-        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>3</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
-        Native(getter.Values, 42); Assert.Contains("<Item>42</Item>", Serializer.Serialize(getter));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>3</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
+        Native(getter.Values, 42); Serializer.Serialize(getter).ShouldContain("<Item>42</Item>",Shouldly.Case.Sensitive);
 
         // Inspect the production shape contract, not an injectable replacement factory.
         var inspect = typeof(Serializer).Assembly.GetType("CoreXml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -95,105 +97,105 @@ public sealed class ImmutableListCollectionTests
             var shape = inspect.Invoke(null, [typeof(ImmutableList<>).MakeGenericType(item)])!;
             var create = (Func<object>)shape.GetType().GetProperty("Create", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(shape)!;
             var complete = (Func<object, object>)shape.GetType().GetProperty("Complete", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(shape)!;
-            var a = create(); var b = create(); Assert.Equal(typeof(List<>).MakeGenericType(item), a.GetType()); Assert.NotSame(a, b);
-            Assert.Equal(typeof(ImmutableList<>).MakeGenericType(item), complete(a).GetType());
+            var a = create(); var b = create(); a.GetType().ShouldBe(typeof(List<>).MakeGenericType(item)); b.ShouldNotBeSameAs(a);
+            complete(a).GetType().ShouldBe(typeof(ImmutableList<>).MakeGenericType(item));
         }
         var shared = new XmlSerializerOptions(); shared.MakeReadOnly(); var results = new ImmutableList<int>[16];
         Parallel.For(0, results.Length, i => results[i] = Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList><Item>{i}</Item><Item>{i}</Item></ImmutableList>", shared)!);
         for (int i = 0; i < results.Length; i++) Native(results[i], i, i);
-        Assert.Equal(results.Length, results.Distinct(ReferenceEqualityComparer.Instance).Count());
+        results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(results.Length);
     }
 
-    [Fact]
+    [Test]
     public void ImmutableList_completion_effects_converter_precedence_and_inherited_reader_limits_are_bounded()
     {
         var converter = new IntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var assigned = new List<ImmutableList<int>?>();
         var info = new XmlTypeInfo<ImmutableListRoot>("Root", static () => new(),
-            [new XmlPropertyInfo("Values", typeof(ImmutableList<int>), o => ((ImmutableListRoot)o).Values, (o, v) => { var values = Assert.IsType<ImmutableList<int>>(v); assigned.Add(values); ((ImmutableListRoot)o).Values = values; })]);
+            [new XmlPropertyInfo("Values", typeof(ImmutableList<int>), o => ((ImmutableListRoot)o).Values, (o, v) => { var values = v.ShouldBeOfType<ImmutableList<int>>(); assigned.Add(values); ((ImmutableListRoot)o).Values = values; })]);
         const string prefix = "<Root><Values><Item>3</Item><Item>4</Item><Item>3</Item>";
         var good = Serializer.Deserialize(prefix + "</Values></Root>", options, info)!;
-        Native(good.Values!, 3, 4, 3); Assert.Equal(3, converter.Reads); Assert.Single(assigned);
+        Native(good.Values!, 3, 4, 3); converter.Reads.ShouldBe(3); assigned.ShouldHaveSingleItem();
         assigned.Clear(); converter.Reads = 0;
         converter.FailAt = 2;
-        Assert.Same(converter.Failure, Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize(prefix + "</Values></Root>", options, info)));
-        Assert.Equal(2, converter.Reads); Assert.Empty(assigned);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Deserialize(prefix + "</Values></Root>", options, info)).ShouldBeSameAs(converter.Failure);
+        converter.Reads.ShouldBe(2); assigned.ShouldBeEmpty();
         converter.FailAt = 0;
         foreach (string bad in new[] { "<Root><Values><Item>3</Item><Item>bad</Item></Values></Root>", "<Root><Values><Item>3</Item><Item>4", "<Root><Values><Item>3</Item></Wrong></Root>" })
         {
             converter.Reads = 0; assigned.Clear();
             // Subtree typed reads delegate integer conversion to the owned candidate reader.
             if (bad.Contains("bad", StringComparison.Ordinal))
-                Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info)).InnerException);
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info)).InnerException.ShouldBeOfType<FormatException>();
             else
-                Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info));
-            Assert.Empty(assigned);
-            Assert.Equal(bad.Contains("bad", StringComparison.Ordinal) || bad.EndsWith('4') ? 2 : 1, converter.Reads);
+                ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info));
+            assigned.ShouldBeEmpty();
+            converter.Reads.ShouldBe(bad.Contains("bad", StringComparison.Ordinal) || bad.EndsWith('4') ? 2 : 1);
         }
         // A completed child can be assigned before a later parent/document failure. No rollback promise.
         foreach (string suffix in new[] { "<Later>", "</Root><extra/>", "</Root><" })
         {
             assigned.Clear(); converter.Reads = 0;
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
-            Native(Assert.Single(assigned)!, 3, 4, 3); Assert.Equal(3, converter.Reads);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
+            Native(assigned.ShouldHaveSingleItem()!, 3, 4, 3); converter.Reads.ShouldBe(3);
         }
         assigned.Clear();
         var partial = new PartialIntConverter(); var partialOptions = new XmlSerializerOptions(); partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info));
-        Assert.Equal(1, partial.Reads); Assert.Empty(assigned);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info));
+        partial.Reads.ShouldBe(1); assigned.ShouldBeEmpty();
         assigned.Clear(); converter.Reads = 0;
         foreach (string empty in new[] { "<Values/>", "<Values></Values>" })
-            Assert.Empty(Serializer.Deserialize("<Root>" + empty + "</Root>", options, info)!.Values!);
-        Assert.Equal(2, assigned.Count); Assert.Equal(0, converter.Reads);
+            (Serializer.Deserialize("<Root>" + empty + "</Root>", options, info)!.Values!).ShouldBeEmpty();
+        assigned.Count.ShouldBe(2); converter.Reads.ShouldBe(0);
         var opaque = new WholeConverter(); var opaqueOptions = new XmlSerializerOptions(); opaqueOptions.Converters.Add(opaque);
         Native(Serializer.Deserialize<ImmutableList<int>>("<ImmutableList>opaque</ImmutableList>", opaqueOptions)!, 99);
         Wire("<ImmutableList>opaque</ImmutableList>", Serializer.Serialize(ImmutableList.Create(1), opaqueOptions));
-        Assert.Null(Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}' i:nil='true'/>", opaqueOptions));
-        Assert.Equal(1, opaque.Reads); Assert.Equal(1, opaque.Writes);
+        Serializer.Deserialize<ImmutableList<int>>($"<ImmutableList xmlns:i='{Xsi}' i:nil='true'/>", opaqueOptions).ShouldBeNull();
+        opaque.Reads.ShouldBe(1); opaque.Writes.ShouldBe(1);
 
         var source = ImmutableList.Create(3, 4, 3); var original = source;
         var mutation = new IntConverter { OnWrite = () => source = source.Clear().Add(99) };
         var mutationOptions = new XmlSerializerOptions(); mutationOptions.Converters.Add(mutation);
         Wire("<ImmutableList><Item>3</Item><Item>4</Item><Item>3</Item></ImmutableList>", Serializer.Serialize(source, mutationOptions));
-        Native(original, 3, 4, 3); Native(source, 99); Assert.Equal(3, mutation.Writes);
+        Native(original, 3, 4, 3); Native(source, 99); mutation.Writes.ShouldBe(3);
         var leaf = new ImmutableListLeaf { N = 2 }; var leaves = ImmutableList.Create(new ImmutableListLeaf { N = 1 }, leaf);
         var leafOptions = new XmlSerializerOptions(); leafOptions.Converters.Add(new LeafConverter(() => leaf.N = 9));
         Wire("<ImmutableList><Item><N>1</N></Item><Item><N>9</N></Item></ImmutableList>", Serializer.Serialize(leaves, leafOptions));
-        Assert.Same(leaf, leaves[1]); Assert.Equal(9, leaf.N);
-        var getter = new MutatingGetter(); Wire("<MutatingGetter><Values><Item><N>8</N></Item></Values></MutatingGetter>", Serializer.Serialize(getter)); Assert.Equal(1, getter.Calls);
+        leaves[1].ShouldBeSameAs(leaf); leaf.N.ShouldBe(9);
+        var getter = new MutatingGetter(); Wire("<MutatingGetter><Values><Item><N>8</N></Item></Values></MutatingGetter>", Serializer.Serialize(getter)); getter.Calls.ShouldBe(1);
 
         const string wire = "<ImmutableList><Item>3</Item><Item>4</Item><Item>3</Item></ImmutableList>";
         Native(Serializer.Deserialize<ImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!, 3, 4, 3);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<ImmutableList<int>>>("<ImmutableList><Item><Item>1</Item></Item></ImmutableList>", new XmlSerializerOptions { MaxDepth = 2 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<ImmutableList<int>>>("<ImmutableList><Item><Item>1</Item></Item></ImmutableList>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { "<ImmutableList xmlns='urn:wrong'/>", "<ImmutableList><x:Item xmlns:x='urn:wrong'>3</x:Item></ImmutableList>", "<ImmutableList bad='1'/>", "<ImmutableList><Item>&#0;</Item></ImmutableList>", "<ImmutableList><Item>3</Item>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); input.CanRead.ShouldBeTrue();
         }
         const string dtd = "<!DOCTYPE ImmutableList [<!ENTITY e '3'>]><ImmutableList><Item>&e;</Item></ImmutableList>";
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(dtd));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(dtd));
         Native(Serializer.Deserialize<ImmutableList<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!, 3);
         foreach (string external in new[] { "<!DOCTYPE ImmutableList SYSTEM 'urn:blocked'><ImmutableList/>", "<!DOCTYPE ImmutableList [<!ENTITY e SYSTEM 'urn:blocked'>]><ImmutableList><Item>&e;</Item></ImmutableList>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<string>>("<!DOCTYPE ImmutableList [<!ENTITY e 'abc'>]><ImmutableList><Item>&e;</Item></ImmutableList>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString().ShouldContain("External XML entities and DTDs are not permitted.",Shouldly.Case.Sensitive);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ImmutableList<string>>("<!DOCTYPE ImmutableList [<!ENTITY e 'abc'>]><ImmutableList><Item>&e;</Item></ImmutableList>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
-    private static void Native<T>(ImmutableList<T> value, params T[] expected) { Assert.IsType<ImmutableList<T>>(value); Assert.Equal(expected, value.ToArray()); }
+    private static void Native<T>(ImmutableList<T> value, params T[] expected) { value.ShouldBeOfType<ImmutableList<T>>(); value.ToArray().ShouldBe(expected); }
     private static void Fixture(ImmutableListFixture value)
     {
         Native(value.Numbers, 3, 4, 3); Native(value.Text, "a<&é", null, ""); Native(value.Nullable, null, 4, null);
-        Assert.IsType<ImmutableList<ImmutableListLeaf>>(value.Leaves); Assert.Equal(7, Assert.Single(value.Leaves).N);
-        Assert.IsType<ImmutableList<ImmutableList<int>>>(value.Nested); Assert.Equal(2, value.Nested.Count); Native(value.Nested[0], 8, 8); Assert.Empty(value.Nested[1]);
+        value.Leaves.ShouldBeOfType<ImmutableList<ImmutableListLeaf>>(); value.Leaves.ShouldHaveSingleItem().N.ShouldBe(7);
+        value.Nested.ShouldBeOfType<ImmutableList<ImmutableList<int>>>(); value.Nested.Count.ShouldBe(2); Native(value.Nested[0], 8, 8); value.Nested[1].ShouldBeEmpty();
     }
     // Only element-only fixtures: compare expanded names, attributes, ordered children and leaf values; not C14N/mixed content.
     private static void Wire(string expected, string actual) => Element(XElement.Parse(expected), XElement.Parse(actual));
     private static void Element(XElement expected, XElement actual)
     {
-        Assert.Equal(expected.Name, actual.Name);
-        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name, a.Value)), actual.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name, a.Value)));
-        var children = expected.Elements().ToArray(); var other = actual.Elements().ToArray(); Assert.Equal(children.Length, other.Length);
-        if (children.Length == 0) Assert.Equal(expected.Value, actual.Value);
+        actual.Name.ShouldBe(expected.Name);
+        actual.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name, a.Value)).ShouldBe(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name, a.Value)));
+        var children = expected.Elements().ToArray(); var other = actual.Elements().ToArray(); other.Length.ShouldBe(children.Length);
+        if (children.Length == 0) actual.Value.ShouldBe(expected.Value);
         for (int i = 0; i < children.Length; i++) Element(children[i], other[i]);
     }
     public sealed class GetterOnly { public ImmutableList<int> Values { get; } = ImmutableList.Create(42); }
@@ -218,7 +220,7 @@ public sealed class ImmutableListCollectionTests
     private sealed class WholeConverter : XmlConverter<ImmutableList<int>>
     {
         internal int Reads, Writes;
-        public override ImmutableList<int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableList.Create(99); }
+        public override ImmutableList<int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadElementContentAsString().ShouldBe("opaque"); return ImmutableList.Create(99); }
         public override void Write(global::CoreXml.CoreXmlWriter writer, ImmutableList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableListLeaf>

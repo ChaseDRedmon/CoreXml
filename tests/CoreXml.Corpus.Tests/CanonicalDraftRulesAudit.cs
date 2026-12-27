@@ -1,9 +1,11 @@
 using System.Text;
 using System.Text.Json;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -29,19 +31,19 @@ internal static class CanonicalDraftRulesAudit
         };
         byte[] ReadMember(string member)
         {
-            var entry = archive.GetFile(member); Assert.InRange(entry.Length, 0, FileLimit);
-            using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); Assert.Equal(-1, stream.ReadByte()); return bytes;
+            var entry = archive.GetFile(member); entry.Length.ShouldBeInRange(0,FileLimit);
+            using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); stream.ReadByte().ShouldBe(-1); return bytes;
         }
         var cases = pins.Select(pin =>
         {
-            var original = Assert.Single(originals, o => string.Equals(o.Id, pin.Item1, StringComparison.Ordinal));
-            Assert.NotNull(original.InputMember); Assert.NotNull(original.ExpectedMember);
+            var original = originals.Where(o => string.Equals(o.Id, pin.Item1, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            original.InputMember.ShouldNotBeNull(); original.ExpectedMember.ShouldNotBeNull();
             byte[] input = ReadMember(original.InputMember), golden = ReadMember(original.ExpectedMember);
-            Assert.Equal(pin.Item2, input.Length); Assert.Equal(pin.Item3, Hash(input)); Assert.Equal(pin.Item4, golden.Length); Assert.Equal(pin.Item5, Hash(golden));
+            input.Length.ShouldBe(pin.Item2); Hash(input).ShouldBe(pin.Item3); golden.Length.ShouldBe(pin.Item4); Hash(golden).ShouldBe(pin.Item5);
             return new DraftOriginal(original, input, golden);
         }).ToArray();
-        byte[] ruleSource = ReadMember(Source); Assert.Equal(5683, ruleSource.Length); Assert.Equal("a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc", Hash(ruleSource));
-        byte[] manifest = ReadMember("xmlconf/xmlconf.xml"); Assert.Equal(3505, manifest.Length); Assert.Equal("a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52", Hash(manifest));
+        byte[] ruleSource = ReadMember(Source); ruleSource.Length.ShouldBe(5683); Hash(ruleSource).ShouldBe("a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc");
+        byte[] manifest = ReadMember("xmlconf/xmlconf.xml"); manifest.Length.ShouldBe(3505); Hash(manifest).ShouldBe("a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52");
         return new Context(cases, Identity(manifest), JsonSerializer.SerializeToElement(new { Member = Source, Length = ruleSource.Length, Sha256 = Hash(ruleSource) }));
     }
 
@@ -62,7 +64,7 @@ internal static class CanonicalDraftRulesAudit
                 "<tiger color=\"white\">This is a white tiger in Mirage!!</tiger>&#10;   " +
                 "<cat></cat>&#10;   <leopard>&#10;      <small></small>&#10;      " +
                 "<big></big>&#10;   </leopard>&#10;</animal>");
-        Assert.Equal(Sa02, id);
+        id.ShouldBe(Sa02);
         string Shortest(string target)
         {
             const string prefix = "file:///";
@@ -88,21 +90,21 @@ internal static class CanonicalDraftRulesAudit
 
     internal static (JsonElement Observation, int ExitCode) Observe(Context context, byte[] reportBytes, byte[]? captureBytes)
     {
-        Assert.InRange(reportBytes.Length, 0, ReportLimit); using var reportDocument = JsonDocument.Parse(reportBytes); var report = reportDocument.RootElement;
+        reportBytes.Length.ShouldBeInRange(0,ReportLimit); using var reportDocument = JsonDocument.Parse(reportBytes); var report = reportDocument.RootElement;
         Expect(report, "Profile", CanonicalCorpusAudit.Profile); Expect(report, "FileLimit", FileLimit); Expect(report, "TotalLimit", ReportLimit);
         Equal(context.ManifestIdentity, report.GetProperty("ManifestIdentity"));
-        string manifest = Get(report, "Manifest"); Assert.True(Path.IsPathFullyQualified(manifest)); Assert.Equal("xmlconf.xml", Path.GetFileName(manifest));
+        string manifest = Get(report, "Manifest"); Path.IsPathFullyQualified(manifest).ShouldBeTrue(); Path.GetFileName(manifest).ShouldBe("xmlconf.xml");
         string root = Path.GetDirectoryName(manifest)!;
-        var results = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.InRange(results.Length, 0, 2);
-        Assert.Equal(results.Length, results.Select(r => Get(r, "Id")).Distinct(StringComparer.Ordinal).Count());
-        Assert.All(results, r => { Assert.Contains(Get(r, "Id"), new[] { P29, Sa02 }, StringComparer.Ordinal); Expect(r, "Attribute", "OUTPUT"); });
+        var results = report.GetProperty("Results").EnumerateArray().ToArray(); results.Length.ShouldBeInRange(0,2);
+        results.Select(r => Get(r, "Id")).Distinct(StringComparer.Ordinal).Count().ShouldBe(results.Length);
+        results.ShouldAllMatch(r => { (new[] { P29, Sa02 }).Contains(Get(r, "Id"), StringComparer.Ordinal).ShouldBeTrue(); Expect(r, "Attribute", "OUTPUT"); });
         var captures = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (captureBytes is not null)
         {
-            Assert.InRange(captureBytes.Length, 0, ReportLimit); using var document = JsonDocument.Parse(captureBytes); var capture = document.RootElement;
+            captureBytes.Length.ShouldBeInRange(0,ReportLimit); using var document = JsonDocument.Parse(captureBytes); var capture = document.RootElement;
             Equal(Identity(reportBytes), capture.GetProperty("ComparisonReport"));
             var captured = capture.GetProperty("Results").EnumerateArray().ToArray();
-            Assert.Equal(results.Select(r => (Get(r, "Id"), Get(r, "Attribute"))), captured.Select(r => (Get(r, "Id"), Get(r, "Attribute"))));
+            captured.Select(r => (Get(r, "Id"), Get(r, "Attribute"))).ShouldBe(results.Select(r => (Get(r, "Id"), Get(r, "Attribute"))));
             foreach (var row in captured) captures.Add(Get(row, "Id"), row.GetProperty("OutputBase64").Clone());
         }
         var rows = new List<Dictionary<string, object?>>();
@@ -117,23 +119,23 @@ internal static class CanonicalDraftRulesAudit
             var matches = results.Where(r => string.Equals(Get(r, "Id"), original.Id, StringComparison.Ordinal)).ToArray();
             if (matches.Length != 0)
             {
-                var result = Assert.Single(matches); Equal(Identity(item.Input), result.GetProperty("Input")); Equal(Identity(item.Golden), result.GetProperty("Expected"));
+                var result = matches.ShouldHaveSingleItem(); Equal(Identity(item.Input), result.GetProperty("Input")); Equal(Identity(item.Golden), result.GetProperty("Expected"));
                 Expect(result, "InputPath", inputPath); Expect(result, "ExpectedPath", expectedPath); Expect(result, "Attributes", original.Attributes);
                 CanonicalCorpusAudit.CheckComparison(result); string status = Get(result, "Status");
                 row["HistoricalStatus"] = status; row["HistoricalDetail"] = result.GetProperty("Detail"); row["HistoricalFirstDifferingByte"] = result.GetProperty("FirstDifferingByte"); row["Actual"] = result.GetProperty("Actual");
                 bool hasPayload = captures.TryGetValue(original.Id, out var payload) && payload.ValueKind != JsonValueKind.Null;
                 if (status is not ("pass" or "mismatch"))
                 {
-                    Assert.False(hasPayload); row["RuleStatus"] = string.Equals(status, "unsupported", StringComparison.Ordinal) ? "unsupported" : "not-evaluated";
+                    hasPayload.ShouldBeFalse(); row["RuleStatus"] = string.Equals(status, "unsupported", StringComparison.Ordinal) ? "unsupported" : "not-evaluated";
                     row["Detail"] = "Actual renderer did not return bytes: " + status;
                 }
                 else if (hasPayload)
                 {
-                    Assert.Equal(JsonValueKind.String, payload.ValueKind); string encoded = payload.GetString()!;
-                    Assert.InRange(encoded.Length, 0, 4 * ((FileLimit + 2) / 3)); byte[] actual = Convert.FromBase64String(encoded);
-                    Assert.Equal(encoded, Convert.ToBase64String(actual)); Assert.InRange(actual.Length, 0, FileLimit); Equal(Identity(actual), result.GetProperty("Actual"));
+                    payload.ValueKind.ShouldBe(JsonValueKind.String); string encoded = payload.GetString()!;
+                    encoded.Length.ShouldBeInRange(0,4 * ((FileLimit + 2) / 3)); byte[] actual = Convert.FromBase64String(encoded);
+                    Convert.ToBase64String(actual).ShouldBe(encoded); actual.Length.ShouldBeInRange(0,FileLimit); Equal(Identity(actual), result.GetProperty("Actual"));
                     int? historicalDifference = Difference(actual, item.Golden); Expect(result, "FirstDifferingByte", historicalDifference);
-                    Assert.Equal(historicalDifference is null ? "pass" : "mismatch", status);
+                    status.ShouldBe(historicalDifference is null ? "pass" : "mismatch");
                     try
                     {
                         byte[] expected = RuleExpected(original.Id, inputUri); int? offset = Difference(actual, expected);
@@ -154,17 +156,17 @@ internal static class CanonicalDraftRulesAudit
     internal static void Run(Context context, string manifest, string overlay, string directory)
     {
         string comparison = Path.Combine(directory, "draft-comparison.json"), capture = Path.Combine(directory, "draft-actual.json");
-        Assert.Equal(1, CanonicalComparison.Run(["--canonical-dtd", manifest, comparison, "--overlay", overlay, "--actual-bytes", capture, "--case", P29, "OUTPUT", "--case", Sa02, "OUTPUT"]));
+        CanonicalComparison.Run(["--canonical-dtd", manifest, comparison, "--overlay", overlay, "--actual-bytes", capture, "--case", P29, "OUTPUT", "--case", Sa02, "OUTPUT"]).ShouldBe(1);
         byte[] reportBytes = ReadBounded(comparison, ReportLimit), captureBytes = ReadBounded(capture, ReportLimit);
-        var (observation, exit) = Observe(context, reportBytes, captureBytes); Assert.Equal(0, exit);
-        var rows = observation.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(new[] { P29, Sa02 }, rows.Select(r => Get(r, "Id")), StringComparer.Ordinal);
+        var (observation, exit) = Observe(context, reportBytes, captureBytes); exit.ShouldBe(0);
+        var rows = observation.GetProperty("Results").EnumerateArray().ToArray(); (rows.Select(r => Get(r, "Id"))).ToArray().ShouldBe((new[] { P29, Sa02 }).ToArray());
         foreach (var row in rows) { Expect(row, "HistoricalStatus", "mismatch"); Expect(row, "RuleStatus", "match"); Null(row, "RuleFirstDifferingByte"); }
         Expect(rows[0], "HistoricalFirstDifferingByte", 1); Expect(rows[1], "HistoricalFirstDifferingByte", 46);
         Expect(rows[0].GetProperty("Actual"), "Sha256", "70bb1d8fccce8f9a32a0697775d3763f80a28a045081af2d0f44717a9b31c57b");
         Expect(rows[1].GetProperty("Actual"), "Sha256", "64d3358312a240c31565208a6c38823c661dc4fdb851e56d96d43630c5e6dc2b");
         Write("draft-observations.json", observation);
-        var missing = Observe(context, reportBytes, null); Assert.Equal(1, missing.ExitCode);
-        Null(missing.Observation, "ActualBytesReport"); Assert.All(missing.Observation.GetProperty("Results").EnumerateArray(), r => { Expect(r, "RuleStatus", "missing-evidence"); Expect(r, "HistoricalStatus", "mismatch"); });
+        var missing = Observe(context, reportBytes, null); missing.ExitCode.ShouldBe(1);
+        Null(missing.Observation, "ActualBytesReport"); missing.Observation.GetProperty("Results").EnumerateArray().ShouldAllMatch(r => { Expect(r, "RuleStatus", "missing-evidence"); Expect(r, "HistoricalStatus", "mismatch"); });
         Write("draft-missing-evidence.json", missing.Observation);
         void Write(string name, JsonElement value) { using var file = new FileStream(Path.Combine(directory, name), FileMode.CreateNew); JsonSerializer.Serialize(file, value); }
     }

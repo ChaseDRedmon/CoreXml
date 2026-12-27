@@ -3,15 +3,16 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 // Finite wire interop only: the serializer still owns its native reader/writer.
 public sealed class Utf8TokenInteropTests
 {
-    [Fact]
+    [Test]
     public void Native_reader_independently_observes_token_lexical_output()
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -27,17 +28,15 @@ public sealed class Utf8TokenInteropTests
         writer.EndElement();
         writer.Complete();
 
-        Assert.Equal(new[]
+        Observe(sink.WrittenSpan.ToArray(), requireDeclaration: true).ShouldBe(new[]
         {
             "E|urn:wire|r", "A||a|\t\n\r<&\"", "Text|é😀\r<&>",
             "CDATA|x<y", "Comment|ok", "ProcessingInstruction|probe|data", "X|urn:wire|r"
-        }, Observe(sink.WrittenSpan.ToArray(), requireDeclaration: true));
+        });
     }
-
-    [Theory]
-    [InlineData("reflection")]
-    [InlineData("generated-default")]
-    [InlineData("generated-metadata")]
+    [TestCase("reflection")]
+    [TestCase("generated-default")]
+    [TestCase("generated-metadata")]
     public void Token_bytes_and_real_serializer_stream_routes_have_literal_values_and_events(string route)
     {
         var converter = new OffsetConverter();
@@ -49,7 +48,7 @@ public sealed class Utf8TokenInteropTests
             "generated-metadata" => new TokenInteropMetadataContext(options).GetTypeInfo(typeof(TokenInteropMessage)),
             _ => null
         };
-        if (!string.Equals(route, "reflection", StringComparison.Ordinal)) Assert.NotNull(info);
+        if (!string.Equals(route, "reflection", StringComparison.Ordinal)) info.ShouldNotBeNull();
 
         var sink = new ArrayBufferWriter<byte>();
         var writer = Writer(sink);
@@ -68,29 +67,29 @@ public sealed class Utf8TokenInteropTests
             "Text|142", "X|urn:wire|count", "E|urn:wire|text",
             "Text|café Ω😀\r<&>", "X|urn:wire|text", "X|urn:wire|message"
         };
-        Assert.Equal(expected, Observe(bytes));
+        Observe(bytes).ShouldBe(expected);
 
         using var input = new MemoryStream(bytes, writable: false);
         var value = info is null ? S.Deserialize<TokenInteropMessage>(input, options)
             : (TokenInteropMessage?)S.Deserialize(input, options, info);
-        Assert.NotNull(value);
-        Assert.Equal("A\t<&\"", value.Id);
-        Assert.Equal("café Ω😀\r<&>", value.Text);
-        Assert.Equal(42, value.Count);
-        Assert.True(input.CanRead);
-        Assert.Equal(1, converter.Reads);
-        Assert.Equal(0, converter.Writes);
+        value.ShouldNotBeNull();
+        value.Id.ShouldBe("A\t<&\"");
+        value.Text.ShouldBe("café Ω😀\r<&>");
+        value.Count.ShouldBe(42);
+        input.CanRead.ShouldBeTrue();
+        converter.Reads.ShouldBe(1);
+        converter.Writes.ShouldBe(0);
 
         // Write a fresh literal model, not the deserialized object.
         using var output = new MemoryStream();
         var fresh = new TokenInteropMessage { Id = "A\t<&\"", Text = "café Ω😀\r<&>", Count = 42 };
         if (info is null) S.Serialize(output, fresh, options);
         else S.Serialize(output, fresh, options, info);
-        Assert.True(output.CanWrite);
-        Assert.Equal(1, converter.Reads);
-        Assert.Equal(1, converter.Writes);
+        output.CanWrite.ShouldBeTrue();
+        converter.Reads.ShouldBe(1);
+        converter.Writes.ShouldBe(1);
         byte[] serialized = output.ToArray();
-        Assert.Equal(expected, Observe(serialized));
+        Observe(serialized).ShouldBe(expected);
         // Public pull-reader observation of serializer-produced bytes across every split boundary.
         AssertSegmentedObservation(serialized, expected);
     }
@@ -122,12 +121,12 @@ public sealed class Utf8TokenInteropTests
                     case PullTokenKind.XmlDeclaration:
                         break; // Namespace semantics are checked above; declaration is optional here.
                     default:
-                        Assert.Fail($"Unexpected token event: {token.Kind}"); break;
+                        NUnit.Framework.Assert.Fail($"Unexpected token event: {token.Kind}"); break;
                 }
             }
             // Literal oracle shared with the independent System.Xml observation,
             // never derived from a token-reader run or serializer round trip.
-            Assert.Equal(expected, events.ToArray());
+            events.ToArray().ShouldBe(expected);
         }
     }
 
@@ -173,16 +172,16 @@ public sealed class Utf8TokenInteropTests
                     events.Add($"ProcessingInstruction|{reader.Name}|{reader.Value}"); break;
                 case XmlNodeType.XmlDeclaration:
                     declarationSeen = true;
-                    Assert.Equal("1.0", reader.GetAttribute("version"));
-                    Assert.Equal("UTF-8", reader.GetAttribute("encoding"), ignoreCase: true);
-                    if (requireDeclaration) Assert.Equal("no", reader.GetAttribute("standalone"));
+                    reader.GetAttribute("version").ShouldBe("1.0");
+                    reader.GetAttribute("encoding").ShouldBe("UTF-8", StringCompareShould.IgnoreCase);
+                    if (requireDeclaration) reader.GetAttribute("standalone").ShouldBe("no");
                     break;
                 default:
-                    Assert.Fail($"Unexpected native event: {reader.NodeType}"); break;
+                    NUnit.Framework.Assert.Fail($"Unexpected native event: {reader.NodeType}"); break;
             }
         }
-        Assert.True(reader.EOF);
-        if (requireDeclaration) Assert.True(declarationSeen, "Requested XML declaration was not observed.");
+        reader.EOF.ShouldBeTrue();
+        if (requireDeclaration) declarationSeen.ShouldBeTrue("Requested XML declaration was not observed.");
         return events.ToArray();
     }
 

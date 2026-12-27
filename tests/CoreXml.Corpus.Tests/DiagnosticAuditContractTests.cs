@@ -1,11 +1,12 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.DiagnosticCorpusAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -16,7 +17,7 @@ public sealed class DiagnosticAuditContractTests
     private static readonly DiagnosticCase[] Pins = HistoricalPins();
     private static JsonNode Publication() => Node(new { Count = 1, LastName = "foo", RootNamespaceA = "urn:xyzzy", RootNamespaceB = "urn:xyzzy" });
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Legacy_historical_report_requires_independent_diagnostic_facts()
     {
         var (ordinary, capped) = Pair(Pins.Take(7));
@@ -53,7 +54,7 @@ public sealed class DiagnosticAuditContractTests
         for (int i = 0; i < expanded; i++) MutateObservations(ordinary, capped, i, o => o["PublishedElements"] = Publication());
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Encoding_diagnostic_metadata_cannot_gain_credit_from_agreement_alone()
     {
         var (ordinary, capped) = Pair(Pins.Take(9)); Check(ordinary, capped);
@@ -97,7 +98,7 @@ public sealed class DiagnosticAuditContractTests
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Extra_diagnostic_metadata_and_exception_generations_remain_distinct()
     {
         foreach (var pin in Pins.Skip(9))
@@ -106,24 +107,24 @@ public sealed class DiagnosticAuditContractTests
             CheckObservation(Element(legacy), pin, false, false);
             var current = legacy.DeepClone(); current["ExceptionType"] = "CoreXml.Internal.Reader.ParserFailure";
             CheckObservation(Element(current), pin, false, true);
-            Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(legacy), pin, false, true));
-            Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(current), pin, false, false));
+            Should.Throw<ShouldAssertException>(() => CheckObservation(Element(legacy), pin, false, true));
+            Should.Throw<ShouldAssertException>(() => CheckObservation(Element(current), pin, false, false));
             foreach ((string field, JsonNode? value) in new (string, JsonNode?)[] { ("Code", "MalformedSubset"), ("Outcome", "rejection-unclassified"), ("Category", null), ("Message", "Unrelated rejection") })
             {
                 var altered = legacy.DeepClone(); altered[field] = value?.DeepClone();
-                Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(altered), pin, false, false));
+                Should.Throw<ShouldAssertException>(() => CheckObservation(Element(altered), pin, false, false));
             }
         }
         var e61 = Pins[^1]; var native = Observation(e61, "production-secure");
         CheckObservation(Element(native), e61, false, false);
         foreach ((string field, JsonNode value) in new (string, JsonNode)[] { ("Line", 1), ("Message", "translated"), ("NativeResourceTextMatch", "other"), ("Outcome", "normative-rejection-corroborated") })
         {
-            var altered = native.DeepClone(); altered[field] = value.DeepClone(); Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(altered), e61, false, false));
+            var altered = native.DeepClone(); altered[field] = value.DeepClone(); Should.Throw<ShouldAssertException>(() => CheckObservation(Element(altered), e61, false, false));
         }
-        Assert.False(OwnedContract(Element(new JsonObject())));
-        Assert.True(OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = "CoreXml.XmlProcessingException" })));
+        OwnedContract(Element(new JsonObject())).ShouldBeFalse();
+        OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = "CoreXml.XmlProcessingException" })).ShouldBeTrue();
         foreach (JsonNode? wrong in new JsonNode?[] { null, "System.Xml.XmlException", "OtherException" })
-            Assert.ThrowsAny<XunitException>(() => OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = wrong?.DeepClone() })));
+            Should.Throw<ShouldAssertException>(() => OwnedContract(Element(new JsonObject { ["OwnedExceptionType"] = wrong?.DeepClone() })));
         var first = Pins[0];
         foreach (string engine in Engines)
         {
@@ -133,19 +134,19 @@ public sealed class DiagnosticAuditContractTests
             foreach (string wrong in new[] { "CoreXml.XmlProcessingException", "OtherException" })
             {
                 var altered = observed.DeepClone(); altered["ExceptionType"] = wrong;
-                Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(altered), first, true, false));
+                Should.Throw<ShouldAssertException>(() => CheckObservation(Element(altered), first, true, false));
             }
             observed["ExceptionType"] = string.Equals(engine, "production-secure", StringComparison.Ordinal) ? "System.Xml.XmlException" : "CoreXml.Internal.Reader.ParserFailure";
             CheckObservation(Element(observed), first, true, true);
             if (string.Equals(engine, "decoded-experimental", StringComparison.Ordinal)) foreach (string wrong in new[] { "CoreXml.Experimental.Reader.ParserFailure", "CoreXml.XmlProcessingException", "OtherException" })
             {
                 var altered = observed.DeepClone(); altered["ExceptionType"] = wrong;
-                Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(altered), first, true, true));
+                Should.Throw<ShouldAssertException>(() => CheckObservation(Element(altered), first, true, true));
             }
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Historical_routing_generation_and_identity_are_checked_before_rows()
     {
         var legacy = Routing(null); var marked = Routing("historical-native-reader-source-v1"); var current = Routing("consolidated-core-reader-source-v2");
@@ -154,7 +155,7 @@ public sealed class DiagnosticAuditContractTests
         {
             // No Results property. Valid equal routing reaches row access; mixed or
             // inconsistent routing is rejected before it can obtain any row evidence.
-            Assert.Throws<KeyNotFoundException>(() => Check(a, a.DeepClone()));
+            ShouldlyTestExtensions.ShouldThrowExact<KeyNotFoundException>(() => Check(a, a.DeepClone()));
             foreach (var b in generations.Where(b => !ReferenceEquals(a, b))) Reject(a, b);
         }
         foreach (string field in new[] { "Sha256", "InformationalVersion", "SourceRevisionBuildAssertion" })
@@ -244,7 +245,7 @@ public sealed class DiagnosticAuditContractTests
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;
     private static JsonElement Element(JsonNode value) => JsonSerializer.SerializeToElement(value);
     private static void Check(JsonNode ordinary, JsonNode capped) => CheckArchivedParity(Element(ordinary), Element(capped));
-    private static void Reject(JsonNode ordinary, JsonNode capped) => Assert.ThrowsAny<XunitException>(() => Check(ordinary, capped));
+    private static void Reject(JsonNode ordinary, JsonNode capped) => Should.Throw<ShouldAssertException>(() => Check(ordinary, capped));
     private static void MutateRows(JsonNode ordinary, JsonNode capped, int index, Action<JsonNode> change)
     {
         var a = ordinary.DeepClone(); var b = capped.DeepClone(); change(a["Results"]![index]!); change(b["Results"]![index]!); Reject(a, b);

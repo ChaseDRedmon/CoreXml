@@ -1,7 +1,8 @@
 using System.Text.Json;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -19,20 +20,20 @@ internal static class RuleIndexFileAudit
 
     private static void RequireFile(string path, int limit)
     {
-        Assert.True(Path.IsPathFullyQualified(path), "Expected an explicit absolute local input path.");
+        Path.IsPathFullyQualified(path).ShouldBeTrue("Expected an explicit absolute local input path.");
         var file = new FileInfo(path);
-        Assert.True(file.Exists && file.LinkTarget is null && (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.None, "Expected a local file, not a link or directory.");
+        (file.Exists && file.LinkTarget is null && (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.None).ShouldBeTrue("Expected a local file, not a link or directory.");
         // Empty JSON cannot be valid. On the supported host this also rejects
         // empty special files such as a FIFO before a potentially blocking open.
-        Assert.InRange(file.Length, 1, limit);
+        file.Length.ShouldBeInRange(1,limit);
     }
 
     internal static void BuildFromFiles(string matrixPath, string registryPath, string outputPath, string? archivePath, bool fixtureOutputs = false, bool summary = false, int outputLimit = 32 * 1024 * 1024)
     {
-        Assert.True(!fixtureOutputs || archivePath is not null, "fixture outputs require archive"); Assert.True(Path.IsPathFullyQualified(outputPath));
+        (!fixtureOutputs || archivePath is not null).ShouldBeTrue("fixture outputs require archive"); Path.IsPathFullyQualified(outputPath).ShouldBeTrue();
         byte[] matrixBytes = ReadInput(matrixPath), registryBytes = ReadInput(registryPath); using var matrix = ReadReportBytes(matrixBytes); using var registry = ReadReportBytes(registryBytes);
         bool candidate = matrix.RootElement.TryGetProperty("ProductionPolicy", out _);
-        if (candidate) Assert.True(archivePath is not null, "candidate index requires a real pinned archive");
+        if (candidate) (archivePath is not null).ShouldBeTrue("candidate index requires a real pinned archive");
         else RuleIndexMetadataAudit.CheckLegacyAdmission(matrix.RootElement);
         // Legacy unbound projection still uses independent private source
         // evidence; it does not emit ArchiveBinding or promote input assertions.

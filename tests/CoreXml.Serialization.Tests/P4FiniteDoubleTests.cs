@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -11,37 +13,35 @@ public sealed class P4FiniteDoubleTests
 {
     private static double NegativeZero => BitConverter.Int64BitsToDouble(long.MinValue);
 
-    [Fact]
+    [Test]
     public void Nullable_negative_zero_has_exact_literal_and_bits()
     {
         const string expected = "<Double>-0</Double>";
         double? value = NegativeZero;
-        Assert.Equal(expected, S.Serialize(value));
-        Assert.Equal(Encoding.UTF8.GetBytes(expected), S.SerializeToUtf8Bytes(value));
-        Assert.Equal(long.MinValue, BitConverter.DoubleToInt64Bits(S.Deserialize<double?>(expected)!.Value));
+        S.Serialize(value).ShouldBe(expected);
+        S.SerializeToUtf8Bytes(value).ShouldBe(Encoding.UTF8.GetBytes(expected));
+        BitConverter.DoubleToInt64Bits(S.Deserialize<double?>(expected)!.Value).ShouldBe(long.MinValue);
         const string nil = "<Double xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />";
-        Assert.Equal(nil, S.Serialize<double?>(null));
-        Assert.Null(S.Deserialize<double?>(nil));
+        S.Serialize<double?>(null).ShouldBe(nil);
+        S.Deserialize<double?>(nil).ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void Exact_declared_converter_precedes_finite_double_dispatch_without_nullable_adaptation()
     {
         var number = new NumberConverter();
         var optional = new NullableNumberConverter();
         var plainOptions = new XmlSerializerOptions(); plainOptions.Converters.Add(number);
-        Assert.Equal("<Double>number</Double>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(NegativeZero, plainOptions)));
-        Assert.Equal("<Double>-0</Double>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes<double?>(NegativeZero, plainOptions)));
-        Assert.Equal(1, number.Writes);
+        Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(NegativeZero, plainOptions)).ShouldBe("<Double>number</Double>");
+        Encoding.UTF8.GetString(S.SerializeToUtf8Bytes<double?>(NegativeZero, plainOptions)).ShouldBe("<Double>-0</Double>");
+        number.Writes.ShouldBe(1);
         var bothOptions = new XmlSerializerOptions(); bothOptions.Converters.Add(number); bothOptions.Converters.Add(optional);
-        Assert.Equal("<Double>optional</Double>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes<double?>(NegativeZero, bothOptions)));
-        Assert.Equal("<Double>number</Double>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(NegativeZero, bothOptions)));
-        Assert.Equal((2, 1), (number.Writes, optional.Writes));
+        Encoding.UTF8.GetString(S.SerializeToUtf8Bytes<double?>(NegativeZero, bothOptions)).ShouldBe("<Double>optional</Double>");
+        Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(NegativeZero, bothOptions)).ShouldBe("<Double>number</Double>");
+        ((number.Writes, optional.Writes)).ShouldBe((2, 1));
     }
-
-    [Theory]
-    [InlineData(false, false)] [InlineData(false, true)]
-    [InlineData(true, false)] [InlineData(true, true)]
+    [TestCase(false,false)] [TestCase(false,true)]
+    [TestCase(true,false)] [TestCase(true,true)]
     public void Finite_members_and_collection_preserve_literal_carriers_and_getter_counts(bool generated, bool indented)
     {
         var oldCulture = CultureInfo.CurrentCulture;
@@ -54,27 +54,27 @@ public sealed class P4FiniteDoubleTests
                 ? "<numbers>\n  <value>1.5</value>\n  <maybe>-0</maybe>\n  <values>\n    <Item>5E-324</Item>\n    <Item>-1.7976931348623157E+308</Item>\n  </values>\n</numbers>"
                 : "<numbers><value>1.5</value><maybe>-0</maybe><values><Item>5E-324</Item><Item>-1.7976931348623157E+308</Item></values></numbers>";
             P4FiniteDoubleModel NewValue() => new() { Value = 1.5, Maybe = NegativeZero, Values = [double.Epsilon, double.MinValue] };
-            void Check(P4FiniteDoubleModel value) => Assert.Equal(new[] { "Value", "Maybe", "Values" }, value.Calls, StringComparer.Ordinal);
-            var owned = NewValue(); Assert.Equal(Encoding.UTF8.GetBytes(expected), S.SerializeToUtf8Bytes(owned, options)); Check(owned);
-            var text = NewValue(); Assert.Equal(expected, S.Serialize(text, options)); Check(text);
+            void Check(P4FiniteDoubleModel value) => NUnit.Framework.Assert.That(value.Calls, Is.EqualTo(new[] { "Value", "Maybe", "Values" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            var owned = NewValue(); S.SerializeToUtf8Bytes(owned, options).ShouldBe(Encoding.UTF8.GetBytes(expected)); Check(owned);
+            var text = NewValue(); S.Serialize(text, options).ShouldBe(expected); Check(text);
             var borrowed = NewValue(); using var stream = new MemoryStream();
-            S.Serialize(stream, borrowed, options); Assert.True(stream.CanWrite); Assert.Equal(expected, Encoding.UTF8.GetString(stream.ToArray())); Check(borrowed);
+            S.Serialize(stream, borrowed, options); stream.CanWrite.ShouldBeTrue(); Encoding.UTF8.GetString(stream.ToArray()).ShouldBe(expected); Check(borrowed);
             var read = S.Deserialize<P4FiniteDoubleModel>(expected, options)!;
-            Assert.Equal(1.5, read.Value); Assert.Equal(long.MinValue, BitConverter.DoubleToInt64Bits(read.Maybe!.Value));
-            Assert.Equal(new[] { 1L, BitConverter.DoubleToInt64Bits(double.MinValue) }, read.Values.Select(BitConverter.DoubleToInt64Bits));
+            read.Value.ShouldBe(1.5); BitConverter.DoubleToInt64Bits(read.Maybe!.Value).ShouldBe(long.MinValue);
+            read.Values.Select(BitConverter.DoubleToInt64Bits).ShouldBe(new[] { 1L, BitConverter.DoubleToInt64Bits(double.MinValue) });
         }
         finally { CultureInfo.CurrentCulture = oldCulture; }
     }
 
-    [Fact]
+    [Test]
     public void Ordinary_borrowed_numeric_output_preserves_primary_sink_failure_and_ownership()
     {
         using var output = new FailedOutput();
-        Assert.Same(output.Primary, Assert.Throws<IOException>(() => S.Serialize(output, 1.5d)));
-        Assert.Equal("<Double>", Encoding.UTF8.GetString(output.ToArray()));
-        Assert.Equal(1, output.FailedWrites);
-        Assert.Equal(0, output.Flushes);
-        Assert.True(output.CanWrite);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => S.Serialize(output, 1.5d)).ShouldBeSameAs(output.Primary);
+        Encoding.UTF8.GetString(output.ToArray()).ShouldBe("<Double>");
+        output.FailedWrites.ShouldBe(1);
+        output.Flushes.ShouldBe(0);
+        output.CanWrite.ShouldBeTrue();
     }
 
     private sealed class NumberConverter : XmlConverter<double>

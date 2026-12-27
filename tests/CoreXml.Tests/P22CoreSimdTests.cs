@@ -2,13 +2,15 @@ using System.Buffers;
 using System.Text;
 using CoreXml.Dom;
 using CoreXml.Internal;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class P22CoreSimdTests
 {
-    [Fact]
+    [Test]
     public void XmlAsciiWrite_AllLengths0To257_PlainAsciiMatchesByteForByte()
     {
         for (int len = 0; len <= 257; len++)
@@ -27,29 +29,29 @@ public sealed class P22CoreSimdTests
             int textWritten = XmlAsciiWrite.ValidateAndNarrowPlainText(chars, dstText);
             if (len < 16)
             {
-                Assert.Equal(0, textWritten);
+                textWritten.ShouldBe(0);
             }
             else
             {
-                Assert.Equal(len, textWritten);
-                Assert.Equal(expected, dstText);
+                textWritten.ShouldBe(len);
+                dstText.ShouldBe(expected);
             }
 
             byte[] dstAttr = new byte[len];
             int attrWritten = XmlAsciiWrite.ValidateAndNarrowPlainAttribute(chars, dstAttr);
             if (len < 16)
             {
-                Assert.Equal(0, attrWritten);
+                attrWritten.ShouldBe(0);
             }
             else
             {
-                Assert.Equal(len, attrWritten);
-                Assert.Equal(expected, dstAttr);
+                attrWritten.ShouldBe(len);
+                dstAttr.ShouldBe(expected);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlAsciiWrite_SpecialCharAtEveryPosition0To128_StopsAtExactIndex()
     {
         char[] textStopChars = ['&', '<', '>', '\r', '\0', '\u0008', '\u000B', '\u001F', '\u0080', 'é', '€', '\uD800', '\uFFFE', '\uFFFF'];
@@ -66,8 +68,8 @@ public sealed class P22CoreSimdTests
                 Array.Fill(src, 'x');
                 src[pos] = stop;
                 int written = XmlAsciiWrite.ValidateAndNarrowPlainText(src, dst);
-                Assert.Equal(pos, written);
-                for (int j = 0; j < pos; j++) Assert.Equal((byte)'x', dst[j]);
+                written.ShouldBe(pos);
+                for (int j = 0; j < pos; j++) dst[j].ShouldBe((byte)'x');
             }
         }
 
@@ -78,8 +80,8 @@ public sealed class P22CoreSimdTests
                 Array.Fill(src, 'x');
                 src[pos] = allow;
                 int written = XmlAsciiWrite.ValidateAndNarrowPlainText(src, dst);
-                Assert.Equal(src.Length, written);
-                Assert.Equal((byte)allow, dst[pos]);
+                written.ShouldBe(src.Length);
+                dst[pos].ShouldBe((byte)allow);
             }
         }
 
@@ -90,25 +92,23 @@ public sealed class P22CoreSimdTests
                 Array.Fill(src, 'x');
                 src[pos] = stop;
                 int written = XmlAsciiWrite.ValidateAndNarrowPlainAttribute(src, dst);
-                Assert.Equal(pos, written);
-                for (int j = 0; j < pos; j++) Assert.Equal((byte)'x', dst[j]);
+                written.ShouldBe(pos);
+                for (int j = 0; j < pos; j++) dst[j].ShouldBe((byte)'x');
             }
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(15)]
-    [InlineData(16)]
-    [InlineData(31)]
-    [InlineData(64)]
-    [InlineData(128)]
-    [InlineData(129)]
-    [InlineData(512)]
-    [InlineData(1024)]
-    [InlineData(1025)]
-    [InlineData(4096)]
-    [InlineData(16384)]
+    [TestCase(0)]
+    [TestCase(15)]
+    [TestCase(16)]
+    [TestCase(31)]
+    [TestCase(64)]
+    [TestCase(128)]
+    [TestCase(129)]
+    [TestCase(512)]
+    [TestCase(1024)]
+    [TestCase(1025)]
+    [TestCase(4096)]
+    [TestCase(16384)]
     public void Utf8XmlWriter_And_FastXmlEscape_Lengths0To16KiB_ProduceIdenticalOutput(int length)
     {
         string plain = new string('A', length);
@@ -138,7 +138,7 @@ public sealed class P22CoreSimdTests
                 FastXmlEscape.WriteText(ref fastBuf, sample);
                 fastBuf.Write("</Root>"u8);
 
-                Assert.Equal(wBuf.WrittenSpan.ToArray(), fastBuf.WrittenSpan.ToArray());
+                fastBuf.WrittenSpan.ToArray().ShouldBe(wBuf.WrittenSpan.ToArray());
             }
             finally
             {
@@ -146,14 +146,12 @@ public sealed class P22CoreSimdTests
             }
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(15)]
-    [InlineData(64)]
-    [InlineData(200)]
-    [InlineData(1023)]
-    [InlineData(2048)]
+    [TestCase(0)]
+    [TestCase(15)]
+    [TestCase(64)]
+    [TestCase(200)]
+    [TestCase(1023)]
+    [TestCase(2048)]
     public void Utf8XmlWriter_Text_InvalidCharactersRejectAtomicallyWithoutCorruptingOutput(int badIndex)
     {
         char[] chars = new char[badIndex + 20];
@@ -166,18 +164,18 @@ public sealed class P22CoreSimdTests
         writer.StartElement("Root");
         int bytesBeforeText = sink.WrittenCount;
 
-        Assert.Throws<ArgumentException>(() => writer.Text(invalid));
-        Assert.Equal(bytesBeforeText, sink.WrittenCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.Text(invalid));
+        sink.WrittenCount.ShouldBe(bytesBeforeText);
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlWriter_MaxDocumentBytes_EnforcedOnFusedLongAsciiText()
     {
         var sink1 = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8XmlWriter(sink1, new XmlWriterOptions { MaxDocumentBytes = 300 }))
         {
             writer.StartElement("Root");
-            Assert.Throws<XmlProcessingException>(() => writer.Text(new string('x', 500)));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Text(new string('x', 500)));
         }
 
         // Also cover WriteEscaped multi-chunk fused path (> 1024 chars).
@@ -185,11 +183,11 @@ public sealed class P22CoreSimdTests
         using (var writer = new Utf8XmlWriter(sink2, new XmlWriterOptions { MaxDocumentBytes = 1500 }))
         {
             writer.StartElement("Root");
-            Assert.Throws<XmlProcessingException>(() => writer.Text(new string('x', 2000)));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Text(new string('x', 2000)));
         }
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlReader_TryReadScalarElement_HandlesUnicodeCrAndBracketsAndRejectsInvalid()
     {
         XmlScalarElement name = new("Name");
@@ -198,36 +196,36 @@ public sealed class P22CoreSimdTests
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
 
         var reader = new Utf8XmlReader(utf8);
-        Assert.True(reader.Read()); // <Root>
+        reader.Read().ShouldBeTrue(); // <Root>
 
-        Assert.True(reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r1, out bool e1));
-        Assert.False(e1);
-        Assert.Equal("José", Encoding.UTF8.GetString(r1));
+        reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r1, out bool e1).ShouldBeTrue();
+        e1.ShouldBeFalse();
+        Encoding.UTF8.GetString(r1).ShouldBe("José");
 
-        Assert.True(reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r2, out bool e2));
-        Assert.False(e2);
-        Assert.Equal(longUnicode, Encoding.UTF8.GetString(r2));
+        reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r2, out bool e2).ShouldBeTrue();
+        e2.ShouldBeFalse();
+        Encoding.UTF8.GetString(r2).ShouldBe(longUnicode);
 
-        Assert.True(reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r3, out bool e3));
-        Assert.True(e3);
-        Assert.Equal("a\r\nb", Encoding.UTF8.GetString(r3));
+        reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r3, out bool e3).ShouldBeTrue();
+        e3.ShouldBeTrue();
+        Encoding.UTF8.GetString(r3).ShouldBe("a\r\nb");
 
-        Assert.True(reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r4, out bool e4));
-        Assert.False(e4);
-        Assert.Equal("x]y]]z", Encoding.UTF8.GetString(r4));
+        reader.TryReadScalarElement(name, out ReadOnlySpan<byte> r4, out bool e4).ShouldBeTrue();
+        e4.ShouldBeFalse();
+        Encoding.UTF8.GetString(r4).ShouldBe("x]y]]z");
 
-        Assert.True(reader.Read()); // </Root>
-        Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
+        reader.Read().ShouldBeTrue(); // </Root>
+        reader.TokenType.ShouldBe(XmlTokenType.EndElement);
 
         // Forbidden ']]>' must return false without advancing, then normal Read throws FormatException.
         byte[] badCdataEnd = "<Root><Name>abc]]>def</Name></Root>"u8.ToArray();
         var badReader = new Utf8XmlReader(badCdataEnd);
-        Assert.True(badReader.Read());
+        badReader.Read().ShouldBeTrue();
         long before = badReader.BytesConsumed;
-        Assert.False(badReader.TryReadScalarElement(name, out _, out _));
-        Assert.Equal(before, badReader.BytesConsumed);
-        Assert.True(badReader.Read()); // <Name>
-        Assert.Throws<FormatException>(() =>
+        badReader.TryReadScalarElement(name, out _, out _).ShouldBeFalse();
+        badReader.BytesConsumed.ShouldBe(before);
+        badReader.Read().ShouldBeTrue(); // <Name>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             var r = new Utf8XmlReader(badCdataEnd);
             while (r.Read()) { }
@@ -236,19 +234,17 @@ public sealed class P22CoreSimdTests
         // Forbidden U+FFFE (EF BF BE) must return false without advancing.
         byte[] badNonChar = [.. "<Root><Name>hello"u8, 0xEF, 0xBF, 0xBE, .. "world</Name></Root>"u8];
         var badReader2 = new Utf8XmlReader(badNonChar);
-        Assert.True(badReader2.Read());
+        badReader2.Read().ShouldBeTrue();
         long before2 = badReader2.BytesConsumed;
-        Assert.False(badReader2.TryReadScalarElement(name, out _, out _));
-        Assert.Equal(before2, badReader2.BytesConsumed);
+        badReader2.TryReadScalarElement(name, out _, out _).ShouldBeFalse();
+        badReader2.BytesConsumed.ShouldBe(before2);
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(7)]
-    [InlineData(17)]
-    [InlineData(32)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(7)]
+    [TestCase(17)]
+    [TestCase(32)]
     public void Utf8XmlReader_MultiSegmentUnreadSpanScanning_MatchesSingleSegmentExactly(int chunkSize)
     {
         string longName = "VeryLongHealthcareElementName" + new string('X', 50);
@@ -270,26 +266,24 @@ public sealed class P22CoreSimdTests
         List<(XmlTokenType Type, string Name, string Value, bool Escaped)> expected = ReadAllTokens(new ReadOnlySequence<byte>(utf8));
         List<(XmlTokenType Type, string Name, string Value, bool Escaped)> actual = ReadAllTokens(CreateChunkedSequence(utf8, chunkSize));
 
-        Assert.Equal(expected, actual);
+        actual.ShouldBe(expected);
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
     public void Utf8XmlReader_MultiSegment_RejectsSplitForbiddenNonCharacters(int chunkSize)
     {
         byte[] badDoc = [.. "<Root>"u8, .. Encoding.UTF8.GetBytes(new string('a', 20)), 0xEF, 0xBF, 0xBE, .. Encoding.UTF8.GetBytes(new string('b', 20)), .. "</Root>"u8];
         ReadOnlySequence<byte> seq = CreateChunkedSequence(badDoc, chunkSize);
 
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
         {
             var reader = new Utf8XmlReader(seq, isFinalBlock: true);
             while (reader.Read()) { }
         });
     }
 
-    [Fact]
+    [Test]
     public void XmlDocument_AsciiEqualsAndEditionQNameValidation_WorksForAsciiAndUnicode()
     {
         string xml = "<ns:Root xmlns:ns=\"urn:example:é€\" attr=\"plainValue\" uni=\"café😀\">" +
@@ -300,32 +294,32 @@ public sealed class P22CoreSimdTests
         using XmlDocument doc = XmlDocument.Parse(xml);
         XmlElementView root = doc.RootElement;
 
-        Assert.True(root.LocalNameEquals("Root"));
-        Assert.False(root.LocalNameEquals("Rooo"));
-        Assert.True(root.NamespaceUriEquals("urn:example:é€"));
-        Assert.True(root.NamespaceUriEquals("urn:example:é€"u8));
-        Assert.False(root.NamespaceUriEquals("urn:example:XXXX"u8));
-        Assert.False(root.NamespaceUriEquals("urn:example:é"u8));
+        root.LocalNameEquals("Root").ShouldBeTrue();
+        root.LocalNameEquals("Rooo").ShouldBeFalse();
+        root.NamespaceUriEquals("urn:example:é€").ShouldBeTrue();
+        root.NamespaceUriEquals("urn:example:é€"u8).ShouldBeTrue();
+        root.NamespaceUriEquals("urn:example:XXXX"u8).ShouldBeFalse();
+        root.NamespaceUriEquals("urn:example:é"u8).ShouldBeFalse();
 
-        Assert.True(root.TryGetAttribute("attr", out string? attrVal));
-        Assert.Equal("plainValue", attrVal);
-        Assert.True(root.TryGetAttribute("uni", out string? uniVal));
-        Assert.Equal("café😀", uniVal);
+        root.TryGetAttribute("attr", out string? attrVal).ShouldBeTrue();
+        attrVal.ShouldBe("plainValue");
+        root.TryGetAttribute("uni", out string? uniVal).ShouldBeTrue();
+        uniVal.ShouldBe("café😀");
 
         // Verify attribute ValueEquals across ASCII & non-ASCII & length-equal mismatches
         foreach (XmlAttributeView attr in root.EnumerateAttributes())
         {
             if (attr.LocalNameEquals("attr"u8))
             {
-                Assert.True(attr.ValueEquals("plainValue"));
-                Assert.False(attr.ValueEquals("plainValuX"));
-                Assert.False(attr.ValueEquals("plain"));
+                attr.ValueEquals("plainValue").ShouldBeTrue();
+                attr.ValueEquals("plainValuX").ShouldBeFalse();
+                attr.ValueEquals("plain").ShouldBeFalse();
             }
             else if (attr.LocalNameEquals("uni"u8))
             {
-                Assert.True(attr.ValueEquals("café😀"));
-                Assert.False(attr.ValueEquals("caféXXXX")); // 8 chars vs 9 UTF-8 bytes
-                Assert.False(attr.ValueEquals("123456789")); // 9 ASCII chars vs 9 UTF-8 bytes!
+                attr.ValueEquals("café😀").ShouldBeTrue();
+                attr.ValueEquals("caféXXXX").ShouldBeFalse(); // 8 chars vs 9 UTF-8 bytes
+                attr.ValueEquals("123456789").ShouldBeFalse(); // 9 ASCII chars vs 9 UTF-8 bytes!
             }
         }
 
@@ -334,9 +328,9 @@ public sealed class P22CoreSimdTests
         string fifthOnly = "<\u037F/>";
         using (XmlDocument fifthDoc = XmlDocument.Parse(fifthOnly, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }))
         {
-            Assert.Equal("\u037F", fifthDoc.RootElement.LocalName);
+            fifthDoc.RootElement.LocalName.ShouldBe("\u037F");
         }
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             XmlDocument.Parse(fifthOnly, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
     }
 

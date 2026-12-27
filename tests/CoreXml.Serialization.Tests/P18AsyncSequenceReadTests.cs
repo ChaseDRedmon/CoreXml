@@ -4,8 +4,10 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -122,7 +124,7 @@ public sealed class P18AsyncSequenceReadTests
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
-    [Fact]
+    [Test]
     public async Task WrappedDocument_ComplexItems_RoundTrips_Stream_PipeReader_Reflection_Context_And_TypeInfo()
     {
         P18SeqEntry[] expected =
@@ -167,7 +169,7 @@ public sealed class P18AsyncSequenceReadTests
         AssertEntriesEqual(expected, fromPipeTypeInfo);
     }
 
-    [Fact]
+    [Test]
     public async Task WrappedDocument_PipeReader_Yields_Item_Before_Next_Item_Is_Written()
     {
         var pipe = new Pipe();
@@ -179,24 +181,24 @@ public sealed class P18AsyncSequenceReadTests
         await pipe.Writer.WriteAsync("<List><Item id=\"10\"><Name>first</Name><Tag>live</Tag></Item>"u8.ToArray());
         await pipe.Writer.FlushAsync();
 
-        Assert.True(await enumerator.MoveNextAsync());
-        Assert.NotNull(enumerator.Current);
-        Assert.Equal(10, enumerator.Current!.Id);
-        Assert.Equal("first", enumerator.Current.Name);
-        Assert.Equal(["live"], enumerator.Current.Tags);
+        (await enumerator.MoveNextAsync()).ShouldBeTrue();
+        enumerator.Current.ShouldNotBeNull();
+        enumerator.Current!.Id.ShouldBe(10);
+        enumerator.Current.Name.ShouldBe("first");
+        enumerator.Current.Tags.ShouldBe(["live"]);
 
         // Now write item 2 + close tag + complete pipe
         await pipe.Writer.WriteAsync("<Item id=\"20\"><Name>second</Name></Item></List>"u8.ToArray());
         await pipe.Writer.CompleteAsync();
 
-        Assert.True(await enumerator.MoveNextAsync());
-        Assert.Equal(20, enumerator.Current!.Id);
-        Assert.Equal("second", enumerator.Current.Name);
-        Assert.False(await enumerator.MoveNextAsync());
+        (await enumerator.MoveNextAsync()).ShouldBeTrue();
+        enumerator.Current!.Id.ShouldBe(20);
+        enumerator.Current.Name.ShouldBe("second");
+        (await enumerator.MoveNextAsync()).ShouldBeFalse();
         await pipe.Reader.CompleteAsync();
     }
 
-    [Fact]
+    [Test]
     public async Task FramedDocuments_PipeReader_Yields_Item_Immediately_And_RoundTrips_With_SerializeAsyncEnumerable()
     {
         // 1. Live incremental delivery: item 1 yields before item 2 is written
@@ -209,18 +211,18 @@ public sealed class P18AsyncSequenceReadTests
             await livePipe.Writer.WriteAsync(frame1);
             await livePipe.Writer.FlushAsync();
 
-            Assert.True(await enumerator.MoveNextAsync());
-            Assert.Equal(1, enumerator.Current!.Id);
-            Assert.Equal("one", enumerator.Current.Name);
+            (await enumerator.MoveNextAsync()).ShouldBeTrue();
+            enumerator.Current!.Id.ShouldBe(1);
+            enumerator.Current.Name.ShouldBe("one");
 
             byte[] frame2 = [0x1E, .. Encoding.UTF8.GetBytes("<Entry id=\"2\"><Name>two</Name></Entry>")];
             await livePipe.Writer.WriteAsync(frame2);
             await livePipe.Writer.CompleteAsync();
 
-            Assert.True(await enumerator.MoveNextAsync());
-            Assert.Equal(2, enumerator.Current!.Id);
-            Assert.Equal("two", enumerator.Current.Name);
-            Assert.False(await enumerator.MoveNextAsync());
+            (await enumerator.MoveNextAsync()).ShouldBeTrue();
+            enumerator.Current!.Id.ShouldBe(2);
+            enumerator.Current.Name.ShouldBe("two");
+            (await enumerator.MoveNextAsync()).ShouldBeFalse();
         }
         await livePipe.Reader.CompleteAsync();
 
@@ -249,10 +251,10 @@ public sealed class P18AsyncSequenceReadTests
             await foreach (P18SeqEntry? item in Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(emptyMs, XmlAsyncSequenceMode.FramedDocuments))
                 empty.Add(item);
         }
-        Assert.Empty(empty);
+        empty.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public async Task WrappedDocument_RootOverride_ItemName_DefaultElementNamespace_And_UnknownSiblings()
     {
         const string xml = """
@@ -282,10 +284,10 @@ public sealed class P18AsyncSequenceReadTests
             }
         }
 
-        Assert.Equal(2, results.Count);
-        Assert.Equal((1, "PatientA"), (results[0]!.Id, results[0]!.Name));
-        Assert.Equal(["t1"], results[0]!.Tags);
-        Assert.Equal((2, "PatientB"), (results[1]!.Id, results[1]!.Name));
+        results.Count.ShouldBe(2);
+        ((results[0]!.Id, results[0]!.Name)).ShouldBe((1, "PatientA"));
+        results[0]!.Tags.ShouldBe(["t1"]);
+        ((results[1]!.Id, results[1]!.Name)).ShouldBe((2, "PatientB"));
 
         // Unqualified child (<Name xmlns="">) must NOT bind under DefaultElementNamespace
         const string unqualifiedChildXml = """
@@ -296,7 +298,7 @@ public sealed class P18AsyncSequenceReadTests
         var disallowUnqual = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         using (var msUnqual = new MemoryStream(Encoding.UTF8.GetBytes(unqualifiedChildXml)))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (P18SeqEntry? _ in Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(
                     msUnqual, XmlAsyncSequenceMode.WrappedDocument, disallowUnqual, rootOverride, itemName))
@@ -307,7 +309,7 @@ public sealed class P18AsyncSequenceReadTests
         // Disallow rejects unknown <Meta> sibling
         var disallow = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         using var msDisallow = new MemoryStream(utf8);
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             await foreach (P18SeqEntry? _ in Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(
                 msDisallow, XmlAsyncSequenceMode.WrappedDocument, disallow, rootOverride, itemName))
@@ -315,7 +317,7 @@ public sealed class P18AsyncSequenceReadTests
         });
     }
 
-    [Fact]
+    [Test]
     public async Task Polymorphic_Choice_And_ReferencePreserved_Items_Stream_In_Both_Modes()
     {
         // 1. Polymorphic [XmlDerivedType] items (WrappedDocument + FramedDocuments)
@@ -332,11 +334,11 @@ public sealed class P18AsyncSequenceReadTests
             List<P18SeqEvent?> actual = [];
             await foreach (P18SeqEvent? ev in Serializer.DeserializeAsyncEnumerable<P18SeqEvent>(ms, P18SeqContext.Default, XmlAsyncSequenceMode.WrappedDocument))
                 actual.Add(ev);
-            Assert.Equal(2, actual.Count);
-            Assert.IsType<P18SeqEventCreated>(actual[0]);
-            Assert.Equal("alice", ((P18SeqEventCreated)actual[0]!).Owner);
-            Assert.IsType<P18SeqEventClosed>(actual[1]);
-            Assert.Equal(200, ((P18SeqEventClosed)actual[1]!).Code);
+            actual.Count.ShouldBe(2);
+            actual[0].ShouldBeOfType<P18SeqEventCreated>();
+            ((P18SeqEventCreated)actual[0]!).Owner.ShouldBe("alice");
+            actual[1].ShouldBeOfType<P18SeqEventClosed>();
+            ((P18SeqEventClosed)actual[1]!).Code.ShouldBe(200);
         }
 
         using (var ms = new MemoryStream())
@@ -346,9 +348,9 @@ public sealed class P18AsyncSequenceReadTests
             List<P18SeqEvent?> actual = [];
             await foreach (P18SeqEvent? ev in Serializer.DeserializeAsyncEnumerable<P18SeqEvent>(ms, P18SeqContext.Default, XmlAsyncSequenceMode.FramedDocuments))
                 actual.Add(ev);
-            Assert.Equal(2, actual.Count);
-            Assert.IsType<P18SeqEventCreated>(actual[0]);
-            Assert.IsType<P18SeqEventClosed>(actual[1]);
+            actual.Count.ShouldBe(2);
+            actual[0].ShouldBeOfType<P18SeqEventCreated>();
+            actual[1].ShouldBeOfType<P18SeqEventClosed>();
         }
 
         // 2. Choice items (O(single-item) captured fallback)
@@ -364,9 +366,9 @@ public sealed class P18AsyncSequenceReadTests
             List<P18ChoiceSeqItem?> actual = [];
             await foreach (P18ChoiceSeqItem? c in Serializer.DeserializeAsyncEnumerable<P18ChoiceSeqItem>(ms, P18SeqContext.Default))
                 actual.Add(c);
-            Assert.Equal(2, actual.Count);
-            Assert.Equal("hello", actual[0]!.Value);
-            Assert.Equal(42, actual[1]!.Value);
+            actual.Count.ShouldBe(2);
+            actual[0]!.Value.ShouldBe("hello");
+            actual[1]!.Value.ShouldBe(42);
         }
 
         // 3. Reference preservation across items in WrappedDocument
@@ -380,13 +382,13 @@ public sealed class P18AsyncSequenceReadTests
             List<P18SharedRefItem?> actual = [];
             await foreach (P18SharedRefItem? r in Serializer.DeserializeAsyncEnumerable<P18SharedRefItem>(ms, refOpts))
                 actual.Add(r);
-            Assert.Equal(3, actual.Count);
-            Assert.Same(actual[0], actual[1]!.Peer);
-            Assert.Same(actual[0], actual[2]);
+            actual.Count.ShouldBe(3);
+            actual[1]!.Peer.ShouldBeSameAs(actual[0]);
+            actual[2].ShouldBeSameAs(actual[0]);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Nested_IAsyncEnumerable_Supports_Contiguous_And_Rejects_Interleaved_Unwrapped_Streams()
     {
         // Contiguous multiple unwrapped IAsyncEnumerable<T> properties succeed
@@ -394,32 +396,32 @@ public sealed class P18AsyncSequenceReadTests
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(contiguous)))
         {
             P18DualUnwrappedAsyncBatch? batch = await Serializer.DeserializeAsync<P18DualUnwrappedAsyncBatch>(ms, P18SeqContext.Default);
-            Assert.NotNull(batch);
+            batch.ShouldNotBeNull();
             List<int> first = [];
             await foreach (int v in batch!.First!) first.Add(v);
             List<string> second = [];
             await foreach (string v in batch.Second!) second.Add(v);
-            Assert.Equal([1, 2], first);
-            Assert.Equal(["x", "y"], second);
+            first.ShouldBe([1, 2]);
+            second.ShouldBe(["x", "y"]);
         }
 
         // Interleaved unwrapped IAsyncEnumerable<T> properties fail with clear NotSupportedException
         const string interleaved = "<DualUnwrapped><A>1</A><B>x</B><A>2</A></DualUnwrapped>";
         using (var msRefl = new MemoryStream(Encoding.UTF8.GetBytes(interleaved)))
         {
-            NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            NotSupportedException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await Serializer.DeserializeAsync<P18DualUnwrappedAsyncBatch>(msRefl));
-            Assert.Contains("Interleaved unwrapped IAsyncEnumerable<T>", ex.Message, StringComparison.Ordinal);
+            ex.Message.ShouldContain("Interleaved unwrapped IAsyncEnumerable<T>",Shouldly.Case.Sensitive);
         }
         using (var msCtx = new MemoryStream(Encoding.UTF8.GetBytes(interleaved)))
         {
-            NotSupportedException ex = await Assert.ThrowsAsync<NotSupportedException>(async () =>
+            NotSupportedException ex = await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(async () =>
                 await Serializer.DeserializeAsync<P18DualUnwrappedAsyncBatch>(msCtx, P18SeqContext.Default));
-            Assert.Contains("Interleaved unwrapped IAsyncEnumerable<T>", ex.Message, StringComparison.Ordinal);
+            ex.Message.ShouldContain("Interleaved unwrapped IAsyncEnumerable<T>",Shouldly.Case.Sensitive);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Quotas_Truncation_MalformedTrailing_And_Cancellation_Fail_Deterministically()
     {
         // 1. FramedDocuments per-frame MaxCharactersInDocument: multiple small frames exceeding limit in aggregate succeed,
@@ -438,9 +440,9 @@ public sealed class P18AsyncSequenceReadTests
             await using IAsyncEnumerator<P18SeqEntry?> it = Serializer
                 .DeserializeAsyncEnumerable<P18SeqEntry>(ms, XmlAsyncSequenceMode.FramedDocuments, smallLimit)
                 .GetAsyncEnumerator();
-            Assert.True(await it.MoveNextAsync());
-            Assert.True(await it.MoveNextAsync());
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await it.MoveNextAsync());
+            (await it.MoveNextAsync()).ShouldBeTrue();
+            (await it.MoveNextAsync()).ShouldBeTrue();
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await it.MoveNextAsync());
         }
 
         // 2. Malformed trailing item in FramedDocuments fails after valid item 1
@@ -450,22 +452,22 @@ public sealed class P18AsyncSequenceReadTests
             await using IAsyncEnumerator<P18SeqEntry?> it = Serializer
                 .DeserializeAsyncEnumerable<P18SeqEntry>(ms, XmlAsyncSequenceMode.FramedDocuments)
                 .GetAsyncEnumerator();
-            Assert.True(await it.MoveNextAsync());
-            Assert.Equal(1, it.Current!.Id);
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await it.MoveNextAsync());
+            (await it.MoveNextAsync()).ShouldBeTrue();
+            it.Current!.Id.ShouldBe(1);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await it.MoveNextAsync());
         }
 
         // 3. Missing 0x1E prefix or empty frame (0x1E 0x1E) fails deterministically
         using (var noSep = new MemoryStream(Encoding.UTF8.GetBytes(okFrame)))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (P18SeqEntry? _ in Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(noSep, XmlAsyncSequenceMode.FramedDocuments)) { }
             });
         }
         using (var emptyFrame = new MemoryStream([0x1E, 0x1E]))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (P18SeqEntry? _ in Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(emptyFrame, XmlAsyncSequenceMode.FramedDocuments)) { }
             });
@@ -475,16 +477,16 @@ public sealed class P18AsyncSequenceReadTests
         using (var trunc = new MemoryStream("<List><Item id=\"1\"><Name>ok</Name></Item><Item id=\"2\"><Name>broken"u8.ToArray()))
         {
             await using IAsyncEnumerator<P18SeqEntry?> it = Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(trunc).GetAsyncEnumerator();
-            Assert.True(await it.MoveNextAsync());
-            Assert.Equal(1, it.Current!.Id);
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await it.MoveNextAsync());
+            (await it.MoveNextAsync()).ShouldBeTrue();
+            it.Current!.Id.ShouldBe(1);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await it.MoveNextAsync());
         }
 
         // 5. MaxDepth enforcement in WrappedDocument
         var depth2 = new XmlSerializerOptions { MaxDepth = 2 };
         using (var deep = new MemoryStream("<List><Item id=\"1\"><Name>too-deep</Name></Item></List>"u8.ToArray()))
         {
-            await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
             {
                 await foreach (P18SeqEntry? _ in Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(deep, depth2)) { }
             });
@@ -497,9 +499,9 @@ public sealed class P18AsyncSequenceReadTests
             await using IAsyncEnumerator<P18SeqEntry?> it = Serializer
                 .DeserializeAsyncEnumerable<P18SeqEntry>(ms, P18SeqContext.Default)
                 .GetAsyncEnumerator(cts.Token);
-            Assert.True(await it.MoveNextAsync());
+            (await it.MoveNextAsync()).ShouldBeTrue();
             cts.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(async () => await it.MoveNextAsync());
+            await Should.ThrowAsync<OperationCanceledException>(async () => await it.MoveNextAsync());
         }
 
         // 7. Single-use enforcement & early disposal without draining tail
@@ -508,22 +510,22 @@ public sealed class P18AsyncSequenceReadTests
             IAsyncEnumerable<P18SeqEntry?> seq = Serializer.DeserializeAsyncEnumerable<P18SeqEntry>(ms);
             await using (IAsyncEnumerator<P18SeqEntry?> first = seq.GetAsyncEnumerator())
             {
-                Assert.True(await first.MoveNextAsync());
-                Assert.Equal(1, first.Current!.Id);
+                (await first.MoveNextAsync()).ShouldBeTrue();
+                first.Current!.Id.ShouldBe(1);
             }
-            Assert.Throws<InvalidOperationException>(() => seq.GetAsyncEnumerator());
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => seq.GetAsyncEnumerator());
         }
     }
 
     private static void AssertEntriesEqual(P18SeqEntry[] expected, List<P18SeqEntry?> actual)
     {
-        Assert.Equal(expected.Length, actual.Count);
+        actual.Count.ShouldBe(expected.Length);
         for (int i = 0; i < expected.Length; i++)
         {
-            Assert.NotNull(actual[i]);
-            Assert.Equal(expected[i].Id, actual[i]!.Id);
-            Assert.Equal(expected[i].Name, actual[i]!.Name);
-            Assert.Equal(expected[i].Tags, actual[i]!.Tags);
+            actual[i].ShouldNotBeNull();
+            actual[i]!.Id.ShouldBe(expected[i].Id);
+            actual[i]!.Name.ShouldBe(expected[i].Name);
+            actual[i]!.Tags.ShouldBe(expected[i].Tags);
         }
     }
 }

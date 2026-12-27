@@ -3,7 +3,8 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -33,9 +34,8 @@ public partial class AttributeWriteContext : XmlSerializerContext;
 
 public sealed class FastWriteAttributeTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Scalar_attributes_keep_their_wire_lexemes_and_default_policy(bool generated)
     {
         var options = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
@@ -64,32 +64,32 @@ public sealed class FastWriteAttributeTests
         using var stream = new MemoryStream();
         await XmlSerializer.SerializeAsync(stream, model, options);
         XElement element = XElement.Parse(Encoding.UTF8.GetString(stream.ToArray()));
-        Assert.Equal(16, element.Attributes().Count());
-        Assert.Equal("true", (string?)element.Attribute("Enabled"));
-        Assert.Equal("255", (string?)element.Attribute("Octet"));
-        Assert.Equal("-128", (string?)element.Attribute("Signed"));
-        Assert.Equal("-32768", (string?)element.Attribute("Small"));
-        Assert.Equal("65535", (string?)element.Attribute("ShortCode"));
-        Assert.Equal("-12", (string?)element.Attribute("Id"));
-        Assert.Equal("4294967295", (string?)element.Attribute("Code"));
-        Assert.Equal("-9223372036854775808", (string?)element.Attribute("Index"));
-        Assert.Equal("18446744073709551615", (string?)element.Attribute("Limit"));
-        Assert.Equal("-INF", (string?)element.Attribute("Single"));
-        Assert.Equal("INF", (string?)element.Attribute("Double"));
-        Assert.Equal("123.450", (string?)element.Attribute("Amount"));
-        Assert.Equal("10101010-beef-abcd-baba-444433332222", (string?)element.Attribute("Identifier"));
-        Assert.Equal("2026-01-02T08:00:00Z", (string?)element.Attribute("Instant"));
-        Assert.Equal("2026-01-02T08:00:00-05:00", (string?)element.Attribute("Offset"));
-        Assert.Equal("PT3S", (string?)element.Attribute("Duration"));
+        element.Attributes().Count().ShouldBe(16);
+        ((string?)element.Attribute("Enabled")).ShouldBe("true");
+        ((string?)element.Attribute("Octet")).ShouldBe("255");
+        ((string?)element.Attribute("Signed")).ShouldBe("-128");
+        ((string?)element.Attribute("Small")).ShouldBe("-32768");
+        ((string?)element.Attribute("ShortCode")).ShouldBe("65535");
+        ((string?)element.Attribute("Id")).ShouldBe("-12");
+        ((string?)element.Attribute("Code")).ShouldBe("4294967295");
+        ((string?)element.Attribute("Index")).ShouldBe("-9223372036854775808");
+        ((string?)element.Attribute("Limit")).ShouldBe("18446744073709551615");
+        ((string?)element.Attribute("Single")).ShouldBe("-INF");
+        ((string?)element.Attribute("Double")).ShouldBe("INF");
+        ((string?)element.Attribute("Amount")).ShouldBe("123.450");
+        ((string?)element.Attribute("Identifier")).ShouldBe("10101010-beef-abcd-baba-444433332222");
+        ((string?)element.Attribute("Instant")).ShouldBe("2026-01-02T08:00:00Z");
+        ((string?)element.Attribute("Offset")).ShouldBe("2026-01-02T08:00:00-05:00");
+        ((string?)element.Attribute("Duration")).ShouldBe("PT3S");
 
         using var defaults = new MemoryStream();
         await XmlSerializer.SerializeAsync(defaults, new PrimitiveAttributes { Optional = 0m }, options);
-        XAttribute optional = Assert.Single(XElement.Parse(Encoding.UTF8.GetString(defaults.ToArray())).Attributes());
-        Assert.Equal("Optional", optional.Name.LocalName);
-        Assert.Equal("0", optional.Value);
+        XAttribute optional = XElement.Parse(Encoding.UTF8.GetString(defaults.ToArray())).Attributes().ShouldHaveSingleItem();
+        optional.Name.LocalName.ShouldBe("Optional");
+        optional.Value.ShouldBe("0");
     }
 
-    [Fact]
+    [Test]
     public async Task Handwritten_computations_and_multicast_getters_still_run_once()
     {
         int calls = 0;
@@ -103,8 +103,8 @@ public sealed class FastWriteAttributeTests
         using var stream = new MemoryStream();
         await XmlSerializer.SerializeAsync(stream, new PrimitiveAttributes { Amount = 2m }, new XmlSerializerOptions(), info);
         XElement element = XElement.Parse(Encoding.UTF8.GetString(stream.ToArray()));
-        Assert.Equal(1, calls);
-        Assert.Equal("3", (string?)element.Attribute("computed"));
-        Assert.Equal("2", (string?)element.Attribute("raw"));
+        calls.ShouldBe(1);
+        ((string?)element.Attribute("computed")).ShouldBe("3");
+        ((string?)element.Attribute("raw")).ShouldBe("2");
     }
 }

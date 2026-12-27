@@ -3,7 +3,9 @@ using System.IO.Pipelines;
 using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -64,10 +66,8 @@ public sealed class FastWriteNamespacePrefixTests
         }
         return Encoding.UTF8.GetString(ms.ToArray());
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void DataContractWithHoistedPrefixesAndXsi_MatchesCoreWriterByteForByteAndIsCompact(bool indented)
     {
         XmlSerializerOptions opts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -98,25 +98,25 @@ public sealed class FastWriteNamespacePrefixTests
         {
             byte[] fastBytes = XmlSerializer.SerializeToUtf8Bytes(sample, opts);
             string fastXml = Encoding.UTF8.GetString(fastBytes);
-            Assert.Equal(oracle, fastXml);
+            fastXml.ShouldBe(oracle);
 
             string fastStr = XmlSerializer.Serialize(sample, opts);
-            Assert.Equal(oracle, fastStr);
+            fastStr.ShouldBe(oracle);
         }
 
         // Verify plan was cached on options.PrefixedFastWritePlans and compiled when !indented
-        Assert.NotNull(opts.PrefixedFastWritePlans);
+        opts.PrefixedFastWritePlans.ShouldNotBeNull();
         if (!indented)
         {
             var typeInfo = opts.GetTypeInfoCore(typeof(DataContractOrderEnvelope));
-            var plan = Assert.IsType<Internal.ReflectionFastWrite.FastWritePlan>(opts.PrefixedFastWritePlans![typeInfo]);
-            Assert.NotNull(plan.CompiledBody);
+            var plan = opts.PrefixedFastWritePlans![typeInfo].ShouldBeOfType<Internal.ReflectionFastWrite.FastWritePlan>();
+            plan.CompiledBody.ShouldNotBeNull();
         }
 
         // Verify compact prefix hoisting: arrays use <arr:string> instead of repeating xmlns="..."
-        Assert.Contains("<arr:string>alpha</arr:string>", oracle, StringComparison.Ordinal);
-        Assert.Contains("<o:OptionalNote xsi:nil=\"true\" />", oracle, StringComparison.Ordinal);
-        Assert.DoesNotContain("<arr:string xmlns=", oracle, StringComparison.Ordinal);
+        oracle.ShouldContain("<arr:string>alpha</arr:string>",Shouldly.Case.Sensitive);
+        oracle.ShouldContain("<o:OptionalNote xsi:nil=\"true\" />",Shouldly.Case.Sensitive);
+        oracle.ShouldNotContain("<arr:string xmlns=",Shouldly.Case.Sensitive);
 
         // Compare payload size vs unprefixed DataContract serialization
         if (!indented)
@@ -124,14 +124,11 @@ public sealed class FastWriteNamespacePrefixTests
             XmlSerializerOptions unprefixedOpts = DataContractXmlTypeInfoResolver.CreateOptions();
             byte[] unprefixedBytes = XmlSerializer.SerializeToUtf8Bytes(sample, unprefixedOpts);
             byte[] prefixedBytes = XmlSerializer.SerializeToUtf8Bytes(sample, opts);
-            Assert.True(prefixedBytes.Length < unprefixedBytes.Length,
-                $"Expected prefixed payload ({prefixedBytes.Length}B) to be smaller than unprefixed ({unprefixedBytes.Length}B).");
+            (prefixedBytes.Length < unprefixedBytes.Length).ShouldBeTrue(                $"Expected prefixed payload ({prefixedBytes.Length}B) to be smaller than unprefixed ({unprefixedBytes.Length}B).");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task PrefixedAttributesMixedUnmappedAndEmptyNs_MatchesCoreWriterAcrossSyncAndAsyncSinks(bool indented)
     {
         var opts = new XmlSerializerOptions
@@ -159,11 +156,11 @@ public sealed class FastWriteNamespacePrefixTests
 
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.Equal(oracle, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(sample, opts)));
+            Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(sample, opts)).ShouldBe(oracle);
 
             using var ms = new MemoryStream();
             await XmlSerializer.SerializeAsync(ms, sample, opts);
-            Assert.Equal(oracle, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(oracle);
 
             var pipe = new Pipe();
             await XmlSerializer.SerializeAsync(pipe.Writer, sample, opts);
@@ -171,28 +168,28 @@ public sealed class FastWriteNamespacePrefixTests
             ReadResult rr = await pipe.Reader.ReadAsync();
             string pipeXml = Encoding.UTF8.GetString(rr.Buffer);
             pipe.Reader.AdvanceTo(rr.Buffer.End);
-            Assert.Equal(oracle, pipeXml);
+            pipeXml.ShouldBe(oracle);
         }
 
         // Round-trip back via FastXmlReader (which supports prefixed elements!)
         byte[] wire = XmlSerializer.SerializeToUtf8Bytes(sample, opts);
         PrefixedAttrModel? rt = XmlSerializer.Deserialize<PrefixedAttrModel>(wire.AsSpan(), new XmlSerializerOptions());
-        Assert.NotNull(rt);
-        Assert.Equal(7, rt!.Id);
-        Assert.Equal("ABC", rt.Code);
-        Assert.Equal("RootTitle", rt.Title);
-        Assert.Equal("SubVal", rt.Sub);
-        Assert.Equal("UnmappedVal", rt.Unmapped);
-        Assert.Equal("NoNsVal", rt.NoNs);
-        Assert.Null(rt.NullSub);
-        Assert.NotNull(rt.Child);
-        Assert.Equal(9, rt.Child!.K);
-        Assert.Equal(11, rt.Child.V);
-        Assert.Equal("plain", rt.Child.Plain);
-        Assert.Equal(new string?[] { "x", null, "y" }, rt.UnwrappedItems);
+        rt.ShouldNotBeNull();
+        rt!.Id.ShouldBe(7);
+        rt.Code.ShouldBe("ABC");
+        rt.Title.ShouldBe("RootTitle");
+        rt.Sub.ShouldBe("SubVal");
+        rt.Unmapped.ShouldBe("UnmappedVal");
+        rt.NoNs.ShouldBe("NoNsVal");
+        rt.NullSub.ShouldBeNull();
+        rt.Child.ShouldNotBeNull();
+        rt.Child!.K.ShouldBe(9);
+        rt.Child.V.ShouldBe(11);
+        rt.Child.Plain.ShouldBe("plain");
+        rt.UnwrappedItems.ShouldBe(new string?[] { "x", null, "y" });
     }
 
-    [Fact]
+    [Test]
     public void PrefixCollisionAndDefaultNamespaceConflict_PreserveExactCoreWriterBehavior()
     {
         var sample = new PrefixedAttrModel { Id = 1, Title = "t", NullSub = null };
@@ -200,14 +197,14 @@ public sealed class FastWriteNamespacePrefixTests
         // 1. Conflicting default namespace declaration ("" -> "urn:other" while root is unprefixed "urn:root") throws ArgumentException
         var conflictingDefault = new XmlSerializerOptions { Namespaces = new XmlSerializerNamespaces() };
         conflictingDefault.Namespaces.Add("", "urn:other");
-        Assert.Throws<ArgumentException>(() => XmlSerializer.SerializeToUtf8Bytes(sample, conflictingDefault));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.SerializeToUtf8Bytes(sample, conflictingDefault));
 
         // 2. Prefix "xsi" bound to a non-XSI URI declines fast path and matches CoreWriter
         var customXsi = new XmlSerializerOptions { Namespaces = new XmlSerializerNamespaces() };
         customXsi.Namespaces.Add("r", "urn:root");
         customXsi.Namespaces.Add("xsi", "urn:not-xsi");
         string oracle = SerializeViaCoreWriterOracle(sample, customXsi);
-        Assert.Equal(oracle, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(sample, customXsi)));
+        Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(sample, customXsi)).ShouldBe(oracle);
 
         // 3. Default namespace + prefixed root ("r" -> "urn:root", "" -> "urn:sub") matches CoreWriter
         var defaultPlusPrefixed = new XmlSerializerOptions { Namespaces = new XmlSerializerNamespaces() };
@@ -215,7 +212,7 @@ public sealed class FastWriteNamespacePrefixTests
         defaultPlusPrefixed.Namespaces.Add("", "urn:sub");
         string oracleDef = SerializeViaCoreWriterOracle(sample, defaultPlusPrefixed);
         for (int iter = 0; iter < 4; iter++)
-            Assert.Equal(oracleDef, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(sample, defaultPlusPrefixed)));
+            Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(sample, defaultPlusPrefixed)).ShouldBe(oracleDef);
     }
 
     [XmlRoot("ShadowRoot", Namespace = "urn:r")]
@@ -246,7 +243,7 @@ public sealed class FastWriteNamespacePrefixTests
         [XmlAttribute("tag")] public string? Tag { get; set; }
     }
 
-    [Fact]
+    [Test]
     public async Task ShadowedDefaultNamespace_OperationLocalTypeInfo_TextRoot_AndChunkedStreaming_MatchCoreWriter()
     {
         // 1. Shadowed default namespace with older prefixed alias ("s" -> "urn:sub", "" -> "urn:sub"):
@@ -266,9 +263,9 @@ public sealed class FastWriteNamespacePrefixTests
         shadowOpts.Namespaces.Add("s", "urn:sub");
         shadowOpts.Namespaces.Add("", "urn:sub");
         string shadowOracle = SerializeViaCoreWriterOracle(shadowSample, shadowOpts);
-        Assert.Contains("<Grandchild xmlns=\"urn:sub\">leaf</Grandchild>", shadowOracle, StringComparison.Ordinal);
+        shadowOracle.ShouldContain("<Grandchild xmlns=\"urn:sub\">leaf</Grandchild>",Shouldly.Case.Sensitive);
         for (int iter = 0; iter < 4; iter++)
-            Assert.Equal(shadowOracle, Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(shadowSample, shadowOpts)));
+            Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(shadowSample, shadowOpts)).ShouldBe(shadowOracle);
 
         // 2. Operation-local XmlTypeInfo must match oracle and MUST NOT insert into options.PrefixedFastWritePlans
         var localOpts = new XmlSerializerOptions { Namespaces = new XmlSerializerNamespaces() };
@@ -290,8 +287,8 @@ public sealed class FastWriteNamespacePrefixTests
         string localOracle = SerializeViaCoreWriterOracle(shadowSample, localOpts);
         // Serialize with operation-local XmlTypeInfo: must not leak ephemeralInfo into options.PrefixedFastWritePlans
         string localActual = Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(shadowSample, localOpts, ephemeralInfo));
-        Assert.Equal(localOracle, localActual);
-        Assert.True(localOpts.PrefixedFastWritePlans is null || !localOpts.PrefixedFastWritePlans.ContainsKey(ephemeralInfo));
+        localActual.ShouldBe(localOracle);
+        (localOpts.PrefixedFastWritePlans is null || !localOpts.PrefixedFastWritePlans.ContainsKey(ephemeralInfo)).ShouldBeTrue();
 
         // 3. [XmlText] root (non-null and nullable-null self-closing) & empty self-closing root with hoisted prefixes
         var txtOpts = new XmlSerializerOptions { Namespaces = new XmlSerializerNamespaces() };
@@ -302,9 +299,9 @@ public sealed class FastWriteNamespacePrefixTests
         var emptyRoot = new PrefixedEmptyRoot { Tag = "v" };
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.Equal(SerializeViaCoreWriterOracle(txtNonNull, txtOpts), Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(txtNonNull, txtOpts)));
-            Assert.Equal(SerializeViaCoreWriterOracle(txtNull, txtOpts), Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(txtNull, txtOpts)));
-            Assert.Equal(SerializeViaCoreWriterOracle(emptyRoot, txtOpts), Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(emptyRoot, txtOpts)));
+            Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(txtNonNull, txtOpts)).ShouldBe(SerializeViaCoreWriterOracle(txtNonNull, txtOpts));
+            Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(txtNull, txtOpts)).ShouldBe(SerializeViaCoreWriterOracle(txtNull, txtOpts));
+            Encoding.UTF8.GetString(XmlSerializer.SerializeToUtf8Bytes(emptyRoot, txtOpts)).ShouldBe(SerializeViaCoreWriterOracle(emptyRoot, txtOpts));
         }
 
         // 4. True chunked WriteStreamingRootAsync execution with DefaultBufferSize = 64 (non-indented)
@@ -315,7 +312,7 @@ public sealed class FastWriteNamespacePrefixTests
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, shadowSample, chunkOpts);
-            Assert.Equal(chunkOracle, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(chunkOracle);
         }
         var pipe = new Pipe();
         await XmlSerializer.SerializeAsync(pipe.Writer, shadowSample, chunkOpts);
@@ -323,6 +320,6 @@ public sealed class FastWriteNamespacePrefixTests
         ReadResult rr = await pipe.Reader.ReadAsync();
         string pipeActual = Encoding.UTF8.GetString(rr.Buffer);
         pipe.Reader.AdvanceTo(rr.Buffer.End);
-        Assert.Equal(chunkOracle, pipeActual);
+        pipeActual.ShouldBe(chunkOracle);
     }
 }

@@ -3,7 +3,9 @@ using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -168,7 +170,7 @@ public sealed class CompiledFastPathBailoutTests
         public short Qty { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void AllPrimitivesNullablesAndEnums_CompileAndMatchGeneralSerializerAcrossConditions()
     {
         var populated = new AllPrimitivesModel
@@ -250,63 +252,63 @@ public sealed class CompiledFastPathBailoutTests
                 for (int iter = 0; iter < 4; iter++)
                 {
                     byte[] actual = XmlSerializer.SerializeToUtf8Bytes(sample, fastOpts);
-                    Assert.Equal(expected, actual);
+                    actual.ShouldBe(expected);
 
                     AllPrimitivesModel? round = XmlSerializer.Deserialize<AllPrimitivesModel>(actual.AsSpan(), fastOpts);
-                    Assert.NotNull(round);
-                    Assert.Equal(sample.AttrStatus, round!.AttrStatus);
-                    Assert.Equal(sample.Flag, round.Flag);
-                    Assert.Equal(sample.U8, round.U8);
-                    Assert.Equal(sample.I8, round.I8);
-                    Assert.Equal(sample.I16, round.I16);
-                    Assert.Equal(sample.U16, round.U16);
-                    Assert.Equal(sample.I32, round.I32);
-                    Assert.Equal(sample.U32, round.U32);
-                    Assert.Equal(sample.I64, round.I64);
-                    Assert.Equal(sample.U64, round.U64);
-                    Assert.Equal(sample.F32, round.F32);
-                    Assert.Equal(sample.F64, round.F64);
-                    Assert.Equal(sample.Dec, round.Dec);
-                    Assert.Equal(sample.Id, round.Id);
-                    Assert.Equal(sample.Timestamp, round.Timestamp);
-                    Assert.Equal(sample.OffsetTimestamp, round.OffsetTimestamp);
-                    Assert.Equal(sample.Duration, round.Duration);
-                    Assert.Equal(sample.Status, round.Status);
-                    Assert.Equal(sample.Small, round.Small);
-                    Assert.Equal(sample.OptFlag, round.OptFlag);
-                    Assert.Equal(sample.OptU8, round.OptU8);
-                    Assert.Equal(sample.OptI8, round.OptI8);
-                    Assert.Equal(sample.OptI16, round.OptI16);
-                    Assert.Equal(sample.OptU16, round.OptU16);
-                    Assert.Equal(sample.OptI32, round.OptI32);
-                    Assert.Equal(sample.OptU32, round.OptU32);
-                    Assert.Equal(sample.OptI64, round.OptI64);
-                    Assert.Equal(sample.OptU64, round.OptU64);
-                    Assert.Equal(sample.OptF32, round.OptF32);
-                    Assert.Equal(sample.OptF64, round.OptF64);
-                    Assert.Equal(sample.OptDec, round.OptDec);
-                    Assert.Equal(sample.OptId, round.OptId);
-                    Assert.Equal(sample.OptTimestamp, round.OptTimestamp);
-                    Assert.Equal(sample.OptOffsetTimestamp, round.OptOffsetTimestamp);
-                    Assert.Equal(sample.OptDuration, round.OptDuration);
-                    Assert.Equal(sample.OptStatus, round.OptStatus);
-                    Assert.Equal(sample.U16Array, round.U16Array);
-                    Assert.Equal(sample.U32List, round.U32List);
-                    Assert.Equal(sample.Durations, round.Durations);
-                    Assert.Equal(sample.Statuses, round.Statuses);
-                    Assert.Equal(sample.NullableStatuses, round.NullableStatuses);
+                    round.ShouldNotBeNull();
+                    round!.AttrStatus.ShouldBe(sample.AttrStatus);
+                    round.Flag.ShouldBe(sample.Flag);
+                    round.U8.ShouldBe(sample.U8);
+                    round.I8.ShouldBe(sample.I8);
+                    round.I16.ShouldBe(sample.I16);
+                    round.U16.ShouldBe(sample.U16);
+                    round.I32.ShouldBe(sample.I32);
+                    round.U32.ShouldBe(sample.U32);
+                    round.I64.ShouldBe(sample.I64);
+                    round.U64.ShouldBe(sample.U64);
+                    round.F32.ShouldBe(sample.F32);
+                    round.F64.ShouldBe(sample.F64);
+                    round.Dec.ShouldBe(sample.Dec);
+                    round.Id.ShouldBe(sample.Id);
+                    round.Timestamp.ShouldBe(sample.Timestamp);
+                    round.OffsetTimestamp.ShouldBe(sample.OffsetTimestamp);
+                    round.Duration.ShouldBe(sample.Duration);
+                    round.Status.ShouldBe(sample.Status);
+                    round.Small.ShouldBe(sample.Small);
+                    round.OptFlag.ShouldBe(sample.OptFlag);
+                    round.OptU8.ShouldBe(sample.OptU8);
+                    round.OptI8.ShouldBe(sample.OptI8);
+                    round.OptI16.ShouldBe(sample.OptI16);
+                    round.OptU16.ShouldBe(sample.OptU16);
+                    round.OptI32.ShouldBe(sample.OptI32);
+                    round.OptU32.ShouldBe(sample.OptU32);
+                    round.OptI64.ShouldBe(sample.OptI64);
+                    round.OptU64.ShouldBe(sample.OptU64);
+                    round.OptF32.ShouldBe(sample.OptF32);
+                    round.OptF64.ShouldBe(sample.OptF64);
+                    round.OptDec.ShouldBe(sample.OptDec);
+                    round.OptId.ShouldBe(sample.OptId);
+                    round.OptTimestamp.ShouldBe(sample.OptTimestamp);
+                    round.OptOffsetTimestamp.ShouldBe(sample.OptOffsetTimestamp);
+                    round.OptDuration.ShouldBe(sample.OptDuration);
+                    round.OptStatus.ShouldBe(sample.OptStatus);
+                    round.U16Array.ShouldBe(sample.U16Array);
+                    round.U32List.ShouldBe(sample.U32List);
+                    round.Durations.ShouldBe(sample.Durations);
+                    round.Statuses.ShouldBe(sample.Statuses);
+                    round.NullableStatuses.ShouldBe(sample.NullableStatuses);
                 }
             }
 
             XmlTypeInfo info = fastOpts.GetTypeInfo(typeof(AllPrimitivesModel));
-            var writePlan = Assert.IsType<ReflectionFastWrite.FastWritePlan>(info.FastWritePlan);
-            var readPlan = Assert.IsType<ReflectionFastRead.FastReadPlan>(info.FastReadPlan);
-            Assert.NotNull(writePlan.CompiledBody);
-            Assert.NotNull(readPlan.CompiledReader);
+            var writePlan = info.FastWritePlan.ShouldBeOfType<ReflectionFastWrite.FastWritePlan>();
+            var readPlan = info.FastReadPlan.ShouldBeOfType<ReflectionFastRead.FastReadPlan>();
+            writePlan.CompiledBody.ShouldNotBeNull();
+            readPlan.CompiledReader.ShouldNotBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void MixedNamespaces_CompileDynamicMethodAndMatchGeneralSerializer()
     {
         var populated = new MixedNsEnvelope
@@ -345,31 +347,31 @@ public sealed class CompiledFastPathBailoutTests
                 for (int i = 0; i < 4; i++)
                 {
                     byte[] actual = XmlSerializer.SerializeToUtf8Bytes(sample, fastOpts);
-                    Assert.Equal(expected, actual);
+                    actual.ShouldBe(expected);
 
                     MixedNsEnvelope? round = XmlSerializer.Deserialize<MixedNsEnvelope>(actual.AsSpan(), fastOpts);
-                    Assert.NotNull(round);
-                    Assert.Equal(sample.Title, round!.Title);
-                    Assert.Equal(sample.Count, round.Count);
-                    Assert.Equal(sample.Primary?.Code, round.Primary?.Code);
-                    Assert.Equal(sample.Primary?.Label, round.Primary?.Label);
-                    Assert.Equal(sample.Primary?.Amount, round.Primary?.Amount);
-                    Assert.Equal(sample.Tags, round.Tags);
-                    Assert.Equal(sample.Scores, round.Scores);
-                    Assert.Equal(sample.Children?.Count, round.Children?.Count);
+                    round.ShouldNotBeNull();
+                    round!.Title.ShouldBe(sample.Title);
+                    round.Count.ShouldBe(sample.Count);
+                    (round.Primary?.Code).ShouldBe(sample.Primary?.Code);
+                    (round.Primary?.Label).ShouldBe(sample.Primary?.Label);
+                    (round.Primary?.Amount).ShouldBe(sample.Primary?.Amount);
+                    round.Tags.ShouldBe(sample.Tags);
+                    round.Scores.ShouldBe(sample.Scores);
+                    (round.Children?.Count).ShouldBe(sample.Children?.Count);
                 }
             }
 
             XmlTypeInfo envInfo = fastOpts.GetTypeInfo(typeof(MixedNsEnvelope));
-            var envPlan = Assert.IsType<ReflectionFastWrite.FastWritePlan>(envInfo.FastWritePlan);
-            Assert.NotNull(envPlan.CompiledBody);
+            var envPlan = envInfo.FastWritePlan.ShouldBeOfType<ReflectionFastWrite.FastWritePlan>();
+            envPlan.CompiledBody.ShouldNotBeNull();
             ReflectionFastWrite.FastWritePlan[] childPlans = envPlan.ChildPlans.Where(cp => cp is not null).Select(cp => cp!).ToArray();
-            Assert.NotEmpty(childPlans);
-            Assert.All(childPlans, cp => Assert.NotNull(cp.CompiledBody));
+            childPlans.ShouldNotBeEmpty();
+            childPlans.ShouldAllMatch(cp => cp.CompiledBody.ShouldNotBeNull());
         }
     }
 
-    [Fact]
+    [Test]
     public void DataContractMixedNamespacesAndNullables_CompileDynamicMethodAndRoundTrip()
     {
         XmlSerializerOptions dcFast = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -392,26 +394,26 @@ public sealed class CompiledFastPathBailoutTests
         for (int i = 0; i < 4; i++)
         {
             byte[] actual = XmlSerializer.SerializeToUtf8Bytes(order, dcFast);
-            Assert.Equal(expected, actual);
+            actual.ShouldBe(expected);
 
             DcMixedOrder? round = XmlSerializer.Deserialize<DcMixedOrder>(actual.AsSpan(), dcFast);
-            Assert.NotNull(round);
-            Assert.Equal(77, round!.Id);
-            Assert.Equal(5, round.OptionalCount);
-            Assert.Equal(order.Tags, round.Tags);
-            Assert.Equal(2, round.Lines?.Count);
-            Assert.Equal("B-2", round.Lines![1].Sku);
-            Assert.Equal((short)10, round.Lines[1].Qty);
+            round.ShouldNotBeNull();
+            round!.Id.ShouldBe(77);
+            round.OptionalCount.ShouldBe(5);
+            round.Tags.ShouldBe(order.Tags);
+            (round.Lines?.Count).ShouldBe(2);
+            round.Lines![1].Sku.ShouldBe("B-2");
+            round.Lines[1].Qty.ShouldBe((short)10);
         }
 
         XmlTypeInfo info = dcFast.GetTypeInfo(typeof(DcMixedOrder));
-        var writePlan = Assert.IsType<ReflectionFastWrite.FastWritePlan>(info.FastWritePlan);
-        var readPlan = Assert.IsType<ReflectionFastRead.FastReadPlan>(info.FastReadPlan);
-        Assert.NotNull(writePlan.CompiledBody);
-        Assert.NotNull(readPlan.CompiledReader);
+        var writePlan = info.FastWritePlan.ShouldBeOfType<ReflectionFastWrite.FastWritePlan>();
+        var readPlan = info.FastReadPlan.ShouldBeOfType<ReflectionFastRead.FastReadPlan>();
+        writePlan.CompiledBody.ShouldNotBeNull();
+        readPlan.CompiledReader.ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void EnumEdgeCases_UndefinedFlagsWhitespaceAndDataContractConverter_PreserveExactParity()
     {
         // 1. Undefined enum value throws InvalidOperationException on both cold & compiled fast write.
@@ -420,32 +422,32 @@ public sealed class CompiledFastPathBailoutTests
         // Warm up compiled path first
         for (int i = 0; i < 3; i++)
             _ = XmlSerializer.SerializeToUtf8Bytes(new AllPrimitivesModel(), opts);
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(bad, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.SerializeToUtf8Bytes(bad, opts));
 
         // 2. Whitespace-padded enum read MUST reject (exact member name, no trimming for non-Flags).
         byte[] paddedEnum = Encoding.UTF8.GetBytes("<AllPrimitives><Status> Active </Status></AllPrimitives>");
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<AllPrimitivesModel>(paddedEnum.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<AllPrimitivesModel>(paddedEnum.AsSpan(), opts));
 
         // 3. Invalid unsigned integer with leading '+' MUST reject.
         byte[] plusUint = Encoding.UTF8.GetBytes("<AllPrimitives><U32>+5</U32></AllPrimitives>");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<AllPrimitivesModel>(plusUint.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<AllPrimitivesModel>(plusUint.AsSpan(), opts));
 
         // 4. Empty non-nil nullable value type MUST reject.
         byte[] emptyNullable = Encoding.UTF8.GetBytes("<AllPrimitives><OptI32 /></AllPrimitives>");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<AllPrimitivesModel>(emptyNullable.AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<AllPrimitivesModel>(emptyNullable.AsSpan(), opts));
 
         // 5. [Flags] enum still works via general path fallback.
         var flags = new FlagsModel { Access = AccessFlags.Read | AccessFlags.Write };
         string flagsXml = XmlSerializer.Serialize(flags);
-        Assert.Contains("Read Write", flagsXml);
-        Assert.Equal(flags.Access, XmlSerializer.Deserialize<FlagsModel>(flagsXml)!.Access);
+        flagsXml.ShouldContain("Read Write",Shouldly.Case.Sensitive);
+        XmlSerializer.Deserialize<FlagsModel>(flagsXml)!.Access.ShouldBe(flags.Access);
 
         // 6. DataContract [EnumMember] respects DataContractEnumConverterFactory (declines fast path).
         XmlSerializerOptions dcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
         var dcModel = new DcEnumModel { Status = DcOrderStatus.Done };
         byte[] dcBytes = XmlSerializer.SerializeToUtf8Bytes(dcModel, dcOpts);
-        Assert.Contains("DONE_ORDER", Encoding.UTF8.GetString(dcBytes));
+        Encoding.UTF8.GetString(dcBytes).ShouldContain("DONE_ORDER",Shouldly.Case.Sensitive);
         DcEnumModel? dcRound = XmlSerializer.Deserialize<DcEnumModel>(dcBytes.AsSpan(), dcOpts);
-        Assert.Equal(DcOrderStatus.Done, dcRound!.Status);
+        dcRound!.Status.ShouldBe(DcOrderStatus.Done);
     }
 }

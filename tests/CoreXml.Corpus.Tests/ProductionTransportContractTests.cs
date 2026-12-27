@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.ProductionTransportAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -17,7 +18,7 @@ public sealed class ProductionTransportContractTests
     private const string OtherDigest = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     private const string Target = "XML10-ed5";
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Transport_status_and_structured_outcome_claims_are_independently_checked()
     {
         foreach (string status in new[] { "applicable", "not-evaluated" }) CheckCaseStatus(Element(Case(status, null)), "XML10-ed1");
@@ -51,40 +52,40 @@ public sealed class ProductionTransportContractTests
         }
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Transport_comparison_metadata_preserves_raw_differences_and_refuses_insufficient_evidence()
     {
         var left = Report(Case("fail")); var right = left.DeepClone(); var unbound = BindingFor(left, false);
-        var strict = Compare(Element(left), Element(right), unbound, unbound, false); Expect(strict, "Agreement", true); Expect(strict.GetProperty("OrdinaryCounts"), "fail", 1); Assert.Contains("not pass", Get(strict, "Claim"), StringComparison.Ordinal);
+        var strict = Compare(Element(left), Element(right), unbound, unbound, false); Expect(strict, "Agreement", true); Expect(strict.GetProperty("OrdinaryCounts"), "fail", 1); Get(strict, "Claim").ShouldContain("not pass",Shouldly.Case.Sensitive);
         Row(right)["Reason"] = "different failure"; strict = Compare(Element(left), Element(right), unbound, unbound, false); Expect(strict, "Agreement", false); Expect(strict, "DifferenceCount", 1);
         Expect(strict.GetProperty("Differences")[0].GetProperty("Fields").GetProperty("Reason"), "ShortRead", "different failure");
         Refuse(right, r => Row(r)["InputSha256"] = OtherDigest, v => Compare(Element(left), v, unbound, unbound, false));
         Reject(() => Compare(Element(left), Element(right), unbound, unbound, true));
         var bound = BindingFor(left, true);
         var location = Compare(Element(left), Element(right), bound, bound, true); Expect(location, "Agreement", true); Expect(location, "RawReasonDifferenceCount", 1); Expect(location.GetProperty("RawReasonDifferences")[0], "ShortRead", "different failure");
-        Expect(location, "EqualExpectationMismatchCount", 1); Expect(location.GetProperty("OutcomeAgreementCounts"), "rejected", 1); Expect(location.GetProperty("ArchiveBinding").GetProperty("BoundProfiles"), Target, 1); Assert.Contains("not pass, acceptance", Get(location, "Claim"), StringComparison.Ordinal);
+        Expect(location, "EqualExpectationMismatchCount", 1); Expect(location.GetProperty("OutcomeAgreementCounts"), "rejected", 1); Expect(location.GetProperty("ArchiveBinding").GetProperty("BoundProfiles"), Target, 1); Get(location, "Claim").ShouldContain("not pass, acceptance",Shouldly.Case.Sensitive);
         foreach (var (field, value) in new (string, object? )[] { ("LineNumber", null), ("LinePosition", 0), ("SourceUri", null), ("SourceUri", ""), ("ExceptionType", "Other.Exception"), ("LineNumber", 4), ("LinePosition", 5) })
         {
             var changed = right.DeepClone(); Row(changed)["ProductionEvaluation"]![field] = value is null ? null : Node(value);
             var result = Compare(Element(left), Element(changed), bound, bound, true); Expect(result, "Agreement", false); Expect(result.GetProperty("OutcomeAgreementCounts"), "rejected", 0);
-            Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("ProductionEvaluation", out _)); Expect(result, "RawReasonDifferenceCount", 1);
+            result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("ProductionEvaluation", out _).ShouldBeTrue(); Expect(result, "RawReasonDifferenceCount", 1);
         }
         // Equal observed null URI may agree only with exact same-member input binding.
         foreach (string? uri in new string?[] { null, "file:///fixture.xml" })
         {
             left = Report(Case("fail")); right = left.DeepClone(); foreach (var report in new[] { left, right }) Row(report)["ProductionEvaluation"]!["SourceUri"] = uri;
             Row(right)["Reason"] = "short-read wording"; bound = BindingFor(left, true); Expect(Compare(Element(left), Element(right), bound, bound, true), "Agreement", true);
-            var exact = Assert.Single(bound.Inputs);
+            var exact = bound.Inputs.ShouldHaveSingleItem();
             foreach (Binding? wrong in new Binding?[] { exact with { Profile = "NS10-ed3" }, exact with { Profile = "XML10-ed4" }, exact with { Ordinal = 2 }, exact with { Id = "another-original" }, exact with { Sha256 = OtherDigest }, new(Target, 2, "another-original", OtherDigest), null })
             {
                 var missing = bound with { Inputs = wrong is null ? [] : [wrong] }; var result = Compare(Element(left), Element(right), missing, missing, true);
-                Expect(result, "Agreement", false); Expect(result.GetProperty("OutcomeAgreementCounts"), "rejected", 0); Expect(result, "EqualExpectationMismatchCount", 0); Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _));
+                Expect(result, "Agreement", false); Expect(result.GetProperty("OutcomeAgreementCounts"), "rejected", 0); Expect(result, "EqualExpectationMismatchCount", 0); result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _).ShouldBeTrue();
             }
         }
         foreach (var (line, col) in new (int?, int?)[] { (null, null), (0, 3), (2, 0) })
         {
             var a = Report(Case("fail")); var b = a.DeepClone(); foreach (var r in new[] { a, b }) { Row(r)["ProductionEvaluation"]!["LineNumber"] = line; Row(r)["ProductionEvaluation"]!["LinePosition"] = col; }
-            var value = BindingFor(a, true); var result = Compare(Element(a), Element(b), value, value, true); Expect(result, "Agreement", false); Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _));
+            var value = BindingFor(a, true); var result = Compare(Element(a), Element(b), value, value, true); Expect(result, "Agreement", false); result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _).ShouldBeTrue();
         }
         foreach (bool changeOutcome in new[] { false, true })
         {
@@ -92,17 +93,17 @@ public sealed class ProductionTransportContractTests
             if (changeOutcome) Row(b)["ProductionEvaluation"] = Node(new { Outcome = "accepted-to-eof", ExceptionType = (string?)null, LineNumber = (int?)null, LinePosition = (int?)null, SourceUri = (string?)null });
             else Row(b)["ProductionEvaluation"]!["ExceptionType"] = "Other.Exception";
             var value = BindingFor(a, true); var result = Compare(Element(a), Element(b), value, value, true); Expect(result, "Agreement", false); Expect(result, "RawReasonDifferenceCount", 1);
-            Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("ProductionEvaluation", out _)); Assert.All(result.GetProperty("OutcomeAgreementCounts").EnumerateObject(), p => Assert.Equal(0, p.Value.GetInt32()));
+            result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("ProductionEvaluation", out _).ShouldBeTrue(); result.GetProperty("OutcomeAgreementCounts").EnumerateObject().ShouldAllMatch(p => p.Value.GetInt32().ShouldBe(0));
         }
         foreach (var (status, sha, outcome) in new (string, string?, string?)[] { ("policy-excluded", Digest, "policy-excluded"), ("not-run", null, null), ("harness-error", Digest, null), ("harness-error", null, null), ("unverified", Digest, null) })
         foreach (bool differentReason in new[] { false, true })
         {
             var a = Report(Case(status, sha, outcome: outcome)); var b = a.DeepClone(); if (differentReason) Row(b)["Reason"] = "different synthetic reason";
             var value = BindingFor(a, true); var result = Compare(Element(a), Element(b), value, value, true); Expect(result, "RawReasonDifferenceCount", differentReason ? 1 : 0);
-            if (differentReason) { Expect(result, "Agreement", false); Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("Reason", out _)); }
-            if (status is "harness-error" or "unverified") { Expect(result, "Agreement", false); Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _)); }
+            if (differentReason) { Expect(result, "Agreement", false); result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("Reason", out _).ShouldBeTrue(); }
+            if (status is "harness-error" or "unverified") { Expect(result, "Agreement", false); result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _).ShouldBeTrue(); }
             Expect(result.GetProperty("OutcomeAgreementCounts"), "rejected", 0); Expect(result, "EqualExpectationMismatchCount", 0);
-            if (!string.Equals(status, "policy-excluded", StringComparison.Ordinal) || differentReason) Assert.All(result.GetProperty("OutcomeAgreementCounts").EnumerateObject(), p => Assert.Equal(0, p.Value.GetInt32()));
+            if (!string.Equals(status, "policy-excluded", StringComparison.Ordinal) || differentReason) result.GetProperty("OutcomeAgreementCounts").EnumerateObject().ShouldAllMatch(p => p.Value.GetInt32().ShouldBe(0));
         }
         // Cross-generation / cross-profile comparisons cannot acquire credit.
         var old = Report(Case("fail")); var marked = old.DeepClone(); marked["RoutingContract"] = "historical-native-reader-source-v1"; marked["EngineLabelSemantics"] = "fixture";
@@ -119,7 +120,7 @@ public sealed class ProductionTransportContractTests
     {
         var original = JsonNode.Parse(report.GetRawText())!;
         void ValidateChanged(JsonElement value) => ValidateMetadata(value, shortRead, candidate, live: false);
-        var verified = ValidateMetadata(report, shortRead, candidate, live: false); Assert.False(verified.ArchiveBound);
+        var verified = ValidateMetadata(report, shortRead, candidate, live: false); verified.ArchiveBound.ShouldBeFalse();
         string before = original.ToJsonString();
         // The old complete-schema negative list uses capped reports; the
         // swapped typed rejection identity must be checked on both carriers.
@@ -135,7 +136,7 @@ public sealed class ProductionTransportContractTests
         Refuse(original, r => r["Rows"]![4]!["Results"]![rejectIndex]!["ProductionEvaluation"]!["LineNumber"] = true, ValidateChanged);
         string other = candidate ? "System.Xml.XmlException" : "CoreXml.XmlProcessingException";
         Refuse(original, r => r["Rows"]![4]!["Results"]![rejectIndex]!["ProductionEvaluation"]!["ExceptionType"] = other, ValidateChanged);
-        Assert.Equal(before, original.ToJsonString()); Equal(report, Element(original));
+        original.ToJsonString().ShouldBe(before); Equal(report, Element(original));
     }
 
     internal static void CheckPreflight(JsonElement ordinary, JsonElement capped, string ordinaryPath, string cappedPath, CanonicalCorpusAudit.Original[] originals, JsonElement catalog, JsonElement overlay, MatrixArchiveVerification archive, string directory)
@@ -150,12 +151,12 @@ public sealed class ProductionTransportContractTests
         var left = Element(a); var right = Element(b); var x = ValidateMetadata(left, false, true); var y = ValidateMetadata(right, true, true);
         Expect(Compare(left, right, x, y, false), "Agreement", true);
         string invalidDirectory = Path.Combine(directory, "invalid-binding"); Directory.CreateDirectory(invalidDirectory);
-        Assert.ThrowsAny<XunitException>(() => ProductionTransportArchiveTests.CheckPair(left, right, ordinaryPath, cappedPath, originals, catalog, overlay, archive, invalidDirectory, true, true));
-        Assert.Empty(Directory.EnumerateFiles(invalidDirectory));
+        Should.Throw<ShouldAssertException>(() => ProductionTransportArchiveTests.CheckPair(left, right, ordinaryPath, cappedPath, originals, catalog, overlay, archive, invalidDirectory, true, true));
+        Directory.EnumerateFiles(invalidDirectory).ShouldBeEmpty();
         string existing = Path.Combine(directory, "strict.json"); byte[] before = ReadBounded(existing, CanonicalCorpusAudit.ReportLimit); using var doc = JsonDocument.Parse(before);
         var value = doc.RootElement.EnumerateObject().Where(p => !string.Equals(p.Name, "InputReportSha256", StringComparison.Ordinal)).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
-        Assert.ThrowsAny<IOException>(() => ProductionTransportArchiveTests.WriteComparison(existing, JsonSerializer.SerializeToElement(value), doc.RootElement.GetProperty("InputReportSha256")));
-        Assert.Equal(before, ReadBounded(existing, CanonicalCorpusAudit.ReportLimit));
+        Should.Throw<IOException>(() => ProductionTransportArchiveTests.WriteComparison(existing, JsonSerializer.SerializeToElement(value), doc.RootElement.GetProperty("InputReportSha256")));
+        ReadBounded(existing, CanonicalCorpusAudit.ReportLimit).ShouldBe(before);
         // A complete but vacuous metadata matrix must still refuse comparison.
         var empty = JsonNode.Parse(ordinary.GetRawText())!;
         foreach (var family in empty["Rows"]!.AsArray())
@@ -191,7 +192,7 @@ public sealed class ProductionTransportContractTests
         var row = Row(report); string? sha = (string?)row["InputSha256"]; return new(new(StringComparer.Ordinal) { [(string)row["Status"]!] = 1 }, archive ? new(global::System.StringComparer.Ordinal) { [Target] = sha is null ? 0 : 1 } : new(global::System.StringComparer.Ordinal), archive && sha is not null ? [new(Target, 1, "control", sha)] : [], archive);
     }
     private static void Refuse(JsonNode original, Action<JsonNode> mutate, Action<JsonElement> check) { var changed = original.DeepClone(); mutate(changed); Reject(() => check(Element(changed))); }
-    private static void Reject(Action action) { var error = Xunit.Record.Exception(action); Assert.True(error is XunitException or KeyNotFoundException or InvalidOperationException, error?.ToString() ?? "Unexpected acceptance"); }
+    private static void Reject(Action action) { var error = TestRecord.Exception(action); (error is ShouldAssertException or KeyNotFoundException or InvalidOperationException).ShouldBeTrue(error?.ToString() ?? "Unexpected acceptance"); }
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;
     private static JsonElement Element(JsonNode value) => JsonSerializer.SerializeToElement(value);
 }

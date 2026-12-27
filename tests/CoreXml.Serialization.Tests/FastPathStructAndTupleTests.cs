@@ -16,8 +16,10 @@ using System.Xml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -518,14 +520,14 @@ public struct FpQNameAttrAndElemStruct : IEquatable<FpQNameAttrAndElemStruct>
 #endregion
 
 // ZeroBoxing_WriteAndRead_AllocateZeroBytes asserts == 0 bytes across S.Serialize/S.Deserialize (ArrayPool<byte>.Shared).
-[Collection(SequentialAllocationCollection.Name)]
+[NonParallelizable]
 public sealed class FastPathStructAndTupleTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
     #region Direct Fast-Path Engagement & Compiled JIT Verification
 
-    [Fact]
+    [Test]
     public void DirectFastPath_Engages_And_Compiles_For_All_Pure_Struct_And_Tuple_Shapes()
     {
         var opts = new XmlSerializerOptions();
@@ -566,14 +568,14 @@ public sealed class FastPathStructAndTupleTests
 
         // Field-bearing struct with [XmlIncludeMember] + [XmlAttribute] + [XmlPropertyOrder] + WhenReading
         var fieldVal = new FpFieldAndAttrStruct { Id = 5, Name = "alpha", Priority = 9, RawCode = 321, WriteOnlyNote = "omitOnRead" };
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(in fieldVal, opts, rootInfo: null, out byte[]? fieldBytes));
-        Assert.Equal("<FpFieldAndAttrStruct id=\"5\"><WriteOnlyNote>omitOnRead</WriteOnlyNote><RawCode>321</RawCode><Priority>9</Priority><Name>alpha</Name></FpFieldAndAttrStruct>", Encoding.UTF8.GetString(fieldBytes!));
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpFieldAndAttrStruct>(fieldBytes!, opts, rootInfo: null, out FpFieldAndAttrStruct fieldRead));
-        Assert.Equal(5, fieldRead.Id);
-        Assert.Equal("alpha", fieldRead.Name);
-        Assert.Equal(9, fieldRead.Priority);
-        Assert.Equal(321, fieldRead.RawCode);
-        Assert.Null(fieldRead.WriteOnlyNote);
+        ReflectionFastWrite.TrySerializeToBytes(in fieldVal, opts, rootInfo: null, out byte[]? fieldBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fieldBytes!).ShouldBe("<FpFieldAndAttrStruct id=\"5\"><WriteOnlyNote>omitOnRead</WriteOnlyNote><RawCode>321</RawCode><Priority>9</Priority><Name>alpha</Name></FpFieldAndAttrStruct>");
+        ReflectionFastRead.TryDeserializeSpan<FpFieldAndAttrStruct>(fieldBytes!, opts, rootInfo: null, out FpFieldAndAttrStruct fieldRead).ShouldBeTrue();
+        fieldRead.Id.ShouldBe(5);
+        fieldRead.Name.ShouldBe("alpha");
+        fieldRead.Priority.ShouldBe(9);
+        fieldRead.RawCode.ShouldBe(321);
+        fieldRead.WriteOnlyNote.ShouldBeNull();
     }
 
     private static void VerifyDirectAndCompiled<T>(T value, XmlSerializerOptions opts, bool expectCompiledWrite, bool expectCompiledRead)
@@ -585,37 +587,37 @@ public sealed class FastPathStructAndTupleTests
         // Warmup >= 3 calls to trigger JIT compilation (HitCount >= 2)
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(in value, opts, rootInfo: null, out bytes), $"FastWrite bytes declined for {typeof(T)}");
-            Assert.True(ReflectionFastWrite.TrySerializeToString(in value, opts, rootInfo: null, out xml), $"FastWrite string declined for {typeof(T)}");
-            Assert.Equal(xml, Encoding.UTF8.GetString(bytes!));
+            ReflectionFastWrite.TrySerializeToBytes(in value, opts, rootInfo: null, out bytes).ShouldBeTrue($"FastWrite bytes declined for {typeof(T)}");
+            ReflectionFastWrite.TrySerializeToString(in value, opts, rootInfo: null, out xml).ShouldBeTrue($"FastWrite string declined for {typeof(T)}");
+            Encoding.UTF8.GetString(bytes!).ShouldBe(xml);
 
             using (var ms = new MemoryStream())
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToStream(ms, in value, opts, rootInfo: null), $"FastWrite stream declined for {typeof(T)}");
-                Assert.Equal(xml, Encoding.UTF8.GetString(ms.ToArray()));
+                ReflectionFastWrite.TrySerializeToStream(ms, in value, opts, rootInfo: null).ShouldBeTrue($"FastWrite stream declined for {typeof(T)}");
+                Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(xml);
             }
 
             var bw = new ArrayBufferWriter<byte>(256);
-            Assert.True(ReflectionFastWrite.TrySerializeToBufferWriterBounded(in value, opts, rootInfo: null, bw, int.MaxValue), $"FastWrite IBufferWriter declined for {typeof(T)}");
-            Assert.Equal(xml, Encoding.UTF8.GetString(bw.WrittenSpan));
+            ReflectionFastWrite.TrySerializeToBufferWriterBounded(in value, opts, rootInfo: null, bw, int.MaxValue).ShouldBeTrue($"FastWrite IBufferWriter declined for {typeof(T)}");
+            Encoding.UTF8.GetString(bw.WrittenSpan).ShouldBe(xml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<T>(bytes!, opts, rootInfo: null, out parsed), $"FastRead span declined for {typeof(T)}");
-            Assert.Equal(value, parsed);
+            ReflectionFastRead.TryDeserializeSpan<T>(bytes!, opts, rootInfo: null, out parsed).ShouldBeTrue($"FastRead span declined for {typeof(T)}");
+            parsed.ShouldBe(value);
 
-            Assert.True(ReflectionFastRead.TryDeserializeChars<T>(xml!.AsSpan(), opts, rootInfo: null, out T? fromChars), $"FastRead chars declined for {typeof(T)}");
-            Assert.Equal(value, fromChars);
+            ReflectionFastRead.TryDeserializeChars<T>(xml!.AsSpan(), opts, rootInfo: null, out T? fromChars).ShouldBeTrue($"FastRead chars declined for {typeof(T)}");
+            fromChars.ShouldBe(value);
 
             using (var inMs = new MemoryStream(bytes!))
             {
-                Assert.True(ReflectionFastRead.TryDeserializeStream<T>(inMs, opts, rootInfo: null, out T? fromStream), $"FastRead stream declined for {typeof(T)}");
-                Assert.Equal(value, fromStream);
+                ReflectionFastRead.TryDeserializeStream<T>(inMs, opts, rootInfo: null, out T? fromStream).ShouldBeTrue($"FastRead stream declined for {typeof(T)}");
+                fromStream.ShouldBe(value);
             }
         }
 
         // Verify parity with public XmlSerializer APIs
-        Assert.Equal(xml, S.Serialize(value, opts));
-        Assert.Equal(value, S.Deserialize<T>(xml!, opts));
-        Assert.Equal(value, S.Deserialize<T>(bytes!.AsSpan(), opts));
+        S.Serialize(value, opts).ShouldBe(xml);
+        S.Deserialize<T>(xml!, opts).ShouldBe(value);
+        S.Deserialize<T>(bytes!.AsSpan(), opts).ShouldBe(value);
 
         if (!RuntimeFeature.IsDynamicCodeSupported)
             return;
@@ -625,38 +627,38 @@ public sealed class FastPathStructAndTupleTests
 
         if (expectCompiledWrite)
         {
-            var writePlan = Assert.IsType<ReflectionFastWrite.FastWritePlan>(Volatile.Read(ref info.FastWritePlan));
+            var writePlan = Volatile.Read(ref info.FastWritePlan).ShouldBeOfType<ReflectionFastWrite.FastWritePlan>();
             if (actualType.IsValueType)
             {
                 if (Nullable.GetUnderlyingType(typeof(T)) is not null)
-                    Assert.NotNull(writePlan.CompiledNullableStructRoot);
+                    writePlan.CompiledNullableStructRoot.ShouldNotBeNull();
                 else
-                    Assert.NotNull(writePlan.CompiledStructRoot);
+                    writePlan.CompiledStructRoot.ShouldNotBeNull();
             }
             else
             {
-                Assert.NotNull(writePlan.CompiledBody);
+                writePlan.CompiledBody.ShouldNotBeNull();
             }
         }
 
         if (expectCompiledRead)
         {
-            var readPlan = Assert.IsType<ReflectionFastRead.FastReadPlan>(Volatile.Read(ref info.FastReadPlan));
+            var readPlan = Volatile.Read(ref info.FastReadPlan).ShouldBeOfType<ReflectionFastRead.FastReadPlan>();
             if (actualType.IsValueType)
             {
                 if (Nullable.GetUnderlyingType(typeof(T)) is not null)
                 {
                     if (value is not null)
-                        Assert.NotNull(readPlan.CompiledTypedNullableStructReader);
+                        readPlan.CompiledTypedNullableStructReader.ShouldNotBeNull();
                 }
                 else
                 {
-                    Assert.NotNull(readPlan.CompiledTypedStructReader);
+                    readPlan.CompiledTypedStructReader.ShouldNotBeNull();
                 }
             }
             else
             {
-                Assert.NotNull(readPlan.CompiledReader);
+                readPlan.CompiledReader.ShouldNotBeNull();
             }
         }
     }
@@ -665,7 +667,7 @@ public sealed class FastPathStructAndTupleTests
 
     #region Zero-Boxing / 0-Byte Allocation Verification
 
-    [Fact]
+    [Test]
     public void ZeroBoxing_WriteAndRead_AllocateZeroBytes_OnPureStructs_Nullables_Pairs_Tuples_And_Collections()
     {
         if (!RuntimeFeature.IsDynamicCodeSupported)
@@ -752,7 +754,7 @@ public sealed class FastPathStructAndTupleTests
             S.Serialize(writer, host, opts);
         }
         long colWriteAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeColWrite;
-        Assert.Equal(0L, colWriteAlloc);
+        colWriteAlloc.ShouldBe(0L);
     }
 
     private static void AssertZeroAllocWriteAndRead<T>(T value, XmlSerializerOptions opts)
@@ -768,7 +770,7 @@ public sealed class FastPathStructAndTupleTests
         for (int i = 0; i < 6; i++)
         {
             T? warmed = S.Deserialize<T>(payload.AsSpan(), opts);
-            Assert.Equal(value, warmed);
+            warmed.ShouldBe(value);
         }
 
         // Measure Write over 50 iterations -> MUST be 0 bytes allocated!
@@ -779,7 +781,7 @@ public sealed class FastPathStructAndTupleTests
             S.Serialize(writer, value, opts);
         }
         long writeAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeWrite;
-        Assert.True(writeAlloc == 0L, $"Expected 0 bytes allocated writing {typeof(T)}, got {writeAlloc} bytes.");
+        (writeAlloc == 0L).ShouldBeTrue($"Expected 0 bytes allocated writing {typeof(T)}, got {writeAlloc} bytes.");
 
         // Measure Read over 50 iterations -> MUST be 0 bytes allocated!
         ReadOnlySpan<byte> span = payload;
@@ -790,8 +792,8 @@ public sealed class FastPathStructAndTupleTests
             last = S.Deserialize<T>(span, opts);
         }
         long readAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeRead;
-        Assert.Equal(value, last);
-        Assert.True(readAlloc == 0L, $"Expected 0 bytes allocated reading {typeof(T)}, got {readAlloc} bytes.");
+        last.ShouldBe(value);
+        (readAlloc == 0L).ShouldBeTrue($"Expected 0 bytes allocated reading {typeof(T)}, got {readAlloc} bytes.");
     }
 
     private static void AssertZeroAllocWriteNullableNull<T>(XmlSerializerOptions opts)
@@ -812,17 +814,17 @@ public sealed class FastPathStructAndTupleTests
             S.Serialize(writer, value, opts);
         }
         long writeAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeWrite;
-        Assert.True(writeAlloc == 0L, $"Expected 0 bytes allocated writing null {typeof(T)}, got {writeAlloc} bytes.");
+        (writeAlloc == 0L).ShouldBeTrue($"Expected 0 bytes allocated writing null {typeof(T)}, got {writeAlloc} bytes.");
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<T>(payload, opts, rootInfo: null, out T? parsed));
-        Assert.Equal(value, parsed);
+        ReflectionFastRead.TryDeserializeSpan<T>(payload, opts, rootInfo: null, out T? parsed).ShouldBeTrue();
+        parsed.ShouldBe(value);
     }
 
     #endregion
 
     #region Collections, Dictionaries, Unwrapped, Root Collections & Tuples
 
-    [Fact]
+    [Test]
     public void FastPath_StructCollections_Dictionaries_Unwrapped_And_RootCollections_RoundTrip()
     {
         var opts = new XmlSerializerOptions();
@@ -860,27 +862,27 @@ public sealed class FastPathStructAndTupleTests
         FpStructCollectionsHost? copy = null;
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(host, typeof(FpStructCollectionsHost), opts, rootInfo: null, out utf8));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(FpStructCollectionsHost), opts, rootInfo: null, out object? obj));
-            copy = Assert.IsType<FpStructCollectionsHost>(obj);
+            ReflectionFastWrite.TrySerializeToBytes(host, typeof(FpStructCollectionsHost), opts, rootInfo: null, out utf8).ShouldBeTrue();
+            ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(FpStructCollectionsHost), opts, rootInfo: null, out object? obj).ShouldBeTrue();
+            copy = obj.ShouldBeOfType<FpStructCollectionsHost>();
         }
 
-        Assert.Equal(host.Direct, copy!.Direct);
-        Assert.Equal(host.Optional, copy.Optional);
-        Assert.Equal(host.PointsArray, copy.PointsArray);
-        Assert.Equal(host.PointsList, copy.PointsList);
-        Assert.Equal(host.NullablePointsList, copy.NullablePointsList);
-        Assert.Equal(host.NullablePointsArray, copy.NullablePointsArray);
-        Assert.Equal<FpMutablePoint>(host.ImmutablePoints, copy.ImmutablePoints);
-        Assert.Equal(host.ReadOnlyPoints, copy.ReadOnlyPoints);
-        Assert.True(copy.HashPoints!.SetEquals(host.HashPoints));
-        Assert.True(copy.FrozenPoints!.SetEquals(host.FrozenPoints));
-        Assert.Equal(host.PointDict, copy.PointDict);
-        Assert.Equal(host.NullablePointDict, copy.NullablePointDict);
-        Assert.Equal(host.FrozenPointDict["fk"], copy.FrozenPointDict!["fk"]);
-        Assert.Equal(host.ImmutablePointDict["ik"], copy.ImmutablePointDict!["ik"]);
-        Assert.Equal(host.UnwrappedPoints, copy.UnwrappedPoints);
-        Assert.Equal(host.UnwrappedNullablePoints, copy.UnwrappedNullablePoints);
+        copy!.Direct.ShouldBe(host.Direct);
+        copy.Optional.ShouldBe(host.Optional);
+        copy.PointsArray.ShouldBe(host.PointsArray);
+        copy.PointsList.ShouldBe(host.PointsList);
+        copy.NullablePointsList.ShouldBe(host.NullablePointsList);
+        copy.NullablePointsArray.ShouldBe(host.NullablePointsArray);
+        copy.ImmutablePoints.ShouldBe<FpMutablePoint>(host.ImmutablePoints);
+        copy.ReadOnlyPoints.ShouldBe(host.ReadOnlyPoints);
+        copy.HashPoints!.SetEquals(host.HashPoints).ShouldBeTrue();
+        copy.FrozenPoints!.SetEquals(host.FrozenPoints).ShouldBeTrue();
+        copy.PointDict.ShouldBe(host.PointDict);
+        copy.NullablePointDict.ShouldBe(host.NullablePointDict);
+        copy.FrozenPointDict!["fk"].ShouldBe(host.FrozenPointDict["fk"]);
+        copy.ImmutablePointDict!["ik"].ShouldBe(host.ImmutablePointDict["ik"]);
+        copy.UnwrappedPoints.ShouldBe(host.UnwrappedPoints);
+        copy.UnwrappedNullablePoints.ShouldBe(host.UnwrappedNullablePoints);
 
         // Parameterized record containing struct, Nullable<TStruct>, unwrapped struct list, and struct dictionary
         var rec = new FpRecordWithStructParam(
@@ -890,13 +892,13 @@ public sealed class FastPathStructAndTupleTests
             new Dictionary<string, FpScalarRecord>(StringComparer.Ordinal) { ["s1"] = new FpScalarRecord(1, 2L, 3m, true) });
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(rec, typeof(FpRecordWithStructParam), opts, rootInfo: null, out byte[]? recBytes));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(recBytes!, typeof(FpRecordWithStructParam), opts, rootInfo: null, out object? recObj));
-            var recCopy = Assert.IsType<FpRecordWithStructParam>(recObj);
-            Assert.Equal(rec.Price, recCopy.Price);
-            Assert.Null(recCopy.Discount);
-            Assert.Equal(rec.Points, recCopy.Points);
-            Assert.Equal(rec.Scores, recCopy.Scores);
+            ReflectionFastWrite.TrySerializeToBytes(rec, typeof(FpRecordWithStructParam), opts, rootInfo: null, out byte[]? recBytes).ShouldBeTrue();
+            ReflectionFastRead.TryDeserializeSpan(recBytes!, typeof(FpRecordWithStructParam), opts, rootInfo: null, out object? recObj).ShouldBeTrue();
+            var recCopy = recObj.ShouldBeOfType<FpRecordWithStructParam>();
+            recCopy.Price.ShouldBe(rec.Price);
+            recCopy.Discount.ShouldBeNull();
+            recCopy.Points.ShouldBe(rec.Points);
+            recCopy.Scores.ShouldBe(rec.Scores);
         }
 
         // Root collections & root dictionaries of structs & Nullable<TStruct>
@@ -949,13 +951,13 @@ public sealed class FastPathStructAndTupleTests
     {
         for (int i = 0; i < 3; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), opts, rootInfo: null, out byte[]? utf8), $"Root FastWrite declined for {typeof(T)}");
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(T), opts, rootInfo: null, out object? roundTripped), $"Root FastRead declined for {typeof(T)}");
-            Assert.Equal(Encoding.UTF8.GetString(utf8!), S.Serialize((T)roundTripped!, opts));
+            ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), opts, rootInfo: null, out byte[]? utf8).ShouldBeTrue($"Root FastWrite declined for {typeof(T)}");
+            ReflectionFastRead.TryDeserializeSpan(utf8!, typeof(T), opts, rootInfo: null, out object? roundTripped).ShouldBeTrue($"Root FastRead declined for {typeof(T)}");
+            S.Serialize((T)roundTripped!, opts).ShouldBe(Encoding.UTF8.GetString(utf8!));
         }
     }
 
-    [Fact]
+    [Test]
     public void FastPath_TuplesAndPairsHost_RoundTrips_AllArities_And_Dictionaries()
     {
         var opts = new XmlSerializerOptions();
@@ -983,32 +985,32 @@ public sealed class FastPathStructAndTupleTests
         FpTuplesHost? copy = null;
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(host, typeof(FpTuplesHost), opts, rootInfo: null, out bytes));
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(bytes!, typeof(FpTuplesHost), opts, rootInfo: null, out object? obj));
-            copy = Assert.IsType<FpTuplesHost>(obj);
+            ReflectionFastWrite.TrySerializeToBytes(host, typeof(FpTuplesHost), opts, rootInfo: null, out bytes).ShouldBeTrue();
+            ReflectionFastRead.TryDeserializeSpan(bytes!, typeof(FpTuplesHost), opts, rootInfo: null, out object? obj).ShouldBeTrue();
+            copy = obj.ShouldBeOfType<FpTuplesHost>();
         }
 
-        Assert.Equal(host.Pair, copy!.Pair);
-        Assert.Equal(host.OptionalPair, copy.OptionalPair);
-        Assert.Equal(host.Pairs, copy.Pairs);
-        Assert.Equal(host.EmptyVt, copy.EmptyVt);
-        Assert.Equal(host.Vt1, copy.Vt1);
-        Assert.Equal(host.Vt3, copy.Vt3);
-        Assert.Null(copy.OptionalVt);
-        Assert.Equal(host.Vt8, copy.Vt8);
-        Assert.Equal(host.Vt9, copy.Vt9);
-        Assert.Equal(host.Ref1, copy.Ref1);
-        Assert.Equal(host.Ref2, copy.Ref2);
-        Assert.Equal(host.Ref8, copy.Ref8);
-        Assert.Equal(host.VtDict, copy.VtDict);
-        Assert.Equal(host.RefTupleDict, copy.RefTupleDict);
+        copy!.Pair.ShouldBe(host.Pair);
+        copy.OptionalPair.ShouldBe(host.OptionalPair);
+        copy.Pairs.ShouldBe(host.Pairs);
+        copy.EmptyVt.ShouldBe(host.EmptyVt);
+        copy.Vt1.ShouldBe(host.Vt1);
+        copy.Vt3.ShouldBe(host.Vt3);
+        copy.OptionalVt.ShouldBeNull();
+        copy.Vt8.ShouldBe(host.Vt8);
+        copy.Vt9.ShouldBe(host.Vt9);
+        copy.Ref1.ShouldBe(host.Ref1);
+        copy.Ref2.ShouldBe(host.Ref2);
+        copy.Ref8.ShouldBe(host.Ref8);
+        copy.VtDict.ShouldBe(host.VtDict);
+        copy.RefTupleDict.ShouldBe(host.RefTupleDict);
     }
 
     #endregion
 
     #region Semantics, Defaults, Purity, Nil Rejections, Options & Transports
 
-    [Fact]
+    [Test]
     public void FastPath_ExplicitDefaultCtor_DefaultValueAttr_Required_And_LeafConverter_PreserveExactSemantics()
     {
         var opts = new XmlSerializerOptions();
@@ -1018,14 +1020,14 @@ public sealed class FastPathStructAndTupleTests
         byte[] omittedXml = "<FpExplicitDefaultStruct><X>5</X></FpExplicitDefaultStruct>"u8.ToArray();
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<FpExplicitDefaultStruct>(omittedXml, opts, rootInfo: null, out FpExplicitDefaultStruct parsed));
-            Assert.Equal(5, parsed.X);
-            Assert.Equal("seeded", parsed.Tag);
+            ReflectionFastRead.TryDeserializeSpan<FpExplicitDefaultStruct>(omittedXml, opts, rootInfo: null, out FpExplicitDefaultStruct parsed).ShouldBeTrue();
+            parsed.X.ShouldBe(5);
+            parsed.Tag.ShouldBe("seeded");
         }
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(omittedXml, typeof(FpExplicitDefaultStruct), opts, rootInfo: null, out object? defObj));
-        var defParsed = Assert.IsType<FpExplicitDefaultStruct>(defObj);
-        Assert.Equal(5, defParsed.X);
-        Assert.Equal("seeded", defParsed.Tag);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(omittedXml, typeof(FpExplicitDefaultStruct), opts, rootInfo: null, out object? defObj).ShouldBeTrue();
+        var defParsed = defObj.ShouldBeOfType<FpExplicitDefaultStruct>();
+        defParsed.X.ShouldBe(5);
+        defParsed.Tag.ShouldBe("seeded");
 
         // [DefaultValue] + ApplyDefaultValuesOnRead on struct (compiled JIT AND deferred)
         var applyDefOpts = new XmlSerializerOptions { ApplyDefaultValuesOnRead = true };
@@ -1033,35 +1035,35 @@ public sealed class FastPathStructAndTupleTests
         byte[] emptyDefXml = "<FpDefaultValueAttrStruct />"u8.ToArray();
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<FpDefaultValueAttrStruct>(emptyDefXml, applyDefOpts, rootInfo: null, out FpDefaultValueAttrStruct d));
-            Assert.Equal(8080, d.Port);
-            Assert.Equal("localhost", d.Host);
+            ReflectionFastRead.TryDeserializeSpan<FpDefaultValueAttrStruct>(emptyDefXml, applyDefOpts, rootInfo: null, out FpDefaultValueAttrStruct d).ShouldBeTrue();
+            d.Port.ShouldBe(8080);
+            d.Host.ShouldBe("localhost");
         }
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(emptyDefXml, typeof(FpDefaultValueAttrStruct), applyDefOpts, rootInfo: null, out object? defAttrObj));
-        var defAttr = Assert.IsType<FpDefaultValueAttrStruct>(defAttrObj);
-        Assert.Equal(8080, defAttr.Port);
-        Assert.Equal("localhost", defAttr.Host);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(emptyDefXml, typeof(FpDefaultValueAttrStruct), applyDefOpts, rootInfo: null, out object? defAttrObj).ShouldBeTrue();
+        var defAttr = defAttrObj.ShouldBeOfType<FpDefaultValueAttrStruct>();
+        defAttr.Port.ShouldBe(8080);
+        defAttr.Host.ShouldBe("localhost");
 
         // Default parameter values + RespectRequiredConstructorParameters
         var reqCtorOpts = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
         reqCtorOpts.MakeReadOnly();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpMultiCtorMarkedStruct>("<FpMultiCtorMarkedStruct><A>3</A></FpMultiCtorMarkedStruct>"u8, reqCtorOpts, rootInfo: null, out FpMultiCtorMarkedStruct defParam));
-        Assert.Equal(new FpMultiCtorMarkedStruct(3, "defaultB"), defParam);
-        Assert.False(ReflectionFastRead.TryDeserializeSpan<FpMoney>("<FpMoney><Amount>1</Amount></FpMoney>"u8, reqCtorOpts, rootInfo: null, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMoney>("<FpMoney><Amount>1</Amount></FpMoney>"u8, reqCtorOpts));
+        ReflectionFastRead.TryDeserializeSpan<FpMultiCtorMarkedStruct>("<FpMultiCtorMarkedStruct><A>3</A></FpMultiCtorMarkedStruct>"u8, reqCtorOpts, rootInfo: null, out FpMultiCtorMarkedStruct defParam).ShouldBeTrue();
+        defParam.ShouldBe(new FpMultiCtorMarkedStruct(3, "defaultB"));
+        ReflectionFastRead.TryDeserializeSpan<FpMoney>("<FpMoney><Amount>1</Amount></FpMoney>"u8, reqCtorOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMoney>("<FpMoney><Amount>1</Amount></FpMoney>"u8, reqCtorOpts));
 
         // [XmlRequired] missing member rejected
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpRequiredMemberStruct>("<FpRequiredMemberStruct><Count>2</Count></FpRequiredMemberStruct>"u8, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpRequiredMemberStruct>("<FpRequiredMemberStruct><Count>2</Count></FpRequiredMemberStruct>"u8, opts));
 
         // Leaf [XmlConverter] on struct works via deferred materialization on Read and fast path on Write
         var convVal = new FpStructWithLeafConverter { Label = "item", Coded = 42 };
-        Assert.True(ReflectionFastWrite.TrySerializeToString(in convVal, opts, rootInfo: null, out string? convXml));
-        Assert.Equal("<FpStructWithLeafConverter><Label>item</Label><Coded>v:42</Coded></FpStructWithLeafConverter>", convXml);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpStructWithLeafConverter>(Encoding.UTF8.GetBytes(convXml!), opts, rootInfo: null, out FpStructWithLeafConverter convRead));
-        Assert.Equal(convVal, convRead);
+        ReflectionFastWrite.TrySerializeToString(in convVal, opts, rootInfo: null, out string? convXml).ShouldBeTrue();
+        convXml.ShouldBe("<FpStructWithLeafConverter><Label>item</Label><Coded>v:42</Coded></FpStructWithLeafConverter>");
+        ReflectionFastRead.TryDeserializeSpan<FpStructWithLeafConverter>(Encoding.UTF8.GetBytes(convXml!), opts, rootInfo: null, out FpStructWithLeafConverter convRead).ShouldBeTrue();
+        convRead.ShouldBe(convVal);
     }
 
-    [Fact]
+    [Test]
     public void FastPath_WhenWritingNull_And_WhenWritingDefault_MatchGeneralEngineParity()
     {
         var nullOpts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
@@ -1079,20 +1081,20 @@ public sealed class FastPathStructAndTupleTests
         // (and under WhenWritingDefault, default scalar properties inside PresentDefault are omitted -> <PresentDefault />).
         const string expectedNull = "<FpNullableStructIgnoreHost><PresentDefault><X>0</X><Y>0</Y><Active>false</Active></PresentDefault></FpNullableStructIgnoreHost>";
         const string expectedDefault = "<FpNullableStructIgnoreHost><PresentDefault /></FpNullableStructIgnoreHost>";
-        Assert.True(ReflectionFastWrite.TrySerializeToString(host, typeof(FpNullableStructIgnoreHost), nullOpts, rootInfo: null, out string? fastNullXml));
-        Assert.Equal(expectedNull, fastNullXml);
-        Assert.True(ReflectionFastWrite.TrySerializeToString(host, typeof(FpNullableStructIgnoreHost), defaultOpts, rootInfo: null, out string? fastDefXml));
-        Assert.Equal(expectedDefault, fastDefXml);
+        ReflectionFastWrite.TrySerializeToString(host, typeof(FpNullableStructIgnoreHost), nullOpts, rootInfo: null, out string? fastNullXml).ShouldBeTrue();
+        fastNullXml.ShouldBe(expectedNull);
+        ReflectionFastWrite.TrySerializeToString(host, typeof(FpNullableStructIgnoreHost), defaultOpts, rootInfo: null, out string? fastDefXml).ShouldBeTrue();
+        fastDefXml.ShouldBe(expectedDefault);
 
         // Non-nullable struct property: allowed under WhenWritingNull, declines fast path & throws NotSupportedException under WhenWritingDefault
         var nonNullHost = new FpNonNullableStructIgnoreHost { Required = new FpMutablePoint { X = 1, Y = 2, Active = true } };
-        Assert.True(ReflectionFastWrite.TrySerializeToString(nonNullHost, typeof(FpNonNullableStructIgnoreHost), nullOpts, rootInfo: null, out string? nonNullXml));
-        Assert.Equal("<FpNonNullableStructIgnoreHost><Required><X>1</X><Y>2</Y><Active>true</Active></Required></FpNonNullableStructIgnoreHost>", nonNullXml);
-        Assert.False(ReflectionFastWrite.TrySerializeToString(nonNullHost, typeof(FpNonNullableStructIgnoreHost), defaultOpts, rootInfo: null, out _));
-        Assert.Throws<NotSupportedException>(() => S.Serialize(nonNullHost, defaultOpts));
+        ReflectionFastWrite.TrySerializeToString(nonNullHost, typeof(FpNonNullableStructIgnoreHost), nullOpts, rootInfo: null, out string? nonNullXml).ShouldBeTrue();
+        nonNullXml.ShouldBe("<FpNonNullableStructIgnoreHost><Required><X>1</X><Y>2</Y><Active>true</Active></Required></FpNonNullableStructIgnoreHost>");
+        ReflectionFastWrite.TrySerializeToString(nonNullHost, typeof(FpNonNullableStructIgnoreHost), defaultOpts, rootInfo: null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(nonNullHost, defaultOpts));
     }
 
-    [Fact]
+    [Test]
     public void FastPath_XsiNil_RejectedOnNonNullableStructs_AcrossAllPositions_And_Transports()
     {
         var opts = new XmlSerializerOptions();
@@ -1130,10 +1132,10 @@ public sealed class FastPathStructAndTupleTests
         for (int i = 0; i < rootTypes.Length; i++)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(rootNilXmls[i]);
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(utf8, rootTypes[i], opts, rootInfo: null, out _));
-            Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, rootTypes[i], opts, rootInfo: null, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), rootTypes[i], opts));
-            Assert.Throws<XmlProcessingException>(() =>
+            ReflectionFastRead.TryDeserializeSpan(utf8, rootTypes[i], opts, rootInfo: null, out _).ShouldBeFalse();
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, rootTypes[i], opts, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(utf8.AsSpan(), rootTypes[i], opts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader reader = opts.CreateReader(new StringReader(rootNilXmls[i]));
                 S.Deserialize(reader, rootTypes[i], opts);
@@ -1141,8 +1143,8 @@ public sealed class FastPathStructAndTupleTests
         }
 
         // Generic typed span also rejects nil on non-nullable struct
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMutablePoint>(Encoding.UTF8.GetBytes(rootNilXmls[0]).AsSpan(), opts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMoney>(Encoding.UTF8.GetBytes(rootNilXmls[1]).AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMutablePoint>(Encoding.UTF8.GetBytes(rootNilXmls[0]).AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMoney>(Encoding.UTF8.GetBytes(rootNilXmls[1]).AsSpan(), opts));
 
         // 2. Nested non-nullable struct property, array item, list item, unwrapped item, dictionary value ALL reject xsi:nil
         string[] nestedNilXmls =
@@ -1156,10 +1158,10 @@ public sealed class FastPathStructAndTupleTests
         foreach (string xml in nestedNilXmls)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(FpStructCollectionsHost), opts, rootInfo: null, out _));
-            Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(FpStructCollectionsHost), opts, rootInfo: null, out _));
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpStructCollectionsHost>(utf8.AsSpan(), opts));
-            Assert.Throws<XmlProcessingException>(() =>
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(FpStructCollectionsHost), opts, rootInfo: null, out _).ShouldBeFalse();
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(FpStructCollectionsHost), opts, rootInfo: null, out _).ShouldBeFalse();
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpStructCollectionsHost>(utf8.AsSpan(), opts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             {
                 using CoreXmlReader reader = opts.CreateReader(new StringReader(xml));
                 S.Deserialize<FpStructCollectionsHost>(reader, opts);
@@ -1168,12 +1170,12 @@ public sealed class FastPathStructAndTupleTests
 
         // 3. Root array & root dictionary of non-nullable structs reject nil items/values
         string rootArrNil = $"<Array xmlns:i='{Xsi}'><Item i:nil='true' /></Array>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMutablePoint[]>(Encoding.UTF8.GetBytes(rootArrNil).AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMutablePoint[]>(Encoding.UTF8.GetBytes(rootArrNil).AsSpan(), opts));
         string rootDictNil = $"<Dictionary xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true' /></Entry></Dictionary>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<Dictionary<string, FpMutablePoint>>(Encoding.UTF8.GetBytes(rootDictNil).AsSpan(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<Dictionary<string, FpMutablePoint>>(Encoding.UTF8.GetBytes(rootDictNil).AsSpan(), opts));
     }
 
-    [Fact]
+    [Test]
     public void FastPath_ImpureStructCtorsSettersGetters_PreserveSingleExecutionAndImmutability()
     {
         var opts = new XmlSerializerOptions();
@@ -1181,52 +1183,52 @@ public sealed class FastPathStructAndTupleTests
 
         // 1. Impure explicit default struct ctor -> deferred materialization -> 0 ctor calls on malformed trailing garbage!
         FpImpureDefaultCtorStruct.CtorCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan<FpImpureDefaultCtorStruct>(
-            "<FpImpureDefaultCtorStruct><Value>99</Value></FpImpureDefaultCtorStruct><trailing/>"u8, opts, rootInfo: null, out _));
-        Assert.Equal(0, FpImpureDefaultCtorStruct.CtorCount);
+        ReflectionFastRead.TryDeserializeSpan<FpImpureDefaultCtorStruct>(
+            "<FpImpureDefaultCtorStruct><Value>99</Value></FpImpureDefaultCtorStruct><trailing/>"u8, opts, rootInfo: null, out _).ShouldBeFalse();
+        FpImpureDefaultCtorStruct.CtorCount.ShouldBe(0);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpImpureDefaultCtorStruct>(
-            "<FpImpureDefaultCtorStruct><Value>99</Value></FpImpureDefaultCtorStruct>"u8, opts, rootInfo: null, out FpImpureDefaultCtorStruct okDef));
-        Assert.Equal(1, FpImpureDefaultCtorStruct.CtorCount);
-        Assert.Equal(99, okDef.Value);
+        ReflectionFastRead.TryDeserializeSpan<FpImpureDefaultCtorStruct>(
+            "<FpImpureDefaultCtorStruct><Value>99</Value></FpImpureDefaultCtorStruct>"u8, opts, rootInfo: null, out FpImpureDefaultCtorStruct okDef).ShouldBeTrue();
+        FpImpureDefaultCtorStruct.CtorCount.ShouldBe(1);
+        okDef.Value.ShouldBe(99);
 
         // 2. Impure parameterized struct ctor -> 0 ctor calls on trailing garbage, 1 on valid XML!
         FpImpureParamCtorStruct.CtorCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan<FpImpureParamCtorStruct>(
-            "<FpImpureParamCtorStruct><Value>55</Value></FpImpureParamCtorStruct><trailing/>"u8, opts, rootInfo: null, out _));
-        Assert.Equal(0, FpImpureParamCtorStruct.CtorCount);
+        ReflectionFastRead.TryDeserializeSpan<FpImpureParamCtorStruct>(
+            "<FpImpureParamCtorStruct><Value>55</Value></FpImpureParamCtorStruct><trailing/>"u8, opts, rootInfo: null, out _).ShouldBeFalse();
+        FpImpureParamCtorStruct.CtorCount.ShouldBe(0);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpImpureParamCtorStruct>(
-            "<FpImpureParamCtorStruct><Value>55</Value></FpImpureParamCtorStruct>"u8, opts, rootInfo: null, out FpImpureParamCtorStruct okParam));
-        Assert.Equal(1, FpImpureParamCtorStruct.CtorCount);
-        Assert.Equal(55, okParam.Value);
+        ReflectionFastRead.TryDeserializeSpan<FpImpureParamCtorStruct>(
+            "<FpImpureParamCtorStruct><Value>55</Value></FpImpureParamCtorStruct>"u8, opts, rootInfo: null, out FpImpureParamCtorStruct okParam).ShouldBeTrue();
+        FpImpureParamCtorStruct.CtorCount.ShouldBe(1);
+        okParam.Value.ShouldBe(55);
 
         // 3. Impure struct setter -> 0 setter calls on trailing garbage, 1 on valid XML!
         FpImpureSetterStruct.SetterCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan<FpImpureSetterStruct>(
-            "<FpImpureSetterStruct><Value>77</Value></FpImpureSetterStruct><trailing/>"u8, opts, rootInfo: null, out _));
-        Assert.Equal(0, FpImpureSetterStruct.SetterCount);
+        ReflectionFastRead.TryDeserializeSpan<FpImpureSetterStruct>(
+            "<FpImpureSetterStruct><Value>77</Value></FpImpureSetterStruct><trailing/>"u8, opts, rootInfo: null, out _).ShouldBeFalse();
+        FpImpureSetterStruct.SetterCount.ShouldBe(0);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan<FpImpureSetterStruct>(
-            "<FpImpureSetterStruct><Value>77</Value></FpImpureSetterStruct>"u8, opts, rootInfo: null, out FpImpureSetterStruct okSetter));
-        Assert.Equal(1, FpImpureSetterStruct.SetterCount);
-        Assert.Equal(77, okSetter.Value);
+        ReflectionFastRead.TryDeserializeSpan<FpImpureSetterStruct>(
+            "<FpImpureSetterStruct><Value>77</Value></FpImpureSetterStruct>"u8, opts, rootInfo: null, out FpImpureSetterStruct okSetter).ShouldBeTrue();
+        FpImpureSetterStruct.SetterCount.ShouldBe(1);
+        okSetter.Value.ShouldBe(77);
 
         // 4. Mutating struct getter -> serializing does NOT mutate caller's local struct!
         var mut = new FpMutatingGetterStruct { Value = 10 };
         string mutXml = S.Serialize(mut, opts);
-        Assert.Equal("<FpMutatingGetterStruct><Value>11</Value><ReadCount>11</ReadCount></FpMutatingGetterStruct>", mutXml);
-        Assert.Equal(10, mut.ReadCount);
+        mutXml.ShouldBe("<FpMutatingGetterStruct><Value>11</Value><ReadCount>11</ReadCount></FpMutatingGetterStruct>");
+        mut.ReadCount.ShouldBe(10);
 
         // 5. Non-public [XmlConstructor] parameterless struct constructor is invoked (NOT bypassed via initobj)
         Type markedPrivateStruct = DefineMarkedPrivateParameterlessStruct();
         byte[] markedXml = "<FpMarkedPrivateStruct><Value>88</Value></FpMarkedPrivateStruct>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(markedXml, markedPrivateStruct, opts, rootInfo: null, out object? markedObj));
-        Assert.True((bool)markedPrivateStruct.GetProperty("Initialized")!.GetValue(markedObj)!);
-        Assert.Equal(88, (int)markedPrivateStruct.GetProperty("Value")!.GetValue(markedObj)!);
+        ReflectionFastRead.TryDeserializeSpan(markedXml, markedPrivateStruct, opts, rootInfo: null, out object? markedObj).ShouldBeTrue();
+        ((bool)markedPrivateStruct.GetProperty("Initialized")!.GetValue(markedObj)!).ShouldBeTrue();
+        ((int)markedPrivateStruct.GetProperty("Value")!.GetValue(markedObj)!).ShouldBe(88);
     }
 
-    [Fact]
+    [Test]
     public async Task FastPath_Options_CoreReaderWriter_Indented_StreamingPipe_And_DeferredAot_Work()
     {
         // PropertyNameCaseInsensitive
@@ -1235,26 +1237,26 @@ public sealed class FastPathStructAndTupleTests
         byte[] ciXml = "<FpMutablePoint><x>4</x><y>5</y><ACTIVE>true</ACTIVE></FpMutablePoint>"u8.ToArray();
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<FpMutablePoint>(ciXml, ciOpts, rootInfo: null, out FpMutablePoint ciPt));
-            Assert.Equal(new FpMutablePoint { X = 4, Y = 5, Active = true }, ciPt);
+            ReflectionFastRead.TryDeserializeSpan<FpMutablePoint>(ciXml, ciOpts, rootInfo: null, out FpMutablePoint ciPt).ShouldBeTrue();
+            ciPt.ShouldBe(new FpMutablePoint { X = 4, Y = 5, Active = true });
         }
 
         // UnmappedMemberHandling.Disallow
         var disallowOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         disallowOpts.MakeReadOnly();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMutablePoint>("<FpMutablePoint><X>1</X><Unknown>2</Unknown></FpMutablePoint>"u8, disallowOpts));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMoney>("<FpMoney><Amount>1</Amount><Currency>USD</Currency><Extra>x</Extra></FpMoney>"u8, disallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMutablePoint>("<FpMutablePoint><X>1</X><Unknown>2</Unknown></FpMutablePoint>"u8, disallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMoney>("<FpMoney><Amount>1</Amount><Currency>USD</Currency><Extra>x</Extra></FpMoney>"u8, disallowOpts));
 
         // MaxDepth
         var shallowOpts = new XmlSerializerOptions { MaxDepth = 2 };
         shallowOpts.MakeReadOnly();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpNestedStruct>("<FpNestedStruct><Start><X>1</X><Y>2</Y><Active>true</Active></Start></FpNestedStruct>"u8, shallowOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpNestedStruct>("<FpNestedStruct><Start><X>1</X><Y>2</Y><Active>true</Active></Start></FpNestedStruct>"u8, shallowOpts));
 
         // RespectNullableAnnotations on reference member inside struct
         var strictNullOpts = new XmlSerializerOptions { RespectNullableAnnotations = true };
         strictNullOpts.MakeReadOnly();
         string nilMoneyCurrency = $"<FpMoney xmlns:i='{Xsi}'><Amount>1</Amount><Currency i:nil='true' /></FpMoney>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FpMoney>(Encoding.UTF8.GetBytes(nilMoneyCurrency).AsSpan(), strictNullOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FpMoney>(Encoding.UTF8.GetBytes(nilMoneyCurrency).AsSpan(), strictNullOpts));
 
         // CoreXmlWriter & CoreXmlReader direct fast paths (including Nullable<TStruct> null & non-null)
         var stdOpts = new XmlSerializerOptions();
@@ -1269,15 +1271,15 @@ public sealed class FastPathStructAndTupleTests
         {
             using (CoreXmlWriter cw = stdOpts.CreateCandidateWriter(ms))
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(cw, nested, typeof(FpNestedStruct), stdOpts, rootInfo: null));
+                ReflectionFastWrite.TrySerializeToCoreWriter(cw, nested, typeof(FpNestedStruct), stdOpts, rootInfo: null).ShouldBeTrue();
                 cw.Flush();
             }
             string written = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Equal("<FpNestedStruct><Start><X>1</X><Y>2</Y><Active>true</Active></Start><End><X>3</X><Y>4</Y><Active>false</Active></End><Weight>7</Weight></FpNestedStruct>", written);
+            written.ShouldBe("<FpNestedStruct><Start><X>1</X><Y>2</Y><Active>true</Active></Start><End><X>3</X><Y>4</Y><Active>false</Active></End><Weight>7</Weight></FpNestedStruct>");
 
             using CoreXmlReader cr = stdOpts.CreateReader(new StringReader(written));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(FpNestedStruct), stdOpts, rootInfo: null, out object? readObj));
-            Assert.Equal(nested, Assert.IsType<FpNestedStruct>(readObj));
+            ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(FpNestedStruct), stdOpts, rootInfo: null, out object? readObj).ShouldBeTrue();
+            readObj.ShouldBeOfType<FpNestedStruct>().ShouldBe(nested);
         }
 
         // CoreXmlWriter & CoreXmlReader with null Nullable<TStruct>
@@ -1285,37 +1287,37 @@ public sealed class FastPathStructAndTupleTests
         {
             using (CoreXmlWriter cw = stdOpts.CreateCandidateWriter(ms))
             {
-                Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(cw, null, typeof(FpMutablePoint?), stdOpts, rootInfo: null));
+                ReflectionFastWrite.TrySerializeToCoreWriter(cw, null, typeof(FpMutablePoint?), stdOpts, rootInfo: null).ShouldBeTrue();
                 cw.Flush();
             }
             string nilWritten = Encoding.UTF8.GetString(ms.ToArray());
-            Assert.Contains("xsi:nil=\"true\"", nilWritten, StringComparison.Ordinal);
+            nilWritten.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
             using CoreXmlReader cr = stdOpts.CreateReader(new StringReader(nilWritten));
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(FpMutablePoint?), stdOpts, rootInfo: null, out object? nilObj));
-            Assert.Null(nilObj);
+            ReflectionFastRead.TryDeserializeFromCoreReader(cr, typeof(FpMutablePoint?), stdOpts, rootInfo: null, out object? nilObj).ShouldBeTrue();
+            nilObj.ShouldBeNull();
         }
 
         // Indented write fast path
         var indentOpts = new XmlSerializerOptions { WriteIndented = true };
         indentOpts.MakeReadOnly();
-        Assert.True(ReflectionFastWrite.TrySerializeToString(in nested, indentOpts, rootInfo: null, out string? indentedXml));
-        Assert.Contains("\n  <Start>", indentedXml!, StringComparison.Ordinal);
-        Assert.Equal(nested, S.Deserialize<FpNestedStruct>(indentedXml!, indentOpts));
+        ReflectionFastWrite.TrySerializeToString(in nested, indentOpts, rootInfo: null, out string? indentedXml).ShouldBeTrue();
+        (indentedXml!).ShouldContain("\n  <Start>",Shouldly.Case.Sensitive);
+        S.Deserialize<FpNestedStruct>(indentedXml!, indentOpts).ShouldBe(nested);
 
         // Async PipeWriter streaming fast path (root struct AND root List<FpMutablePoint?>)
         var pipe = new Pipe();
         await S.SerializeAsync(pipe.Writer, nested, stdOpts);
         await pipe.Writer.CompleteAsync();
         byte[] pipeBytes = await ReadAllPipeBytesAsync(pipe.Reader);
-        Assert.Equal(nested, S.Deserialize<FpNestedStruct>(pipeBytes.AsSpan(), stdOpts));
+        S.Deserialize<FpNestedStruct>(pipeBytes.AsSpan(), stdOpts).ShouldBe(nested);
 
         var listPipe = new Pipe();
         List<FpMutablePoint?> nullablePoints = [new FpMutablePoint { X = 1, Y = 2, Active = true }, null];
         await S.SerializeAsync(listPipe.Writer, nullablePoints, stdOpts);
         await listPipe.Writer.CompleteAsync();
         byte[] listPipeBytes = await ReadAllPipeBytesAsync(listPipe.Reader);
-        Assert.Equal(nullablePoints, S.Deserialize<List<FpMutablePoint?>>(listPipeBytes.AsSpan(), stdOpts));
+        S.Deserialize<List<FpMutablePoint?>>(listPipeBytes.AsSpan(), stdOpts).ShouldBe(nullablePoints);
 
         // Explicit NativeAOT deferred interpreted read path across structs, nullable structs, tuples, KVP, collections, and dictionaries
         AssertDeferredRead(nested, stdOpts);
@@ -1333,7 +1335,7 @@ public sealed class FastPathStructAndTupleTests
         }, stdOpts);
     }
 
-    [Fact]
+    [Test]
     public async Task FastPath_ReviewRegressions_DataContractCtor_OutOnlyCtor_StreamingDefaults_And_QNameScope()
     {
         // 1. DataContract C# 10+ struct with field initializer + explicit .ctor() must use uninitialized default (X == 0)
@@ -1345,15 +1347,15 @@ public sealed class FastPathStructAndTupleTests
         // Compare against general engine (CoreXmlReader without fast path via explicit option or Verify parity)
         for (int i = 0; i < 5; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<FpDataContractExplicitDefaultStruct>(dcXml, dcOpts, rootInfo: null, out FpDataContractExplicitDefaultStruct dcParsed));
-            Assert.Equal(0, dcParsed.X);
-            Assert.Equal("ok", dcParsed.Label);
+            ReflectionFastRead.TryDeserializeSpan<FpDataContractExplicitDefaultStruct>(dcXml, dcOpts, rootInfo: null, out FpDataContractExplicitDefaultStruct dcParsed).ShouldBeTrue();
+            dcParsed.X.ShouldBe(0);
+            dcParsed.Label.ShouldBe("ok");
         }
         if (RuntimeFeature.IsDynamicCodeSupported)
         {
             XmlTypeInfo dcInfo = dcOpts.GetTypeInfoCore(typeof(FpDataContractExplicitDefaultStruct));
-            var dcReadPlan = Assert.IsType<ReflectionFastRead.FastReadPlan>(Volatile.Read(ref dcInfo.FastReadPlan));
-            Assert.NotNull(dcReadPlan.CompiledTypedStructReader);
+            var dcReadPlan = Volatile.Read(ref dcInfo.FastReadPlan).ShouldBeOfType<ReflectionFastRead.FastReadPlan>();
+            dcReadPlan.CompiledTypedStructReader.ShouldNotBeNull();
         }
         // Also verify when DataContract XmlTypeInfo is passed as explicit rootInfo on default XmlSerializerOptions
         var plainOpts = new XmlSerializerOptions();
@@ -1361,24 +1363,24 @@ public sealed class FastPathStructAndTupleTests
         XmlTypeInfo explicitDcInfo = new DataContractXmlTypeInfoResolver().GetTypeInfo(typeof(FpDataContractExplicitDefaultStruct))!;
         for (int i = 0; i < 4; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<FpDataContractExplicitDefaultStruct>(dcXml, plainOpts, explicitDcInfo, out FpDataContractExplicitDefaultStruct dcExplicit));
-            Assert.Equal(0, dcExplicit.X);
-            Assert.Equal("ok", dcExplicit.Label);
+            ReflectionFastRead.TryDeserializeSpan<FpDataContractExplicitDefaultStruct>(dcXml, plainOpts, explicitDcInfo, out FpDataContractExplicitDefaultStruct dcExplicit).ShouldBeTrue();
+            dcExplicit.X.ShouldBe(0);
+            dcExplicit.Label.ShouldBe("ok");
         }
 
         // 2. Single public `out`-only struct constructor must NOT be bypassed with initobj, and must stay deferred (0 side effects on malformed XML)
         FpOutOnlyCtorStruct.CtorCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan<FpOutOnlyCtorStruct>(
-            "<FpOutOnlyCtorStruct><Value>7</Value></FpOutOnlyCtorStruct><trailing/>"u8, plainOpts, rootInfo: null, out _));
-        Assert.Equal(0, FpOutOnlyCtorStruct.CtorCount);
+        ReflectionFastRead.TryDeserializeSpan<FpOutOnlyCtorStruct>(
+            "<FpOutOnlyCtorStruct><Value>7</Value></FpOutOnlyCtorStruct><trailing/>"u8, plainOpts, rootInfo: null, out _).ShouldBeFalse();
+        FpOutOnlyCtorStruct.CtorCount.ShouldBe(0);
 
         byte[] outOnlyXml = "<FpOutOnlyCtorStruct><Value>7</Value></FpOutOnlyCtorStruct>"u8.ToArray();
         for (int i = 1; i <= 5; i++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan<FpOutOnlyCtorStruct>(outOnlyXml, plainOpts, rootInfo: null, out FpOutOnlyCtorStruct outParsed));
-            Assert.Equal(42, outParsed.Seed);
-            Assert.Equal(7, outParsed.Value);
-            Assert.Equal(i, FpOutOnlyCtorStruct.CtorCount);
+            ReflectionFastRead.TryDeserializeSpan<FpOutOnlyCtorStruct>(outOnlyXml, plainOpts, rootInfo: null, out FpOutOnlyCtorStruct outParsed).ShouldBeTrue();
+            outParsed.Seed.ShouldBe(42);
+            outParsed.Value.ShouldBe(7);
+            FpOutOnlyCtorStruct.CtorCount.ShouldBe(i);
         }
 
         // 3a. Streaming WhenWritingDefault on root Dictionary<string, FpNonNullableStructIgnoreHost> must throw NotSupportedException (not bypass via streaming fast path)
@@ -1389,27 +1391,27 @@ public sealed class FastPathStructAndTupleTests
             ["k"] = new FpNonNullableStructIgnoreHost { Required = new FpMutablePoint { X = 1, Y = 2, Active = true } }
         };
         var errPipe = new Pipe();
-        await Assert.ThrowsAsync<NotSupportedException>(() => S.SerializeAsync(errPipe.Writer, badDict, defaultIgnoreOpts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => S.SerializeAsync(errPipe.Writer, badDict, defaultIgnoreOpts));
         await errPipe.Writer.CompleteAsync();
         await errPipe.Reader.CompleteAsync();
         using (var errMs = new MemoryStream())
-            await Assert.ThrowsAsync<NotSupportedException>(() => S.SerializeAsync(errMs, badDict, defaultIgnoreOpts));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => S.SerializeAsync(errMs, badDict, defaultIgnoreOpts));
 
         // 3b. Streaming WhenWritingDefault with explicit XmlPropertyInfo.Create<FpMutablePoint> DefaultValueTest omits default struct on PipeWriter & Stream
         var customCtx = new FpCustomDefaultContext(new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
         var defaultHost = new FpCustomDefaultHost { Point = default, Name = "ok" };
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(defaultHost, typeof(FpCustomDefaultHost), customCtx.Options, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetStreamingPlan(defaultHost, typeof(FpCustomDefaultHost), customCtx.Options, rootInfo: null, out _).ShouldBeTrue();
 
         var defPipe = new Pipe();
         await S.SerializeAsync(defPipe.Writer, defaultHost, customCtx.Options);
         await defPipe.Writer.CompleteAsync();
         string pipeXml = Encoding.UTF8.GetString(await ReadAllPipeBytesAsync(defPipe.Reader));
-        Assert.Equal("<FpCustomDefaultHost><Name>ok</Name></FpCustomDefaultHost>", pipeXml);
+        pipeXml.ShouldBe("<FpCustomDefaultHost><Name>ok</Name></FpCustomDefaultHost>");
 
         using (var defMs = new MemoryStream())
         {
             await S.SerializeAsync(defMs, defaultHost, customCtx.Options);
-            Assert.Equal("<FpCustomDefaultHost><Name>ok</Name></FpCustomDefaultHost>", Encoding.UTF8.GetString(defMs.ToArray()));
+            Encoding.UTF8.GetString(defMs.ToArray()).ShouldBe("<FpCustomDefaultHost><Name>ok</Name></FpCustomDefaultHost>");
         }
 
         // 4. Compiled struct root writer with synthetic QNameWriteScope prefix from [XmlAttribute] QName reused by child [XmlElement] QName
@@ -1426,23 +1428,22 @@ public sealed class FastPathStructAndTupleTests
         // Warm >= 5 iterations through compiled struct root writer and verify exact prefix reuse & parity
         for (int i = 0; i < 5; i++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(in qnameVal, plainOpts, rootInfo: null, out byte[]? fastQBytes));
+            ReflectionFastWrite.TrySerializeToBytes(in qnameVal, plainOpts, rootInfo: null, out byte[]? fastQBytes).ShouldBeTrue();
             string fastQXml = Encoding.UTF8.GetString(fastQBytes!);
-            Assert.Equal(generalQNameXml, fastQXml);
-            Assert.Equal(qnameVal, S.Deserialize<FpQNameAttrAndElemStruct>(fastQBytes!.AsSpan(), plainOpts));
+            fastQXml.ShouldBe(generalQNameXml);
+            S.Deserialize<FpQNameAttrAndElemStruct>(fastQBytes!.AsSpan(), plainOpts).ShouldBe(qnameVal);
         }
         // Verify synthetic prefix was bound on root and reused by ElemQ (only ONE xmlns:q1 declaration!)
-        Assert.Contains("xmlns:q1=\"urn:shared\"", generalQNameXml, StringComparison.Ordinal);
-        Assert.Equal(1, generalQNameXml.Split("xmlns:q1=").Length - 1);
-        Assert.Contains("<ElemQ>q1:b</ElemQ>", generalQNameXml, StringComparison.Ordinal);
+        generalQNameXml.ShouldContain("xmlns:q1=\"urn:shared\"",Shouldly.Case.Sensitive);
+        (generalQNameXml.Split("xmlns:q1=").Length - 1).ShouldBe(1);
+        generalQNameXml.ShouldContain("<ElemQ>q1:b</ElemQ>",Shouldly.Case.Sensitive);
     }
 
     private static void AssertDeferredRead<T>(T value, XmlSerializerOptions opts)
     {
         byte[] utf8 = S.SerializeToUtf8Bytes(value, opts);
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(T), opts, rootInfo: null, out object? parsed),
-            $"Deferred read declined for {typeof(T)}");
-        Assert.Equal(Encoding.UTF8.GetString(utf8), S.Serialize((T?)parsed, opts));
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(utf8, typeof(T), opts, rootInfo: null, out object? parsed).ShouldBeTrue(            $"Deferred read declined for {typeof(T)}");
+        S.Serialize((T?)parsed, opts).ShouldBe(Encoding.UTF8.GetString(utf8));
     }
 
     private static async Task<byte[]> ReadAllPipeBytesAsync(PipeReader reader)

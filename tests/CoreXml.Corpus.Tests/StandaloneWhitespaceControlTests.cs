@@ -3,29 +3,30 @@ using System.Text;
 using System.Xml;
 using System.Xml.Schema;
 using XmlConformance;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class StandaloneWhitespaceControlTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Each_direct_whitespace_group_independently_triggers_validation()
     {
         var pin = DtdValidationOracle.Cases.Single(p => string.Equals(p.Id, "ibm-invalid-P32-ibm32i04.xml", StringComparison.Ordinal));
-        var dep = Assert.Single(pin.Dependencies);
+        var dep = pin.Dependencies.ShouldHaveSingleItem();
         byte[] Read(DtdFilePin file)
         {
-            Assert.StartsWith("xmlconf/", file.Path);
+            file.Path.ShouldStartWith("xmlconf/",Shouldly.Case.Sensitive);
             var bytes = File.ReadAllBytes(Path.Combine(CorpusRepository.CorpusRoot, file.Path[8..]));
-            Assert.Equal(file.Length, bytes.Length);
-            Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+            bytes.Length.ShouldBe(file.Length);
+            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant().ShouldBe(file.Sha256);
             return bytes;
         }
         string original = Encoding.UTF8.GetString(Read(pin.Input));
         byte[] dtd = Read(dep);
         const string target = "</a> <b/>\r\n<c/>\r\n\r\n</animal>";
-        Assert.Contains(target, original);
+        original.ShouldContain(target,Shouldly.Case.Sensitive);
         // Keep one direct group at a time; whitespace inside <a> never changes.
         foreach (string tail in new[] { "</a> <b/><c/></animal>", "</a><b/>\r\n<c/></animal>", "</a><b/><c/>\r\n\r\n</animal>" })
         {
@@ -38,9 +39,9 @@ public sealed class StandaloneWhitespaceControlTests
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(original.Replace(target, tail, StringComparison.Ordinal)));
             using var reader = XmlReader.Create(input, settings, resolver.Origin(pin.Input.Path).AbsoluteUri);
             while (reader.Read()) { }
-            Assert.True(reader.EOF);
-            Assert.True(resolver.Complete(pin.Dependencies));
-            Assert.Equal(XmlSeverityType.Error, Assert.Single(events));
+            reader.EOF.ShouldBeTrue();
+            resolver.Complete(pin.Dependencies).ShouldBeTrue();
+            events.ShouldHaveSingleItem().ShouldBe(XmlSeverityType.Error);
         }
     }
 }

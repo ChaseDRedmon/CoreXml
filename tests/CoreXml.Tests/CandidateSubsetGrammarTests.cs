@@ -1,39 +1,40 @@
 using System.Text;
 using CoreXml.Internal.Reader;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class CandidateSubsetGrammarTests
 {
-    [Theory]
-    [InlineData("<!BOGUS r>")]
-    [InlineData("<!element r EMPTY>")]
-    [InlineData("<!Element r EMPTY>")]
-    [InlineData("<!ATTLISTr a CDATA #IMPLIED>")]
-    [InlineData("<!Attlist r a CDATA #IMPLIED>")]
-    [InlineData("<!ENTITYe 'x'>")]
-    [InlineData("<!entity e 'x'>")]
-    [InlineData("<!NOTATIONn SYSTEM 's'>")]
-    [InlineData("<!notation n SYSTEM 's'>")]
-    [InlineData("[")]
-    [InlineData(">")]
-    [InlineData("&e;")]
-    [InlineData("<![INCLUDE[]]>")]
-    [InlineData("<![IGNORE[]]>")]
-    [InlineData("<![CDATA[]]>")]
+    [TestCase("<!BOGUS r>")]
+    [TestCase("<!element r EMPTY>")]
+    [TestCase("<!Element r EMPTY>")]
+    [TestCase("<!ATTLISTr a CDATA #IMPLIED>")]
+    [TestCase("<!Attlist r a CDATA #IMPLIED>")]
+    [TestCase("<!ENTITYe 'x'>")]
+    [TestCase("<!entity e 'x'>")]
+    [TestCase("<!NOTATIONn SYSTEM 's'>")]
+    [TestCase("<!notation n SYSTEM 's'>")]
+    [TestCase("[")]
+    [TestCase(">")]
+    [TestCase("&e;")]
+    [TestCase("<![INCLUDE[]]>")]
+    [TestCase("<![IGNORE[]]>")]
+    [TestCase("<![CDATA[]]>")]
     public void Invalid_internal_subset_grammar_is_structured_malformed_not_an_unsupported_feature(string subset)
     {
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer);
-            Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
-            Assert.Equal(ParserInputState.Error, input.State);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
+            input.State.ShouldBe(ParserInputState.Error);
             int reads = source.Requests.Count;
-            Assert.Equal(-1, input.Read()); input.Dispose();
-            Assert.Equal(reads, source.Requests.Count); Assert.False(source.IsDisposed);
+            input.Read().ShouldBe(-1); input.Dispose();
+            source.Requests.Count.ShouldBe(reads); source.IsDisposed.ShouldBeFalse();
 
             foreach (bool pe in new[] { false, true })
             {
@@ -41,41 +42,39 @@ public sealed class CandidateSubsetGrammarTests
                 string document = "<!DOCTYPE r [" + declarations + "]><r/>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
                 using var reader = new StandardXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true);
-                Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
-                Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-                Assert.Equal(0, reader.Input.EntityDepth); Assert.False(reader.Read());
-                reader.Close(); reader.Close(); Assert.True(stream.CanRead);
+                ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.MalformedSubset);
+                reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+                reader.Input.EntityDepth.ShouldBe(0); reader.Read().ShouldBeFalse();
+                reader.Close(); reader.Close(); stream.CanRead.ShouldBeTrue();
             }
         }
     }
-
-    [Theory]
-    [InlineData("<!ENT", "ITY e 'x'>")]
-    [InlineData("<!ATTLI", "ST r a CDATA #IMPLIED>")]
-    [InlineData("<!ELE", "MENT r EMPTY>")]
-    [InlineData("<!NOTA", "TION n SYSTEM 's'>")]
+    [TestCase("<!ENT","ITY e 'x'>")]
+    [TestCase("<!ATTLI","ST r a CDATA #IMPLIED>")]
+    [TestCase("<!ELE","MENT r EMPTY>")]
+    [TestCase("<!NOTA","TION n SYSTEM 's'>")]
     public void Legal_keyword_prefix_at_frame_EOF_remains_truncated_not_an_invalid_keyword(string prefix, string tail)
     {
         using var source = new RecordingReader(tail, 1);
         using var input = new ParserInput(source, bufferSize: 1);
         input.PushEntity(new EntityDefinition("fragment", true, prefix));
-        Assert.Equal(ParserErrorCode.TruncatedToken, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
-        Assert.Empty(source.Requests);
-        Assert.Equal(0, input.EntityDepth);
-        Assert.Equal(-1, input.Read());
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
+        source.Requests.ShouldBeEmpty();
+        input.EntityDepth.ShouldBe(0);
+        input.Read().ShouldBe(-1);
     }
 
-    [Fact]
+    [Test]
     public void All_legal_internal_subset_dispatches_still_work_together()
     {
         const string subset = "<!--comment--><?p data?><!ELEMENT r EMPTY><!ATTLIST r a CDATA 'v'><!ENTITY e 'text'><!NOTATION n PUBLIC 'public'><!ENTITY % p ''>%p;";
         int comments = 0, instructions = 0;
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input, (_, _) => comments++, (_, _, _) => instructions++).ReadModel();
-        Assert.Equal(1, comments); Assert.Equal(1, instructions);
-        Assert.Single(model.Elements); Assert.Single(model.Attributes); Assert.Single(model.Notations);
-        Assert.Equal(2, model.Entities.Count);
-        Assert.Equal(ParserInputState.EndOfInput, input.State);
+        comments.ShouldBe(1); instructions.ShouldBe(1);
+        (model.Elements).ShouldHaveSingleItem(); (model.Attributes).ShouldHaveSingleItem(); (model.Notations).ShouldHaveSingleItem();
+        model.Entities.Count.ShouldBe(2);
+        input.State.ShouldBe(ParserInputState.EndOfInput);
     }
 
     private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }

@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -30,16 +31,16 @@ public sealed class ReaderRoutingContractTests
         ("inventory", "none-inventory-only", [])
     ];
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Routing_markers_and_matrix_generations_preserve_exact_metadata_contracts()
     {
         foreach (string field in new[] { "EngineLabelSemantics", "HistoricalReaderProvenance", "ReaderBackend" })
         {
-            Assert.Null(ReaderRoutingAudit.Marked(Element(new JsonObject()), field, false));
+            ReaderRoutingAudit.Marked(Element(new JsonObject()), field, false).ShouldBeNull();
             foreach (string generation in new[] { Legacy, Current })
             {
                 var value = new JsonObject { ["RoutingContract"] = generation, [field] = "synthetic" };
-                Assert.Equal(generation, ReaderRoutingAudit.Marked(Element(value), field, false));
+                ReaderRoutingAudit.Marked(Element(value), field, false).ShouldBe(generation);
                 void Refuse(Action<JsonNode> change) => Reject(value, change, changed => ReaderRoutingAudit.Marked(changed, field, false));
                 foreach (string missing in new[] { "RoutingContract", field }) Refuse(r => r.AsObject().Remove(missing));
                 foreach (string extra in new[] { "EngineLabelSemantics", "HistoricalReaderProvenance", "ReaderBackend" }.Where(k => !string.Equals(k, field, StringComparison.Ordinal))) Refuse(r => r[extra] = "mixed");
@@ -50,12 +51,12 @@ public sealed class ReaderRoutingContractTests
         foreach (string generation in new[] { Legacy, Current })
         {
             var report = Matrix(route.Route, generation); string before = report.ToJsonString();
-            Assert.Equal(generation, ReaderRoutingAudit.Matrix(Element(report), route.Route, false)); Assert.Equal(before, report.ToJsonString());
+            ReaderRoutingAudit.Matrix(Element(report), route.Route, false).ShouldBe(generation); report.ToJsonString().ShouldBe(before);
             void Refuse(Action<JsonNode> change) => Reject(report, change, changed => ReaderRoutingAudit.Matrix(changed, route.Route, false));
             foreach (var (field, wrong) in new[] { ("Mode", "other-mode"), ("Engine", "wrong-engine"), ("Runtime", "different-runtime"), ("EngineLabelSemantics", "shortened") }) Refuse(r => r[field] = wrong);
             var unmarked = report.DeepClone(); RemoveMarker(unmarked);
             bool decoded = route.Route is "decoded" or "decoded-xml11";
-            if (string.Equals(route.Route, "historical", StringComparison.Ordinal) || decoded && string.Equals(generation, Current, StringComparison.Ordinal)) Reject(() => ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false)); else Assert.Null(ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false));
+            if (string.Equals(route.Route, "historical", StringComparison.Ordinal) || decoded && string.Equals(generation, Current, StringComparison.Ordinal)) Reject(() => ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false)); else ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false).ShouldBeNull();
             if (!decoded) continue;
             if (string.Equals(generation, Current, StringComparison.Ordinal))
             {
@@ -83,7 +84,7 @@ public sealed class ReaderRoutingContractTests
             Reject(() => ReaderRoutingAudit.Matrix(JsonSerializer.SerializeToElement(new { EngineIdentity = new { Components = new[] { new { Role = role } } } }), "historical", false));
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Routing_identity_shapes_and_all_route_literals_validate_without_promoting_provenance()
     {
         foreach (var route in Routes)
@@ -92,9 +93,9 @@ public sealed class ReaderRoutingContractTests
             var value = Identity(route.Route, generation); string before = value.ToJsonString();
             string selected = (route.Route is "decoded" or "decoded-xml11") && string.Equals(generation, Legacy, StringComparison.Ordinal) ? route.Route + "-v1" : route.Route;
             void Check(JsonElement identity) => CheckIdentity(identity, route.Engine, "synthetic-runtime", selected, live: false);
-            Check(Element(value)); Assert.Equal(before, value.ToJsonString());
+            Check(Element(value)); value.ToJsonString().ShouldBe(before);
             var roles = ComponentRoles(route.Route, generation);
-            Assert.Equal(roles, Element(value).GetProperty("Components").EnumerateArray().Select(c => (Get(c, "Role"), Get(c, "Name"))));
+            Element(value).GetProperty("Components").EnumerateArray().Select(c => (Get(c, "Role"), Get(c, "Name"))).ShouldBe(roles);
             for (int i = -1; i < roles.Length; i++)
             foreach (string field in new[] { "Role", "Name" })
                 Reject(value, r => (i < 0 ? r["Tool"]! : r["Components"]![i]!)[field] = "wrong-literal", Check);
@@ -128,25 +129,25 @@ public sealed class ReaderRoutingContractTests
             CheckIdentity(JsonSerializer.SerializeToElement(MatrixEngineIdentity.Capture(engine, native)), engine ?? "none-inventory-only", RuntimeInformation.FrameworkDescription, route, live: true);
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Routing_policy_provenance_and_namespace_backend_use_exact_generation_and_scope()
     {
         foreach (string? generation in new string?[] { null, Legacy, Current })
         {
             var header = ProductionTransportArchiveTests.Header(true, false, generation); ProductionTransportAudit.CheckPolicy(Element(header), false, true, live: false);
-            var policy = header["ProductionPolicy"]!.AsObject(); Assert.Equal(generation is null, policy.ContainsKey("UseNativeReader")); Assert.Equal(generation is not null, policy.ContainsKey("ReaderBackend"));
-            if (generation is null) Assert.False((bool)policy["UseNativeReader"]!); else Assert.Equal("owned-core-reader", (string)policy["ReaderBackend"]!);
+            var policy = header["ProductionPolicy"]!.AsObject(); policy.ContainsKey("UseNativeReader").ShouldBe(generation is null); policy.ContainsKey("ReaderBackend").ShouldBe(generation is not null);
+            if (generation is null) ((bool)policy["UseNativeReader"]!).ShouldBeFalse(); else ((string)policy["ReaderBackend"]!).ShouldBe("owned-core-reader");
         }
         foreach (bool diagnostic in new[] { false, true })
         {
             string? Check(JsonElement report) => diagnostic ? DiagnosticCorpusAuditTests.CheckHistoricalRouting(report, false) : NameEventCorpusAudit.CheckProvenance(report, false).Routing;
-            Assert.Null(Check(Element(new JsonObject())));
+            Check(Element(new JsonObject())).ShouldBeNull();
             foreach (string generation in new[] { Legacy, Current })
             {
                 var provenance = new JsonObject { ["ReaderBackend"] = "nonshipping-historical-native-reader", ["Identity"] = Identity("historical", generation) };
                 if (diagnostic) { provenance["LegacyEngineKey"] = "production-secure"; provenance["Scope"] = DiagnosticScope; } else provenance["LegacyLogicalKeys"] = NameKeys;
                 var value = new JsonObject { ["RoutingContract"] = generation, ["OwnedExceptionType"] = ExceptionType, ["Runtime"] = "synthetic-runtime", ["HistoricalReaderProvenance"] = provenance };
-                string before = value.ToJsonString(); Assert.Equal(generation, Check(Element(value))); Assert.Equal(before, value.ToJsonString());
+                string before = value.ToJsonString(); Check(Element(value)).ShouldBe(generation); value.ToJsonString().ShouldBe(before);
                 foreach (string field in provenance.Select(p => p.Key).ToArray())
                 { Reject(value, r => r["HistoricalReaderProvenance"]!.AsObject().Remove(field), r => Check(r)); Reject(value, r => r["HistoricalReaderProvenance"]![field] = "inconsistent", r => Check(r)); }
                 Reject(value, r => r["HistoricalReaderProvenance"]!["Unexpected"] = "extra", r => Check(r));
@@ -157,11 +158,11 @@ public sealed class ReaderRoutingContractTests
         }
         foreach (bool historical in new[] { false, true })
         {
-            Assert.Null(NamespaceCopyCorpusAudit.CheckRouting(Element(new JsonObject()), !historical, false));
+            NamespaceCopyCorpusAudit.CheckRouting(Element(new JsonObject()), !historical, false).ShouldBeNull();
             foreach (string generation in new[] { Legacy, Current })
             {
                 var value = new JsonObject { ["RoutingContract"] = generation, ["ReaderBackend"] = historical ? "nonshipping-historical-native-reader" : "owned-core-reader", ["Runtime"] = "synthetic-runtime", ["EngineIdentity"] = Identity(historical ? "historical" : "owned", generation) };
-                Assert.Equal(generation, NamespaceCopyCorpusAudit.CheckRouting(Element(value), !historical, false));
+                NamespaceCopyCorpusAudit.CheckRouting(Element(value), !historical, false).ShouldBe(generation);
                 Reject(value, r => r["ReaderBackend"] = "unknown", r => NamespaceCopyCorpusAudit.CheckRouting(r, !historical, false)); Reject(value, r => r["Runtime"] = "different-runtime", r => NamespaceCopyCorpusAudit.CheckRouting(r, !historical, false));
                 Reject(value, r => r["EngineIdentity"] = Identity("event", generation), r => NamespaceCopyCorpusAudit.CheckRouting(r, !historical, false)); Reject(() => NamespaceCopyCorpusAudit.CheckRouting(Element(value), historical, false));
             }
@@ -187,5 +188,5 @@ public sealed class ReaderRoutingContractTests
     private static void RemoveMarker(JsonNode r) { r.AsObject().Remove("RoutingContract"); r.AsObject().Remove("EngineLabelSemantics"); }
     private static JsonElement Element(JsonNode value) => JsonSerializer.SerializeToElement(value);
     private static void Reject(JsonNode original, Action<JsonNode> change, Action<JsonElement> check) { var changed = original.DeepClone(); change(changed); Reject(() => check(Element(changed))); }
-    private static void Reject(Action action) { var error = Xunit.Record.Exception(action); Assert.True(error is XunitException or InvalidOperationException or KeyNotFoundException, error?.ToString() ?? "Unexpected routing acceptance"); }
+    private static void Reject(Action action) { var error = TestRecord.Exception(action); (error is ShouldAssertException or InvalidOperationException or KeyNotFoundException).ShouldBeTrue(error?.ToString() ?? "Unexpected routing acceptance"); }
 }

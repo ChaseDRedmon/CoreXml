@@ -5,7 +5,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Internal;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -30,12 +32,10 @@ public sealed class XmlCharacterScanTests
         64 => XmlCharacterScan.Utf16Adjustment(Vector512.Create(block)),
         _ => throw new ArgumentOutOfRangeException(nameof(block)),
     };
-
-    [Theory]
-    [InlineData(4)]
-    [InlineData(8)]
-    [InlineData(16)]
-    [InlineData(32)]
+    [TestCase(4)]
+    [TestCase(8)]
+    [TestCase(16)]
+    [TestCase(32)]
     public void SingleUnits_OnlyFinalHighSurrogatesMayRemainPending(int width)
     {
         Span<ushort> block = stackalloc ushort[width];
@@ -46,16 +46,14 @@ public sealed class XmlCharacterScanTests
             block[lane] = (ushort)code;
             int expected = XmlConvert.IsXmlChar((char)code) ? width :
                 lane == width - 1 && char.IsHighSurrogate((char)code) ? width - 1 : 0;
-            Assert.Equal(expected, ValidLength(block));
+            ValidLength(block).ShouldBe(expected);
             block[lane] = 'x';
         }
     }
-
-    [Theory]
-    [InlineData(4)]
-    [InlineData(8)]
-    [InlineData(16)]
-    [InlineData(32)]
+    [TestCase(4)]
+    [TestCase(8)]
+    [TestCase(16)]
+    [TestCase(32)]
     public void AdjacentSurrogates_MustMatchAtEveryLane(int width)
     {
         Span<ushort> block = stackalloc ushort[width];
@@ -64,11 +62,11 @@ public sealed class XmlCharacterScanTests
             block.Fill('\t');
             block[start] = 0xDBFF;
             block[start + 1] = 0xDC00;
-            Assert.Equal(width, ValidLength(block));
+            ValidLength(block).ShouldBe(width);
             block[start + 1] = 0xD800;
-            Assert.Equal(0, ValidLength(block));
+            ValidLength(block).ShouldBe(0);
             block[start] = 0xDFFF;
-            Assert.Equal(0, ValidLength(block));
+            ValidLength(block).ShouldBe(0);
         }
 
         for (int i = 0; i < width; i += 2)
@@ -76,16 +74,14 @@ public sealed class XmlCharacterScanTests
             block[i] = 0xD800;
             block[i + 1] = 0xDFFF;
         }
-        Assert.Equal(width, ValidLength(block));
+        ValidLength(block).ShouldBe(width);
         block[width - 1] = 0xFFFE;
-        Assert.Equal(0, ValidLength(block));
+        ValidLength(block).ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData(8)]
-    [InlineData(16)]
-    [InlineData(32)]
-    [InlineData(64)]
+    [TestCase(8)]
+    [TestCase(16)]
+    [TestCase(32)]
+    [TestCase(64)]
     public void Utf8Blocks_SplitScalarsCountExactlyOnce(int width)
     {
         const string unit = "x\u0080\u07FF\u0800\uD7FF\uE000\uFFFD\U00010000\U0010FFFF";
@@ -99,20 +95,18 @@ public sealed class XmlCharacterScanTests
             long chars = bytes.Length;
             for (int i = 0; i < bytes.Length; i += width)
                 chars += Adjustment(bytes.AsSpan(i, width));
-            Assert.Equal((long)value.Length, chars);
+            chars.ShouldBe((long)value.Length);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task PipeReader_ExactUtf16QuotaIncludesMixedWidthsAndScalarTail(bool withBom)
     {
         string value = string.Concat(Enumerable.Repeat("Ω\U0001F600漢", 11)) + "abcdefg";
         string xml = "<String>" + value + "</String>";
         byte[] bytes = Encoding.UTF8.GetBytes(withBom ? "\uFEFF" + xml : xml);
         // 123 UTF-8 bytes after the BOM exercise 64 + 32 + 16 + 8 + 3 where available.
-        Assert.Equal(withBom ? 126 : 123, bytes.Length);
+        bytes.Length.ShouldBe(withBom ? 126 : 123);
 
         async Task<string?> Read(int limit)
         {
@@ -128,11 +122,11 @@ public sealed class XmlCharacterScanTests
             }
         }
 
-        Assert.Equal(value, await Read(xml.Length));
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Read(xml.Length - 1));
+        (await Read(xml.Length)).ShouldBe(value);
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Read(xml.Length - 1));
     }
 
-    [Fact]
+    [Test]
     public async Task PipeReader_Utf16QuotaBoundarySweep_MatchesExactLengthAcross0To136BytesAndSegments()
     {
         // Sweep UTF-8 payload byte lengths 0..136 across Vector64/128/256/512 width boundaries
@@ -170,7 +164,7 @@ public sealed class XmlCharacterScanTests
             }
 
             string payload = sb.ToString();
-            Assert.Equal(targetPayloadBytes, Encoding.UTF8.GetByteCount(payload));
+            Encoding.UTF8.GetByteCount(payload).ShouldBe(targetPayloadBytes);
             string xml = "<String>" + payload + "</String>";
             byte[] bytes = Encoding.UTF8.GetBytes(xml);
 
@@ -193,7 +187,7 @@ public sealed class XmlCharacterScanTests
             {
                 string? result = await XmlSerializer.DeserializeAsync<string>(
                     okReader, new XmlSerializerOptions { MaxCharactersInDocument = exactLimit });
-                Assert.Equal(expectedPayload, result);
+                result.ShouldBe(expectedPayload);
             }
             finally
             {
@@ -203,7 +197,7 @@ public sealed class XmlCharacterScanTests
             var failReader = PipeReader.Create(seq);
             try
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(() =>
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
                     XmlSerializer.DeserializeAsync<string>(
                         failReader, new XmlSerializerOptions { MaxCharactersInDocument = exactLimit - 1 }).AsTask());
             }
@@ -238,17 +232,15 @@ public sealed class XmlCharacterScanTests
             return next;
         }
     }
-
-    [Theory]
-    [InlineData(4)]
-    [InlineData(8)]
-    [InlineData(16)]
-    [InlineData(32)]
+    [TestCase(4)]
+    [TestCase(8)]
+    [TestCase(16)]
+    [TestCase(32)]
     public void WriterSlices_PreserveFirstErrorBeforeCommittingText(int width)
     {
         string prefix = string.Concat(Enumerable.Repeat("\t" + new string('a', width - 2) + "\U0001F600", 32));
         string valid = prefix + "\uE000\uFFFD";
-        Assert.Equal(Encoding.UTF8.GetBytes(valid), XmlEncodedText.EncodeText(valid).EncodedUtf8Bytes.ToArray());
+        XmlEncodedText.EncodeText(valid).EncodedUtf8Bytes.ToArray().ShouldBe(Encoding.UTF8.GetBytes(valid));
         var sink = new ArrayBufferWriter<byte>();
         using var writer = new Utf8XmlWriter(sink);
         writer.StartElement("e");
@@ -256,35 +248,35 @@ public sealed class XmlCharacterScanTests
         writer.Text(source, 1, valid.Length);
         writer.EndElement();
         writer.Complete();
-        Assert.Equal($"<e>{valid}</e>", Encoding.UTF8.GetString(sink.WrittenSpan));
+        Encoding.UTF8.GetString(sink.WrittenSpan).ShouldBe($"<e>{valid}</e>");
 
         foreach (string invalid in new[] { "\uD800x\uFFFF", "\uFFFF\uDC00", "\uDC00", "\u001F" })
         {
             string text = prefix + invalid;
-            var expected = Assert.Throws<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(text));
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => Utf8XmlWriter.ValidateCharacters(text));
             writer.Reset();
             writer.StartElement("e");
             int before = sink.WrittenCount;
-            var actual = Assert.Throws<ArgumentException>(() => writer.Text(text));
-            Assert.Equal(expected.Message, actual.Message);
-            Assert.Equal(expected.ParamName, actual.ParamName);
-            Assert.Equal(before, sink.WrittenCount);
-            var encoded = Assert.Throws<ArgumentException>(() => XmlEncodedText.EncodeAttributeValue(text));
-            Assert.Equal(expected.Message, encoded.Message);
-            Assert.Equal(expected.ParamName, encoded.ParamName);
+            var actual = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.Text(text));
+            actual.Message.ShouldBe(expected.Message);
+            actual.ParamName.ShouldBe(expected.ParamName);
+            sink.WrittenCount.ShouldBe(before);
+            var encoded = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlEncodedText.EncodeAttributeValue(text));
+            encoded.Message.ShouldBe(expected.Message);
+            encoded.ParamName.ShouldBe(expected.ParamName);
         }
     }
 
-    [Fact]
+    [Test]
     public void ReaderValidation_RejectsInvalidSuffixesAfterWholePairs()
     {
         for (int lane = 0; lane < 96; lane++)
         {
             string prefix = new string('a', lane) + "\U00010000\U0010FFFF";
             string suffix = new string('b', 96);
-            Assert.True(Utf8XmlPrimitives.HasOnlyValidXmlChars(prefix + "\t\r\n\uE000" + suffix));
+            Utf8XmlPrimitives.HasOnlyValidXmlChars(prefix + "\t\r\n\uE000" + suffix).ShouldBeTrue();
             foreach (char invalid in "\u0000\u001F\uD800\uDC00\uFFFE\uFFFF")
-                Assert.False(Utf8XmlPrimitives.HasOnlyValidXmlChars(prefix + invalid + suffix));
+                Utf8XmlPrimitives.HasOnlyValidXmlChars(prefix + invalid + suffix).ShouldBeFalse();
         }
     }
 }

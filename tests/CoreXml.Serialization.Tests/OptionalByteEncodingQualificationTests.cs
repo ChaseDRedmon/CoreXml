@@ -3,8 +3,10 @@ using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -42,9 +44,7 @@ public sealed class OptionalByteEncodingQualificationTests
         public string Author { get; set; } = "";
         public int Year { get; set; }
     }
-
-    [Theory]
-    [MemberData(nameof(AdmittedCaseInsensitiveNames))]
+    [TestCaseSource(nameof(AdmittedCaseInsensitiveNames))]
     public async Task Public_routes_accept_case_insensitive_declarations_and_preserve_stream_ownership(
         Xml10Edition edition, string declarationName, bool windows)
     {
@@ -95,52 +95,52 @@ public sealed class OptionalByteEncodingQualificationTests
                     else if (string.Equals(currentElement, "Author", StringComparison.Ordinal)) author = reader.Value;
                 }
             }
-            Assert.Equal(expectedText, title);
-            Assert.Equal(expectedAuthor, author);
-            Assert.True(reader.EOF);
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+            title.ShouldBe(expectedText);
+            author.ShouldBe(expectedAuthor);
+            reader.EOF.ShouldBeTrue();
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
             reader.Close();
-            Assert.Equal(0, input.Disposals);
-            Assert.Equal(0, input.Seeks);
-            Assert.True(input.CanRead);
+            input.Disposals.ShouldBe(0);
+            input.Seeks.ShouldBe(0);
+            input.CanRead.ShouldBeTrue();
         }
 
         // 2. XmlSerializer.Deserialize<T>(Stream) and Deserialize(Stream, Type)
         using (var s1 = new TrackingNonSeekableStream(docBytes, chunkSize: 7))
         {
             var book = Serializer.Deserialize<EncodedBook>(s1, options)!;
-            Assert.Equal(expectedText, book.Title);
-            Assert.Equal(expectedAuthor, book.Author);
-            Assert.Equal(2026, book.Year);
-            Assert.Equal(0, s1.Disposals);
-            Assert.Equal(0, s1.Seeks);
-            Assert.True(s1.CanRead);
+            book.Title.ShouldBe(expectedText);
+            book.Author.ShouldBe(expectedAuthor);
+            book.Year.ShouldBe(2026);
+            s1.Disposals.ShouldBe(0);
+            s1.Seeks.ShouldBe(0);
+            s1.CanRead.ShouldBeTrue();
         }
         using (var s2 = new TrackingNonSeekableStream(docBytes, chunkSize: 7))
         {
-            var book = Assert.IsType<EncodedBook>(Serializer.Deserialize(s2, typeof(EncodedBook), options));
-            Assert.Equal(expectedText, book.Title);
-            Assert.Equal(expectedAuthor, book.Author);
-            Assert.Equal(2026, book.Year);
-            Assert.Equal(0, s2.Disposals);
-            Assert.True(s2.CanRead);
+            var book = Serializer.Deserialize(s2, typeof(EncodedBook), options).ShouldBeOfType<EncodedBook>();
+            book.Title.ShouldBe(expectedText);
+            book.Author.ShouldBe(expectedAuthor);
+            book.Year.ShouldBe(2026);
+            s2.Disposals.ShouldBe(0);
+            s2.CanRead.ShouldBeTrue();
         }
 
         // 3. XmlSerializer.DeserializeAsync<T>(Stream) and DeserializeAsyncEnumerable<T>(Stream)
         using (var s3 = new TrackingNonSeekableStream(scalarBytes, chunkSize: 1))
         {
-            Assert.Equal(expectedText, await Serializer.DeserializeAsync<string>(s3, options));
-            Assert.Equal(0, s3.Disposals);
-            Assert.True(s3.CanRead);
+            (await Serializer.DeserializeAsync<string>(s3, options)).ShouldBe(expectedText);
+            s3.Disposals.ShouldBe(0);
+            s3.CanRead.ShouldBeTrue();
         }
         using (var s4 = new TrackingNonSeekableStream(listBytes, chunkSize: 1))
         {
             var items = new List<string?>();
             await foreach (string? item in Serializer.DeserializeAsyncEnumerable<string>(s4, options))
                 items.Add(item);
-            Assert.Equal([expectedText, expectedAuthor], items);
-            Assert.Equal(0, s4.Disposals);
-            Assert.True(s4.CanRead);
+            items.ShouldBe([expectedText, expectedAuthor]);
+            s4.Disposals.ShouldBe(0);
+            s4.CanRead.ShouldBeTrue();
         }
 
         // 4. ValidateInternalDtd(Stream)
@@ -154,11 +154,11 @@ public sealed class OptionalByteEncodingQualificationTests
         {
             var dtdOptions = new XmlSerializerOptions { XmlEdition = edition, AllowLatin1AndWindows1252 = true, AllowDtd = true };
             var verdict = dtdOptions.ValidateInternalDtd(s5);
-            Assert.Equal(XmlDtdValidity.Valid, verdict.Validity);
-            Assert.True(verdict.ReachedEndOfFile);
-            Assert.True(verdict.IsComplete);
-            Assert.Equal(0, s5.Disposals);
-            Assert.True(s5.CanRead);
+            verdict.Validity.ShouldBe(XmlDtdValidity.Valid);
+            verdict.ReachedEndOfFile.ShouldBeTrue();
+            verdict.IsComplete.ShouldBeTrue();
+            s5.Disposals.ShouldBe(0);
+            s5.CanRead.ShouldBeTrue();
         }
     }
 
@@ -197,9 +197,7 @@ public sealed class OptionalByteEncodingQualificationTests
             }
         }
     }
-
-    [Theory]
-    [MemberData(nameof(BomAndSignatureConflictCases))]
+    [TestCaseSource(nameof(BomAndSignatureConflictCases))]
     public async Task Declaration_BOM_and_signature_conflicts_and_unsupported_aliases_fail_deterministically(
         string signatureKind, string declarationName, bool allowOptional, string expectedCodeName)
     {
@@ -213,54 +211,52 @@ public sealed class OptionalByteEncodingQualificationTests
             if (signatureKind.StartsWith("utf-32", StringComparison.Ordinal))
             {
                 // UTF-32 signatures fail immediately during bounded initial prime in CreateReader(Stream).
-                var primeErr = Assert.Throws<XmlProcessingException>(() => options.CreateReader(stream));
-                Assert.Equal(expectedCode, Assert.IsType<ParserFailure>(primeErr.InnerException).Code);
-                Assert.Equal(0, stream.Disposals);
-                Assert.True(stream.CanRead);
+                var primeErr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => options.CreateReader(stream));
+                primeErr.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(expectedCode);
+                stream.Disposals.ShouldBe(0);
+                stream.CanRead.ShouldBeTrue();
                 continue;
             }
 
             using var reader = options.CreateReader(stream);
             var err = asynchronous
-                ? await Assert.ThrowsAsync<XmlProcessingException>(async () => { while (await reader.ReadAsync()) { } })
-                : Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
+                ? await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => { while (await reader.ReadAsync()) { } })
+                : ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (reader.Read()) { } });
 
-            var failure = Assert.IsType<ParserFailure>(err.InnerException);
-            Assert.Equal(expectedCode, failure.Code);
+            var failure = err.InnerException.ShouldBeOfType<ParserFailure>();
+            failure.Code.ShouldBe(expectedCode);
             AssertDiagnosticStability(reader, stream, err);
         }
 
         // XmlSerializer.Deserialize(Stream) also rejects with the same ParserErrorCode.
         using var desStream = new TrackingNonSeekableStream(bytes, chunkSize: 3);
-        var desErr = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(desStream, options));
-        Assert.Equal(expectedCode, Assert.IsType<ParserFailure>(desErr.InnerException).Code);
-        Assert.Equal(0, desStream.Disposals);
-        Assert.True(desStream.CanRead);
+        var desErr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<string>(desStream, options));
+        desErr.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(expectedCode);
+        desStream.Disposals.ShouldBe(0);
+        desStream.CanRead.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData("iso-8859-1")]
-    [InlineData("LATIN1")]
-    [InlineData("windows-1252")]
-    [InlineData("CP1252")]
+    [TestCase("iso-8859-1")]
+    [TestCase("LATIN1")]
+    [TestCase("windows-1252")]
+    [TestCase("CP1252")]
     public void Disabled_AllowLatin1AndWindows1252_rejects_no_BOM_declarations_as_UnsupportedEncoding(string declarationName)
     {
         byte[] bytes = Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{declarationName}'?><String>ok</String>");
         var options = new XmlSerializerOptions(); // default false
-        Assert.False(options.AllowLatin1AndWindows1252);
+        options.AllowLatin1AndWindows1252.ShouldBeFalse();
 
         using var s1 = new TrackingNonSeekableStream(bytes, chunkSize: 2);
         using var reader = options.CreateReader(s1);
-        var err = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
-        Assert.Equal(ParserErrorCode.UnsupportedEncoding, Assert.IsType<ParserFailure>(err.InnerException).Code);
+        var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (reader.Read()) { } });
+        err.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.UnsupportedEncoding);
         AssertDiagnosticStability(reader, s1, err);
 
         using var s2 = new TrackingNonSeekableStream(bytes, chunkSize: 2);
-        var desErr = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(s2, options));
-        Assert.Equal(ParserErrorCode.UnsupportedEncoding, Assert.IsType<ParserFailure>(desErr.InnerException).Code);
+        var desErr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<string>(s2, options));
+        desErr.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.UnsupportedEncoding);
     }
 
-    [Fact]
+    [Test]
     public async Task Default_UTF8_and_UTF16_policy_remains_unchanged_when_AllowLatin1AndWindows1252_is_enabled()
     {
         var options = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
@@ -279,7 +275,7 @@ public sealed class OptionalByteEncodingQualificationTests
         foreach (var (bytes, expected) in validCases)
         {
             using var s = new TrackingNonSeekableStream(bytes, chunkSize: 1);
-            Assert.Equal(expected, await Serializer.DeserializeAsync<string>(s, options));
+            (await Serializer.DeserializeAsync<string>(s, options)).ShouldBe(expected);
         }
 
         // Undeclared non-UTF-8 byte (0xE9) still fails strictly with InvalidEncoding + DecoderFallbackException.
@@ -287,10 +283,10 @@ public sealed class OptionalByteEncodingQualificationTests
         using (var s = new TrackingNonSeekableStream(undeclaredLatin1, chunkSize: 1))
         using (var reader = options.CreateReader(s))
         {
-            var err = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
-            var failure = Assert.IsType<ParserFailure>(err.InnerException);
-            Assert.Equal(ParserErrorCode.InvalidEncoding, failure.Code);
-            Assert.IsType<DecoderFallbackException>(failure.InnerException);
+            var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (reader.Read()) { } });
+            var failure = err.InnerException.ShouldBeOfType<ParserFailure>();
+            failure.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
+            failure.InnerException.ShouldBeOfType<DecoderFallbackException>();
             AssertDiagnosticStability(reader, s, err);
         }
 
@@ -299,8 +295,8 @@ public sealed class OptionalByteEncodingQualificationTests
         using (var s = new TrackingNonSeekableStream(noBomUtf16, chunkSize: 1))
         using (var reader = options.CreateReader(s))
         {
-            var err = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
-            Assert.Equal(ParserErrorCode.InvalidEncoding, Assert.IsType<ParserFailure>(err.InnerException).Code);
+            var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (reader.Read()) { } });
+            err.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.InvalidEncoding);
         }
 
         // TextReader is never re-decoded by AllowLatin1AndWindows1252=true.
@@ -308,15 +304,13 @@ public sealed class OptionalByteEncodingQualificationTests
         {
             string? text = null;
             while (textReader.Read()) if (textReader.NodeType == CoreXmlNodeType.Text) text = textReader.Value;
-            Assert.Equal("€é", text);
+            text.ShouldBe("€é");
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", false)]
-    [InlineData("latin1", false)]
-    [InlineData("windows-1252", true)]
-    [InlineData("cp1252", true)]
+    [TestCase("iso-8859-1",false)]
+    [TestCase("latin1",false)]
+    [TestCase("windows-1252",true)]
+    [TestCase("cp1252",true)]
     public async Task All_256_byte_values_match_XML10_section_2_2_legality_and_System_Xml_baseline(string declarationName, bool windows)
     {
         Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
@@ -342,8 +336,8 @@ public sealed class OptionalByteEncodingQualificationTests
             if (!legalXml10Char)
             {
                 // System.Xml.XmlReader rejects forbidden control bytes 0x00-0x08, 0x0B-0x0C, 0x0E-0x1F.
-                Assert.Throws<XmlException>(() => ReadNativeText(textDoc, nativeSettings));
-                Assert.Throws<XmlException>(() => ReadNativeAttribute(attrDoc, nativeSettings));
+                ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => ReadNativeText(textDoc, nativeSettings));
+                ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => ReadNativeAttribute(attrDoc, nativeSettings));
 
                 foreach (byte[] doc in new[] { textDoc, attrDoc, cdataDoc })
                 {
@@ -352,10 +346,10 @@ public sealed class OptionalByteEncodingQualificationTests
                         using var stream = new TrackingNonSeekableStream(doc, chunkSize: 1);
                         using var reader = options.CreateReader(stream);
                         var err = asynchronous
-                            ? await Assert.ThrowsAsync<XmlProcessingException>(async () => { while (await reader.ReadAsync()) { } })
-                            : Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
-                        var failure = Assert.IsType<ParserFailure>(err.InnerException);
-                        Assert.Equal(ParserErrorCode.MalformedSubset, failure.Code);
+                            ? await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => { while (await reader.ReadAsync()) { } })
+                            : ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (reader.Read()) { } });
+                        var failure = err.InnerException.ShouldBeOfType<ParserFailure>();
+                        failure.Code.ShouldBe(ParserErrorCode.MalformedSubset);
                         AssertDiagnosticStability(reader, stream, err);
                     }
                 }
@@ -371,26 +365,26 @@ public sealed class OptionalByteEncodingQualificationTests
             if (raw is not ((byte)'<' or (byte)'&'))
             {
                 string nativeText = ReadNativeText(textDoc, nativeSettings);
-                Assert.Equal(expectedText, nativeText);
+                nativeText.ShouldBe(expectedText);
 
                 foreach (bool asynchronous in new[] { false, true })
                 {
                     using var stream = new TrackingNonSeekableStream(textDoc, chunkSize: 1);
                     using var reader = options.CreateReader(stream);
                     string actualText = await ReadStxTextAsync(reader, asynchronous);
-                    Assert.Equal(expectedText, actualText);
+                    actualText.ShouldBe(expectedText);
                 }
 
                 // Attribute values (avoid single-quote 0x27 in single-quoted attr)
                 if (raw != (byte)'\'')
                 {
                     string nativeAttr = ReadNativeAttribute(attrDoc, nativeSettings);
-                    Assert.Equal(expectedAttr, nativeAttr);
+                    nativeAttr.ShouldBe(expectedAttr);
 
                     using var attrStream = new TrackingNonSeekableStream(attrDoc, chunkSize: 1);
                     using var attrReader = options.CreateReader(attrStream);
                     string actualAttr = ReadStxAttribute(attrReader);
-                    Assert.Equal(expectedAttr, actualAttr);
+                    actualAttr.ShouldBe(expectedAttr);
                 }
             }
 
@@ -398,17 +392,17 @@ public sealed class OptionalByteEncodingQualificationTests
             if (raw != (byte)']')
             {
                 string nativeCdata = ReadNativeCData(cdataDoc, nativeSettings);
-                Assert.Equal(expectedText, nativeCdata);
+                nativeCdata.ShouldBe(expectedText);
 
                 using var cdataStream = new TrackingNonSeekableStream(cdataDoc, chunkSize: 1);
                 using var cdataReader = options.CreateReader(cdataStream);
                 string actualCdata = ReadStxCData(cdataReader);
-                Assert.Equal(expectedText, actualCdata);
+                actualCdata.ShouldBe(expectedText);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Windows1252_C1_mappings_and_undefined_slots_decode_to_expected_Unicode_scalars()
     {
         // Spot-check all 32 bytes 0x80..0x9F explicitly without relying on baseline comparison alone.
@@ -431,15 +425,13 @@ public sealed class OptionalByteEncodingQualificationTests
             byte[] bytes = [.. Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{decl}'?><String>"), .. allC1, .. Encoding.ASCII.GetBytes("</String>")];
             var options = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
             using var stream = new TrackingNonSeekableStream(bytes, chunkSize: 1);
-            Assert.Equal(expected, Serializer.Deserialize<string>(stream, options));
+            Serializer.Deserialize<string>(stream, options).ShouldBe(expected);
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", false)]
-    [InlineData("latin1", false)]
-    [InlineData("windows-1252", true)]
-    [InlineData("cp1252", true)]
+    [TestCase("iso-8859-1",false)]
+    [TestCase("latin1",false)]
+    [TestCase("windows-1252",true)]
+    [TestCase("cp1252",true)]
     public async Task Short_reads_split_declarations_and_multikb_buffering_work_sync_and_async(string declarationName, bool windows)
     {
         var options = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
@@ -454,12 +446,12 @@ public sealed class OptionalByteEncodingQualificationTests
             foreach (int chunk in new[] { 1, 3 })
             {
                 using var sSync = new TrackingNonSeekableStream(bytes, chunk);
-                Assert.Equal(expectedChar, Serializer.Deserialize<string>(sSync, options));
-                Assert.Equal(0, sSync.Disposals);
+                Serializer.Deserialize<string>(sSync, options).ShouldBe(expectedChar);
+                sSync.Disposals.ShouldBe(0);
 
                 using var sAsync = new TrackingNonSeekableStream(bytes, chunk);
-                Assert.Equal(expectedChar, await Serializer.DeserializeAsync<string>(sAsync, options));
-                Assert.Equal(0, sAsync.Disposals);
+                (await Serializer.DeserializeAsync<string>(sAsync, options)).ShouldBe(expectedChar);
+                sAsync.Disposals.ShouldBe(0);
             }
         }
 
@@ -481,15 +473,13 @@ public sealed class OptionalByteEncodingQualificationTests
             using var stream = new TrackingNonSeekableStream(largeBytes, chunk);
             using var reader = options.CreateReader(stream);
             string actual = await ReadStxTextAsync(reader, asynchronous);
-            Assert.Equal(expectedBody, actual);
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            Assert.Equal(0, stream.Disposals);
+            actual.ShouldBe(expectedBody);
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+            stream.Disposals.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", false)]
-    [InlineData("windows-1252", true)]
+    [TestCase("iso-8859-1",false)]
+    [TestCase("windows-1252",true)]
     public async Task Large_valid_prefix_before_illegal_control_byte_reports_exact_fault_location(string declarationName, bool windows)
     {
         Encoding codec = windows ? StrictWindows1252 : StrictLatin1;
@@ -505,21 +495,19 @@ public sealed class OptionalByteEncodingQualificationTests
             using var stream = new TrackingNonSeekableStream(bytes, chunk);
             using var reader = options.CreateReader(stream);
             var err = asynchronous
-                ? await Assert.ThrowsAsync<XmlProcessingException>(async () => { while (await reader.ReadAsync()) { } })
-                : Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
+                ? await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => { while (await reader.ReadAsync()) { } })
+                : ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (reader.Read()) { } });
 
-            var failure = Assert.IsType<ParserFailure>(err.InnerException);
-            Assert.Equal(ParserErrorCode.MalformedSubset, failure.Code);
-            Assert.Equal(1, err.LineNumber);
-            Assert.Equal(header.Length + prefix.Length + 2, err.LinePosition);
+            var failure = err.InnerException.ShouldBeOfType<ParserFailure>();
+            failure.Code.ShouldBe(ParserErrorCode.MalformedSubset);
+            err.LineNumber.ShouldBe(1);
+            err.LinePosition.ShouldBe(header.Length + prefix.Length + 2);
             AssertDiagnosticStability(reader, stream, err);
-            Assert.False(await reader.ReadAsync());
+            (await reader.ReadAsync()).ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", false)]
-    [InlineData("windows-1252", true)]
+    [TestCase("iso-8859-1",false)]
+    [TestCase("windows-1252",true)]
     public async Task Comments_processing_instructions_and_EOL_normalization_preserve_optional_encoding_semantics(string declarationName, bool windows)
     {
         Encoding codec = windows ? StrictWindows1252 : StrictLatin1;
@@ -531,14 +519,14 @@ public sealed class OptionalByteEncodingQualificationTests
             $"<r attr=\"{sample}\r\nx\ty\">{sample}\r\nbody\rend</r>");
 
         var options = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
-        Assert.False(options.IsReadOnly);
+        options.IsReadOnly.ShouldBeFalse();
 
         foreach (bool asynchronous in new[] { false, true })
         {
             using var stream = new TrackingNonSeekableStream(xmlBytes, chunkSize: 3);
             using var reader = options.CreateReader(stream);
-            Assert.True(options.IsReadOnly);
-            Assert.Throws<InvalidOperationException>(() => options.AllowLatin1AndWindows1252 = false);
+            options.IsReadOnly.ShouldBeTrue();
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.AllowLatin1AndWindows1252 = false);
 
             string? comment = null, piTarget = null, piValue = null, attr = null, text = null;
             while (asynchronous ? await reader.ReadAsync() : reader.Read())
@@ -552,12 +540,12 @@ public sealed class OptionalByteEncodingQualificationTests
                 }
             }
 
-            Assert.Equal($"{sample}\nline2\nline3", comment);
-            Assert.Equal("pi", piTarget);
-            Assert.Equal($"{sample}\ndata", piValue);
-            Assert.Equal($"{sample} x y", attr);
-            Assert.Equal($"{sample}\nbody\nend", text);
-            Assert.Equal(0, stream.Disposals);
+            comment.ShouldBe($"{sample}\nline2\nline3");
+            piTarget.ShouldBe("pi");
+            piValue.ShouldBe($"{sample}\ndata");
+            attr.ShouldBe($"{sample} x y");
+            text.ShouldBe($"{sample}\nbody\nend");
+            stream.Disposals.ShouldBe(0);
         }
 
         // Forbidden control byte inside comment or PI fails with MalformedSubset.
@@ -569,18 +557,16 @@ public sealed class OptionalByteEncodingQualificationTests
             {
                 using var s = new TrackingNonSeekableStream(doc, chunkSize: 1);
                 using var r = options.CreateReader(s);
-                var err = Assert.Throws<XmlProcessingException>(() => { while (r.Read()) { } });
-                Assert.Equal(ParserErrorCode.MalformedSubset, Assert.IsType<ParserFailure>(err.InnerException).Code);
+                var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (r.Read()) { } });
+                err.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedSubset);
                 AssertDiagnosticStability(r, s, err);
             }
         }
     }
-
-    [Theory]
-    [InlineData("iso-8859-1", false)]
-    [InlineData("latin1", false)]
-    [InlineData("windows-1252", true)]
-    [InlineData("cp1252", true)]
+    [TestCase("iso-8859-1",false)]
+    [TestCase("latin1",false)]
+    [TestCase("windows-1252",true)]
+    [TestCase("cp1252",true)]
     public void Fourth_vs_Fifth_edition_rules_apply_consistently_with_optional_byte_encodings(string declarationName, bool windows)
     {
         Encoding codec = windows ? StrictWindows1252 : StrictLatin1;
@@ -591,11 +577,11 @@ public sealed class OptionalByteEncodingQualificationTests
         {
             var opts = new XmlSerializerOptions { XmlEdition = edition, AllowLatin1AndWindows1252 = true };
             using var reader = opts.CreateReader(new TrackingNonSeekableStream(commonNameDoc, chunkSize: 1));
-            Assert.True(reader.Read()); // XmlDeclaration
-            Assert.True(reader.Read()); // <café>
-            Assert.Equal("café", reader.Name);
-            Assert.Equal("1", reader.GetAttribute("a·b"));
-            Assert.False(reader.Read());
+            reader.Read().ShouldBeTrue(); // XmlDeclaration
+            reader.Read().ShouldBeTrue(); // <café>
+            reader.Name.ShouldBe("café");
+            reader.GetAttribute("a·b").ShouldBe("1");
+            reader.Read().ShouldBeFalse();
         }
 
         // 2. Fifth-only NameChars decoded from Windows-1252 (0x88 -> U+02C6 'ˆ', 0x98 -> U+02DC '˜') succeed in Fifth, fail in Fourth.
@@ -612,30 +598,30 @@ public sealed class OptionalByteEncodingQualificationTests
                 var fifthOpts = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth, AllowLatin1AndWindows1252 = true };
                 using (var r5 = fifthOpts.CreateReader(new TrackingNonSeekableStream(fifthNameDoc, chunkSize: 1)))
                 {
-                    Assert.True(r5.Read());
-                    Assert.True(r5.Read());
-                    Assert.False(r5.Read());
+                    r5.Read().ShouldBeTrue();
+                    r5.Read().ShouldBeTrue();
+                    r5.Read().ShouldBeFalse();
                 }
 
                 var fourthOpts = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, AllowLatin1AndWindows1252 = true };
                 using var s4 = new TrackingNonSeekableStream(fifthNameDoc, chunkSize: 1);
                 using var r4 = fourthOpts.CreateReader(s4);
-                var err = Assert.Throws<XmlProcessingException>(() => { while (r4.Read()) { } });
-                Assert.Equal(ParserErrorCode.MalformedSubset, Assert.IsType<ParserFailure>(err.InnerException).Code);
+                var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (r4.Read()) { } });
+                err.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedSubset);
                 AssertDiagnosticStability(r4, s4, err);
             }
         }
 
         // 3. XML declaration version='1.1' with optional encoding is rejected in Fourth Edition, accepted in Fifth Edition.
         byte[] v11Doc = codec.GetBytes($"<?xml version='1.1' encoding='{declarationName}'?><String>é</String>");
-        Assert.Equal("é", Serializer.Deserialize<string>(
+        Serializer.Deserialize<string>(
             new TrackingNonSeekableStream(v11Doc, 1),
-            new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth, AllowLatin1AndWindows1252 = true }));
+            new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth, AllowLatin1AndWindows1252 = true }).ShouldBe("é");
 
         using var sFourthV11 = new TrackingNonSeekableStream(v11Doc, 1);
         using var rFourthV11 = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, AllowLatin1AndWindows1252 = true }.CreateReader(sFourthV11);
-        var v11Err = Assert.Throws<XmlProcessingException>(() => { while (rFourthV11.Read()) { } });
-        Assert.Equal(ParserErrorCode.MalformedDocument, Assert.IsType<ParserFailure>(v11Err.InnerException).Code);
+        var v11Err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (rFourthV11.Read()) { } });
+        v11Err.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedDocument);
         AssertDiagnosticStability(rFourthV11, sFourthV11, v11Err);
     }
 
@@ -660,19 +646,19 @@ public sealed class OptionalByteEncodingQualificationTests
 
     private static void AssertDiagnosticStability(CoreXmlReader reader, TrackingNonSeekableStream stream, XmlProcessingException err)
     {
-        Assert.True(err.LineNumber > 0);
-        Assert.True(err.LinePosition > 0);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-        Assert.Equal("", reader.Name);
-        Assert.Equal(0, reader.AttributeCount);
+        (err.LineNumber > 0).ShouldBeTrue();
+        (err.LinePosition > 0).ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+        reader.Name.ShouldBe("");
+        reader.AttributeCount.ShouldBe(0);
         int readsAtFailure = stream.Reads;
-        Assert.False(reader.Read());
-        Assert.Equal(readsAtFailure, stream.Reads);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.Equal(0, stream.Disposals);
-        Assert.Equal(0, stream.Seeks);
-        Assert.True(stream.CanRead);
+        reader.Read().ShouldBeFalse();
+        stream.Reads.ShouldBe(readsAtFailure);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        stream.Disposals.ShouldBe(0);
+        stream.Seeks.ShouldBe(0);
+        stream.CanRead.ShouldBeTrue();
     }
 
     private static string ReadNativeText(byte[] bytes, XmlReaderSettings settings)

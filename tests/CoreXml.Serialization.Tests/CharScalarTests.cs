@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -16,89 +18,82 @@ namespace CoreXml.Tests;
 // sibling contract (OverflowException), matching the oracle's UInt16 range error.
 public sealed class CharScalarTests
 {
-    [Theory]
-    [InlineData('A', "65")]
-    [InlineData('\t', "9")]
-    [InlineData('<', "60")]
-    [InlineData('&', "38")]
-    [InlineData(' ', "32")]
-    [InlineData('\u00e9', "233")] // e-acute: code points above 127 are not special-cased
-    [InlineData('\uffff', "65535")]
-    [InlineData('\0', "0")] // the old wire form emitted a literal NUL code unit that writer character validation rejected; all 65536 code points now serialize as digits
+    [TestCase('A',"65")]
+    [TestCase('\t',"9")]
+    [TestCase('<',"60")]
+    [TestCase('&',"38")]
+    [TestCase(' ',"32")]
+    [TestCase('\u00e9',"233")] // e-acute: code points above 127 are not special-cased
+    [TestCase('\uffff',"65535")]
+    [TestCase('\0',"0")] // the old wire form emitted a literal NUL code unit that writer character validation rejected; all 65536 code points now serialize as digits
     public void Output_is_the_decimal_code_point(char value, string text)
     {
         string xml = "<Char>" + text + "</Char>";
-        Assert.Equal(xml, Serializer.Serialize(value));
-        Assert.Equal(xml, Encoding.UTF8.GetString(Serializer.SerializeToUtf8Bytes(value)));
-        Assert.Equal(value, Serializer.Deserialize<char>(xml));
+        Serializer.Serialize(value).ShouldBe(xml);
+        Encoding.UTF8.GetString(Serializer.SerializeToUtf8Bytes(value)).ShouldBe(xml);
+        Serializer.Deserialize<char>(xml).ShouldBe(value);
     }
-
-    [Theory]
-    [InlineData(" 65 ", 'A')] // whitespace tolerance matches the fixed-width unsigned contract and the BCL oracle
-    [InlineData(" \t\r\n65 \r\n", 'A')]
-    [InlineData("0", '\0')]
-    [InlineData("9", '\t')]
-    [InlineData("233", '\u00e9')]
-    [InlineData("65535", '\uffff')]
+    [TestCase(" 65 ",'A')] // whitespace tolerance matches the fixed-width unsigned contract and the BCL oracle
+    [TestCase(" \t\r\n65 \r\n",'A')]
+    [TestCase("0",'\0')]
+    [TestCase("9",'\t')]
+    [TestCase("233",'\u00e9')]
+    [TestCase("65535",'\uffff')]
     public void Input_reads_the_decimal_code_point(string text, char expected) =>
-        Assert.Equal(expected, Serializer.Deserialize<char>("<Char>" + text + "</Char>"));
-
-    [Theory]
-    [InlineData("A")] // the literal character is no longer accepted; pre-#253 STX silently did
-    [InlineData("+65")]
-    [InlineData("-1")]
-    [InlineData("one")]
-    [InlineData("1.0")]
-    [InlineData("")]
-    [InlineData("   ")] // leading/trailing whitespace is allowed but never substitutes for digits
+        Serializer.Deserialize<char>("<Char>" + text + "</Char>").ShouldBe(expected);
+    [TestCase("A")] // the literal character is no longer accepted; pre-#253 STX silently did
+    [TestCase("+65")]
+    [TestCase("-1")]
+    [TestCase("one")]
+    [TestCase("1.0")]
+    [TestCase("")]
+    [TestCase("   ")] // leading/trailing whitespace is allowed but never substitutes for digits
     public void Invalid_lexicals_throw_FormatException(string text) =>
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<char>("<Char>" + text + "</Char>"));
-
-    [Theory]
-    [InlineData("65536")]
-    [InlineData("70000")]
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<char>("<Char>" + text + "</Char>"));
+    [TestCase("65536")]
+    [TestCase("70000")]
     public void Out_of_range_throws_OverflowException_like_fixed_width_siblings(string text) =>
-        Assert.Throws<OverflowException>(() => Serializer.Deserialize<char>("<Char>" + text + "</Char>"));
+        ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => Serializer.Deserialize<char>("<Char>" + text + "</Char>"));
 
-    [Fact]
+    [Test]
     public async Task All_routes_share_the_code_point_contract()
     {
         const string xml = "<Char>65</Char>";
-        Assert.Equal((object)'A', Serializer.Deserialize(xml, typeof(char)));
-        Assert.Equal((char?)'A', Serializer.Deserialize<char?>(xml));
-        Assert.Equal('A', Serializer.Deserialize<char>(Encoding.UTF8.GetBytes(xml)));
+        Serializer.Deserialize(xml, typeof(char)).ShouldBe((object)'A');
+        Serializer.Deserialize<char?>(xml).ShouldBe((char?)'A');
+        Serializer.Deserialize<char>(Encoding.UTF8.GetBytes(xml)).ShouldBe('A');
         using (var sync = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
         {
-            Assert.Equal('A', Serializer.Deserialize<char>(sync));
-            Assert.True(sync.CanRead);
+            Serializer.Deserialize<char>(sync).ShouldBe('A');
+            sync.CanRead.ShouldBeTrue();
         }
 
         var members = Serializer.Deserialize<IndependentScalarMembers<char>>("<scalar a='65'><value>65</value></scalar>")!;
-        Assert.Equal('A', members.Attribute);
-        Assert.Equal('A', members.Element);
-        Assert.Equal('A', Serializer.Deserialize<IndependentScalarText<char>>("<text>65</text>")!.Value);
+        members.Attribute.ShouldBe('A');
+        members.Element.ShouldBe('A');
+        Serializer.Deserialize<IndependentScalarText<char>>("<text>65</text>")!.Value.ShouldBe('A');
 
         string written = Serializer.Serialize(new IndependentScalarMembers<char> { Attribute = 'A', Element = 'B' });
-        Assert.Contains("a=\"65\"", written); // attribute position uses the same code point (BCL oracle: Ch="65")
-        Assert.Contains("<value>66</value>", written);
+        written.ShouldContain("a=\"65\"",Shouldly.Case.Sensitive); // attribute position uses the same code point (BCL oracle: Ch="65")
+        written.ShouldContain("<value>66</value>",Shouldly.Case.Sensitive);
 
         string listXml = "<List><Item>65</Item></List>";
-        Assert.Equal(new[] { 'A' }, Serializer.Deserialize<List<char>>(listXml));
+        Serializer.Deserialize<List<char>>(listXml).ShouldBe(new[] { 'A' });
 
         using (var asyncStream = new MemoryStream(Encoding.UTF8.GetBytes(xml)))
         {
-            Assert.Equal('A', await Serializer.DeserializeAsync<char>(asyncStream));
+            (await Serializer.DeserializeAsync<char>(asyncStream)).ShouldBe('A');
         }
         using (var listStream = new MemoryStream(Encoding.UTF8.GetBytes(listXml)))
         {
             await using var items = Serializer.DeserializeAsyncEnumerable<char>(listStream).GetAsyncEnumerator();
-            Assert.True(await items.MoveNextAsync());
-            Assert.Equal('A', items.Current);
-            Assert.False(await items.MoveNextAsync());
+            (await items.MoveNextAsync()).ShouldBeTrue();
+            items.Current.ShouldBe('A');
+            (await items.MoveNextAsync()).ShouldBeFalse();
         }
     }
 
-    [Fact]
+    [Test]
     public void Formatting_and_parsing_are_culture_invariant()
     {
         var previous = CultureInfo.CurrentCulture;
@@ -109,9 +104,9 @@ public sealed class CharScalarTests
         try
         {
             CultureInfo.CurrentCulture = culture;
-            Assert.Equal("<Char>65</Char>", Serializer.Serialize('A'));
-            Assert.Equal('A', Serializer.Deserialize<char>("<Char>65</Char>"));
-            Assert.Contains("a=\"65\"", Serializer.Serialize(new IndependentScalarMembers<char> { Attribute = 'A' }));
+            Serializer.Serialize('A').ShouldBe("<Char>65</Char>");
+            Serializer.Deserialize<char>("<Char>65</Char>").ShouldBe('A');
+            Serializer.Serialize(new IndependentScalarMembers<char> { Attribute = 'A' }).ShouldContain("a=\"65\"",Shouldly.Case.Sensitive);
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }

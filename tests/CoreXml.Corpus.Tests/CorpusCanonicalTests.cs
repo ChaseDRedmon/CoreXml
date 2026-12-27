@@ -3,15 +3,15 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Abstractions;
 using XmlConformance;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 // Catalog identities only, frozen from the independently qualified 9a98880
 // canonical OUTPUT batches. The original golden XML bytes remain in the pinned archive.
-public sealed class CorpusCanonicalTests(ITestOutputHelper output)
+public sealed class CorpusCanonicalTests
 {
     private static readonly string[] Cases =
     [
@@ -63,15 +63,15 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
         "ibm-valid-P67-ibm67v01.xml", "ibm-valid-P82-ibm82v01.xml"
     ];
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_second_form_golden_outputs_preserve_exact_known_results()
     {
-        Assert.Equal(227, Cases.Length);
-        Assert.Equal(227, Cases.Distinct(StringComparer.Ordinal).Count());
+        Cases.Length.ShouldBe(227);
+        Cases.Distinct(StringComparer.Ordinal).Count().ShouldBe(227);
         string root = CorpusRepository.CorpusRoot, manifest = Path.Combine(root, "xmlconf.xml"), archivePath = CorpusRepository.ArchivePath;
         string overlay = Path.Combine(CorpusRepository.Root, "tools/XmlConformance/overlays/w3c-20130923-paths.json");
         string directory = Path.Combine(CorpusRepository.ReportRoot, $"canonical-audit-{Guid.NewGuid():N}"); Directory.CreateDirectory(directory);
-        output.WriteLine($"Canonical audit: {directory}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"Canonical audit: {directory}");
         using var archive = new MatrixArchiveVerification(archivePath, CanonicalCorpusAudit.ArchiveHash);
         var (originals, snapshot) = CanonicalCorpusAudit.BindCatalog(manifest, archive);
         var correction = CanonicalCorpusAudit.Overlay(overlay);
@@ -79,17 +79,17 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
         string referencePath = Path.Combine(directory, "reference.json");
         string[] referenceArgs = ["--edition-matrix", manifest, referencePath, "--overlay", overlay, "--archive", archivePath];
         if (baseline is not null) referenceArgs = [.. referenceArgs, "--baseline-report", baseline];
-        Assert.Equal(0, EditionMatrix.Run(referenceArgs));
+        EditionMatrix.Run(referenceArgs).ShouldBe(0);
         long consumed = new FileInfo(referencePath).Length;
         using var reference = ProductionDtdCorpusAudit.ReadReport(referencePath, CanonicalCorpusAudit.ReportLimit);
         var inventory = CanonicalCorpusAudit.CheckReferenceAndSelect(reference.RootElement, manifest, correction, snapshot, originals, baseline is not null);
-        var selected = inventory.Where(r => r.Eligible).ToArray(); Assert.Equal(Cases, selected.Select(r => r.Id), StringComparer.Ordinal);
+        var selected = inventory.Where(r => r.Eligible).ToArray(); (selected.Select(r => r.Id)).ToArray().ShouldBe((Cases).ToArray());
         // Persist every excluded disposition before rendering any selected bytes.
         using (var file = new FileStream(Path.Combine(directory, "inventory.json"), FileMode.CreateNew)) JsonSerializer.Serialize(file, inventory);
         RuleIndexArchiveAudit.CheckActual(reference.RootElement, originals, archive, correction, directory, inventory: true);
         int bindingRefusals = RuleIndexArchiveContractTests.Check(originals, archive, correction, directory);
-        output.WriteLine($"{bindingRefusals} rule archive metadata refusals; nine synthetic overlay receipt controls.");
-        output.WriteLine(baseline is null ? "Current authenticated reference inventory; historical baseline bytes not supplied. Frozen independent catalog/coverage oracle checked." : "Exact supplied historical baseline identity checked with current authenticated reference inventory.");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"{bindingRefusals} rule archive metadata refusals; nine synthetic overlay receipt controls.");
+        global::NUnit.Framework.TestContext.Out.WriteLine(baseline is null ? "Current authenticated reference inventory; historical baseline bytes not supplied. Frozen independent catalog/coverage oracle checked." : "Exact supplied historical baseline identity checked with current authenticated reference inventory.");
         var signature = new StringBuilder();
         int passes = 0;
         var mismatches = new List<string>();
@@ -101,9 +101,9 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
             string[] args = ["--canonical-dtd", manifest, path, "--overlay", overlay,
                 .. batch.SelectMany(row => new[] { "--case", row.Id, "OUTPUT" })];
             int exit = CanonicalComparison.Run(args);
-            output.WriteLine($"Canonical report: {path}");
-            Assert.True(exit is 0 or 1 && File.Exists(path));
-            consumed += new FileInfo(path).Length; Assert.True(consumed <= CanonicalCorpusAudit.AggregateLimit);
+            global::NUnit.Framework.TestContext.Out.WriteLine($"Canonical report: {path}");
+            (exit is 0 or 1 && File.Exists(path)).ShouldBeTrue();
+            consumed += new FileInfo(path).Length; (consumed <= CanonicalCorpusAudit.AggregateLimit).ShouldBeTrue();
             using var document = ProductionDtdCorpusAudit.ReadReport(path, CanonicalCorpusAudit.ReportLimit);
             CanonicalCorpusAudit.CheckBatch(document.RootElement, manifest, correction, batch, archive, exit);
             if (batchOrdinal == 1)
@@ -112,16 +112,16 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
                 // with unchanged reported member identities. Reject that metadata.
                 var altered = JsonNode.Parse(document.RootElement.GetRawText())!;
                 altered["Results"]![0]!["ExpectedPath"] = Path.Combine(root, "different-report-path");
-                Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => CanonicalCorpusAudit.CheckBatch(JsonSerializer.SerializeToElement(altered), manifest, correction, batch, archive, exit));
+                Should.Throw<ShouldAssertException>(() => CanonicalCorpusAudit.CheckBatch(JsonSerializer.SerializeToElement(altered), manifest, correction, batch, archive, exit));
             }
             var rows = document.RootElement.GetProperty("Results").EnumerateArray().ToArray();
-            Assert.Equal(batch.Select(r => r.Id), rows.Select(r => r.GetProperty("Id").GetString()), StringComparer.Ordinal);
+            (rows.Select(r => r.GetProperty("Id").GetString())).ToArray().ShouldBe((batch.Select(r => r.Id)).ToArray());
             foreach (var row in rows)
             {
                 string id = row.GetProperty("Id").GetString()!;
                 string status = row.GetProperty("Status").GetString()!;
-                Assert.Equal("OUTPUT", row.GetProperty("Attribute").GetString());
-                Assert.True(status is "pass" or "mismatch", $"Unexpected {id}: {status}");
+                row.GetProperty("Attribute").GetString().ShouldBe("OUTPUT");
+                (status is "pass" or "mismatch").ShouldBeTrue($"Unexpected {id}: {status}");
                 outcomes.Add(id, (status, row.GetProperty("Detail").GetString()!));
                 if (string.Equals(status, "pass", StringComparison.Ordinal)) passes++;
                 else mismatches.Add(id);
@@ -135,18 +135,17 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
                 var difference = row.GetProperty("FirstDifferingByte");
                 signature.Append('\t').Append(difference.ValueKind == JsonValueKind.Null ? "" : difference.GetInt32().ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
-            Assert.Equal(rows.All(r => string.Equals(r.GetProperty("Status").GetString(), "pass", StringComparison.Ordinal)) ? 0 : 1, exit);
+            exit.ShouldBe(rows.All(r => string.Equals(r.GetProperty("Status").GetString(), "pass", StringComparison.Ordinal)) ? 0 : 1);
         }
         // These historical golden mismatches are known limitations, not conformance passes.
-        Assert.Equal(225, passes);
-        Assert.Equal(new[] { "sa02", "ibm-valid-P29-ibm29v01.xml" }, mismatches, StringComparer.Ordinal);
-        Assert.Equal("bb56ebda85a7bfc6340774119de62a034dcffb4db6960087d0d6c8ea0aad2647",
-            Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(signature.ToString()))));
+        passes.ShouldBe(225);
+        (mismatches).ToArray().ShouldBe((new[] { "sa02", "ibm-valid-P29-ibm29v01.xml" }).ToArray());
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(signature.ToString()))).ShouldBe("bb56ebda85a7bfc6340774119de62a034dcffb4db6960087d0d6c8ea0aad2647");
         var summary = inventory.Select(row => outcomes.TryGetValue(row.Id, out var outcome) ? row with { Status = outcome.Status, Detail = outcome.Detail } : row).ToArray();
         CanonicalCorpusAudit.WriteSummary(Path.Combine(directory, "summary.json"), summary);
         var draft = CanonicalDraftRulesAudit.Bind(originals, archive);
         CanonicalDraftRulesAudit.Run(draft, manifest, overlay, directory);
         CanonicalDraftRulesContractTests.CheckMetadata(draft);
-        output.WriteLine("227 pinned original OUTPUT comparisons: 225 exact matches, two retained known mismatches; 2358 not evaluated. Both separate DRAFT 1 actual byte projections match without changing the historical mismatches.");
+        global::NUnit.Framework.TestContext.Out.WriteLine("227 pinned original OUTPUT comparisons: 225 exact matches, two retained known mismatches; 2358 not evaluated. Both separate DRAFT 1 actual byte projections match without changing the historical mismatches.");
     }
 }

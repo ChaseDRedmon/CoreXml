@@ -3,8 +3,10 @@ using System.Reflection;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -14,45 +16,43 @@ public sealed class ExplicitReflectionFreezeTests
     private const string ReflectionWarning = "Populating an unconfigured XML type-info resolver may reflect over members removed by trimming.";
     private const string DynamicCodeWarning = "Populating an unconfigured XML type-info resolver may require runtime code generation.";
 
-    [Fact]
+    [Test]
     public void Public_shape_and_trimming_annotations_are_exact_and_parameterless_api_is_unchanged()
     {
         var type = typeof(XmlSerializerOptions);
-        var oldMethod = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => string.Equals(m.Name, "MakeReadOnly", StringComparison.Ordinal) && m.GetParameters().Length == 0);
-        Assert.Equal(typeof(void), oldMethod.ReturnType);
-        Assert.Null(oldMethod.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-        Assert.Null(oldMethod.GetCustomAttribute<RequiresDynamicCodeAttribute>());
-        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => string.Equals(m.Name, "MakeReadOnly", StringComparison.Ordinal) && m.GetParameters().Length == 1);
-        Assert.Equal(typeof(void), method.ReturnType);
-        var parameter = Assert.Single(method.GetParameters());
-        Assert.Equal("populateMissingResolver", parameter.Name); Assert.Equal(typeof(bool), parameter.ParameterType);
-        Assert.False(parameter.IsOptional); Assert.False(parameter.HasDefaultValue);
+        var oldMethod = type.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => string.Equals(m.Name, "MakeReadOnly", StringComparison.Ordinal) && m.GetParameters().Length == 0).ShouldHaveSingleItem();
+        oldMethod.ReturnType.ShouldBe(typeof(void));
+        oldMethod.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldBeNull();
+        oldMethod.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldBeNull();
+        var method = type.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => string.Equals(m.Name, "MakeReadOnly", StringComparison.Ordinal) && m.GetParameters().Length == 1).ShouldHaveSingleItem();
+        method.ReturnType.ShouldBe(typeof(void));
+        var parameter = method.GetParameters().ShouldHaveSingleItem();
+        parameter.Name.ShouldBe("populateMissingResolver"); parameter.ParameterType.ShouldBe(typeof(bool));
+        parameter.IsOptional.ShouldBeFalse(); parameter.HasDefaultValue.ShouldBeFalse();
         var nullable = new NullabilityInfoContext();
-        Assert.Equal(NullabilityState.NotNull, nullable.Create(parameter).ReadState);
-        Assert.Empty(method.GetGenericArguments());
-        Assert.Equal(ReflectionWarning, method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.Equal(DynamicCodeWarning, method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
+        nullable.Create(parameter).ReadState.ShouldBe(NullabilityState.NotNull);
+        method.GetGenericArguments().ShouldBeEmpty();
+        method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message.ShouldBe(ReflectionWarning);
+        method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message.ShouldBe(DynamicCodeWarning);
 
         var options = new XmlSerializerOptions(); options.MakeReadOnly();
-        Assert.True(options.IsReadOnly); Assert.Null(options.TypeInfoResolver);
+        options.IsReadOnly.ShouldBeTrue(); options.TypeInfoResolver.ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void False_matches_parameterless_for_fresh_and_pre_frozen_null_resolver_options(bool freezeFirst)
     {
         var parameterless = new XmlSerializerOptions();
         var explicitFalse = new XmlSerializerOptions();
         if (freezeFirst) { parameterless.MakeReadOnly(); explicitFalse.MakeReadOnly(); }
         parameterless.MakeReadOnly(); explicitFalse.MakeReadOnly(false);
-        Assert.Equal(parameterless.IsReadOnly, explicitFalse.IsReadOnly);
-        Assert.Null(parameterless.TypeInfoResolver); Assert.Null(explicitFalse.TypeInfoResolver);
-        Assert.Equal(ReadOnlyMessage, Assert.Throws<InvalidOperationException>(() => explicitFalse.MakeReadOnly(true)).Message);
-        Assert.Null(explicitFalse.TypeInfoResolver);
+        explicitFalse.IsReadOnly.ShouldBe(parameterless.IsReadOnly);
+        parameterless.TypeInfoResolver.ShouldBeNull(); explicitFalse.TypeInfoResolver.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => explicitFalse.MakeReadOnly(true)).Message.ShouldBe(ReadOnlyMessage);
+        explicitFalse.TypeInfoResolver.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void False_freezes_existing_converter_view_and_rejects_real_mutations()
     {
         var old = new XmlSerializerOptions(); var explicitFalse = new XmlSerializerOptions();
@@ -60,71 +60,67 @@ public sealed class ExplicitReflectionFreezeTests
         old.Converters.Add(oldConverter); explicitFalse.Converters.Add(oldConverter);
         var held = explicitFalse.Converters;
         old.MakeReadOnly(); explicitFalse.MakeReadOnly(false);
-        Assert.Same(held, explicitFalse.Converters); Assert.Single(held); Assert.Same(oldConverter, held[0]);
-        Assert.Throws<InvalidOperationException>(() => held.Add(newConverter));
-        Assert.Throws<InvalidOperationException>(() => held[0] = newConverter);
-        Assert.Throws<InvalidOperationException>(() => held.RemoveAt(0));
-        Assert.Single(old.Converters); Assert.Single(held); Assert.Same(oldConverter, held[0]);
+        explicitFalse.Converters.ShouldBeSameAs(held); held.ShouldHaveSingleItem(); held[0].ShouldBeSameAs(oldConverter);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => held.Add(newConverter));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => held[0] = newConverter);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => held.RemoveAt(0));
+        old.Converters.ShouldHaveSingleItem(); held.ShouldHaveSingleItem(); held[0].ShouldBeSameAs(oldConverter);
     }
 
-    [Fact]
+    [Test]
     public void True_populates_only_missing_mutable_resolver_without_discovery_and_freezes()
     {
         var options = new XmlSerializerOptions();
         options.MakeReadOnly(true);
-        Assert.True(options.IsReadOnly); Assert.Same(ReflectionXmlTypeInfoResolver.Instance, options.TypeInfoResolver);
-        Assert.Throws<InvalidOperationException>(() => options.WriteIndented = true);
-        Assert.Throws<InvalidOperationException>(() => options.Converters.Add(new OffsetConverter()));
+        options.IsReadOnly.ShouldBeTrue(); options.TypeInfoResolver.ShouldBeSameAs(ReflectionXmlTypeInfoResolver.Instance);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.WriteIndented = true);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.Converters.Add(new OffsetConverter()));
     }
 
-    [Fact]
+    [Test]
     public void Frozen_null_true_fails_before_installing_fallback_and_preserves_state()
     {
         var options = new XmlSerializerOptions { WriteIndented = true };
         options.MakeReadOnly();
-        var error = Assert.Throws<InvalidOperationException>(() => options.MakeReadOnly(true));
-        Assert.Equal(ReadOnlyMessage, error.Message); Assert.True(options.IsReadOnly); Assert.Null(options.TypeInfoResolver);
-        Assert.True(options.WriteIndented); Assert.Throws<InvalidOperationException>(() => options.AllowDtd = true);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.MakeReadOnly(true));
+        error.Message.ShouldBe(ReadOnlyMessage); options.IsReadOnly.ShouldBeTrue(); options.TypeInfoResolver.ShouldBeNull();
+        options.WriteIndented.ShouldBeTrue(); ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.AllowDtd = true);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Existing_resolver_is_retained_by_identity_without_queries(bool freezeFirst)
     {
         var resolver = new Probe(_ => throw new InvalidOperationException("must not query during freeze"));
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         if (freezeFirst) options.MakeReadOnly();
         options.MakeReadOnly(true);
-        Assert.True(options.IsReadOnly); Assert.Same(resolver, options.TypeInfoResolver); Assert.Equal(0, resolver.Calls);
+        options.IsReadOnly.ShouldBeTrue(); options.TypeInfoResolver.ShouldBeSameAs(resolver); resolver.Calls.ShouldBe(0);
         if (!freezeFirst) options.MakeReadOnly(false);
-        Assert.Same(resolver, options.TypeInfoResolver); Assert.Equal(0, resolver.Calls);
+        options.TypeInfoResolver.ShouldBeSameAs(resolver); resolver.Calls.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Freeze_does_not_invoke_model_factories_or_converter_and_later_roundtrip_uses_reflection()
     {
         Model.Constructions = 0; var converter = new OffsetConverter();
         var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         options.MakeReadOnly(true);
-        Assert.Equal(0, Model.Constructions); Assert.Equal(0, converter.Reads); Assert.Equal(0, converter.Writes);
+        Model.Constructions.ShouldBe(0); converter.Reads.ShouldBe(0); converter.Writes.ShouldBe(0);
         var value = new Model { Value = 11, Label = "é🙂" }; value.Trace.Clear();
         const string wire = "<wire><Value>17</Value><Label>é🙂</Label></wire>";
-        Assert.Equal(wire, Serializer.Serialize(value, options));
-        Assert.Equal(new[] { "before-write", "after-write" }, value.Trace, StringComparer.Ordinal);
+        Serializer.Serialize(value, options).ShouldBe(wire);
+        NUnit.Framework.Assert.That(value.Trace, Is.EqualTo(new[] { "before-write", "after-write" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var copy = Serializer.Deserialize<Model>(wire, options)!;
-        Assert.Equal(11, copy.Value); Assert.Equal("é🙂", copy.Label);
-        Assert.Equal(new[] { "before-read", "after-read" }, copy.Trace, StringComparer.Ordinal);
-        Assert.Equal(2, Model.Constructions); Assert.Equal(1, converter.Writes); Assert.Equal(1, converter.Reads);
+        copy.Value.ShouldBe(11); copy.Label.ShouldBe("é🙂");
+        NUnit.Framework.Assert.That(copy.Trace, Is.EqualTo(new[] { "before-read", "after-read" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        Model.Constructions.ShouldBe(2); converter.Writes.ShouldBe(1); converter.Reads.ShouldBe(1);
     }
-
-    [Theory]
-    [InlineData("paramless")]
-    [InlineData("false")]
-    [InlineData("query")]
-    [InlineData("try")]
-    [InlineData("reader")]
-    [InlineData("scalar")]
+    [TestCase("paramless")]
+    [TestCase("false")]
+    [TestCase("query")]
+    [TestCase("try")]
+    [TestCase("reader")]
+    [TestCase("scalar")]
     public void Old_or_first_use_routes_freeze_null_without_retrofitting(string route)
     {
         var options = new XmlSerializerOptions();
@@ -132,21 +128,19 @@ public sealed class ExplicitReflectionFreezeTests
         {
             case "paramless": options.MakeReadOnly(); break;
             case "false": options.MakeReadOnly(false); break;
-            case "query": Assert.IsType<XmlTypeInfo>(options.GetTypeInfo(typeof(Model))); break;
-            case "try": Assert.True(options.TryGetTypeInfo(typeof(Model), out var found)); Assert.NotNull(found); break;
+            case "query": options.GetTypeInfo(typeof(Model)).ShouldBeOfType<XmlTypeInfo>(); break;
+            case "try": options.TryGetTypeInfo(typeof(Model), out var found).ShouldBeTrue(); found.ShouldNotBeNull(); break;
             case "reader": using (var reader = options.CreateReader(new StringReader("<r/>"))) while (reader.Read()) { } break;
-            default: Assert.Equal(Serializer.Serialize(17), Serializer.Serialize(17, typeof(int), options)); break;
+            default: Serializer.Serialize(17, typeof(int), options).ShouldBe(Serializer.Serialize(17)); break;
         }
-        Assert.True(options.IsReadOnly); Assert.Null(options.TypeInfoResolver);
-        Assert.Equal(ReadOnlyMessage, Assert.Throws<InvalidOperationException>(() => options.MakeReadOnly(true)).Message);
-        Assert.Null(options.TypeInfoResolver);
+        options.IsReadOnly.ShouldBeTrue(); options.TypeInfoResolver.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.MakeReadOnly(true)).Message.ShouldBe(ReadOnlyMessage);
+        options.TypeInfoResolver.ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData("success")]
-    [InlineData("miss")]
-    [InlineData("wrong")]
-    [InlineData("exception")]
+    [TestCase("success")]
+    [TestCase("miss")]
+    [TestCase("wrong")]
+    [TestCase("exception")]
     public void Configured_resolver_freeze_does_not_query_and_preserves_cached_result_or_failure(string state)
     {
         var info = new XmlTypeInfo(typeof(Model), "custom", () => new Model(), []);
@@ -165,61 +159,61 @@ public sealed class ExplicitReflectionFreezeTests
         });
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         Exception? first = null;
-        if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Same(info, options.GetTypeInfo(typeof(Model)));
+        if (string.Equals(state, "success", StringComparison.Ordinal)) options.GetTypeInfo(typeof(Model)).ShouldBeSameAs(info);
         else if (string.Equals(state, "miss", StringComparison.Ordinal))
         {
-            first = Assert.Throws<NotSupportedException>(() => options.GetTypeInfo(typeof(Model)));
-            Assert.Equal($"No XML contract was supplied for '{typeof(Model)}'.", first.Message);
+            first = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => options.GetTypeInfo(typeof(Model)));
+            first.Message.ShouldBe($"No XML contract was supplied for '{typeof(Model)}'.");
         }
         else
         {
-            first = Assert.Throws<InvalidOperationException>(() => options.GetTypeInfo(typeof(Model)));
-            if (string.Equals(state, "wrong", StringComparison.Ordinal)) Assert.Equal("Resolver returned metadata for a different type.", first.Message);
-            else Assert.Same(failure, first);
+            first = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.GetTypeInfo(typeof(Model)));
+            if (string.Equals(state, "wrong", StringComparison.Ordinal)) first.Message.ShouldBe("Resolver returned metadata for a different type.");
+            else first.ShouldBeSameAs(failure);
         }
-        Assert.Equal(1, calls);
+        calls.ShouldBe(1);
         options.MakeReadOnly(true); options.MakeReadOnly(false);
-        Assert.Same(resolver, options.TypeInfoResolver); Assert.Equal(1, calls);
-        if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Same(info, options.GetTypeInfo(typeof(Model)));
-        else Assert.Same(first, Xunit.Record.Exception(() => options.GetTypeInfo(typeof(Model))));
-        Assert.Equal(1, calls);
+        options.TypeInfoResolver.ShouldBeSameAs(resolver); calls.ShouldBe(1);
+        if (string.Equals(state, "success", StringComparison.Ordinal)) options.GetTypeInfo(typeof(Model)).ShouldBeSameAs(info);
+        else TestRecord.Exception(() => options.GetTypeInfo(typeof(Model))).ShouldBeSameAs(first);
+        calls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Copy_from_configured_frozen_options_is_mutable_has_fresh_cache_and_shares_resolver()
     {
         var resolverInfo = new XmlTypeInfo(typeof(Model), "copied", () => new Model(), []);
         var resolver = new Probe(_ => resolverInfo);
         var source = new XmlSerializerOptions { TypeInfoResolver = resolver };
-        Assert.Same(resolverInfo, source.GetTypeInfo(typeof(Model)));
+        source.GetTypeInfo(typeof(Model)).ShouldBeSameAs(resolverInfo);
         source.MakeReadOnly(true);
         var copy = new XmlSerializerOptions(source);
-        Assert.True(source.IsReadOnly); Assert.False(copy.IsReadOnly); Assert.Same(resolver, copy.TypeInfoResolver); Assert.Equal(1, resolver.Calls);
-        Assert.Same(resolverInfo, copy.GetTypeInfo(typeof(Model)));
-        Assert.Same(resolverInfo, copy.GetTypeInfo(typeof(Model)));
-        Assert.Equal(2, resolver.Calls); Assert.Same(resolverInfo, source.GetTypeInfo(typeof(Model)));
-        Assert.Equal(2, resolver.Calls); source.MakeReadOnly(true);
-        Assert.True(copy.IsReadOnly); copy.MakeReadOnly(false); copy.MakeReadOnly(true);
-        Assert.Equal(2, resolver.Calls);
+        source.IsReadOnly.ShouldBeTrue(); copy.IsReadOnly.ShouldBeFalse(); copy.TypeInfoResolver.ShouldBeSameAs(resolver); resolver.Calls.ShouldBe(1);
+        copy.GetTypeInfo(typeof(Model)).ShouldBeSameAs(resolverInfo);
+        copy.GetTypeInfo(typeof(Model)).ShouldBeSameAs(resolverInfo);
+        resolver.Calls.ShouldBe(2); source.GetTypeInfo(typeof(Model)).ShouldBeSameAs(resolverInfo);
+        resolver.Calls.ShouldBe(2); source.MakeReadOnly(true);
+        copy.IsReadOnly.ShouldBeTrue(); copy.MakeReadOnly(false); copy.MakeReadOnly(true);
+        resolver.Calls.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Dtd_policy_and_borrowed_stream_lifetime_remain_unchanged_after_explicit_freeze()
     {
         var options = new XmlSerializerOptions(); options.MakeReadOnly(true);
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE r [<!ENTITY x 'v'>]><r>&x;</r>"));
-        var error = Assert.Throws<CoreXml.XmlProcessingException>(() =>
+        var error = ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() =>
         {
             using var reader = options.CreateReader(stream);
             while (reader.Read()) { }
         });
-        Assert.Contains("DTD", error.Message); Assert.True(stream.CanRead); Assert.False(options.AllowDtd);
+        error.Message.ShouldContain("DTD",Shouldly.Case.Sensitive); stream.CanRead.ShouldBeTrue(); options.AllowDtd.ShouldBeFalse();
         using var normal = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<r/>"));
         using (var reader = options.CreateReader(normal)) while (reader.Read()) { }
-        Assert.True(normal.CanRead);
+        normal.CanRead.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Concurrent_repeated_freeze_and_metadata_query_publish_one_contract()
     {
         int calls = 0; var info = new XmlTypeInfo(typeof(Model), "parallel", () => new Model(), []);
@@ -231,52 +225,52 @@ public sealed class ExplicitReflectionFreezeTests
             if ((i & 1) == 0) options.MakeReadOnly(true); else options.MakeReadOnly(false);
             results[i] = options.GetTypeInfo(typeof(Model));
         });
-        Assert.True(options.IsReadOnly); Assert.All(results, result => Assert.Same(info, result)); Assert.Equal(1, calls);
+        options.IsReadOnly.ShouldBeTrue(); results.ShouldAllMatch(result => result.ShouldBeSameAs(info)); calls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Default_cannot_be_retrofitted_and_populated_copies_keep_the_singleton()
     {
         var defaults = XmlSerializerOptions.Default;
-        Assert.True(defaults.IsReadOnly); Assert.Null(defaults.TypeInfoResolver);
-        Assert.Equal(ReadOnlyMessage, Assert.Throws<InvalidOperationException>(() => defaults.MakeReadOnly(true)).Message);
-        Assert.Null(defaults.TypeInfoResolver); defaults.MakeReadOnly(false);
+        defaults.IsReadOnly.ShouldBeTrue(); defaults.TypeInfoResolver.ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => defaults.MakeReadOnly(true)).Message.ShouldBe(ReadOnlyMessage);
+        defaults.TypeInfoResolver.ShouldBeNull(); defaults.MakeReadOnly(false);
         var source = new XmlSerializerOptions(); source.MakeReadOnly(true);
         var original = source.GetTypeInfo(typeof(Model));
         var copy = new XmlSerializerOptions(source);
-        Assert.False(copy.IsReadOnly); Assert.Same(ReflectionXmlTypeInfoResolver.Instance, copy.TypeInfoResolver);
-        Assert.NotSame(original, copy.GetTypeInfo(typeof(Model)));
-        Assert.Same(original, source.GetTypeInfo(typeof(Model)));
+        copy.IsReadOnly.ShouldBeFalse(); copy.TypeInfoResolver.ShouldBeSameAs(ReflectionXmlTypeInfoResolver.Instance);
+        copy.GetTypeInfo(typeof(Model)).ShouldNotBeSameAs(original);
+        source.GetTypeInfo(typeof(Model)).ShouldBeSameAs(original);
     }
 
-    [Fact]
+    [Test]
     public void Context_owner_and_supplied_options_are_preserved_without_a_reflection_overlay()
     {
         var supplied = new XmlSerializerOptions { MaxDepth = 23 };
         var context = new TestContext(supplied);
         var info = context.GetTypeInfo(typeof(Child));
         supplied.MakeReadOnly(true); supplied.MakeReadOnly(false);
-        Assert.Same(supplied, context.Options); Assert.Same(context, supplied.TypeInfoResolver);
-        Assert.Same(info, supplied.GetTypeInfo(typeof(Child))); Assert.Equal(23, supplied.MaxDepth);
+        context.Options.ShouldBeSameAs(supplied); supplied.TypeInfoResolver.ShouldBeSameAs(context);
+        supplied.GetTypeInfo(typeof(Child)).ShouldBeSameAs(info); supplied.MaxDepth.ShouldBe(23);
         var populated = new XmlSerializerOptions(); populated.MakeReadOnly(true);
-        Assert.Throws<InvalidOperationException>(() => new TestContext(populated));
-        Assert.Same(ReflectionXmlTypeInfoResolver.Instance, populated.TypeInfoResolver);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new TestContext(populated));
+        populated.TypeInfoResolver.ShouldBeSameAs(ReflectionXmlTypeInfoResolver.Instance);
     }
 
-    [Fact]
+    [Test]
     public void Explicit_population_does_not_invoke_converter_or_relax_native_quotas_and_external_denial()
     {
         var converter = new OffsetConverter();
         var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 128, MaxCharactersFromEntities = 16, MaxDepth = 4 };
         options.Converters.Add(converter); options.MakeReadOnly(true);
-        Assert.Equal(0, converter.Reads); Assert.Equal(0, converter.Writes);
-        Assert.Equal(128, options.MaxCharactersInDocument); Assert.Equal(16, options.MaxCharactersFromEntities); Assert.Equal(4, options.MaxDepth);
+        converter.Reads.ShouldBe(0); converter.Writes.ShouldBe(0);
+        options.MaxCharactersInDocument.ShouldBe(128); options.MaxCharactersFromEntities.ShouldBe(16); options.MaxDepth.ShouldBe(4);
         using var external = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:stx:blocked'>]><r>&e;</r>"));
-        var error = Assert.Throws<CoreXml.XmlProcessingException>(() => Drain(external));
-        Assert.Contains("External XML entities and DTDs are not permitted.", error.ToString()); Assert.True(external.CanRead);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => Drain(external));
+        error.ToString().ShouldContain("External XML entities and DTDs are not permitted.",Shouldly.Case.Sensitive); external.CanRead.ShouldBeTrue();
         using var oversized = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<r>" + new string('x', 256) + "</r>"));
-        Assert.Throws<CoreXml.XmlProcessingException>(() => Drain(oversized)); Assert.True(oversized.CanRead);
-        Assert.Equal(0, converter.Reads); Assert.Equal(0, converter.Writes);
+        ShouldlyTestExtensions.ShouldThrowExact<CoreXml.XmlProcessingException>(() => Drain(oversized)); oversized.CanRead.ShouldBeTrue();
+        converter.Reads.ShouldBe(0); converter.Writes.ShouldBe(0);
         void Drain(Stream stream) { using var reader = options.CreateReader(stream); while (reader.Read()) { } }
     }
 

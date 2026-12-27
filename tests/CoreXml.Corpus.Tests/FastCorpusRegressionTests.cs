@@ -2,9 +2,9 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Xunit;
-using Xunit.Abstractions;
 using XmlConformance;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -12,9 +12,9 @@ namespace CoreXml.Tests;
 // Frozen outcome and coverage signatures from the independently qualified 9a98880 reports
 // (see docs/CONFORMANCE.md). This is the ordinary public nonvalidating reader regression,
 // not a replacement for the independent normative, transport, validity or canonical audits.
-public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
+public sealed class FastCorpusRegressionTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Fourth_edition_original_corpus() => Check(true, 1652, 1650, 2,
     [
         "c492cb87ad3e467750ca80d8b61e44a1bac43729fcc42ba77a0cd042c02c6405",
@@ -31,7 +31,7 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
         "eb44f4dc0e7f5d6d3efd1c5b3b5f16bca1d7983e306c8bddab7adae0276d0e39"
     ]);
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Fifth_edition_original_corpus() => Check(false, 1718, 1717, 1,
     [
         "06a6a1c071d61e49170c45114661cd302981ab036f6dc9baa48b287e87e6d524",
@@ -62,27 +62,27 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
 
         // Call the existing runner inside the test process; no Python or per-case process launch.
         int exit = EditionMatrix.Run(args);
-        output.WriteLine($"Corpus report: {report}");
-        Assert.True(File.Exists(report), $"Corpus runner exited {exit} without a report.");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"Corpus report: {report}");
+        File.Exists(report).ShouldBeTrue($"Corpus runner exited {exit} without a report.");
         byte[] reportBytes = ProductionDtdCorpusAudit.ReadBounded(report, CanonicalCorpusAudit.ReportLimit);
         using var document = ProductionDtdCorpusAudit.ReadReportBytes(reportBytes);
         JsonElement result = document.RootElement;
-        Assert.True(exit == 0, $"Corpus mismatch or harness failure; see {report} (exit {exit}).");
-        Assert.Equal(attempts, result.GetProperty("Executions").GetInt32());
+        (exit == 0).ShouldBeTrue($"Corpus mismatch or harness failure; see {report} (exit {exit}).");
+        result.GetProperty("Executions").GetInt32().ShouldBe(attempts);
         var provenance = result.GetProperty("Provenance");
-        Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb", provenance.GetProperty("ArchiveSha256").GetString());
-        Assert.True(provenance.GetProperty("MatchesPinnedArchive").GetBoolean());
-        Assert.True(provenance.GetProperty("SelectedSnapshotVerified").GetBoolean());
-        Assert.Equal("owned-core-reader", result.GetProperty("ProductionPolicy").GetProperty("ReaderBackend").GetString());
+        provenance.GetProperty("ArchiveSha256").GetString().ShouldBe("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb");
+        provenance.GetProperty("MatchesPinnedArchive").GetBoolean().ShouldBeTrue();
+        provenance.GetProperty("SelectedSnapshotVerified").GetBoolean().ShouldBeTrue();
+        result.GetProperty("ProductionPolicy").GetProperty("ReaderBackend").GetString().ShouldBe("owned-core-reader");
         var rows = result.GetProperty("Rows").EnumerateArray().ToArray();
         string[] profiles = ["XML10-ed1", "XML10-ed2", "XML10-ed3", "XML10-ed4", "XML10-ed5", "XML11-ed1", "XML11-ed2",
             "NS10-ed1", "NS10-ed2", "NS10-ed3", "NS11-ed1", "NS11-ed2"];
-        Assert.Equal(profiles, rows.Select(row => row.GetProperty("Profile").GetProperty("Id").GetString()), StringComparer.Ordinal);
+        (rows.Select(row => row.GetProperty("Profile").GetProperty("Id").GetString())).ToArray().ShouldBe((profiles).ToArray());
         int passed = 0, excluded = 0;
         for (int i = 0; i < rows.Length; i++)
         {
             var cases = rows[i].GetProperty("Results").EnumerateArray().ToArray();
-            Assert.Equal(2585, cases.Length);
+            cases.Length.ShouldBe(2585);
             var signature = new StringBuilder();
             foreach (var test in cases)
             {
@@ -101,15 +101,15 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
                     .Append(evaluation.ValueKind == JsonValueKind.Null ? null : evaluation.GetProperty("Outcome").GetString()).Append('\n');
             }
             string actual = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(signature.ToString())));
-            Assert.True(string.Equals(signatures[i], actual, StringComparison.Ordinal), $"{profiles[i]} case identity/coverage/outcome changed; expected {signatures[i]}, observed {actual}. See {report}.");
+            string.Equals(signatures[i], actual, StringComparison.Ordinal).ShouldBeTrue($"{profiles[i]} case identity/coverage/outcome changed; expected {signatures[i]}, observed {actual}. See {report}.");
         }
-        Assert.Equal(passes, passed);
-        Assert.Equal(exclusions, excluded);
+        passed.ShouldBe(passes);
+        excluded.ShouldBe(exclusions);
         if (fourth)
         {
             string auditDirectory = Path.Combine(directory, $"fourth-matrix-audit-{Guid.NewGuid():N}"); Directory.CreateDirectory(auditDirectory);
             FourthMatrixAudit.Run(report, args, root, archive, overlay, auditDirectory);
-            output.WriteLine($"Fourth original/capped matrix and finite positive-rule audit: {auditDirectory}");
+            global::NUnit.Framework.TestContext.Out.WriteLine($"Fourth original/capped matrix and finite positive-rule audit: {auditDirectory}");
         }
         else
         {
@@ -119,11 +119,11 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
             string bindingDirectory = Path.Combine(directory, $"rule-binding-fifth-{Guid.NewGuid():N}"); Directory.CreateDirectory(bindingDirectory);
             RuleIndexMetadataAudit.CheckActual(result, ProductionDtdCorpusAudit.Hash(reportBytes), originals, catalog, overlayIdentity, originalArchive, bindingDirectory);
             RuleIndexFileContractTests.CheckActual(report, archive, bindingDirectory);
-            output.WriteLine($"Complete rule index and archive binding of existing Fifth report: {bindingDirectory}");
+            global::NUnit.Framework.TestContext.Out.WriteLine($"Complete rule index and archive binding of existing Fifth report: {bindingDirectory}");
             string transportDirectory = Path.Combine(directory, $"production-owned-transport-{Guid.NewGuid():N}"); Directory.CreateDirectory(transportDirectory);
             ProductionTransportAuditTests.AuditPair(result, report, args, true, originals, catalog, overlayIdentity, originalArchive, transportDirectory);
-            output.WriteLine($"Owned Fifth ordinary/three-byte transport comparisons: {transportDirectory}");
+            global::NUnit.Framework.TestContext.Out.WriteLine($"Owned Fifth ordinary/three-byte transport comparisons: {transportDirectory}");
         }
-        output.WriteLine($"{attempts} original-byte executions: {passed} passed, {excluded} policy exclusions; all 2585 catalog identities retained per profile.");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"{attempts} original-byte executions: {passed} passed, {excluded} policy exclusions; all 2585 catalog identities retained per profile.");
     }
 }

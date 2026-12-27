@@ -1,5 +1,6 @@
 using CoreXml.Internal.Platform;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -7,8 +8,8 @@ public sealed partial class PlatformMultiTargetingLayoutTests
 {
     private static partial void AssertExpectedPlatformCapabilities()
     {
-        Assert.False(PlatformCapabilities.IsNet11OrGreater);
-        Assert.Equal("net10.0", PlatformCapabilities.GetTargetFrameworkProfile());
-        Assert.Equal(10, Environment.Version.Major);
+        PlatformCapabilities.IsNet11OrGreater.ShouldBeFalse();
+        PlatformCapabilities.GetTargetFrameworkProfile().ShouldBe("net10.0");
+        Environment.Version.Major.ShouldBe(10);
     }
 }

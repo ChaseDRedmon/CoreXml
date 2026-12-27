@@ -1,19 +1,20 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlTextStorageTests
 {
-    [Theory]
-    [InlineData(17, false)]
-    [InlineData(513, true)]
-    [InlineData(1024, false)]
-    [InlineData(4096, true)]
-    [InlineData(8192, false)]
-    [InlineData(65536, true)]
+    [TestCase(17,false)]
+    [TestCase(513,true)]
+    [TestCase(1024,false)]
+    [TestCase(4096,true)]
+    [TestCase(8192,false)]
+    [TestCase(65536,true)]
     public async Task RunsAndLexerOutputStayInOrder(int buffer, bool asynchronous)
     {
         string first = new('é', 4093);
@@ -25,31 +26,29 @@ public sealed class XmlTextStorageTests
         using var reader = new StandardXmlReader(source, bufferSize: buffer, documentLimit: xml.Length);
         async Task Next(CoreXmlNodeType type)
         {
-            Assert.True(asynchronous ? await reader.ReadAsync() : reader.Read());
-            Assert.Equal(type, reader.NodeType);
+            (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBeTrue();
+            reader.NodeType.ShouldBe(type);
         }
 
         await Next(CoreXmlNodeType.Element);
         await Next(CoreXmlNodeType.Text);
         string retained = reader.Value;
-        Assert.Equal(first + "\n&" + second + "😀]" + new string(' ', 1025) + last + "\r", retained);
-        Assert.Equal(1, reader.LineNumber);
-        Assert.Equal(4, reader.LinePosition);
+        retained.ShouldBe(first + "\n&" + second + "😀]" + new string(' ', 1025) + last + "\r");
+        reader.LineNumber.ShouldBe(1);
+        reader.LinePosition.ShouldBe(4);
         await Next(CoreXmlNodeType.Element);
-        Assert.True(reader.IsEmptyElement);
-        Assert.Equal(2, reader.LineNumber);
+        reader.IsEmptyElement.ShouldBeTrue();
+        reader.LineNumber.ShouldBe(2);
         await Next(CoreXmlNodeType.Text);
-        Assert.Equal("ok", reader.Value);
+        reader.Value.ShouldBe("ok");
         await Next(CoreXmlNodeType.EndElement);
-        Assert.False(asynchronous ? await reader.ReadAsync() : reader.Read());
-        Assert.Equal(xml.Length, reader.Input.Budget.DocumentCharacters);
-        Assert.Equal(0, reader.Input.Budget.EntityCharacters);
-        Assert.EndsWith(last + "\r", retained, StringComparison.Ordinal);
+        (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBeFalse();
+        reader.Input.Budget.DocumentCharacters.ShouldBe(xml.Length);
+        reader.Input.Budget.EntityCharacters.ShouldBe(0);
+        retained.ShouldEndWith(last + "\r",Shouldly.Case.Sensitive);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task WholeAndSplitWhitespaceRetainTheirNodeKind(bool preserve)
     {
         string tag = preserve ? "<r xml:space='preserve'>" : "<r>";
@@ -58,26 +57,24 @@ public sealed class XmlTextStorageTests
             string pad = new(' ', length);
             using var source = new StringReader(tag + pad + "<e/>" + pad + "x</r>");
             using var reader = new StandardXmlReader(source);
-            Assert.True(await reader.ReadAsync());
-            Assert.True(await reader.ReadAsync());
-            Assert.Equal(preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace, reader.NodeType);
-            Assert.Equal(pad, reader.Value);
-            Assert.True(await reader.ReadAsync());
-            Assert.Equal("e", reader.Name);
-            Assert.True(await reader.ReadAsync());
-            Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
-            Assert.Equal(pad + "x", reader.Value);
-            Assert.True(await reader.ReadAsync());
-            Assert.False(await reader.ReadAsync());
+            (await reader.ReadAsync()).ShouldBeTrue();
+            (await reader.ReadAsync()).ShouldBeTrue();
+            reader.NodeType.ShouldBe(preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace);
+            reader.Value.ShouldBe(pad);
+            (await reader.ReadAsync()).ShouldBeTrue();
+            reader.Name.ShouldBe("e");
+            (await reader.ReadAsync()).ShouldBeTrue();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
+            reader.Value.ShouldBe(pad + "x");
+            (await reader.ReadAsync()).ShouldBeTrue();
+            (await reader.ReadAsync()).ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("]]>")]
-    [InlineData("&bad;")]
-    [InlineData("&#0;")]
-    [InlineData("\uFFFF")]
-    [InlineData("quota")]
+    [TestCase("]]>")]
+    [TestCase("&bad;")]
+    [TestCase("&#0;")]
+    [TestCase("\uFFFF")]
+    [TestCase("quota")]
     public async Task LateFailuresMatchTheObservingReader(string suffix)
     {
         string xml = "<r>" + new string('λ', 32764) + "\r\n" + new string('X', 16383) +
@@ -87,55 +84,53 @@ public sealed class XmlTextStorageTests
         {
             using var source = new StringReader(xml);
             using var reader = new StandardXmlReader(source, documentLimit: limit, eventObservation: observe);
-            var error = await Assert.ThrowsAsync<ParserFailure>(async () =>
+            var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () =>
             {
                 while (await reader.ReadAsync()) { }
             });
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-            Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-            Assert.False(reader.Read());
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+            reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+            reader.Read().ShouldBeFalse();
             return error;
         }
 
         var expected = await Fail(true);
         var actual = await Fail(false);
-        Assert.Equal(expected.Code, actual.Code);
-        Assert.Equal(expected.Location, actual.Location);
-        Assert.Equal(expected.Message, actual.Message);
+        actual.Code.ShouldBe(expected.Code);
+        actual.Location.ShouldBe(expected.Location);
+        actual.Message.ShouldBe(expected.Message);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task CancellationWaitsForAnOutstandingRefillAndPreservesItsFailure(bool fault)
     {
         using var source = new DelayedRefill();
         using var reader = new StandardXmlReader(source);
         using var cancellation = new CancellationTokenSource();
-        Assert.True(await reader.ReadAsync(cancellation.Token));
+        (await reader.ReadAsync(cancellation.Token)).ShouldBeTrue();
         var pending = reader.ReadAsync(cancellation.Token).AsTask();
-        Assert.Equal(3, source.Calls);
+        source.Calls.ShouldBe(3);
         cancellation.Cancel();
-        Assert.False(pending.IsCompleted);
+        pending.IsCompleted.ShouldBeFalse();
 
         if (fault)
         {
             var error = new IOException("Late refill failure");
             source.End.SetException(error);
-            Assert.Same(error, await Assert.ThrowsAsync<IOException>(() => pending));
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<IOException>(() => pending)).ShouldBeSameAs(error);
         }
         else
         {
             source.End.SetResult(0);
-            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-            Assert.Equal(cancellation.Token, error.CancellationToken);
+            var error = await Should.ThrowAsync<OperationCanceledException>(() => pending);
+            error.CancellationToken.ShouldBe(cancellation.Token);
         }
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(await reader.ReadAsync());
-        Assert.Equal(3, source.Calls);
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        (await reader.ReadAsync()).ShouldBeFalse();
+        source.Calls.ShouldBe(3);
     }
 
-    [Fact]
+    [Test]
     public void PagedTextUsesRemainingScratchWithoutGrowingItForTheNextRun()
     {
         var scratch = new StringBuilder(600);
@@ -143,10 +138,10 @@ public sealed class XmlTextStorageTests
         pages.Append(scratch, "prefix");
         scratch.Append('x', 548);
         int remaining = scratch.Capacity - scratch.Length;
-        Assert.False(pages.NeedsBlock(scratch, remaining));
-        Assert.True(pages.NeedsBlock(scratch, remaining + 1));
+        pages.NeedsBlock(scratch, remaining).ShouldBeFalse();
+        pages.NeedsBlock(scratch, remaining + 1).ShouldBeTrue();
         pages.Append(scratch, "suffix");
-        Assert.Equal("prefix" + new string('x', 548) + "suffix", pages.Finish(scratch));
+        pages.Finish(scratch).ShouldBe("prefix" + new string('x', 548) + "suffix");
     }
 
     private sealed class DelayedRefill : TextReader

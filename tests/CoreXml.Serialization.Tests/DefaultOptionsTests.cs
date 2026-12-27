@@ -4,56 +4,58 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class DefaultOptionsTests
 {
-    [Fact]
+    [Test]
     public void Public_getter_exposes_frozen_baseline_with_accessor_warnings()
     {
         var property = typeof(XmlSerializerOptions).GetProperty(nameof(XmlSerializerOptions.Default))!;
-        Assert.Equal(typeof(XmlSerializerOptions), property.PropertyType);
-        Assert.Null(property.SetMethod);
+        property.PropertyType.ShouldBe(typeof(XmlSerializerOptions));
+        property.SetMethod.ShouldBeNull();
         var getter = property.GetMethod!;
-        Assert.True(getter.IsPublic && getter.IsStatic);
-        Assert.NotEmpty(getter.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.NotEmpty(getter.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
-        Assert.Null(property.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
-        Assert.Null(property.GetCustomAttribute<RequiresDynamicCodeAttribute>());
+        (getter.IsPublic && getter.IsStatic).ShouldBeTrue();
+        getter.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message.ShouldNotBeEmpty();
+        getter.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message.ShouldNotBeEmpty();
+        property.GetCustomAttribute<RequiresUnreferencedCodeAttribute>().ShouldBeNull();
+        property.GetCustomAttribute<RequiresDynamicCodeAttribute>().ShouldBeNull();
 
         var options = XmlSerializerOptions.Default;
-        Assert.Same(options, XmlSerializerOptions.Default);
-        Assert.True(options.IsReadOnly);
-        Assert.False(options.WriteIndented);
-        Assert.False(options.IgnoreNullValues);
-        Assert.Null(typeof(XmlSerializerOptions).GetProperty("UseNativeReader"));
-        Assert.False(options.IgnoreReferenceCycles);
-        Assert.False(options.AllowLatin1AndWindows1252);
-        Assert.False(options.AllowAdditionalEncodings);
-        Assert.Null(options.EncodingProvider);
-        Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
-        Assert.Equal(XmlVersion.Xml10, options.XmlVersion);
-        Assert.False(options.AllowDtd);
-        Assert.Null(options.ExternalDtdResolver);
-        Assert.Same(XmlExternalDtdLimits.Default, options.ExternalDtdLimits);
-        Assert.Equal("", options.BaseUri);
-        Assert.Equal(64, options.MaxDepth);
-        Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
-        Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities);
-        Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling);
-        Assert.False(options.UseCollectionPropertyNameAsItemName);
-        Assert.False(options.UseXsiTypeDiscriminator);
-        Assert.Null(options.TypeDiscriminatorAttribute);
-        Assert.Null(options.TypeInfoResolver);
-        Assert.Empty(options.Converters);
-        Assert.False(new XmlSerializerOptions().IsReadOnly);
+        XmlSerializerOptions.Default.ShouldBeSameAs(options);
+        options.IsReadOnly.ShouldBeTrue();
+        options.WriteIndented.ShouldBeFalse();
+        options.IgnoreNullValues.ShouldBeFalse();
+        typeof(XmlSerializerOptions).GetProperty("UseNativeReader").ShouldBeNull();
+        options.IgnoreReferenceCycles.ShouldBeFalse();
+        options.AllowLatin1AndWindows1252.ShouldBeFalse();
+        options.AllowAdditionalEncodings.ShouldBeFalse();
+        options.EncodingProvider.ShouldBeNull();
+        options.XmlEdition.ShouldBe(Xml10Edition.Fifth);
+        options.XmlVersion.ShouldBe(XmlVersion.Xml10);
+        options.AllowDtd.ShouldBeFalse();
+        options.ExternalDtdResolver.ShouldBeNull();
+        options.ExternalDtdLimits.ShouldBeSameAs(XmlExternalDtdLimits.Default);
+        options.BaseUri.ShouldBe("");
+        options.MaxDepth.ShouldBe(64);
+        options.MaxCharactersInDocument.ShouldBe(16 * 1024 * 1024);
+        options.MaxCharactersFromEntities.ShouldBe(1024 * 1024);
+        options.UnmappedMemberHandling.ShouldBe(XmlUnmappedMemberHandling.Skip);
+        options.UseCollectionPropertyNameAsItemName.ShouldBeFalse();
+        options.UseXsiTypeDiscriminator.ShouldBeFalse();
+        options.TypeDiscriminatorAttribute.ShouldBeNull();
+        options.TypeInfoResolver.ShouldBeNull();
+        options.Converters.ShouldBeEmpty();
+        new XmlSerializerOptions().IsReadOnly.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Every_setting_and_retained_converter_view_reject_actual_mutation()
     {
         var options = XmlSerializerOptions.Default;
@@ -92,25 +94,25 @@ public sealed class DefaultOptionsTests
             () => options.BaseUri = "file:///doc.xml",
             () => options.XmlVersion = XmlVersion.Xml11
         ];
-        Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));
-        foreach (var mutation in mutations) Assert.Throws<InvalidOperationException>(mutation);
+        typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null).ShouldBe(mutations.Length);
+        foreach (var mutation in mutations) ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(mutation);
         var converters = options.Converters;
-        Assert.Same(converters, options.Converters);
+        options.Converters.ShouldBeSameAs(converters);
         var converter = new UnusedConverter();
-        Assert.Throws<InvalidOperationException>(() => converters.Add(converter));
-        Assert.Throws<InvalidOperationException>(() => converters.Insert(0, converter));
-        Assert.Throws<InvalidOperationException>(() => converters.Clear());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => converters.Add(converter));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => converters.Insert(0, converter));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => converters.Clear());
         // Existing Collection<T> permits an absent-item no-op and reports IsReadOnly independently of the owner.
-        Assert.False(converters.Remove(converter));
-        Assert.Empty(converters);
-        Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
-        Assert.Equal(XmlVersion.Xml10, options.XmlVersion);
-        Assert.False(options.AllowDtd);
-        Assert.Equal(64, options.MaxDepth);
-        Assert.Null(options.TypeInfoResolver);
+        converters.Remove(converter).ShouldBeFalse();
+        converters.ShouldBeEmpty();
+        options.XmlEdition.ShouldBe(Xml10Edition.Fifth);
+        options.XmlVersion.ShouldBe(XmlVersion.Xml10);
+        options.AllowDtd.ShouldBeFalse();
+        options.MaxDepth.ShouldBe(64);
+        options.TypeInfoResolver.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void All_eight_options_routes_match_implicit_fresh_and_generated_contracts()
     {
         var value = new Record { Id = 7, Label = "<&Ω🙂", Numbers = [1, 2], Children = [new Child { Name = "c" }] };
@@ -119,125 +121,121 @@ public sealed class DefaultOptionsTests
             null, new(), XmlSerializerOptions.Default, new() { TypeInfoResolver = TestContext.Default }
         })
         {
-            Assert.Equal(expected, Serializer.Serialize(value, options));
-            Assert.Equal(expected, Serializer.Serialize(value, typeof(Record), options));
+            Serializer.Serialize(value, options).ShouldBe(expected);
+            Serializer.Serialize(value, typeof(Record), options).ShouldBe(expected);
             byte[] bytes = Serializer.SerializeToUtf8Bytes(value, options);
-            Assert.Equal(Encoding.UTF8.GetBytes(expected), bytes);
+            bytes.ShouldBe(Encoding.UTF8.GetBytes(expected));
             using var output = new MemoryStream();
             Serializer.Serialize(output, value, options);
-            Assert.True(output.CanWrite);
-            Assert.Equal(bytes, output.ToArray());
+            output.CanWrite.ShouldBeTrue();
+            output.ToArray().ShouldBe(bytes);
             Check(Serializer.Deserialize<Record>(expected, options));
-            Check(Assert.IsType<Record>(Serializer.Deserialize(expected, typeof(Record), options)));
+            Check(Serializer.Deserialize(expected, typeof(Record), options).ShouldBeOfType<Record>());
             using var input = new MemoryStream(bytes);
             Check(Serializer.Deserialize<Record>(input, options));
-            Assert.True(input.CanRead);
+            input.CanRead.ShouldBeTrue();
             Check(Serializer.Deserialize<Record>(bytes.AsSpan(), options));
         }
-        Assert.Equal(expected, Serializer.Serialize(value, TestContext.Default));
-        Assert.Equal(expected, Serializer.Serialize(Serializer.Deserialize<Record>(expected, TestContext.Default)));
+        Serializer.Serialize(value, TestContext.Default).ShouldBe(expected);
+        Serializer.Serialize(Serializer.Deserialize<Record>(expected, TestContext.Default)).ShouldBe(expected);
 
         void Check(Record? result)
         {
-            Assert.NotNull(result);
-            Assert.Equal(7, result.Id);
-            Assert.Equal(value.Label, result.Label);
-            Assert.Equal([1, 2], result.Numbers);
-            Assert.Equal("c", Assert.Single(result.Children).Name);
-            Assert.Equal(expected, Serializer.Serialize(result));
+            result.ShouldNotBeNull();
+            result.Id.ShouldBe(7);
+            result.Label.ShouldBe(value.Label);
+            result.Numbers.ShouldBe([1, 2]);
+            result.Children.ShouldHaveSingleItem().Name.ShouldBe("c");
+            Serializer.Serialize(result).ShouldBe(expected);
         }
     }
 
-    [Fact]
+    [Test]
     public void Implicit_null_and_public_defaults_share_cached_contract_failures_but_fresh_options_do_not()
     {
         var value = new InvalidDefaultContract();
-        var implicitFailure = Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value));
-        Assert.Same(implicitFailure, Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value, (XmlSerializerOptions?)null)));
-        Assert.Same(implicitFailure, Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value, XmlSerializerOptions.Default)));
-        Assert.Same(implicitFailure, Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<InvalidDefaultContract>("<r/>", XmlSerializerOptions.Default)));
-        Assert.NotSame(implicitFailure, Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value, new XmlSerializerOptions())));
+        var implicitFailure = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(value));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(value, (XmlSerializerOptions?)null)).ShouldBeSameAs(implicitFailure);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(value, XmlSerializerOptions.Default)).ShouldBeSameAs(implicitFailure);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<InvalidDefaultContract>("<r/>", XmlSerializerOptions.Default)).ShouldBeSameAs(implicitFailure);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(value, new XmlSerializerOptions())).ShouldNotBeSameAs(implicitFailure);
     }
 
-    [Fact]
+    [Test]
     public void Context_and_mutable_options_ownership_are_not_replaced_by_global_defaults()
     {
         var defaults = XmlSerializerOptions.Default;
         var context = new TestContext();
-        Assert.NotSame(defaults, context.Options);
-        Assert.Same(context, context.Options.TypeInfoResolver);
-        Assert.Throws<InvalidOperationException>(() => new TestContext(defaults));
+        context.Options.ShouldNotBeSameAs(defaults);
+        context.Options.TypeInfoResolver.ShouldBeSameAs(context);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => new TestContext(defaults));
         var supplied = new XmlSerializerOptions { WriteIndented = true };
         var configured = new TestContext(supplied);
-        Assert.Same(supplied, configured.Options);
-        Assert.Same(configured, supplied.TypeInfoResolver);
-        Assert.True(supplied.IsReadOnly);
-        Assert.False(defaults.WriteIndented);
-        Assert.Null(defaults.TypeInfoResolver);
+        configured.Options.ShouldBeSameAs(supplied);
+        supplied.TypeInfoResolver.ShouldBeSameAs(configured);
+        supplied.IsReadOnly.ShouldBeTrue();
+        defaults.WriteIndented.ShouldBeFalse();
+        defaults.TypeInfoResolver.ShouldBeNull();
         var external = new XmlSerializerOptions { TypeInfoResolver = context };
-        Assert.Equal("c", Serializer.Deserialize<Child>(Serializer.Serialize(new Child { Name = "c" }, external), external)!.Name);
-        Assert.NotSame(external, context.Options);
+        Serializer.Deserialize<Child>(Serializer.Serialize(new Child { Name = "c" }, external), external)!.Name.ShouldBe("c");
+        context.Options.ShouldNotBeSameAs(external);
     }
 
-    [Fact]
+    [Test]
     public void Warm_parallel_access_and_use_share_the_frozen_owner()
     {
         var expected = XmlSerializerOptions.Default;
         Parallel.For(0, 64, i =>
         {
             var options = XmlSerializerOptions.Default;
-            Assert.Same(expected, options);
-            Assert.True(options.IsReadOnly);
+            options.ShouldBeSameAs(expected);
+            options.IsReadOnly.ShouldBeTrue();
             var value = new Child { Name = i.ToString(System.Globalization.CultureInfo.InvariantCulture) };
-            Assert.Equal(value.Name, Serializer.Deserialize<Child>(Serializer.Serialize(value, options), options)!.Name);
+            Serializer.Deserialize<Child>(Serializer.Serialize(value, options), options)!.Name.ShouldBe(value.Name);
         });
     }
-
-    [Theory]
-    [InlineData(false, false)] [InlineData(true, false)]
-    [InlineData(false, true)] [InlineData(true, true)]
+    [TestCase(false,false)] [TestCase(true,false)]
+    [TestCase(false,true)] [TestCase(true,true)]
     public void Both_reader_factories_keep_DTD_and_external_DOCTYPE_prohibition(bool stream, bool external)
     {
         string xml = external ? "<!DOCTYPE r SYSTEM 'file:///not-authorized-must-not-open'><r/>" : "<!DOCTYPE r [<!ENTITY e 'x'>]><r>&e;</r>";
-        var failure = Assert.Throws<XmlProcessingException>(() => Drain(xml, stream));
-        Assert.Contains("DTD", failure.Message, StringComparison.OrdinalIgnoreCase);
+        var failure = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(xml, stream));
+        failure.Message.ShouldContain("DTD",Shouldly.Case.Insensitive);
     }
-
-    [Theory]
-    [InlineData(false, false)] [InlineData(true, false)]
-    [InlineData(false, true)] [InlineData(true, true)]
+    [TestCase(false,false)] [TestCase(true,false)]
+    [TestCase(false,true)] [TestCase(true,true)]
     public void Both_reader_factories_keep_default_depth_and_document_limits(bool stream, bool document)
     {
         string xml = document ? "<r>" + new string(' ', 16 * 1024 * 1024) + "</r>" : string.Concat(Enumerable.Repeat("<r>", 65)) + string.Concat(Enumerable.Repeat("</r>", 65));
-        var failure = Assert.Throws<XmlException>(() => Drain(xml, stream, native: true));
-        Assert.Contains(document ? "MaxCharactersInDocument" : "depth", failure.Message, StringComparison.OrdinalIgnoreCase);
-        var candidate = Assert.Throws<XmlProcessingException>(() => Drain(xml, stream));
-        Assert.IsType<XmlProcessingException>(candidate);
-        var cause = Assert.IsType<CoreXml.Internal.Reader.ParserFailure>(candidate.InnerException);
-        Assert.Equal(document ? CoreXml.Internal.Reader.ParserErrorCode.DocumentLimit
-            : CoreXml.Internal.Reader.ParserErrorCode.ElementNestingLimit, cause.Code);
+        var failure = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Drain(xml, stream, native: true));
+        failure.Message.ShouldContain(document ? "MaxCharactersInDocument" : "depth",Shouldly.Case.Insensitive);
+        var candidate = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Drain(xml, stream));
+        candidate.ShouldBeOfType<XmlProcessingException>();
+        var cause = candidate.InnerException.ShouldBeOfType<CoreXml.Internal.Reader.ParserFailure>();
+        cause.Code.ShouldBe(document ? CoreXml.Internal.Reader.ParserErrorCode.DocumentLimit
+            : CoreXml.Internal.Reader.ParserErrorCode.ElementNestingLimit);
     }
 
-    [Fact]
+    [Test]
     public void Readers_preserve_native_decoding_and_leave_inputs_open_after_success()
     {
         const string xml = "<?xml version='1.0' encoding='utf-16'?><r>Ω🙂</r>";
         using var input = new MemoryStream(Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray());
         using (var reader = XmlSerializerOptions.Default.CreateReader(input))
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("Ω🙂", reader.ReadElementContentAsString());
-            Assert.False(reader.Read());
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.ReadElementContentAsString().ShouldBe("Ω🙂");
+            reader.Read().ShouldBeFalse();
         }
-        Assert.True(input.CanRead);
+        input.CanRead.ShouldBeTrue();
         using var text = new StringReader(xml);
         using (var reader = XmlSerializerOptions.Default.CreateReader(text))
         {
-            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
-            Assert.Equal("Ω🙂", reader.ReadElementContentAsString());
-            Assert.False(reader.Read());
+            reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            reader.ReadElementContentAsString().ShouldBe("Ω🙂");
+            reader.Read().ShouldBeFalse();
         }
-        Assert.Equal(-1, text.Peek());
+        text.Peek().ShouldBe(-1);
     }
 
     private static void Drain(string xml, bool stream, bool native = false)
@@ -248,7 +246,7 @@ public sealed class DefaultOptionsTests
             try { using var reader = native
                 ? HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions(XmlSerializerOptions.Default))
                 : XmlSerializerOptions.Default.CreateReader(input); while (reader.Read()) { } }
-            finally { Assert.True(input.CanRead); }
+            finally { input.CanRead.ShouldBeTrue(); }
         }
         else
         {

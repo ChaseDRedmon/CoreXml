@@ -1,20 +1,20 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class P4GeneratedReadOrderingTests
 {
     internal static readonly List<string> Events = [];
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false)]
-    [InlineData(Xml10Edition.Fifth, false)]
-    [InlineData(Xml10Edition.Fourth, true)]
-    [InlineData(Xml10Edition.Fifth, true)]
+    [TestCase(Xml10Edition.Fourth,false)]
+    [TestCase(Xml10Edition.Fifth,false)]
+    [TestCase(Xml10Edition.Fourth,true)]
+    [TestCase(Xml10Edition.Fifth,true)]
     public void Byte_span_keeps_nested_constructor_and_encounter_order_once(Xml10Edition edition, bool generated)
     {
         byte[] wire = Encoding.UTF8.GetBytes("<P4ReadRoot><Child><B>2</B><A>1</A></Child><Last>3</Last><First>4</First></P4ReadRoot>");
@@ -23,17 +23,15 @@ public sealed class P4GeneratedReadOrderingTests
         var value = generated
             ? S.Deserialize<P4ReadRoot>(wire.AsSpan(), new P4ReadOrderingContext(options))
             : S.Deserialize<P4ReadRoot>(wire.AsSpan(), options);
-        Assert.NotNull(value);
-        Assert.NotNull(value.Child);
-        Assert.Equal((1, 2, 3, 4, 5), (value.Child.A, value.Child.B, value.Last, value.First, value.Omitted));
-        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events, StringComparer.Ordinal);
+        value.ShouldNotBeNull();
+        value.Child.ShouldNotBeNull();
+        ((value.Child.A, value.Child.B, value.Last, value.First, value.Omitted)).ShouldBe((1, 2, 3, 4, 5));
+        NUnit.Framework.Assert.That(Events, Is.EqualTo(new[] { "root", "child", "B", "A", "Child", "Last", "First" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false)]
-    [InlineData(Xml10Edition.Fifth, false)]
-    [InlineData(Xml10Edition.Fourth, true)]
-    [InlineData(Xml10Edition.Fifth, true)]
+    [TestCase(Xml10Edition.Fourth,false)]
+    [TestCase(Xml10Edition.Fifth,false)]
+    [TestCase(Xml10Edition.Fourth,true)]
+    [TestCase(Xml10Edition.Fifth,true)]
     public void Short_borrowed_stream_keeps_nested_constructor_and_encounter_order_once(Xml10Edition edition, bool generated)
     {
         byte[] wire = Encoding.UTF8.GetBytes("<P4ReadRoot><Child><B>2</B><A>1</A></Child><Last>3</Last><First>4</First></P4ReadRoot>");
@@ -43,12 +41,12 @@ public sealed class P4GeneratedReadOrderingTests
         var value = generated
             ? S.Deserialize<P4ReadRoot>(stream, new P4ReadOrderingContext(options))
             : S.Deserialize<P4ReadRoot>(stream, options);
-        Assert.NotNull(value);
-        Assert.NotNull(value.Child);
-        Assert.Equal((1, 2, 3, 4, 5), (value.Child.A, value.Child.B, value.Last, value.First, value.Omitted));
-        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events, StringComparer.Ordinal);
-        Assert.True(stream.ReadCalls > 1);
-        Assert.True(stream.CanRead);
+        value.ShouldNotBeNull();
+        value.Child.ShouldNotBeNull();
+        ((value.Child.A, value.Child.B, value.Last, value.First, value.Omitted)).ShouldBe((1, 2, 3, 4, 5));
+        NUnit.Framework.Assert.That(Events, Is.EqualTo(new[] { "root", "child", "B", "A", "Child", "Last", "First" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        (stream.ReadCalls > 1).ShouldBeTrue();
+        stream.CanRead.ShouldBeTrue();
     }
 
     private sealed class ShortInput(byte[] wire) : MemoryStream(wire, writable: false)

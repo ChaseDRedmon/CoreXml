@@ -1,8 +1,10 @@
 using System.Text.Json;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -23,7 +25,7 @@ internal static class ProductionTransportAudit
 
     private static Bound ValidateCore(JsonElement report, bool shortRead, bool candidate, bool live, bool structured, CanonicalCorpusAudit.Original[]? originals, JsonElement catalog, JsonElement overlay, MatrixArchiveVerification? archive)
     {
-        Assert.True(!structured || archive is not null);
+        (!structured || archive is not null).ShouldBeTrue();
         string? exceptionType = CheckPolicy(report, shortRead, candidate, live, structured);
         bool checkEvaluation = structured || exceptionType is not null && report.TryGetProperty("ProductionStructuredOutcomes", out var optIn) && optIn.ValueKind == JsonValueKind.True;
         Expect(report, "ManifestSha256", ManifestHash);
@@ -31,7 +33,7 @@ internal static class ProductionTransportAudit
         if (archive is not null) Equal(overlay, suppliedOverlay);
         if (suppliedOverlay.ValueKind != JsonValueKind.Null)
         {
-            var correction = suppliedOverlay.GetProperty("Correction"); Expect(correction, "ManifestSha256", ManifestHash); Expect(correction, "FromBaseUri", "eduni/namespaces/misc/"); Expect(correction, "ToBaseUri", "eduni/misc/"); Assert.False(string.IsNullOrWhiteSpace(Get(correction, "Reason")));
+            var correction = suppliedOverlay.GetProperty("Correction"); Expect(correction, "ManifestSha256", ManifestHash); Expect(correction, "FromBaseUri", "eduni/namespaces/misc/"); Expect(correction, "ToBaseUri", "eduni/misc/"); string.IsNullOrWhiteSpace(Get(correction, "Reason")).ShouldBeFalse();
             Expect(suppliedOverlay, "CaseIds", Enumerable.Range(1, 6).Select(i => $"hst-bh-{i:000}").Concat(Enumerable.Range(7, 3).Select(i => $"hst-lhs-{i:000}")).ToArray());
         }
         var baseline = report.GetProperty("Baseline"); Expect(baseline, "ExpectedCases", 2585); Expect(baseline, "ActualCases", 2585); Expect(baseline, "CountMatches", true); Expect(baseline, "IdentityVerified", false); Null(baseline, "HistoricalIdentity", "TransitionLedger");
@@ -40,30 +42,30 @@ internal static class ProductionTransportAudit
         var members = new Dictionary<string, FourthMatrixAudit.FileIdentity>(StringComparer.Ordinal);
         foreach (var member in snapshot.GetProperty("Members").EnumerateArray())
         {
-            string name = Get(member, "Member"); Assert.StartsWith("xmlconf/", name, StringComparison.Ordinal); Assert.DoesNotContain('\\', name); Assert.All(name.Split('/'), part => Assert.True(part is not ("" or "." or "..")));
-            int length = member.GetProperty("Bytes").GetInt32(); string sha = Get(member, "Sha256"); Assert.InRange(length, 0, 4194304); Assert.Matches("^[0-9a-f]{64}$", sha);
+            string name = Get(member, "Member"); name.ShouldStartWith("xmlconf/",Shouldly.Case.Sensitive); name.ShouldNotContain('\\'); name.Split('/').ShouldAllMatch(part => (part is not ("" or "." or "..")).ShouldBeTrue());
+            int length = member.GetProperty("Bytes").GetInt32(); string sha = Get(member, "Sha256"); length.ShouldBeInRange(0,4194304); sha.ShouldMatch("^[0-9a-f]{64}$");
             var identity = new FourthMatrixAudit.FileIdentity(name, length, sha);
             if (archive is not null)
             {
-                var entry = archive.GetFile(name); Assert.Equal(length, entry.Length); using var stream = entry.Open(); byte[] data = new byte[length]; stream.ReadExactly(data); Assert.Equal(-1, stream.ReadByte()); Assert.Equal(sha, Hash(data));
+                var entry = archive.GetFile(name); entry.Length.ShouldBe(length); using var stream = entry.Open(); byte[] data = new byte[length]; stream.ReadExactly(data); stream.ReadByte().ShouldBe(-1); Hash(data).ShouldBe(sha);
             }
-            Assert.True(members.TryAdd(name, identity));
+            members.TryAdd(name, identity).ShouldBeTrue();
         }
-        Assert.InRange(members.Count, 1, 10000); Assert.Equal(members.Keys.Order(StringComparer.Ordinal), members.Keys, StringComparer.Ordinal); Expect(snapshot, "Files", members.Count); Expect(snapshot, "Bytes", members.Values.Sum(m => (long)m.Bytes)); Assert.InRange(snapshot.GetProperty("ArchiveMembers").GetInt32(), members.Count, 100000);
-        Assert.InRange(report.GetProperty("SnapshotBytes").GetInt64(), snapshot.GetProperty("Bytes").GetInt64(), 67108864);
-        var consumed = archive is null ? new HashSet<string>(StringComparer.Ordinal) : catalog.GetProperty("Members").EnumerateArray().Select(m => Get(m, "Member")).ToHashSet(StringComparer.Ordinal); Assert.True(consumed.IsSubsetOf(members.Keys));
+        members.Count.ShouldBeInRange(1,10000); (members.Keys).ToArray().ShouldBe((members.Keys.Order(StringComparer.Ordinal)).ToArray()); Expect(snapshot, "Files", members.Count); Expect(snapshot, "Bytes", members.Values.Sum(m => (long)m.Bytes)); snapshot.GetProperty("ArchiveMembers").GetInt32().ShouldBeInRange(members.Count,100000);
+        report.GetProperty("SnapshotBytes").GetInt64().ShouldBeInRange(snapshot.GetProperty("Bytes").GetInt64(),67108864);
+        var consumed = archive is null ? new HashSet<string>(StringComparer.Ordinal) : catalog.GetProperty("Members").EnumerateArray().Select(m => Get(m, "Member")).ToHashSet(StringComparer.Ordinal); consumed.IsSubsetOf(members.Keys).ShouldBeTrue();
         var claimedHashes = members.Values.Select(m => m.Sha256).ToHashSet(StringComparer.Ordinal);
-        string selection = Get(report, "BehaviorSelection"); var selected = report.GetProperty("SelectedCases").EnumerateArray().Select(c => c.GetString()!).ToArray(); Assert.All(selected, s => Assert.NotNull(s));
-        if (string.Equals(selection, "all-applicable", StringComparison.Ordinal)) Assert.Empty(selected); else { Assert.Equal("selected-ids", selection); Assert.InRange(selected.Length, 1, 32); Assert.Equal(selected.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), selected, StringComparer.Ordinal); }
-        var rows = report.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(Profiles, rows.Select(x => Get(x.GetProperty("Profile"), "Id")), StringComparer.Ordinal); if (originals is not null) Assert.Equal(2585, originals.Length);
+        string selection = Get(report, "BehaviorSelection"); var selected = report.GetProperty("SelectedCases").EnumerateArray().Select(c => c.GetString()!).ToArray(); selected.ShouldAllMatch(s => s.ShouldNotBeNull());
+        if (string.Equals(selection, "all-applicable", StringComparison.Ordinal)) selected.ShouldBeEmpty(); else { selection.ShouldBe("selected-ids"); selected.Length.ShouldBeInRange(1,32); (selected).ToArray().ShouldBe((selected.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)).ToArray()); }
+        var rows = report.GetProperty("Rows").EnumerateArray().ToArray(); (rows.Select(x => Get(x.GetProperty("Profile"), "Id"))).ToArray().ShouldBe((Profiles).ToArray()); if (originals is not null) originals.Length.ShouldBe(2585);
         var executions = new HashSet<int>(); var cached = new Dictionary<int, JsonElement>(); var all = new List<JsonElement>(); var bound = new Dictionary<string, int>(StringComparer.Ordinal); var inputs = new HashSet<Binding>();
         for (int p = 0; p < rows.Length; p++)
         {
             var row = rows[p]; string id = Profiles[p]; CheckProfile(row.GetProperty("Profile"), id, Recommendations[p]); bool target = id is "XML10-ed5" or "NS10-ed3";
-            var cases = row.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(2585, cases.Length); Expect(row, "Total", cases.Length); int boundCount = 0;
-            var ids = cases.Select(c => Get(c, "Id")).ToHashSet(StringComparer.Ordinal); Assert.Equal(cases.Length, ids.Count); Assert.All(selected, s => Assert.Contains(s, ids));
-            if (suppliedOverlay.ValueKind != JsonValueKind.Null) Assert.All(suppliedOverlay.GetProperty("CaseIds").EnumerateArray(), c => Assert.Contains(c.GetString()!, ids));
-            if (originals is null) Assert.Equal("453325fe5af7eb5bc53498a75b1c7d77655cf22bccfd2455196f73ecbd7fdf77", CanonicalHash(JsonSerializer.SerializeToElement(cases.Select(c => new[] { c.GetProperty("Id"), c.GetProperty("Attributes") }).ToArray())));
+            var cases = row.GetProperty("Results").EnumerateArray().ToArray(); cases.Length.ShouldBe(2585); Expect(row, "Total", cases.Length); int boundCount = 0;
+            var ids = cases.Select(c => Get(c, "Id")).ToHashSet(StringComparer.Ordinal); ids.Count.ShouldBe(cases.Length); selected.ShouldAllMatch(s => ids.ShouldContain(s, StringComparer.Ordinal));
+            if (suppliedOverlay.ValueKind != JsonValueKind.Null) suppliedOverlay.GetProperty("CaseIds").EnumerateArray().ShouldAllMatch(c => ids.ShouldContain(c.GetString()!, StringComparer.Ordinal));
+            if (originals is null) CanonicalHash(JsonSerializer.SerializeToElement(cases.Select(c => new[] { c.GetProperty("Id"), c.GetProperty("Attributes") }).ToArray())).ShouldBe("453325fe5af7eb5bc53498a75b1c7d77655cf22bccfd2455196f73ecbd7fdf77");
             for (int i = 0; i < cases.Length; i++)
             {
                 var test = cases[i]; Expect(test, "Ordinal", i + 1); Null(test, "OriginalCoverageStatus", "OriginalCoverageReason");
@@ -71,11 +73,11 @@ internal static class ProductionTransportAudit
                 CheckCaseStatus(test, id); if (checkEvaluation) ValidateEvaluation(test, exceptionType);
                 if (test.GetProperty("InputSha256").ValueKind != JsonValueKind.Null)
                 {
-                    string testId = Get(test, "Id"), sha = Get(test, "InputSha256"); Assert.True(target && (selected.Length == 0 || selected.Contains(testId))); Assert.Contains(sha, claimedHashes); executions.Add(i + 1);
+                    string testId = Get(test, "Id"), sha = Get(test, "InputSha256"); (target && (selected.Length == 0 || selected.Contains(testId))).ShouldBeTrue(); claimedHashes.ShouldContain(sha, StringComparer.Ordinal); executions.Add(i + 1);
                     if (originals is not null)
                     {
-                        string member = FourthMatrixAudit.Member(originals[i]); Assert.True(members.TryGetValue(member, out var file), $"Missing original member {member}"); Expect(test, "InputSha256", file!.Sha256);
-                        consumed.Add(member); boundCount++; Assert.True(inputs.Add(new(id, i + 1, testId, file.Sha256)));
+                        string member = FourthMatrixAudit.Member(originals[i]); members.TryGetValue(member, out var file).ShouldBeTrue($"Missing original member {member}"); Expect(test, "InputSha256", file!.Sha256);
+                        consumed.Add(member); boundCount++; inputs.Add(new(id, i + 1, testId, file.Sha256)).ShouldBeTrue();
                     }
                     if (checkEvaluation)
                     {
@@ -87,7 +89,7 @@ internal static class ProductionTransportAudit
             if (target && archive is not null) bound.Add(id, boundCount);
             Equal(JsonSerializer.SerializeToElement(Counts(cases)), row.GetProperty("Counts")); ValidateSummary(row.GetProperty("ReportAcceptance"), cases); all.AddRange(cases);
         }
-        Assert.NotEmpty(executions); if (archive is not null) Assert.True(consumed.SetEquals(members.Keys)); Expect(report, "Executions", executions.Count); Expect(report, "ReservedWork", (long)executions.Count * 16777216); ValidateSummary(report.GetProperty("ReportAcceptance"), all);
+        executions.ShouldNotBeEmpty(); if (archive is not null) consumed.SetEquals(members.Keys).ShouldBeTrue(); Expect(report, "Executions", executions.Count); Expect(report, "ReservedWork", (long)executions.Count * 16777216); ValidateSummary(report.GetProperty("ReportAcceptance"), all);
         return new(Counts(all), bound, inputs, archive is not null);
     }
 
@@ -96,19 +98,19 @@ internal static class ProductionTransportAudit
     internal static string? CheckPolicy(JsonElement report, bool shortRead, bool candidate, bool live = true, bool structured = true, bool index = false)
     {
         Expect(report, "Mode", "edition-matrix"); Expect(report, "Engine", "production"); if (structured) Expect(report, "ProductionStructuredOutcomes", true);
-        Assert.False(report.TryGetProperty("ProductionDecodedPolicy", out _)); if (!index) Assert.False(report.TryGetProperty("ProductionEventPolicy", out _));
-        bool marked = ReaderRoutingAudit.Matrix(report, candidate ? "owned" : "historical", live) is not null; string runtime = Get(report, "Runtime"); Assert.False(string.IsNullOrEmpty(runtime));
+        report.TryGetProperty("ProductionDecodedPolicy", out _).ShouldBeFalse(); if (!index) report.TryGetProperty("ProductionEventPolicy", out _).ShouldBeFalse();
+        bool marked = ReaderRoutingAudit.Matrix(report, candidate ? "owned" : "historical", live) is not null; string runtime = Get(report, "Runtime"); string.IsNullOrEmpty(runtime).ShouldBeFalse();
         var identity = report.GetProperty("EngineIdentity");
         if (!marked)
         {
             Expect(identity, "Engine", "production"); Expect(identity, "VerifiedSourceBinaryProvenance", false); Expect(identity.GetProperty("BuildAssertion"), "Status", "unverified-build-assertion");
-            var actualRuntime = identity.GetProperty("Runtime"); Expect(actualRuntime, "Framework", runtime); Assert.All(actualRuntime.EnumerateObject(), p => Assert.False(string.IsNullOrEmpty(p.Value.GetString())));
+            var actualRuntime = identity.GetProperty("Runtime"); Expect(actualRuntime, "Framework", runtime); actualRuntime.EnumerateObject().ShouldAllMatch(p => string.IsNullOrEmpty(p.Value.GetString()).ShouldBeFalse());
             var components = identity.GetProperty("Components").EnumerateArray().Prepend(identity.GetProperty("Tool")).ToArray();
-            Assert.Equal(candidate ? new[] { "XmlConformance", "production-public-candidate-reader", "System.Xml-support-not-production-parser" } : new[] { "XmlConformance", "production-secure-wrapper", "System.Xml-parser" }, components.Select(c => Get(c, "Role")), StringComparer.Ordinal);
-            foreach (var component in components) { Assert.Matches("^[0-9a-f]{64}$", Get(component, "Sha256")); Expect(component, "HashStatus", "observed-on-disk-file-not-verified-loaded-image"); Nonempty(component, "Name", "AssemblyVersion", "InformationalVersion", "FileVersion", "SourceRevisionBuildAssertion"); }
+            (components.Select(c => Get(c, "Role"))).ToArray().ShouldBe((candidate ? new[] { "XmlConformance", "production-public-candidate-reader", "System.Xml-support-not-production-parser" } : new[] { "XmlConformance", "production-secure-wrapper", "System.Xml-parser" }).ToArray());
+            foreach (var component in components) { Get(component, "Sha256").ShouldMatch("^[0-9a-f]{64}$"); Expect(component, "HashStatus", "observed-on-disk-file-not-verified-loaded-image"); Nonempty(component, "Name", "AssemblyVersion", "InformationalVersion", "FileVersion", "SourceRevisionBuildAssertion"); }
         }
         string? exceptionType = null; if (identity.TryGetProperty("OwnedExceptionType", out _)) { Expect(identity, "OwnedExceptionType", "CoreXml.XmlProcessingException"); exceptionType = candidate ? "CoreXml.XmlProcessingException" : "System.Xml.XmlException"; }
-        Assert.Equal(candidate, report.TryGetProperty("ProductionPolicy", out _));
+        report.TryGetProperty("ProductionPolicy", out _).ShouldBe(candidate);
         if (candidate)
         {
             var policy = JsonSerializer.SerializeToElement(new { Reader = "XmlSerializerOptions.CreateReader(Stream)", AllowDtd = true, Parser = "Core candidate behind public production facade; not System.Xml byte parser", Encoding = "strict-utf8-utf16-bom-and-declaration", Dtd = "bounded-internal-only", ExternalResolution = "denied", UnresolvedValues = "denied", EntityDepthLimit = 64, ContentModelDepthLimit = 64, BufferSize = 4096, CompleteProfile = false }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal);
@@ -138,22 +140,22 @@ internal static class ProductionTransportAudit
     internal static void CheckCaseStatus(JsonElement test, string profile)
     {
         string coverage = Get(test, "CoverageStatus");
-        Assert.Contains(coverage, new[] { "applicable", "policy-excluded", "not-applicable", "optional", "unresolved", "harness-error" }, StringComparer.Ordinal);
-        foreach (string field in FieldsToCompare) { Assert.Equal(JsonValueKind.String, test.GetProperty(field).ValueKind); Assert.InRange(Get(test, field).Length, 0, 65536); }
+        (new[] { "applicable", "policy-excluded", "not-applicable", "optional", "unresolved", "harness-error" }).Contains(coverage, StringComparer.Ordinal).ShouldBeTrue();
+        foreach (string field in FieldsToCompare) { test.GetProperty(field).ValueKind.ShouldBe(JsonValueKind.String); Get(test, field).Length.ShouldBeInRange(0,65536); }
         CheckStatus(test, profile);
     }
 
     internal static void CheckStatus(JsonElement test, string profile)
     {
         string status = Get(test, "Status"); bool attempted = test.GetProperty("InputSha256").ValueKind != JsonValueKind.Null;
-        Assert.Contains(status, new[] { "applicable", "not-evaluated", "pass", "fail", "policy-excluded", "not-applicable", "optional", "unverified", "unresolved", "harness-error", "not-run" }, StringComparer.Ordinal);
-        if (status is "pass" or "fail") Assert.True(attempted);
-        bool inventory = status is "applicable" or "not-evaluated"; if (inventory) Assert.False(attempted);
-        if (attempted) { Assert.Contains(status, new[] { "pass", "fail", "policy-excluded", "unverified", "harness-error" }, StringComparer.Ordinal); Assert.Matches("^[0-9a-f]{64}$", Get(test, "InputSha256")); }
+        (new[] { "applicable", "not-evaluated", "pass", "fail", "policy-excluded", "not-applicable", "optional", "unverified", "unresolved", "harness-error", "not-run" }).Contains(status, StringComparer.Ordinal).ShouldBeTrue();
+        if (status is "pass" or "fail") attempted.ShouldBeTrue();
+        bool inventory = status is "applicable" or "not-evaluated"; if (inventory) attempted.ShouldBeFalse();
+        if (attempted) { (new[] { "pass", "fail", "policy-excluded", "unverified", "harness-error" }).Contains(status, StringComparer.Ordinal).ShouldBeTrue(); Get(test, "InputSha256").ShouldMatch("^[0-9a-f]{64}$"); }
         if (attempted || inventory)
         {
             Expect(test, "CoverageStatus", "applicable"); var attrs = test.GetProperty("Attributes"); string recommendation = attrs.TryGetProperty("RECOMMENDATION", out var value) ? value.GetString()! : "XML1.0";
-            Assert.Equal(profile.StartsWith("NS", StringComparison.Ordinal), recommendation.StartsWith("NS", StringComparison.Ordinal));
+            recommendation.StartsWith("NS", StringComparison.Ordinal).ShouldBe(profile.StartsWith("NS", StringComparison.Ordinal));
         }
         Expect(test, "ExecutionStatus", !attempted ? "not-run" : status switch { "pass" => "pass", "fail" => "mismatch", "policy-excluded" => "policy-excluded", _ => "indeterminate" });
     }
@@ -161,10 +163,10 @@ internal static class ProductionTransportAudit
     internal static void ValidateEvaluation(JsonElement test, string? exceptionType)
     {
         var evidence = test.GetProperty("ProductionEvaluation");
-        if (test.GetProperty("InputSha256").ValueKind == JsonValueKind.Null || string.Equals(Get(test, "ExecutionStatus"), "indeterminate", StringComparison.Ordinal)) { Assert.Equal(JsonValueKind.Null, evidence.ValueKind); return; }
-        Assert.Contains(Get(evidence, "Outcome"), new[] { "accepted-to-eof", "rejected", "policy-excluded" }, StringComparer.Ordinal);
+        if (test.GetProperty("InputSha256").ValueKind == JsonValueKind.Null || string.Equals(Get(test, "ExecutionStatus"), "indeterminate", StringComparison.Ordinal)) { evidence.ValueKind.ShouldBe(JsonValueKind.Null); return; }
+        (new[] { "accepted-to-eof", "rejected", "policy-excluded" }).Contains(Get(evidence, "Outcome"), StringComparer.Ordinal).ShouldBeTrue();
         FourthMatrixAudit.ValidateOutcome(test, exceptionType);
-        if (!string.Equals(Get(evidence, "Outcome"), "accepted-to-eof", StringComparison.Ordinal)) { Assert.InRange(Get(evidence, "ExceptionType").Length, 1, 65536); if (evidence.GetProperty("SourceUri").ValueKind == JsonValueKind.String) Assert.InRange(Get(evidence, "SourceUri").Length, 0, 65536); }
+        if (!string.Equals(Get(evidence, "Outcome"), "accepted-to-eof", StringComparison.Ordinal)) { Get(evidence, "ExceptionType").Length.ShouldBeInRange(1,65536); if (evidence.GetProperty("SourceUri").ValueKind == JsonValueKind.String) Get(evidence, "SourceUri").Length.ShouldBeInRange(0,65536); }
     }
 
     internal static void ValidateSummary(JsonElement summary, IReadOnlyCollection<JsonElement> cases)
@@ -177,19 +179,19 @@ internal static class ProductionTransportAudit
 
     internal static JsonElement Compare(JsonElement ordinary, JsonElement capped, Bound first, Bound second, bool structured)
     {
-        Assert.Equal(first.ArchiveBound, second.ArchiveBound); Assert.True(!structured || first.ArchiveBound, "Status-location requires archive authentication");
+        second.ArchiveBound.ShouldBe(first.ArchiveBound); (!structured || first.ArchiveBound).ShouldBeTrue("Status-location requires archive authentication");
         if (structured) { Expect(ordinary, "ProductionStructuredOutcomes", true); Expect(capped, "ProductionStructuredOutcomes", true); }
         foreach (string key in new[] { "RoutingContract", "EngineLabelSemantics" })
-        { bool a = ordinary.TryGetProperty(key, out var left), b = capped.TryGetProperty(key, out var right); Assert.Equal(a, b); if (a) Equal(left, right); }
+        { bool a = ordinary.TryGetProperty(key, out var left), b = capped.TryGetProperty(key, out var right); b.ShouldBe(a); if (a) Equal(left, right); }
         foreach (string key in new[] { "EngineIdentity", "Runtime", "ManifestSha256", "AppliedOverlay", "Provenance", "Baseline", "BehaviorSelection", "SelectedCases", "SnapshotBytes", "Executions", "ReservedWork" }) Equal(ordinary.GetProperty(key), capped.GetProperty(key));
-        Assert.Equal(ordinary.TryGetProperty("ProductionPolicy", out var policy), capped.TryGetProperty("ProductionPolicy", out var otherPolicy)); if (policy.ValueKind != JsonValueKind.Undefined) Equal(policy, otherPolicy);
-        Equal(JsonSerializer.SerializeToElement(first.BoundProfiles), JsonSerializer.SerializeToElement(second.BoundProfiles)); Assert.True(first.Inputs.SetEquals(second.Inputs));
+        capped.TryGetProperty("ProductionPolicy", out var otherPolicy).ShouldBe(ordinary.TryGetProperty("ProductionPolicy", out var policy)); if (policy.ValueKind != JsonValueKind.Undefined) Equal(policy, otherPolicy);
+        Equal(JsonSerializer.SerializeToElement(first.BoundProfiles), JsonSerializer.SerializeToElement(second.BoundProfiles)); first.Inputs.SetEquals(second.Inputs).ShouldBeTrue();
         var differences = new List<object>(); var rawReasons = new List<object>(); int attempted = 0, equalMismatches = 0; var agreements = new Dictionary<string, int>(StringComparer.Ordinal) { ["accepted-to-eof"] = 0, ["rejected"] = 0, ["policy-excluded"] = 0 };
-        var rows = ordinary.GetProperty("Rows").EnumerateArray().ToArray(); var otherRows = capped.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(rows.Length, otherRows.Length);
+        var rows = ordinary.GetProperty("Rows").EnumerateArray().ToArray(); var otherRows = capped.GetProperty("Rows").EnumerateArray().ToArray(); otherRows.Length.ShouldBe(rows.Length);
         foreach (var (row, otherRow) in rows.Zip(otherRows))
         {
             var profile = row.GetProperty("Profile"); Equal(profile, otherRow.GetProperty("Profile")); string id = Get(profile, "Id");
-            var cases = row.GetProperty("Results").EnumerateArray().ToArray(); var others = otherRow.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(cases.Length, others.Length);
+            var cases = row.GetProperty("Results").EnumerateArray().ToArray(); var others = otherRow.GetProperty("Results").EnumerateArray().ToArray(); others.Length.ShouldBe(cases.Length);
             foreach (var (a, b) in cases.Zip(others))
             {
                 foreach (string field in IdentityFields) Equal(a.GetProperty(field), b.GetProperty(field)); int ordinal = a.GetProperty("Ordinal").GetInt32(); string testId = Get(a, "Id");

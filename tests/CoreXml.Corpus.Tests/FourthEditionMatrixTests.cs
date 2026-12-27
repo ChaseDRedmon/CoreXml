@@ -3,38 +3,39 @@ using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class FourthEditionMatrixTests
 {
-    [Theory]
-    [InlineData("ordinary", "valid", "XML1.0", "", "", "yes", "none", false, null)]
-    [InlineData("invalid", "invalid", "XML1.0", "1.0", "4", "yes", "none", false, null)]
-    [InlineData("xml11-provenance", "not-wf", "XML1.1", "1.0", "1 2 3 4", "yes", "none", false, null)]
-    [InlineData("namespace", "not-wf", "NS1.0", "", "", "yes", "none", false, null)]
-    [InlineData("fifth-only", "valid", "XML1.0", "1.0", "5", "yes", "none", true, "different specification edition")]
-    [InlineData("xml11", "valid", "XML1.1", "1.1", "", "yes", "none", true, "unsupported XML/namespace version")]
-    [InlineData("xml11-unattributed", "valid", "XML1.1", "", "", "yes", "none", true, "unsupported XML/namespace version")]
-    [InlineData("ns11", "valid", "NS1.1", "1.0", "4", "yes", "none", true, "unsupported XML/namespace version")]
-    [InlineData("unattributed", "valid", "XML1.0", "", "1 2 3 4", "yes", "none", false, "unresolved XML edition attribution")]
-    [InlineData("authenticated-gate", "valid", "XML1.0", "", "1 2 3 4", "yes", "none", true, null)]
-    [InlineData("mixed-versions", "valid", "XML1.0", "1.0 1.1", "4", "yes", "none", false, "unresolved XML edition attribution")]
-    [InlineData("namespace-disabled", "valid", "XML1.0", "1.0", "4", "no", "none", true, "namespace-disabled profile")]
-    [InlineData("external", "valid", "XML1.0", "1.0", "4", "yes", "general", true, "external entities required by manifest")]
-    [InlineData("optional", "error", "XML1.0", "1.0", "4", "yes", "none", true, "optional-error case")]
-    [InlineData("unknown-category", "ordinary", "XML1.0", "1.0", "4", "yes", "none", true, "unknown expected category")]
+    [TestCase("ordinary","valid","XML1.0","","","yes","none",false,null)]
+    [TestCase("invalid","invalid","XML1.0","1.0","4","yes","none",false,null)]
+    [TestCase("xml11-provenance","not-wf","XML1.1","1.0","1 2 3 4","yes","none",false,null)]
+    [TestCase("namespace","not-wf","NS1.0","","","yes","none",false,null)]
+    [TestCase("fifth-only","valid","XML1.0","1.0","5","yes","none",true,"different specification edition")]
+    [TestCase("xml11","valid","XML1.1","1.1","","yes","none",true,"unsupported XML/namespace version")]
+    [TestCase("xml11-unattributed","valid","XML1.1","","","yes","none",true,"unsupported XML/namespace version")]
+    [TestCase("ns11","valid","NS1.1","1.0","4","yes","none",true,"unsupported XML/namespace version")]
+    [TestCase("unattributed","valid","XML1.0","","1 2 3 4","yes","none",false,"unresolved XML edition attribution")]
+    [TestCase("authenticated-gate","valid","XML1.0","","1 2 3 4","yes","none",true,null)]
+    [TestCase("mixed-versions","valid","XML1.0","1.0 1.1","4","yes","none",false,"unresolved XML edition attribution")]
+    [TestCase("namespace-disabled","valid","XML1.0","1.0","4","no","none",true,"namespace-disabled profile")]
+    [TestCase("external","valid","XML1.0","1.0","4","yes","general",true,"external entities required by manifest")]
+    [TestCase("optional","error","XML1.0","1.0","4","yes","none",true,"optional-error case")]
+    [TestCase("unknown-category","ordinary","XML1.0","1.0","4","yes","none",true,"unknown expected category")]
     public void Selector_uses_declared_metadata_not_case_labels(string label, string kind, string recommendation,
         string version, string edition, string namespaces, string entities, bool authenticated, string? expected)
     {
         // The Boolean is the exact authenticated-cohort selection gate, not parser or version authority.
-        Assert.False(string.IsNullOrWhiteSpace(label));
-        Assert.Equal(expected, Selection.FourthSkipReason(kind, recommendation, version, edition,
-            namespaces, entities, authenticated));
+        string.IsNullOrWhiteSpace(label).ShouldBeFalse();
+        Selection.FourthSkipReason(kind, recommendation, version, edition,
+            namespaces, entities, authenticated).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void Authentication_requires_the_exact_cohort_and_never_changes_original_attributes()
     {
         var test = new XElement("TEST", new XAttribute("ID", "ordinary-unattributed"),
@@ -42,84 +43,78 @@ public sealed class FourthEditionMatrixTests
             new XAttribute("EDITION", "1 2 3 4"));
         string original = test.ToString(SaveOptions.DisableFormatting);
         var fourth = EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed4", StringComparison.Ordinal));
-        Assert.Equal("unresolved", EditionProfiles.Classify(fourth, test).Status);
-        Assert.Throws<InvalidDataException>(() => HistoricalEditionAdjudication.Verify([test]));
-        Assert.Equal(original, test.ToString(SaveOptions.DisableFormatting));
-        Assert.Null(test.Attribute("VERSION"));
+        EditionProfiles.Classify(fourth, test).Status.ShouldBe("unresolved");
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => HistoricalEditionAdjudication.Verify([test]));
+        test.ToString(SaveOptions.DisableFormatting).ShouldBe(original);
+        test.Attribute("VERSION").ShouldBeNull();
 
         test.SetAttributeValue("RECOMMENDATION", "XML1.1");
         test.SetAttributeValue("VERSION", "1.0");
-        Assert.Equal("applicable", EditionProfiles.Classify(fourth, test).Status);
-        Assert.Equal("not-applicable", EditionProfiles.Classify(
-            EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed5", StringComparison.Ordinal)), test).Status);
-        Assert.Null(Selection.FourthSkipReason("valid", "XML1.1", "1.0", "1 2 3 4", "yes", "none", false));
-        Assert.Equal("unsupported XML/namespace version",
-            Selection.SkipReason("valid", "XML1.1", "1.0", "1 2 3 4", "yes", "none"));
+        EditionProfiles.Classify(fourth, test).Status.ShouldBe("applicable");
+        EditionProfiles.Classify(
+            EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed5", StringComparison.Ordinal)), test).Status.ShouldBe("not-applicable");
+        Selection.FourthSkipReason("valid", "XML1.1", "1.0", "1 2 3 4", "yes", "none", false).ShouldBeNull();
+        Selection.SkipReason("valid", "XML1.1", "1.0", "1 2 3 4", "yes", "none").ShouldBe("unsupported XML/namespace version");
     }
 
-    [Fact]
+    [Test]
     public void Fourth_projection_is_invocation_local_and_preserves_the_registry_and_default_policy()
     {
         string before = JsonSerializer.Serialize(EditionProfiles.All);
         string policy = JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy());
-        Assert.Equal(new[] { "XML10-ed1", "XML10-ed2", "XML10-ed3", "XML10-ed4", "XML10-ed5",
-            "XML11-ed1", "XML11-ed2", "NS10-ed1", "NS10-ed2", "NS10-ed3", "NS11-ed1", "NS11-ed2" },
-            EditionProfiles.All.Select(p => p.Id), StringComparer.Ordinal);
+        (EditionProfiles.All.Select(p => p.Id)).ToArray().ShouldBe((new[] { "XML10-ed1", "XML10-ed2", "XML10-ed3", "XML10-ed4", "XML10-ed5",
+            "XML11-ed1", "XML11-ed2", "NS10-ed1", "NS10-ed2", "NS10-ed3", "NS11-ed1", "NS11-ed2" }).ToArray());
         foreach (var profile in EditionProfiles.All)
         {
             var projected = profile.ForFourthExecution();
             bool target = profile.Id is "XML10-ed4" or "NS10-ed3";
-            Assert.NotSame(profile, projected);
-            Assert.Equal(profile.Id, projected.Id);
-            Assert.Equal(profile.RecommendationUri, projected.RecommendationUri);
-            Assert.Equal(profile.Status, projected.Status);
-            Assert.Equal(profile.NormativeXmlReferences, projected.NormativeXmlReferences);
-            Assert.Equal(target ? "supported-processing-combination" : "inventory-only-in-fourth-mode", projected.Availability);
-            Assert.Equal(target ? "explicit-selection-and-fourth-policy-only" : "inventory-only", projected.ExecutionPolicy);
-            Assert.Equal(target ? "XML10-ed4/NS10-ed3" : null, projected.ProcessingCombination);
-            Assert.Equal("harness-choice-not-w3c-required", projected.PairingAuthority);
-            Assert.Equal("unverified", projected.CompleteConformance);
-            Assert.Equal("unverified", projected.HistoricalBinarySupport);
+            projected.ShouldNotBeSameAs(profile);
+            projected.Id.ShouldBe(profile.Id);
+            projected.RecommendationUri.ShouldBe(profile.RecommendationUri);
+            projected.Status.ShouldBe(profile.Status);
+            projected.NormativeXmlReferences.ShouldBe(profile.NormativeXmlReferences);
+            projected.Availability.ShouldBe(target ? "supported-processing-combination" : "inventory-only-in-fourth-mode");
+            projected.ExecutionPolicy.ShouldBe(target ? "explicit-selection-and-fourth-policy-only" : "inventory-only");
+            projected.ProcessingCombination.ShouldBe(target ? "XML10-ed4/NS10-ed3" : null);
+            projected.PairingAuthority.ShouldBe("harness-choice-not-w3c-required");
+            projected.CompleteConformance.ShouldBe("unverified");
+            projected.HistoricalBinarySupport.ShouldBe("unverified");
         }
-        Assert.Equal("historical-no-selectable-mode", EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed4", StringComparison.Ordinal)).Availability);
-        Assert.Equal("XML10-ed5/NS10-ed3", EditionProfiles.All.Single(p => string.Equals(p.Id, "NS10-ed3", StringComparison.Ordinal)).ProcessingCombination);
-        Assert.Equal(before, JsonSerializer.Serialize(EditionProfiles.All));
+        EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed4", StringComparison.Ordinal)).Availability.ShouldBe("historical-no-selectable-mode");
+        EditionProfiles.All.Single(p => string.Equals(p.Id, "NS10-ed3", StringComparison.Ordinal)).ProcessingCombination.ShouldBe("XML10-ed5/NS10-ed3");
+        JsonSerializer.Serialize(EditionProfiles.All).ShouldBe(before);
         using var fourth = JsonDocument.Parse(JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy(true)));
-        Assert.Equal("Fourth", fourth.RootElement.GetProperty("XmlEdition").GetString());
-        Assert.Equal("XML10-ed4/NS10-ed3", fourth.RootElement.GetProperty("ProcessingCombination").GetString());
-        Assert.False(fourth.RootElement.GetProperty("CompleteProfile").GetBoolean());
-        Assert.Equal(policy, JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy()));
+        fourth.RootElement.GetProperty("XmlEdition").GetString().ShouldBe("Fourth");
+        fourth.RootElement.GetProperty("ProcessingCombination").GetString().ShouldBe("XML10-ed4/NS10-ed3");
+        fourth.RootElement.GetProperty("CompleteProfile").GetBoolean().ShouldBeFalse();
+        JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy()).ShouldBe(policy);
         using var legacy = JsonDocument.Parse(policy);
-        Assert.False(legacy.RootElement.TryGetProperty("XmlEdition", out _));
-        Assert.False(legacy.RootElement.TryGetProperty("ProcessingCombination", out _));
+        legacy.RootElement.TryGetProperty("XmlEdition", out _).ShouldBeFalse();
+        legacy.RootElement.TryGetProperty("ProcessingCombination", out _).ShouldBeFalse();
     }
 
-    public static TheoryData<string[]> IncompatibleArguments => new()
-    {
-        new[] { "--production-native-reader" },
-        new[] { "--production-decoded-text-reader" },
-        new[] { "--production-event-reader" },
-        new[] { "--baseline-report", "missing-baseline.json" },
-        new[] { "--probe-optional-encodings" },
-        new[] { "--probe-internal-dtd-validity" },
-        new[] { "--token-xml10-version-numbers" },
-        new[] { "--xml11-simple-attributes" },
-        new[] { "--xml11-content-models" },
-        new[] { "--xml11-text-entities" }
-    };
-
-    [Theory]
-    [MemberData(nameof(IncompatibleArguments))]
+    public static IEnumerable<TestCaseData> IncompatibleArguments =>
+    [
+        new((object)new[] { "--production-native-reader" }),
+        new((object)new[] { "--production-decoded-text-reader" }),
+        new((object)new[] { "--production-event-reader" }),
+        new((object)new[] { "--baseline-report", "missing-baseline.json" }),
+        new((object)new[] { "--probe-optional-encodings" }),
+        new((object)new[] { "--probe-internal-dtd-validity" }),
+        new((object)new[] { "--token-xml10-version-numbers" }),
+        new((object)new[] { "--xml11-simple-attributes" }),
+        new((object)new[] { "--xml11-content-models" }),
+        new((object)new[] { "--xml11-text-entities" })
+    ];
+    [TestCaseSource(nameof(IncompatibleArguments))]
     public void Actual_cli_rejects_incompatible_flags_before_opening_any_input(string[] incompatible)
     {
         AssertEarlyRejection("production", includeArchive: true, incompatible);
     }
-
-    [Theory]
-    [InlineData("production", false)]
-    [InlineData("experimental", true)]
-    [InlineData("decoded", true)]
-    [InlineData("decoded-xml11", true)]
+    [TestCase("production",false)]
+    [TestCase("experimental",true)]
+    [TestCase("decoded",true)]
+    [TestCase("decoded-xml11",true)]
     public void Actual_cli_requires_production_and_archive_before_opening_any_input(string engine, bool includeArchive)
     {
         AssertEarlyRejection(engine, includeArchive, []);
@@ -135,15 +130,15 @@ public sealed class FourthEditionMatrixTests
             "--case", "ordinary", "--production-fourth-edition",
             .. (includeArchive ? new[] { "--archive", archive } : Array.Empty<string>()), .. extra];
         using var error = new StringWriter();
-        Assert.Equal(2, EditionMatrix.Run(args, error));
-        Assert.StartsWith("Edition matrix input/report error: --production-fourth-edition requires", error.ToString());
-        Assert.False(File.Exists(manifest));
-        Assert.False(File.Exists(archive));
-        Assert.False(File.Exists(report));
-        Assert.False(Directory.Exists(directory));
+        EditionMatrix.Run(args, error).ShouldBe(2);
+        error.ToString().ShouldStartWith("Edition matrix input/report error: --production-fourth-edition requires",Shouldly.Case.Sensitive);
+        File.Exists(manifest).ShouldBeFalse();
+        File.Exists(archive).ShouldBeFalse();
+        File.Exists(report).ShouldBeFalse();
+        Directory.Exists(directory).ShouldBeFalse();
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Selected_originals_execute_only_in_Fourth_and_NS3_targets_without_rewriting_metadata()
     {
         string registry = JsonSerializer.Serialize(EditionProfiles.All);
@@ -162,118 +157,112 @@ public sealed class FourthEditionMatrixTests
         var originals = ids.ToDictionary(id => id, id => catalog.Single(t => string.Equals((string?)t.Attribute("ID"), id, StringComparison.Ordinal)), StringComparer.Ordinal);
         try
         {
-            Assert.Equal(0, RunCli(["--edition-matrix", manifest, report, "--engine", "production",
+            RunCli(["--edition-matrix", manifest, report, "--engine", "production",
                 "--production-fourth-edition", "--archive", archive, "--overlay", overlay,
-                .. ids.SelectMany(id => new[] { "--case", id })]));
+                .. ids.SelectMany(id => new[] { "--case", id })]).ShouldBe(0);
             using var document = JsonDocument.Parse(File.ReadAllBytes(report));
             var result = document.RootElement;
-            Assert.Equal("consolidated-core-reader-source-v2", result.GetProperty("RoutingContract").GetString());
-            Assert.True(result.GetProperty("ProductionFourthEdition").GetBoolean());
-            Assert.True(result.GetProperty("ProductionStructuredOutcomes").GetBoolean());
-            Assert.Equal("selected-ids", result.GetProperty("BehaviorSelection").GetString());
-            Assert.Equal(ids.OrderBy(id => id, StringComparer.Ordinal),
-                result.GetProperty("SelectedCases").EnumerateArray().Select(v => v.GetString()!), StringComparer.Ordinal);
-            Assert.Equal(6, result.GetProperty("Executions").GetInt32());
-            Assert.Equal(JsonValueKind.Null, result.GetProperty("HistoricalEditionAdjudication").ValueKind);
+            result.GetProperty("RoutingContract").GetString().ShouldBe("consolidated-core-reader-source-v2");
+            result.GetProperty("ProductionFourthEdition").GetBoolean().ShouldBeTrue();
+            result.GetProperty("ProductionStructuredOutcomes").GetBoolean().ShouldBeTrue();
+            result.GetProperty("BehaviorSelection").GetString().ShouldBe("selected-ids");
+            (result.GetProperty("SelectedCases").EnumerateArray().Select(v => v.GetString()!)).ToArray().ShouldBe((ids.OrderBy(id => id, StringComparer.Ordinal)).ToArray());
+            result.GetProperty("Executions").GetInt32().ShouldBe(6);
+            result.GetProperty("HistoricalEditionAdjudication").ValueKind.ShouldBe(JsonValueKind.Null);
             var axes = result.GetProperty("ProcessingAxes");
-            Assert.Equal("XML10-ed4", axes.GetProperty("Xml").GetString());
-            Assert.Equal("NS10-ed3", axes.GetProperty("Namespaces").GetString());
-            Assert.Equal("denied", axes.GetProperty("ExternalResolution").GetString());
-            Assert.False(axes.GetProperty("CompleteProfile").GetBoolean());
+            axes.GetProperty("Xml").GetString().ShouldBe("XML10-ed4");
+            axes.GetProperty("Namespaces").GetString().ShouldBe("NS10-ed3");
+            axes.GetProperty("ExternalResolution").GetString().ShouldBe("denied");
+            axes.GetProperty("CompleteProfile").GetBoolean().ShouldBeFalse();
             var policy = result.GetProperty("ProductionPolicy");
-            Assert.Equal("Fourth", policy.GetProperty("XmlEdition").GetString());
-            Assert.Equal("XML10-ed4/NS10-ed3", policy.GetProperty("ProcessingCombination").GetString());
-            Assert.Equal("XmlSerializerOptions.CreateReader(Stream)", policy.GetProperty("Reader").GetString());
-            Assert.Equal("owned-core-reader", policy.GetProperty("ReaderBackend").GetString());
-            Assert.False(policy.TryGetProperty("UseNativeReader", out _));
-            Assert.False(policy.GetProperty("CompleteProfile").GetBoolean());
-            Assert.Contains(result.GetProperty("EngineIdentity").GetProperty("Components").EnumerateArray(),
-                component => string.Equals(component.GetProperty("Role").GetString(), "production-public-candidate-reader", StringComparison.Ordinal));
+            policy.GetProperty("XmlEdition").GetString().ShouldBe("Fourth");
+            policy.GetProperty("ProcessingCombination").GetString().ShouldBe("XML10-ed4/NS10-ed3");
+            policy.GetProperty("Reader").GetString().ShouldBe("XmlSerializerOptions.CreateReader(Stream)");
+            policy.GetProperty("ReaderBackend").GetString().ShouldBe("owned-core-reader");
+            policy.TryGetProperty("UseNativeReader", out _).ShouldBeFalse();
+            policy.GetProperty("CompleteProfile").GetBoolean().ShouldBeFalse();
+            result.GetProperty("EngineIdentity").GetProperty("Components").EnumerateArray().Any(component => string.Equals(component.GetProperty("Role").GetString(), "production-public-candidate-reader", StringComparison.Ordinal)).ShouldBeTrue();
             var provenance = result.GetProperty("Provenance");
-            Assert.Equal(archive, provenance.GetProperty("Archive").GetString());
-            Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb",
-                provenance.GetProperty("ArchiveSha256").GetString());
-            Assert.True(provenance.GetProperty("MatchesPinnedArchive").GetBoolean());
-            Assert.True(provenance.GetProperty("SelectedSnapshotVerified").GetBoolean());
-            Assert.False(provenance.GetProperty("ExtractedCorpusVerified").GetBoolean());
-            Assert.NotEqual(JsonValueKind.Null, result.GetProperty("AppliedOverlay").ValueKind);
+            provenance.GetProperty("Archive").GetString().ShouldBe(archive);
+            provenance.GetProperty("ArchiveSha256").GetString().ShouldBe("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb");
+            provenance.GetProperty("MatchesPinnedArchive").GetBoolean().ShouldBeTrue();
+            provenance.GetProperty("SelectedSnapshotVerified").GetBoolean().ShouldBeTrue();
+            provenance.GetProperty("ExtractedCorpusVerified").GetBoolean().ShouldBeFalse();
+            result.GetProperty("AppliedOverlay").ValueKind.ShouldNotBe(JsonValueKind.Null);
             var rows = result.GetProperty("Rows").EnumerateArray().ToArray();
-            Assert.Equal(EditionProfiles.All.Select(p => p.Id), rows.Select(r => r.GetProperty("Profile").GetProperty("Id").GetString()!), StringComparer.Ordinal);
+            (rows.Select(r => r.GetProperty("Profile").GetProperty("Id").GetString()!)).ToArray().ShouldBe((EditionProfiles.All.Select(p => p.Id)).ToArray());
             foreach (var row in rows)
             {
                 string profile = row.GetProperty("Profile").GetProperty("Id").GetString()!;
                 bool target = profile is "XML10-ed4" or "NS10-ed3";
-                Assert.Equal(target ? "XML10-ed4/NS10-ed3" : null,
-                    row.GetProperty("Profile").GetProperty("ProcessingCombination").GetString());
+                row.GetProperty("Profile").GetProperty("ProcessingCombination").GetString().ShouldBe(target ? "XML10-ed4/NS10-ed3" : null);
                 foreach (string id in ids)
                 {
                     var observed = row.GetProperty("Results").EnumerateArray().Single(r => string.Equals(r.GetProperty("Id").GetString(), id, StringComparison.Ordinal));
                     var attributes = observed.GetProperty("Attributes");
-                    Assert.Equal(originals[id].Attributes().OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name.ToString(), a.Value)),
-                        attributes.EnumerateObject().OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (a.Name, a.Value.GetString()!)));
+                    attributes.EnumerateObject().OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (a.Name, a.Value.GetString()!)).ShouldBe(originals[id].Attributes().OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name.ToString(), a.Value)));
                     bool executed = string.Equals(profile, "XML10-ed4", StringComparison.Ordinal) && (id is "rmt-014" or "rmt-016" or "rmt-019" or "rmt-e3e-13" or "valid-sa-001")
                         || string.Equals(profile, "NS10-ed3", StringComparison.Ordinal) && string.Equals(id, "rmt-ns10-012", StringComparison.Ordinal);
                     if (string.Equals(profile, "XML10-ed4", StringComparison.Ordinal) && string.Equals(id, "x-rmt-008b", StringComparison.Ordinal))
-                        Assert.Equal("not-applicable", observed.GetProperty("CoverageStatus").GetString());
+                        observed.GetProperty("CoverageStatus").GetString().ShouldBe("not-applicable");
                     if (!target || !executed)
                     {
-                        Assert.Equal("not-run", observed.GetProperty("ExecutionStatus").GetString());
-                        Assert.Equal(JsonValueKind.Null, observed.GetProperty("InputSha256").ValueKind);
-                        Assert.Equal(JsonValueKind.Null, observed.GetProperty("ProductionEvaluation").ValueKind);
+                        observed.GetProperty("ExecutionStatus").GetString().ShouldBe("not-run");
+                        observed.GetProperty("InputSha256").ValueKind.ShouldBe(JsonValueKind.Null);
+                        observed.GetProperty("ProductionEvaluation").ValueKind.ShouldBe(JsonValueKind.Null);
                         continue;
                     }
-                    Assert.Equal("applicable", observed.GetProperty("CoverageStatus").GetString());
+                    observed.GetProperty("CoverageStatus").GetString().ShouldBe("applicable");
                     Uri basis = Catalog.ResolveBaseUri(manifest, originals[id].AncestorsAndSelf().Reverse());
                     string input = LocalCatalogResolver.CheckedPath(root, new Uri(basis, (string)originals[id].Attribute("URI")!));
-                    Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(input))).ToLowerInvariant(),
-                        observed.GetProperty("InputSha256").GetString());
+                    observed.GetProperty("InputSha256").GetString().ShouldBe(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(input))).ToLowerInvariant());
                     bool e13 = string.Equals(id, "rmt-e3e-13", StringComparison.Ordinal);
                     // This Fourth-applicable original requires an unsupported encoding. Its
                     // policy refusal is an attempted observation, not a syntax rejection/pass.
                     bool encodingExcluded = string.Equals(id, "rmt-014", StringComparison.Ordinal);
                     bool excluded = e13 || encodingExcluded;
-                    Assert.Equal(excluded ? "policy-excluded" : "pass", observed.GetProperty("Status").GetString());
-                    Assert.Equal(excluded ? "policy-excluded" : "pass", observed.GetProperty("ExecutionStatus").GetString());
+                    observed.GetProperty("Status").GetString().ShouldBe(excluded ? "policy-excluded" : "pass");
+                    observed.GetProperty("ExecutionStatus").GetString().ShouldBe(excluded ? "policy-excluded" : "pass");
                     var outcome = observed.GetProperty("ProductionEvaluation");
                     if (string.Equals(id, "valid-sa-001", StringComparison.Ordinal))
                     {
-                        Assert.Equal("accepted-to-eof", outcome.GetProperty("Outcome").GetString());
-                        Assert.Equal(JsonValueKind.Null, outcome.GetProperty("ExceptionType").ValueKind);
-                        Assert.Equal(JsonValueKind.Null, outcome.GetProperty("LineNumber").ValueKind);
-                        Assert.Equal(JsonValueKind.Null, outcome.GetProperty("LinePosition").ValueKind);
-                        Assert.Equal("valid", attributes.GetProperty("TYPE").GetString());
+                        outcome.GetProperty("Outcome").GetString().ShouldBe("accepted-to-eof");
+                        outcome.GetProperty("ExceptionType").ValueKind.ShouldBe(JsonValueKind.Null);
+                        outcome.GetProperty("LineNumber").ValueKind.ShouldBe(JsonValueKind.Null);
+                        outcome.GetProperty("LinePosition").ValueKind.ShouldBe(JsonValueKind.Null);
+                        attributes.GetProperty("TYPE").GetString().ShouldBe("valid");
                     }
                     else
                     {
-                        Assert.Equal(excluded ? "policy-excluded" : "rejected", outcome.GetProperty("Outcome").GetString());
-                        Assert.Equal("CoreXml.XmlProcessingException", outcome.GetProperty("ExceptionType").GetString());
-                        Assert.True(outcome.GetProperty("LineNumber").GetInt32() > 0);
-                        Assert.True(outcome.GetProperty("LinePosition").GetInt32() > 0);
-                        if (e13) Assert.StartsWith("unresolved-entity-policy:", observed.GetProperty("Reason").GetString());
-                        if (encodingExcluded) Assert.StartsWith("encoding-profile-policy:", observed.GetProperty("Reason").GetString());
-                        Assert.Equal(e13 ? "invalid" : "not-wf", attributes.GetProperty("TYPE").GetString());
+                        outcome.GetProperty("Outcome").GetString().ShouldBe(excluded ? "policy-excluded" : "rejected");
+                        outcome.GetProperty("ExceptionType").GetString().ShouldBe("CoreXml.XmlProcessingException");
+                        (outcome.GetProperty("LineNumber").GetInt32() > 0).ShouldBeTrue();
+                        (outcome.GetProperty("LinePosition").GetInt32() > 0).ShouldBeTrue();
+                        if (e13) observed.GetProperty("Reason").GetString().ShouldStartWith("unresolved-entity-policy:",Shouldly.Case.Sensitive);
+                        if (encodingExcluded) observed.GetProperty("Reason").GetString().ShouldStartWith("encoding-profile-policy:",Shouldly.Case.Sensitive);
+                        attributes.GetProperty("TYPE").GetString().ShouldBe(e13 ? "invalid" : "not-wf");
                     }
                 }
             }
             foreach (string id in new[] { "rmt-014", "rmt-016", "rmt-019" })
             {
-                Assert.Equal("XML1.1", (string?)originals[id].Attribute("RECOMMENDATION"));
-                Assert.Equal("1.0", (string?)originals[id].Attribute("VERSION"));
-                Assert.Equal("1 2 3 4", (string?)originals[id].Attribute("EDITION"));
+                ((string?)originals[id].Attribute("RECOMMENDATION")).ShouldBe("XML1.1");
+                ((string?)originals[id].Attribute("VERSION")).ShouldBe("1.0");
+                ((string?)originals[id].Attribute("EDITION")).ShouldBe("1 2 3 4");
             }
-            Assert.Equal("5", (string?)originals["x-rmt-008b"].Attribute("EDITION"));
-            Assert.Equal("1.0", (string?)originals["x-rmt-008b"].Attribute("VERSION"));
-            Assert.Equal("valid", (string?)originals["x-rmt-008b"].Attribute("TYPE"));
-            Assert.Equal("NS1.0", (string?)originals["rmt-ns10-012"].Attribute("RECOMMENDATION"));
-            Assert.Equal("012.xml", (string?)originals["rmt-ns10-012"].Attribute("URI"));
-            Assert.Equal("1", (string?)originals["rmt-ns10-012"].Attribute("SECTIONS"));
+            ((string?)originals["x-rmt-008b"].Attribute("EDITION")).ShouldBe("5");
+            ((string?)originals["x-rmt-008b"].Attribute("VERSION")).ShouldBe("1.0");
+            ((string?)originals["x-rmt-008b"].Attribute("TYPE")).ShouldBe("valid");
+            ((string?)originals["rmt-ns10-012"].Attribute("RECOMMENDATION")).ShouldBe("NS1.0");
+            ((string?)originals["rmt-ns10-012"].Attribute("URI")).ShouldBe("012.xml");
+            ((string?)originals["rmt-ns10-012"].Attribute("SECTIONS")).ShouldBe("1");
             foreach (string id in new[] { "rmt-ns10-012", "rmt-e3e-13" })
             {
-                Assert.Null(originals[id].Attribute("VERSION"));
-                Assert.Null(originals[id].Attribute("EDITION"));
+                originals[id].Attribute("VERSION").ShouldBeNull();
+                originals[id].Attribute("EDITION").ShouldBeNull();
             }
-            Assert.Equal(registry, JsonSerializer.Serialize(EditionProfiles.All));
-            Assert.Equal(defaultPolicy, JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy()));
+            JsonSerializer.Serialize(EditionProfiles.All).ShouldBe(registry);
+            JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy()).ShouldBe(defaultPolicy);
         }
         finally { File.Delete(report); }
     }

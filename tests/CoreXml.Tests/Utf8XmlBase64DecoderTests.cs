@@ -1,13 +1,15 @@
 using System.Buffers;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class Utf8XmlBase64DecoderTests
 {
-    [Fact]
+    [Test]
     public void Decode_SplitQuartetsAcross1ByteChunks_AndEmbeddedXmlWhitespace()
     {
         byte[] payload = new byte[5000];
@@ -31,10 +33,10 @@ public sealed class Utf8XmlBase64DecoderTests
             for (int i = 0; i < utf8.Length; i++)
                 decoder.Decode(utf8.AsSpan(i, 1), writer);
             decoder.Complete(requireNonEmpty: true);
-            Assert.True(decoder.IsCompleted);
-            Assert.Equal(payload.Length, decoder.DecodedByteCount);
+            decoder.IsCompleted.ShouldBeTrue();
+            decoder.DecodedByteCount.ShouldBe(payload.Length);
         }
-        Assert.Equal(payload, writer.WrittenSpan.ToArray());
+        writer.WrittenSpan.ToArray().ShouldBe(payload);
 
         // Callback path with multi-byte chunks
         using var ms = new MemoryStream();
@@ -46,12 +48,12 @@ public sealed class Utf8XmlBase64DecoderTests
                 decoder.Decode(utf8.AsSpan(i, take), chunk => ms.Write(chunk));
             }
             decoder.Complete(requireNonEmpty: true);
-            Assert.Equal(payload.Length, decoder.DecodedByteCount);
+            decoder.DecodedByteCount.ShouldBe(payload.Length);
         }
-        Assert.Equal(payload, ms.ToArray());
+        ms.ToArray().ShouldBe(payload);
     }
 
-    [Fact]
+    [Test]
     public async Task DecodeAsync_SplitChunks_AndBoundaryPaddingAt4096()
     {
         // 3071 raw bytes -> exactly 4096 Base64 chars ending in '='
@@ -70,20 +72,20 @@ public sealed class Utf8XmlBase64DecoderTests
                     async chunk => await ms.WriteAsync(chunk));
             }
             decoder.Complete(requireNonEmpty: true);
-            Assert.Equal(raw.Length, decoder.DecodedByteCount);
+            decoder.DecodedByteCount.ShouldBe(raw.Length);
         }
-        Assert.Equal(raw, ms.ToArray());
+        ms.ToArray().ShouldBe(raw);
 
         // Trailing non-whitespace after 4096-byte boundary padding must fail
         byte[] utf8WithTrailingGarbage = Encoding.UTF8.GetBytes(Convert.ToBase64String(raw) + "AAAA");
         using (var decoder = new Utf8XmlBase64Decoder(maxDecodedBytes: 4096, zeroBuffersOnDispose: true))
         {
-            await Assert.ThrowsAsync<FormatException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() =>
                 decoder.DecodeAsync(utf8WithTrailingGarbage, _ => ValueTask.CompletedTask).AsTask());
         }
     }
 
-    [Fact]
+    [Test]
     public void StrictPadding_LimitPrecedence_Reset_AndDisposeContracts()
     {
         // Empty / whitespace-only: allowed when requireNonEmpty=false, rejected when requireNonEmpty=true
@@ -91,20 +93,20 @@ public sealed class Utf8XmlBase64DecoderTests
         {
             dec.Decode(" \t\r\n"u8);
             dec.Complete(requireNonEmpty: false);
-            Assert.Equal(0, dec.DecodedByteCount);
+            dec.DecodedByteCount.ShouldBe(0);
 
             dec.Reset(maxDecodedBytes: 10);
-            Assert.False(dec.IsCompleted);
-            Assert.Equal(10, dec.MaxDecodedBytes);
+            dec.IsCompleted.ShouldBeFalse();
+            dec.MaxDecodedBytes.ShouldBe(10);
             dec.Decode(" \t\r\n"u8);
-            Assert.Throws<FormatException>(() => dec.Complete(requireNonEmpty: true));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => dec.Complete(requireNonEmpty: true));
         }
 
         // Dangling incomplete quartet, mid-stream '=', trailing char after '=', non-XML whitespace '\f'
         foreach (string bad in new[] { "A", "AB", "ABC", "AA=A", "AA==A", "AA==AAAA", "====", "AA\f==" })
         {
             using var dec = new Utf8XmlBase64Decoder();
-            Assert.Throws<FormatException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             {
                 dec.Decode(Encoding.UTF8.GetBytes(bad));
                 dec.Complete();
@@ -116,24 +118,24 @@ public sealed class Utf8XmlBase64DecoderTests
         {
             dec.Decode("AAAA"u8);
             dec.Complete(requireNonEmpty: true);
-            Assert.Equal(3, dec.DecodedByteCount);
+            dec.DecodedByteCount.ShouldBe(3);
 
             dec.Reset(maxDecodedBytes: 3);
-            var limitEx = Assert.Throws<XmlProcessingException>(() => dec.Decode("AAAAAAAA"u8));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, limitEx.FailureKind);
+            var limitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => dec.Decode("AAAAAAAA"u8));
+            limitEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
 
             dec.Reset(maxDecodedBytes: 3);
-            Assert.Throws<FormatException>(() => dec.Decode("AAéAAAAAAAAA"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => dec.Decode("AAéAAAAAAAAA"u8));
         }
 
         // Post-Complete decode and post-Dispose access throw cleanly
         var disposed = new Utf8XmlBase64Decoder();
         disposed.Complete();
-        Assert.Throws<InvalidOperationException>(() => disposed.Decode("AAAA"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => disposed.Decode("AAAA"u8));
         disposed.Dispose();
         disposed.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => disposed.Decode("AAAA"u8));
-        Assert.Throws<ObjectDisposedException>(() => _ = disposed.DecodedByteCount);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlBase64Decoder(maxDecodedBytes: -1));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => disposed.Decode("AAAA"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = disposed.DecodedByteCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf8XmlBase64Decoder(maxDecodedBytes: -1));
     }
 }

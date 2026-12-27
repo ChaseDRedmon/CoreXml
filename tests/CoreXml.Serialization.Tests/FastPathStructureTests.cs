@@ -3,8 +3,10 @@ using System.IO;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -56,122 +58,122 @@ public sealed class FastPathStructureTests
     private static readonly CollContext Coll = new();
     private static readonly XmlSerializerOptions Options = new();
 
-    [Fact]
+    [Test]
     public void MismatchedCloseTag_Declined()
     {
         // The member's closer names a different element; reflection reports "End element does not match its start element".
         var xml = Encoding.UTF8.GetBytes("<StructureModel><A>1</WRONG></OTHER>");
-        Assert.False(Structure.TryDeserialize(typeof(StructureModel), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<StructureModel>(new MemoryStream(xml), Options));
+        Structure.TryDeserialize(typeof(StructureModel), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<StructureModel>(new MemoryStream(xml), Options));
     }
 
-    [Fact]
+    [Test]
     public void TrailingElementAfterRoot_Declined()
     {
         // A second root-level element; reflection reports "Multiple document elements".
         var xml = Encoding.UTF8.GetBytes("<StructureModel><A>1</A></StructureModel><Extra/>");
-        Assert.False(Structure.TryDeserialize(typeof(StructureModel), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<StructureModel>(new MemoryStream(xml), Options));
+        Structure.TryDeserialize(typeof(StructureModel), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<StructureModel>(new MemoryStream(xml), Options));
     }
 
-    [Fact]
+    [Test]
     public void MissingRootClose_TextModel_Declined()
     {
         // A text-only model has no element loop; the incomplete document must still be declined.
         var xml = Encoding.UTF8.GetBytes("<TextStructureModel>abc");
-        Assert.False(Text.TryDeserialize(typeof(TextStructureModel), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TextStructureModel>(new MemoryStream(xml), Options));
+        Text.TryDeserialize(typeof(TextStructureModel), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TextStructureModel>(new MemoryStream(xml), Options));
     }
 
-    [Fact]
+    [Test]
     public void NestedMismatchedClose_Declined()
     {
         var xml = Encoding.UTF8.GetBytes("<OuterModel><Inner><V>1</V></WRONG></OuterModel>");
-        Assert.False(Outer.TryDeserialize(typeof(OuterModel), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<OuterModel>(new MemoryStream(xml), Options));
+        Outer.TryDeserialize(typeof(OuterModel), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<OuterModel>(new MemoryStream(xml), Options));
     }
 
-    [Fact]
+    [Test]
     public void CollectionItemMismatch_Declined()
     {
         var xml = Encoding.UTF8.GetBytes("<CollModel><Items><Item><V>1</V></X></Item></Items></CollModel>");
-        Assert.False(Coll.TryDeserialize(typeof(CollModel), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<CollModel>(new MemoryStream(xml), Options));
+        Coll.TryDeserialize(typeof(CollModel), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<CollModel>(new MemoryStream(xml), Options));
     }
 
-    [Fact]
+    [Test]
     public void MissingCollectionClose_Declined()
     {
         // The item completes but the wrapper and root never close; EOF without them must decline.
         var xml = Encoding.UTF8.GetBytes("<CollModel><Items><Item><V>1</V></Item>");
-        Assert.False(Coll.TryDeserialize(typeof(CollModel), xml, out _));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<CollModel>(new MemoryStream(xml), Options));
+        Coll.TryDeserialize(typeof(CollModel), xml, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<CollModel>(new MemoryStream(xml), Options));
     }
 
-    [Fact]
+    [Test]
     public void TrailingWhitespaceAfterRoot_StillFastPath()
     {
         // Whitespace-only content after the root is legal (the reflection oracle accepts it), so the fast path must too.
         var xml = Encoding.UTF8.GetBytes("<StructureModel><A>1</A></StructureModel>  \n\t ");
         object? value;
-        Assert.True(Structure.TryDeserialize(typeof(StructureModel), xml, out value));
-        Assert.Equal(1, ((StructureModel)value!).A);
+        Structure.TryDeserialize(typeof(StructureModel), xml, out value).ShouldBeTrue();
+        ((StructureModel)value!).A.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void ValidNestedDocument_StillFastPath()
     {
         var xml = Encoding.UTF8.GetBytes("<OuterModel><Inner><V>7</V></Inner></OuterModel>");
         object? value;
-        Assert.True(Outer.TryDeserialize(typeof(OuterModel), xml, out value));
-        Assert.Equal(7, ((OuterModel)value!).Inner!.V);
+        Outer.TryDeserialize(typeof(OuterModel), xml, out value).ShouldBeTrue();
+        ((OuterModel)value!).Inner!.V.ShouldBe(7);
     }
 
-    [Fact]
+    [Test]
     public void ValidCollectionDocument_StillFastPath()
     {
         var xml = Encoding.UTF8.GetBytes("<CollModel><Items><Item><V>1</V></Item><Item><V>2</V></Item></Items></CollModel>");
         object? value;
-        Assert.True(Coll.TryDeserialize(typeof(CollModel), xml, out value));
+        Coll.TryDeserialize(typeof(CollModel), xml, out value).ShouldBeTrue();
         var items = ((CollModel)value!).Items!;
-        Assert.Equal(2, items.Count);
-        Assert.Equal(1, items[0].V);
-        Assert.Equal(2, items[1].V);
+        items.Count.ShouldBe(2);
+        items[0].V.ShouldBe(1);
+        items[1].V.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void ClosingTagTrailingWhitespace_StillFastPath()
     {
         // XML end tags allow legal whitespace between the name and '>' (S?); every closer shape stays fast-path.
         object? value;
-        Assert.True(Structure.TryDeserialize(typeof(StructureModel), Encoding.UTF8.GetBytes("<StructureModel><A>1</A  ></StructureModel  >"), out value));
-        Assert.Equal(1, ((StructureModel)value!).A);
-        Assert.True(Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel>hi</TextStructureModel\t>"), out value));
-        Assert.Equal("hi", ((TextStructureModel)value!).Text);
-        Assert.True(Outer.TryDeserialize(typeof(OuterModel), Encoding.UTF8.GetBytes("<OuterModel><Inner ><V>7</V ></Inner\t></OuterModel >"), out value));
-        Assert.Equal(7, ((OuterModel)value!).Inner!.V);
-        Assert.True(Coll.TryDeserialize(typeof(CollModel), Encoding.UTF8.GetBytes("<CollModel><Items><Item ><V>1</V ></Item\t></Items \n></CollModel  >"), out value));
+        Structure.TryDeserialize(typeof(StructureModel), Encoding.UTF8.GetBytes("<StructureModel><A>1</A  ></StructureModel  >"), out value).ShouldBeTrue();
+        ((StructureModel)value!).A.ShouldBe(1);
+        Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel>hi</TextStructureModel\t>"), out value).ShouldBeTrue();
+        ((TextStructureModel)value!).Text.ShouldBe("hi");
+        Outer.TryDeserialize(typeof(OuterModel), Encoding.UTF8.GetBytes("<OuterModel><Inner ><V>7</V ></Inner\t></OuterModel >"), out value).ShouldBeTrue();
+        ((OuterModel)value!).Inner!.V.ShouldBe(7);
+        Coll.TryDeserialize(typeof(CollModel), Encoding.UTF8.GetBytes("<CollModel><Items><Item ><V>1</V ></Item\t></Items \n></CollModel  >"), out value).ShouldBeTrue();
         var items = ((CollModel)value!).Items!;
-        Assert.Single(items);
-        Assert.Equal(1, items[0].V);
+        items.ShouldHaveSingleItem();
+        items[0].V.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void EmptyCloseTagName_Declined()
     {
         // '</>' names no element; matching rejects empty names so the read declines instead of treating it as a scope end.
         var xml = Encoding.UTF8.GetBytes("<StructureModel><A>1</></OTHER>");
-        Assert.False(Structure.TryDeserialize(typeof(StructureModel), xml, out _));
+        Structure.TryDeserialize(typeof(StructureModel), xml, out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ValidTextDocuments_StillFastPath()
     {
         object? value;
-        Assert.True(Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel>hi</TextStructureModel>"), out value));
-        Assert.Equal("hi", ((TextStructureModel)value!).Text);
+        Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel>hi</TextStructureModel>"), out value).ShouldBeTrue();
+        ((TextStructureModel)value!).Text.ShouldBe("hi");
         // Empty content keeps the acceptance the fast path has always had: the closing tag is consumed and validated.
-        Assert.True(Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel></TextStructureModel>"), out value));
-        Assert.Equal(string.Empty, ((TextStructureModel)value!).Text);
+        Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel></TextStructureModel>"), out value).ShouldBeTrue();
+        ((TextStructureModel)value!).Text.ShouldBe(string.Empty);
     }
 }

@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml;
-using Xunit;
 using static CoreXml.Tests.DtdVerdictAssertions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -27,10 +29,8 @@ public sealed class ElementContentWhitespaceTests
         new("r", "\n", CoreXmlSpace.Preserve, "", 6, 10),
         new("r", "\t", CoreXmlSpace.Preserve, "", 8, 5)
     ];
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Readers_deliver_all_whitespace_and_inherit_or_restore_xml_space(bool asynchronous)
     {
         (CoreXmlNodeType Kind, string Value, CoreXmlSpace Space)[] expected =
@@ -60,7 +60,7 @@ public sealed class ElementContentWhitespaceTests
             using var reader = bytes ? (events ? options.CreateEventReader(stream) : options.CreateReader(stream))
                 : (events ? options.CreateEventReader(text) : options.CreateReader(text));
             Task<bool> Read() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
-            Assert.Equal(CoreXmlSpace.None, reader.XmlSpace);
+            reader.XmlSpace.ShouldBe(CoreXmlSpace.None);
             var actual = new List<(CoreXmlNodeType, string, CoreXmlSpace)>();
             var scopes = new List<(string, CoreXmlSpace)>();
             while (await Read())
@@ -72,22 +72,22 @@ public sealed class ElementContentWhitespaceTests
                     scopes.Add((reader.Name, reader.XmlSpace));
                     if (string.Equals(reader.Name, "r", StringComparison.Ordinal))
                     {
-                        Assert.True(reader.MoveToAttribute("xml:space"));
-                        Assert.True(reader.IsDefault); Assert.Equal(CoreXmlSpace.Preserve, reader.XmlSpace);
-                        Assert.True(reader.MoveToElement());
+                        reader.MoveToAttribute("xml:space").ShouldBeTrue();
+                        reader.IsDefault.ShouldBeTrue(); reader.XmlSpace.ShouldBe(CoreXmlSpace.Preserve);
+                        reader.MoveToElement().ShouldBeTrue();
                     }
                 }
             }
-            Assert.Equal(expected, actual);
-            Assert.Equal(new[] { ("r", CoreXmlSpace.Preserve), ("p", CoreXmlSpace.Preserve), ("e", CoreXmlSpace.Preserve),
+            actual.ShouldBe(expected);
+            scopes.ShouldBe(new[] { ("r", CoreXmlSpace.Preserve), ("p", CoreXmlSpace.Preserve), ("e", CoreXmlSpace.Preserve),
                 ("d", CoreXmlSpace.Default), ("e", CoreXmlSpace.Default), ("m", CoreXmlSpace.Preserve),
-                ("a", CoreXmlSpace.Preserve) }, scopes);
-            Assert.True(reader.EOF); Assert.Equal(CoreXmlSpace.None, reader.XmlSpace);
-            reader.Close(); Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+                ("a", CoreXmlSpace.Preserve) });
+            reader.EOF.ShouldBeTrue(); reader.XmlSpace.ShouldBe(CoreXmlSpace.None);
+            reader.Close(); stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
 
-    [Fact]
+    [Test]
     public void Validator_identifies_literal_element_content_whitespace_independently_of_xml_space()
     {
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
@@ -99,16 +99,14 @@ public sealed class ElementContentWhitespaceTests
             var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
             var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
             AssertVerdict(result, null);
-            Assert.True(result.IsElementContentWhitespaceComplete);
-            Assert.Equal(ExpectedElementContent, result.ElementContentWhitespace);
-            Assert.Throws<NotSupportedException>(() => ((IList<XmlDtdWhitespace>)result.ElementContentWhitespace).Clear());
-            Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            result.IsElementContentWhitespaceComplete.ShouldBeTrue();
+            result.ElementContentWhitespace.ShouldBe(ExpectedElementContent);
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList<XmlDtdWhitespace>)result.ElementContentWhitespace).Clear());
+            stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData(4094, true)]
-    [InlineData(4095, false)]
+    [TestCase(4094,true)]
+    [TestCase(4095,false)]
     public void Notification_limit_does_not_change_validity(int length, bool observationComplete)
     {
         const string prefix = "<!DOCTYPE r [<!ELEMENT r (e)><!ELEMENT e EMPTY>]><r>";
@@ -116,21 +114,20 @@ public sealed class ElementContentWhitespaceTests
         using var text = new StringReader(prefix + whitespace + "<e/></r>");
         var result = new XmlSerializerOptions { AllowDtd = true }.ValidateInternalDtd(text);
         AssertVerdict(result, null);
-        Assert.True(result.IsEntityUseComplete);
-        Assert.Equal(observationComplete, result.IsElementContentWhitespaceComplete);
+        result.IsEntityUseComplete.ShouldBeTrue();
+        result.IsElementContentWhitespaceComplete.ShouldBe(observationComplete);
         if (observationComplete)
-            Assert.Equal(new XmlDtdWhitespace("r", whitespace, CoreXmlSpace.None, "", 1, prefix.Length + 1),
-                Assert.Single(result.ElementContentWhitespace));
-        else Assert.Empty(result.ElementContentWhitespace);
+            result.ElementContentWhitespace.ShouldHaveSingleItem().ShouldBe(new XmlDtdWhitespace("r", whitespace, CoreXmlSpace.None, "", 1, prefix.Length + 1));
+        else result.ElementContentWhitespace.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void No_DTD_has_no_element_content_classification()
     {
         using var text = new StringReader("<r xml:space='preserve'> \n<e/> </r>");
         var result = new XmlSerializerOptions { AllowDtd = true }.ValidateInternalDtd(text);
-        Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
-        Assert.True(result.ReachedEndOfFile); Assert.False(result.IsElementContentWhitespaceComplete);
-        Assert.Empty(result.ElementContentWhitespace);
+        result.Validity.ShouldBe(XmlDtdValidity.Incomplete);
+        result.ReachedEndOfFile.ShouldBeTrue(); result.IsElementContentWhitespaceComplete.ShouldBeFalse();
+        result.ElementContentWhitespace.ShouldBeEmpty();
     }
 }

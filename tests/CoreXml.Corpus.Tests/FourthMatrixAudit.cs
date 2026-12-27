@@ -1,10 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -24,7 +24,7 @@ internal static class FourthMatrixAudit
     internal static void Run(string ordinaryPath, string[] args, string root, string archivePath, string overlayPath, string directory)
     {
         string cappedPath = Path.Combine(directory, "fourth-capped.json"); string[] cappedArgs = (string[])args.Clone(); cappedArgs[2] = cappedPath;
-        Assert.Equal(0, EditionMatrix.Run([.. cappedArgs, "--production-short-read"]));
+        EditionMatrix.Run([.. cappedArgs, "--production-short-read"]).ShouldBe(0);
         string registryPath = Path.Combine(CorpusRepository.Root, "tools/XmlConformance/rules/registry.json");
         AuditPair(archivePath, ordinaryPath, cappedPath, registryPath, root, overlayPath, directory, live: true);
         FourthMatrixAuditContractTests.CheckPreflight(archivePath, ordinaryPath, cappedPath, registryPath, root, overlayPath, directory);
@@ -46,7 +46,7 @@ internal static class FourthMatrixAudit
         var index = PositiveIndex(ordinary, capped, originals, catalog, first.Members, registryDoc.RootElement, inputs);
         if (live) FourthMatrixAuditContractTests.CheckPositiveIndex(ordinary, capped, originals, catalog, first.Members, registryDoc.RootElement, inputs, index);
         byte[] summaryBytes = JsonSerializer.SerializeToUtf8Bytes(summary), indexBytes = JsonSerializer.SerializeToUtf8Bytes(index);
-        Assert.InRange(indexBytes.Length, 1, 32 * 1024 * 1024); Assert.InRange(summaryBytes.Length, 1, 32 * 1024 * 1024);
+        indexBytes.Length.ShouldBeInRange(1,32 * 1024 * 1024); summaryBytes.Length.ShouldBeInRange(1,32 * 1024 * 1024);
         string summaryPath = Path.Combine(directory, "fourth-summary.json"), indexPath = Path.Combine(directory, "fourth-rule-index.json");
         if (File.Exists(summaryPath) || File.Exists(indexPath)) throw new IOException("Fourth output already exists.");
         Directory.CreateDirectory(directory);
@@ -56,7 +56,7 @@ internal static class FourthMatrixAudit
 
     internal static int Compare(JsonElement[] ordinary, JsonElement[] capped)
     {
-        Assert.Equal(ordinary.Length, capped.Length);
+        capped.Length.ShouldBe(ordinary.Length);
         return ordinary.Zip(capped).Count(p => ComparisonFields.Any(field => !Equivalent(p.First.GetProperty(field), p.Second.GetProperty(field))));
     }
 
@@ -70,18 +70,18 @@ internal static class FourthMatrixAudit
         }
         if (!Equivalent(ordinary.GetProperty("Provenance").GetProperty("SelectedSnapshot"), capped.GetProperty("Provenance").GetProperty("SelectedSnapshot"))) differences++;
         int mismatches = first.Counts.GetValueOrDefault("fail") + second.Counts.GetValueOrDefault("fail"), failures = first.Counts.GetValueOrDefault("harness-error") + second.Counts.GetValueOrDefault("harness-error");
-        Assert.Equal(0, differences); Assert.Equal(0, mismatches); Assert.Equal(0, failures);
+        differences.ShouldBe(0); mismatches.ShouldBe(0); failures.ShouldBe(0);
         return JsonSerializer.SerializeToElement(new { IntegrityFailures = 0, ObservedMismatches = mismatches, HarnessFailures = failures, TransportDifferences = differences, OrdinaryCounts = first.Counts, CappedCounts = second.Counts,
             Scope = "Bounded original-byte syntax observations only; exclusions and nonexecution are not passes; no full compliance claim." });
     }
 
     internal static Verified Verify(JsonElement report, bool capped, CanonicalCorpusAudit.Original[] originals, JsonElement catalog, JsonElement overlay, MatrixArchiveVerification archive, bool live = true)
     {
-        string? exceptionType = CheckPolicy(report, capped, live); Assert.Equal(JsonValueKind.Object, report.GetProperty("EngineIdentity").ValueKind);
+        string? exceptionType = CheckPolicy(report, capped, live); report.GetProperty("EngineIdentity").ValueKind.ShouldBe(JsonValueKind.Object);
         Equal(overlay, report.GetProperty("AppliedOverlay")); Expect(report, "HistoricalEditionAdjudication", new { CohortSha256 = "14e0293032c394d0a9da3d8efa8db8c3e5b46b14cab4793f92f8daa2e1cc9d93", Cases = 309, Rationale, Scope = "Applicability only; no historical execution mode or new passes" });
-        Expect(report, "BehaviorSelection", "all-applicable"); Assert.Empty(report.GetProperty("SelectedCases").EnumerateArray()); Expect(report, "ManifestSha256", ManifestHash);
+        Expect(report, "BehaviorSelection", "all-applicable"); report.GetProperty("SelectedCases").EnumerateArray().ShouldBeEmpty(); Expect(report, "ManifestSha256", ManifestHash);
         var baseline = report.GetProperty("Baseline"); Expect(baseline, "ExpectedCases", 2585); Expect(baseline, "ActualCases", 2585); Expect(baseline, "CountMatches", true);
-        Assert.Equal(309, originals.Count(o => Cohort(o.Attributes))); VerifyExplicitProvenance(originals);
+        originals.Count(o => Cohort(o.Attributes)).ShouldBe(309); VerifyExplicitProvenance(originals);
         var provenance = report.GetProperty("Provenance"); Expect(provenance, "ArchiveSha256", CanonicalCorpusAudit.ArchiveHash); Expect(provenance, "MatchesPinnedArchive", true); Expect(provenance, "SelectedSnapshotVerified", true);
         var snapshot = provenance.GetProperty("SelectedSnapshot"); Expect(snapshot, "Verified", true); Expect(snapshot, "OverlayControlExcluded", true); Expect(snapshot, "ArchiveMemberPrefix", "xmlconf/"); Expect(snapshot, "ArchiveMembers", 3697);
         var required = catalog.GetProperty("Members").EnumerateArray().Select(m => Get(m, "Member")).Concat(new[] { "xmlconf/xmlconf.xml", "xmlconf/ibm/ibm_oasis_readme.txt", "xmlconf/xmltest/readme.html" }).ToHashSet(StringComparer.Ordinal);
@@ -90,32 +90,32 @@ internal static class FourthMatrixAudit
         var members = new Dictionary<string, FileIdentity>(StringComparer.Ordinal);
         foreach (var supplied in suppliedMembers)
         {
-            string name = Get(supplied, "Member"); var entry = archive.GetFile(name); Assert.InRange(entry.Length, 0, FileLimit);
-            using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); Assert.Equal(-1, stream.ReadByte());
-            var identity = new FileIdentity(name, bytes.Length, Hash(bytes)); Equal(JsonSerializer.SerializeToElement(identity), supplied); Assert.True(members.TryAdd(name, identity));
+            string name = Get(supplied, "Member"); var entry = archive.GetFile(name); entry.Length.ShouldBeInRange(0,FileLimit);
+            using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); stream.ReadByte().ShouldBe(-1);
+            var identity = new FileIdentity(name, bytes.Length, Hash(bytes)); Equal(JsonSerializer.SerializeToElement(identity), supplied); members.TryAdd(name, identity).ShouldBeTrue();
         }
         Expect(snapshot, "Files", members.Count); Expect(snapshot, "Bytes", members.Values.Sum(i => (long)i.Bytes));
-        Assert.True(required.IsSubsetOf(members.Keys));
-        var matrix = report.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(Profiles, matrix.Select(r => Get(r.GetProperty("Profile"), "Id")), StringComparer.Ordinal);
+        required.IsSubsetOf(members.Keys).ShouldBeTrue();
+        var matrix = report.GetProperty("Rows").EnumerateArray().ToArray(); (matrix.Select(r => Get(r.GetProperty("Profile"), "Id"))).ToArray().ShouldBe((Profiles).ToArray());
         var all = new List<JsonElement>(); var unique = new HashSet<int>();
         foreach (var row in matrix)
         {
-            string profile = Get(row.GetProperty("Profile"), "Id"); Expect(row, "Total", 2585); var cases = row.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(2585, cases.Length); Assert.Equal(cases.Length, originals.Length);
+            string profile = Get(row.GetProperty("Profile"), "Id"); Expect(row, "Total", 2585); var cases = row.GetProperty("Results").EnumerateArray().ToArray(); cases.Length.ShouldBe(2585); originals.Length.ShouldBe(cases.Length);
             int applicable = 0; bool target = profile is "XML10-ed4" or "NS10-ed3";
             for (int i = 0; i < cases.Length; i++)
             {
                 var test = cases[i]; var original = originals[i]; var attrs = original.Attributes; Expect(test, "Ordinal", i + 1); Expect(test, "Id", original.Id); Expect(test, "Attributes", attrs);
                 bool cohort = Cohort(attrs); string coverage = Classification(profile, attrs, cohort); Expect(test, "CoverageStatus", coverage);
-                if (cohort) { Expect(test, "OriginalCoverageStatus", Classification(profile, attrs, false)); Assert.Equal(JsonValueKind.String, test.GetProperty("OriginalCoverageReason").ValueKind); Assert.StartsWith(Rationale, Get(test, "CoverageReason"), StringComparison.Ordinal); }
+                if (cohort) { Expect(test, "OriginalCoverageStatus", Classification(profile, attrs, false)); test.GetProperty("OriginalCoverageReason").ValueKind.ShouldBe(JsonValueKind.String); Get(test, "CoverageReason").ShouldStartWith(Rationale,Shouldly.Case.Sensitive); }
                 else Null(test, "OriginalCoverageStatus", "OriginalCoverageReason");
                 bool attempted = test.GetProperty("InputSha256").ValueKind != JsonValueKind.Null; string status = Get(test, "Status");
-                Assert.Contains(status, new[] { "pass", "fail", "policy-excluded", "unverified", "harness-error", "not-evaluated", "not-applicable", "optional", "unresolved" }, StringComparer.Ordinal);
-                if (!string.Equals(coverage, "applicable", StringComparison.Ordinal)) { Assert.False(attempted); Assert.Contains(status, new[] { coverage, "harness-error" }, StringComparer.Ordinal); }
+                (new[] { "pass", "fail", "policy-excluded", "unverified", "harness-error", "not-evaluated", "not-applicable", "optional", "unresolved" }).Contains(status, StringComparer.Ordinal).ShouldBeTrue();
+                if (!string.Equals(coverage, "applicable", StringComparison.Ordinal)) { attempted.ShouldBeFalse(); (new[] { coverage, "harness-error" }).Contains(status, StringComparer.Ordinal).ShouldBeTrue(); }
                 else
                 {
                     applicable++;
-                    if (!target || !Selectable(attrs)) { Assert.False(attempted); Assert.Contains(status, new[] { "not-evaluated", "harness-error" }, StringComparer.Ordinal); }
-                    else Assert.True(attempted || string.Equals(status, "harness-error", StringComparison.Ordinal));
+                    if (!target || !Selectable(attrs)) { attempted.ShouldBeFalse(); (new[] { "not-evaluated", "harness-error" }).Contains(status, StringComparer.Ordinal).ShouldBeTrue(); }
+                    else (attempted || string.Equals(status, "harness-error", StringComparison.Ordinal)).ShouldBeTrue();
                 }
                 if (attempted)
                 {
@@ -124,10 +124,10 @@ internal static class FourthMatrixAudit
                 ValidateOutcome(test, exceptionType); all.Add(test);
             }
             Equal(JsonSerializer.SerializeToElement(cases.GroupBy(c => Get(c, "Status"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal)), row.GetProperty("Counts"));
-            if (target) Assert.Equal(string.Equals(profile, "XML10-ed4", StringComparison.Ordinal) ? 1604 : 48, applicable);
+            if (target) applicable.ShouldBe(string.Equals(profile, "XML10-ed4", StringComparison.Ordinal) ? 1604 : 48);
         }
-        Assert.True(required.SetEquals(members.Keys), "Selected snapshot must be exactly consumed original catalog, provenance and input members");
-        Expect(report, "Executions", unique.Count); Expect(report, "ReservedWork", (long)unique.Count * CaseLimit); Assert.Equal(1652, unique.Count);
+        required.SetEquals(members.Keys).ShouldBeTrue("Selected snapshot must be exactly consumed original catalog, provenance and input members");
+        Expect(report, "Executions", unique.Count); Expect(report, "ReservedWork", (long)unique.Count * CaseLimit); unique.Count.ShouldBe(1652);
         return new(all.ToArray(), all.GroupBy(c => Get(c, "Status"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal), members);
     }
 
@@ -145,7 +145,7 @@ internal static class FourthMatrixAudit
         if (marked) policy.Add("ReaderBackend", "owned-core-reader"); else policy.Add("UseNativeReader", false);
         Expect(report, "ProductionPolicy", policy);
         foreach (var (field, value) in new (string, long)[] { ("CaseCharacters", CaseLimit), ("ExecutionLimit", 10000), ("WorkLimit", 10000L * CaseLimit), ("FileLimit", FileLimit), ("TotalLimit", 64 * 1024 * 1024), ("AttributeLimit", 1024 * 1024), ("ReportLimit", 64 * 1024 * 1024) }) Expect(report, field, value);
-        foreach (string field in new[] { "ProductionEventPolicy", "ProductionDecodedPolicy", "DecodedPolicy", "OptionalEncodingProbe", "InternalDtdValidityProbe" }) if (report.TryGetProperty(field, out var value)) Assert.Equal(JsonValueKind.Null, value.ValueKind);
+        foreach (string field in new[] { "ProductionEventPolicy", "ProductionDecodedPolicy", "DecodedPolicy", "OptionalEncodingProbe", "InternalDtdValidityProbe" }) if (report.TryGetProperty(field, out var value)) value.ValueKind.ShouldBe(JsonValueKind.Null);
         return exceptionType;
     }
 
@@ -153,7 +153,7 @@ internal static class FourthMatrixAudit
     {
         if (!identity.TryGetProperty("OwnedExceptionType", out _)) return null; // archived schema-only outcomes
         Expect(identity, "OwnedExceptionType", "CoreXml.XmlProcessingException"); Expect(identity, "Engine", "production");
-        Assert.Equal(new[] { "XmlConformance", "production-public-candidate-reader", "System.Xml-support-not-production-parser" }, new[] { identity.GetProperty("Tool") }.Concat(identity.GetProperty("Components").EnumerateArray()).Select(c => Get(c, "Role")), StringComparer.Ordinal);
+        (new[] { identity.GetProperty("Tool") }.Concat(identity.GetProperty("Components").EnumerateArray()).Select(c => Get(c, "Role"))).ToArray().ShouldBe((new[] { "XmlConformance", "production-public-candidate-reader", "System.Xml-support-not-production-parser" }).ToArray());
         return "CoreXml.XmlProcessingException";
     }
 
@@ -162,35 +162,35 @@ internal static class FourthMatrixAudit
         string status = Get(test, "Status"); var evidence = test.GetProperty("ProductionEvaluation"); bool attempted = test.GetProperty("InputSha256").ValueKind != JsonValueKind.Null;
         Expect(test, "ExecutionStatus", !attempted ? "not-run" : status switch { "pass" => "pass", "fail" => "mismatch", "policy-excluded" => "policy-excluded", _ => "indeterminate" });
         if (!attempted || string.Equals(status, "harness-error", StringComparison.Ordinal))
-        { Assert.Equal(JsonValueKind.Null, evidence.ValueKind); if (!attempted) Assert.DoesNotContain(status, new[] { "pass", "fail" }, StringComparer.Ordinal); return; }
-        Fields(evidence, "Outcome", "ExceptionType", "LineNumber", "LinePosition", "SourceUri"); string outcome = Get(evidence, "Outcome"); Assert.Contains(outcome, new[] { "accepted-to-eof", "rejected", "policy-excluded", "incomplete" }, StringComparer.Ordinal);
+        { evidence.ValueKind.ShouldBe(JsonValueKind.Null); if (!attempted) (new[] { "pass", "fail" }).Contains(status, StringComparer.Ordinal).ShouldBeFalse(); return; }
+        Fields(evidence, "Outcome", "ExceptionType", "LineNumber", "LinePosition", "SourceUri"); string outcome = Get(evidence, "Outcome"); (new[] { "accepted-to-eof", "rejected", "policy-excluded", "incomplete" }).Contains(outcome, StringComparer.Ordinal).ShouldBeTrue();
         if (outcome is "accepted-to-eof" or "incomplete") Null(evidence, "ExceptionType", "LineNumber", "LinePosition", "SourceUri");
         else
         {
-            string type = Get(evidence, "ExceptionType"); Assert.False(string.IsNullOrEmpty(type));
+            string type = Get(evidence, "ExceptionType"); string.IsNullOrEmpty(type).ShouldBeFalse();
             if (exceptionType is not null)
             {
-                Assert.Contains(type, new[] { exceptionType, string.Equals(outcome, "policy-excluded", StringComparison.Ordinal) ? "System.NotSupportedException" : "System.FormatException" }, StringComparer.Ordinal);
-                if (string.Equals(type, exceptionType, StringComparison.Ordinal)) Assert.NotEqual(JsonValueKind.Null, evidence.GetProperty("LineNumber").ValueKind);
+                (new[] { exceptionType, string.Equals(outcome, "policy-excluded", StringComparison.Ordinal) ? "System.NotSupportedException" : "System.FormatException" }).Contains(type, StringComparer.Ordinal).ShouldBeTrue();
+                if (string.Equals(type, exceptionType, StringComparison.Ordinal)) evidence.GetProperty("LineNumber").ValueKind.ShouldNotBe(JsonValueKind.Null);
                 else Null(evidence, "LineNumber", "LinePosition", "SourceUri");
             }
-            foreach (string key in new[] { "LineNumber", "LinePosition" }) if (evidence.GetProperty(key).ValueKind != JsonValueKind.Null) Assert.InRange(evidence.GetProperty(key).GetInt32(), 0, int.MaxValue);
-            Assert.Equal(evidence.GetProperty("LineNumber").ValueKind == JsonValueKind.Null, evidence.GetProperty("LinePosition").ValueKind == JsonValueKind.Null);
-            Assert.Contains(evidence.GetProperty("SourceUri").ValueKind, new[] { JsonValueKind.Null, JsonValueKind.String });
+            foreach (string key in new[] { "LineNumber", "LinePosition" }) if (evidence.GetProperty(key).ValueKind != JsonValueKind.Null) evidence.GetProperty(key).GetInt32().ShouldBeInRange(0,int.MaxValue);
+            (evidence.GetProperty("LinePosition").ValueKind == JsonValueKind.Null).ShouldBe(evidence.GetProperty("LineNumber").ValueKind == JsonValueKind.Null);
+            (new[] { JsonValueKind.Null, JsonValueKind.String }).ShouldContain(evidence.GetProperty("SourceUri").ValueKind);
         }
         string expected = outcome switch { "policy-excluded" => "policy-excluded", "incomplete" => "unverified", _ => ((string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal)) == (Get(test.GetProperty("Attributes"), "TYPE") is "valid" or "invalid")) ? "pass" : "fail" };
-        Assert.Equal(expected, status);
+        status.ShouldBe(expected);
     }
 
     private static string Attr(IReadOnlyDictionary<string, string> attrs, string key, string fallback = "") => attrs.GetValueOrDefault(key, fallback);
     private static string[] Words(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-    internal static void VerifyExplicitProvenance(CanonicalCorpusAudit.Original[] originals) => Assert.Equal(new[] { "rmt-014", "rmt-016", "rmt-019" }, originals.Where(o => string.Equals(Attr(o.Attributes, "RECOMMENDATION"), "XML1.1", StringComparison.Ordinal) && string.Equals(Attr(o.Attributes, "VERSION"), "1.0", StringComparison.Ordinal) && string.Equals(Attr(o.Attributes, "EDITION"), "1 2 3 4", StringComparison.Ordinal)).Select(o => o.Id).Order(StringComparer.Ordinal), StringComparer.Ordinal);
+    internal static void VerifyExplicitProvenance(CanonicalCorpusAudit.Original[] originals) => (originals.Where(o => string.Equals(Attr(o.Attributes, "RECOMMENDATION"), "XML1.1", StringComparison.Ordinal) && string.Equals(Attr(o.Attributes, "VERSION"), "1.0", StringComparison.Ordinal) && string.Equals(Attr(o.Attributes, "EDITION"), "1 2 3 4", StringComparison.Ordinal)).Select(o => o.Id).Order(StringComparer.Ordinal)).ToArray().ShouldBe((new[] { "rmt-014", "rmt-016", "rmt-019" }).ToArray());
 
     internal static void CheckCatalogMembers(JsonElement[] members, HashSet<string> required)
-    { var names = members.Select(m => Get(m, "Member")).ToArray(); Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count()); Assert.True(required.IsSubsetOf(names)); }
+    { var names = members.Select(m => Get(m, "Member")).ToArray(); names.Distinct(StringComparer.Ordinal).Count().ShouldBe(names.Length); required.IsSubsetOf(names).ShouldBeTrue(); }
 
     internal static string BindInput(JsonElement test, CanonicalCorpusAudit.Original original, IReadOnlyDictionary<string, FileIdentity> members)
-    { string name = Member(original); Assert.True(members.TryGetValue(name, out var identity), $"Missing original member {name}"); Expect(test, "InputSha256", identity!.Sha256); return name; }
+    { string name = Member(original); members.TryGetValue(name, out var identity).ShouldBeTrue($"Missing original member {name}"); Expect(test, "InputSha256", identity!.Sha256); return name; }
 
     internal static bool Cohort(IReadOnlyDictionary<string, string> attrs) => !attrs.ContainsKey("VERSION") && string.Equals(Attr(attrs, "EDITION"), "1 2 3 4", StringComparison.Ordinal);
     internal static bool Selectable(IReadOnlyDictionary<string, string> attrs)
@@ -222,39 +222,39 @@ internal static class FourthMatrixAudit
     {
         string member = original.InputMember!;
         if (!OverlayIds.Contains(original.Id)) return member;
-        const string prefix = "xmlconf/eduni/namespaces/misc/"; Assert.StartsWith(prefix, member, StringComparison.Ordinal); return "xmlconf/eduni/misc/" + member[prefix.Length..];
+        const string prefix = "xmlconf/eduni/namespaces/misc/"; member.ShouldStartWith(prefix,Shouldly.Case.Sensitive); return "xmlconf/eduni/misc/" + member[prefix.Length..];
     }
 
     internal static JsonElement PositiveIndex(JsonElement ordinary, JsonElement capped, CanonicalCorpusAudit.Original[] originals, JsonElement catalog, IReadOnlyDictionary<string, FileIdentity> identities, JsonElement registry, JsonElement inputs)
     {
         const string profileHash = "1c417145ea53b1e9016c35a601309d7757083c3df29cfd2436fe110cdeb32ace";
-        var profile = Assert.Single(registry.GetProperty("Profiles").EnumerateArray(), p => string.Equals(Get(p, "Id"), "XML10-ed4", StringComparison.Ordinal)); Assert.Equal(profileHash, CanonicalHash(profile));
-        byte[] raw = ReadBounded(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/rules/fourth-positive-fixtures.json"), 1024 * 1024); Assert.Equal("45f0eabb2bdb6929ea09b963b187b03174c488c69188159f313af20946f572a5", Hash(raw));
+        var profile = registry.GetProperty("Profiles").EnumerateArray().Where(p => string.Equals(Get(p, "Id"), "XML10-ed4", StringComparison.Ordinal)).ShouldHaveSingleItem(); CanonicalHash(profile).ShouldBe(profileHash);
+        byte[] raw = ReadBounded(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/rules/fourth-positive-fixtures.json"), 1024 * 1024); Hash(raw).ShouldBe("45f0eabb2bdb6929ea09b963b187b03174c488c69188159f313af20946f572a5");
         using var pinDoc = JsonDocument.Parse(raw); var pins = pinDoc.RootElement; Expect(pins, "Schema", "stx-fourth-positive-fixture-projection-v1"); Expect(pins, "ProfileSha256", profileHash); Expect(pins, "CaseCount", 21);
         var ruleList = profile.GetProperty("Rules").EnumerateArray().ToArray(); var fixtureIds = ruleList.ToDictionary(r => (Get(r, "Kind"), Get(r, "Key")), _ => new List<string>());
         var first = Target(ordinary); var second = Target(capped); var cases = new List<Dictionary<string, object?>>();
         foreach (var pin in pins.GetProperty("Cases").EnumerateArray())
         {
-            string id = Get(pin, "Id"), member = Get(pin, "Member"); var original = Assert.Single(originals, o => string.Equals(o.Id, id, StringComparison.Ordinal)); Expect(pin, "Attributes", original.Attributes); Assert.Equal(Member(original), member);
-            Assert.Contains(catalog.GetProperty("Members").EnumerateArray(), m => string.Equals(Get(m, "Member"), Get(pin, "Catalog"), StringComparison.Ordinal)); var identity = identities[member]; Expect(pin, "Sha256", identity.Sha256); Expect(pin, "Bytes", identity.Bytes);
-            var a = Assert.Single(first, c => string.Equals(Get(c, "Id"), id, StringComparison.Ordinal)); var b = Assert.Single(second, c => string.Equals(Get(c, "Id"), id, StringComparison.Ordinal)); Equal(a, b);
+            string id = Get(pin, "Id"), member = Get(pin, "Member"); var original = originals.Where(o => string.Equals(o.Id, id, StringComparison.Ordinal)).ShouldHaveSingleItem(); Expect(pin, "Attributes", original.Attributes); member.ShouldBe(Member(original));
+            catalog.GetProperty("Members").EnumerateArray().Any(m => string.Equals(Get(m, "Member"), Get(pin, "Catalog"), StringComparison.Ordinal)).ShouldBeTrue(); var identity = identities[member]; Expect(pin, "Sha256", identity.Sha256); Expect(pin, "Bytes", identity.Bytes);
+            var a = first.Where(c => string.Equals(Get(c, "Id"), id, StringComparison.Ordinal)).ShouldHaveSingleItem(); var b = second.Where(c => string.Equals(Get(c, "Id"), id, StringComparison.Ordinal)).ShouldHaveSingleItem(); Equal(a, b);
             foreach (var observed in new[] { a, b })
             { Expect(observed, "Attributes", original.Attributes); Expect(observed, "InputSha256", identity.Sha256); Expect(observed, "CoverageStatus", "applicable"); Expect(observed, "Status", "pass"); Expect(observed, "ExecutionStatus", "pass"); Expect(observed.GetProperty("ProductionEvaluation"), "Outcome", "accepted-to-eof"); }
             foreach (var link in pin.GetProperty("CuratedFixtureEvidence").EnumerateArray())
             {
-                string key = Get(link, "Key"), name = Get(link, "Name"); var rule = Assert.Single(ruleList, r => string.Equals(Get(r, "Kind"), "production", StringComparison.Ordinal) && string.Equals(Get(r, "Key"), key, StringComparison.Ordinal));
+                string key = Get(link, "Key"), name = Get(link, "Name"); var rule = ruleList.Where(r => string.Equals(Get(r, "Kind"), "production", StringComparison.Ordinal) && string.Equals(Get(r, "Key"), key, StringComparison.Ordinal)).ShouldHaveSingleItem();
                 Expect(rule, "Name", name); Expect(rule, "Anchor", "NT-" + name); Expect(link, "Anchor", "NT-" + name); Expect(link, "Kind", "production"); Expect(link, "Expectation", "production-satisfied"); Expect(link, "RequiresValidation", false); Nonempty(link, "Rationale");
                 fixtureIds[("production", key)].Add(id);
             }
-            Assert.Empty(pin.GetProperty("Citation").GetProperty("ExactRuleKeys").EnumerateArray());
+            pin.GetProperty("Citation").GetProperty("ExactRuleKeys").EnumerateArray().ShouldBeEmpty();
             var projected = pin.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal); projected.Add("Ordinal", a.GetProperty("Ordinal")); projected.Add("OrdinaryObservation", a); projected.Add("CappedObservation", b); cases.Add(projected);
         }
-        Assert.Equal(21, cases.Count); Assert.Equal(132, fixtureIds.Values.Sum(v => v.Count)); Assert.Equal(72, fixtureIds.Values.Count(v => v.Count > 0));
-        var ordinals = cases.Select(c => ((JsonElement)c["Ordinal"]!).GetInt32()).ToArray(); Assert.Equal(ordinals.Order(), ordinals);
+        cases.Count.ShouldBe(21); fixtureIds.Values.Sum(v => v.Count).ShouldBe(132); fixtureIds.Values.Count(v => v.Count > 0).ShouldBe(72);
+        var ordinals = cases.Select(c => ((JsonElement)c["Ordinal"]!).GetInt32()).ToArray(); ordinals.ShouldBe(ordinals.Order());
         var rules = ruleList.Select(r => { var value = r.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal); value.Add("CuratedFixtureIds", fixtureIds[(Get(r, "Kind"), Get(r, "Key"))]); return value; }).ToArray();
         return JsonSerializer.SerializeToElement(new { SchemaVersion = 1, Claim = "Finite reviewed fixture relevance and supplied bounded observations; not exact original citation attribution, isolated rule proof, validity or conformance.", Inputs = inputs,
             ProcessingAxes = new { Ordinary = ordinary.GetProperty("ProcessingAxes"), Capped = capped.GetProperty("ProcessingAxes") }, ProductionPolicy = ordinary.GetProperty("ProductionPolicy"), EngineIdentity = ordinary.GetProperty("EngineIdentity"), HistoricalEditionAdjudication = ordinary.GetProperty("HistoricalEditionAdjudication"),
             Profiles = new[] { new { Id = "XML10-ed4", RecommendationUri = Get(profile, "RecommendationUri"), SourceSha256 = Get(profile, "SourceSha256"), Rules = rules, Cases = cases } } });
-        static JsonElement[] Target(JsonElement report) => Assert.Single(report.GetProperty("Rows").EnumerateArray(), r => string.Equals(Get(r.GetProperty("Profile"), "Id"), "XML10-ed4", StringComparison.Ordinal)).GetProperty("Results").EnumerateArray().ToArray();
+        static JsonElement[] Target(JsonElement report) => report.GetProperty("Rows").EnumerateArray().Where(r => string.Equals(Get(r.GetProperty("Profile"), "Id"), "XML10-ed4", StringComparison.Ordinal)).ShouldHaveSingleItem().GetProperty("Results").EnumerateArray().ToArray();
     }
 }

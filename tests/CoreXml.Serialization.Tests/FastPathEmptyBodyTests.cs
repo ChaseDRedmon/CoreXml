@@ -1,8 +1,10 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -122,46 +124,35 @@ public partial class FastPathAttrReqContext : XmlSerializerContext;
 // (the writer's empty-element spelling), matching '<Arr />' and '<N A="x" />'.
 public sealed class FastPathEmptyBodyTests
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void EmptyBodies_MatchReflection(bool writeIndented)
     {
         var shape = new FastPathEmptyBodyShape();
         byte[] fast = S.SerializeToUtf8Bytes(shape, new FastPathEmptyBodyContext(new XmlSerializerOptions { WriteIndented = writeIndented }));
         byte[] reflection = S.SerializeToUtf8Bytes(shape, new XmlSerializerOptions { WriteIndented = writeIndented });
-        Assert.Equal(Encoding.UTF8.GetString(reflection), Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(reflection));
     }
-
-    // A written text member commits the reflection writer to an explicit closing tag even for
-    // "" (WriteString calls CloseStart unconditionally), so nested and item elements with a text
-    // member must keep '</N>' spelling; null string text throws in reflection instead of
-    // self-closing, which keeps the rule unambiguous.
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void EmptyText_MatchReflection(bool writeIndented)
     {
         var holder = new FastPathTextHolder { T = new FastPathTextChild(), L = { new FastPathTextChild() } };
         byte[] fast = S.SerializeToUtf8Bytes(holder, new FastPathTextContext(new XmlSerializerOptions { WriteIndented = writeIndented }));
         byte[] reflection = S.SerializeToUtf8Bytes(holder, new XmlSerializerOptions { WriteIndented = writeIndented });
-        Assert.Equal(Encoding.UTF8.GetString(reflection), Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(reflection));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void PopulatedText_MatchReflection(bool writeIndented)
     {
         var holder = new FastPathTextHolder { T = new FastPathTextChild { Text = "x" }, L = { new FastPathTextChild { Text = "y" } } };
         byte[] fast = S.SerializeToUtf8Bytes(holder, new FastPathTextContext(new XmlSerializerOptions { WriteIndented = writeIndented }));
         byte[] reflection = S.SerializeToUtf8Bytes(holder, new XmlSerializerOptions { WriteIndented = writeIndented });
-        Assert.Equal(Encoding.UTF8.GetString(reflection), Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(reflection));
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void Populated_MatchReflection(bool writeIndented)
     {
         var shape = new FastPathEmptyBodyShape
@@ -172,7 +163,7 @@ public sealed class FastPathEmptyBodyTests
         };
         byte[] fast = S.SerializeToUtf8Bytes(shape, new FastPathEmptyBodyContext(new XmlSerializerOptions { WriteIndented = writeIndented }));
         byte[] reflection = S.SerializeToUtf8Bytes(shape, new XmlSerializerOptions { WriteIndented = writeIndented });
-        Assert.Equal(Encoding.UTF8.GetString(reflection), Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(reflection));
     }
 }
 
@@ -183,7 +174,7 @@ public sealed class FastPathEmptyStringSpellTests
     private static readonly FastPathEmptyReadContext Ctx = new();
     private static byte[] Doc(string xml) => Encoding.UTF8.GetBytes(xml);
 
-    [Fact]
+    [Test]
     public void StringItems_Use_The_Three_StockSpellings()
     {
         var model = new FastPathItemSpellings { Items = ["x", "", null!] };
@@ -191,37 +182,37 @@ public sealed class FastPathEmptyStringSpellTests
         byte[] reflectionBytes = S.SerializeToUtf8Bytes(model, new XmlSerializerOptions());
         string fast = Encoding.UTF8.GetString(fastBytes);
         // #413: null collection items match reflection with xsi:nil instead of <Item></Item>.
-        Assert.Contains("<Item>x</Item><Item /><Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", fast);
-        Assert.Equal(reflectionBytes, fastBytes);
+        fast.ShouldContain("<Item>x</Item><Item /><Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />",Shouldly.Case.Sensitive);
+        fastBytes.ShouldBe(reflectionBytes);
     }
 
-    [Fact]
+    [Test]
     public void EmptyStrings_RoundTrip_ThroughTheGeneratedReader()
     {
         var model = new FastPathEmptyReadModel { S = "", Items = ["", "x"] };
-        Assert.True(Ctx.TrySerialize(typeof(FastPathEmptyReadModel), model, out var bytes));
+        Ctx.TrySerialize(typeof(FastPathEmptyReadModel), model, out var bytes).ShouldBeTrue();
         string wire = Encoding.UTF8.GetString(bytes!);
-        Assert.Contains("<S />", wire);
-        Assert.Contains("<Item /><Item>x</Item>", wire);
-        Assert.True(Ctx.TryDeserialize(typeof(FastPathEmptyReadModel), Doc(wire), out var read));
-        var value = Assert.IsType<FastPathEmptyReadModel>(read);
-        Assert.Equal("", value.S);
-        Assert.Equal(["", "x"], value.Items);
+        wire.ShouldContain("<S />",Shouldly.Case.Sensitive);
+        wire.ShouldContain("<Item /><Item>x</Item>",Shouldly.Case.Sensitive);
+        Ctx.TryDeserialize(typeof(FastPathEmptyReadModel), Doc(wire), out var read).ShouldBeTrue();
+        var value = read.ShouldBeOfType<FastPathEmptyReadModel>();
+        value.S.ShouldBe("");
+        value.Items.ShouldBe(["", "x"]);
     }
 
-    [Fact]
+    [Test]
     public void NilAndMixedSpellingDuplicates_KeepTheirContracts()
     {
         // xsi:nil still reads as null through the nil branch that precedes the self-close acceptance.
-        Assert.True(Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
+        Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
             Doc("<FastPathEmptyReadModel><S xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></FastPathEmptyReadModel>"),
-            out var nil));
-        Assert.Null(Assert.IsType<FastPathEmptyReadModel>(nil).S);
+            out var nil).ShouldBeTrue();
+        nil.ShouldBeOfType<FastPathEmptyReadModel>().S.ShouldBeNull();
         // One member seen twice in either spelling order declines (#360 seen flag covers both shapes).
-        Assert.False(Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
-            Doc("<FastPathEmptyReadModel><S /><S>x</S></FastPathEmptyReadModel>"), out _));
-        Assert.False(Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
-            Doc("<FastPathEmptyReadModel><S>x</S><S /></FastPathEmptyReadModel>"), out _));
+        Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
+            Doc("<FastPathEmptyReadModel><S /><S>x</S></FastPathEmptyReadModel>"), out _).ShouldBeFalse();
+        Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
+            Doc("<FastPathEmptyReadModel><S>x</S><S /></FastPathEmptyReadModel>"), out _).ShouldBeFalse();
     }
 }
 /// <summary>Self-closing empty elements in object and collection positions read like their paired-empty
@@ -232,118 +223,118 @@ public sealed class FastPathEmptySelfClosingTests
 {
     private static byte[] Doc(string s) => Encoding.UTF8.GetBytes(s);
 
-    [Fact]
+    [Test]
     public void SelfClosingNestedObject_MaterializesDefaultLikePairedAndReflection()
     {
         var fast = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        Assert.True(fast.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><N /></FastPathSelfClosingHolder>"), out var v));
+        fast.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><N /></FastPathSelfClosingHolder>"), out var v).ShouldBeTrue();
         var n = (FastPathSelfClosingHolder)v!;
-        Assert.NotNull(n.N);                       // reflection instantiates on <N />, not null (probe at-selfclosing)
-        Assert.Null(n.N!.V);                      // unseen members keep their defaults, as the paired form yields
+        n.N.ShouldNotBeNull();                       // reflection instantiates on <N />, not null (probe at-selfclosing)
+        n.N!.V.ShouldBeNull();                      // unseen members keep their defaults, as the paired form yields
 
         string pairedDoc = "<FastPathSelfClosingHolder><N></N></FastPathSelfClosingHolder>";
         var fastPaired = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        Assert.True(fastPaired.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(pairedDoc), out var pv));
-        Assert.NotNull(((FastPathSelfClosingHolder)pv!).N);
+        fastPaired.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(pairedDoc), out var pv).ShouldBeTrue();
+        ((FastPathSelfClosingHolder)pv!).N.ShouldNotBeNull();
 
         // Reflection parity on the same document, field by field.
         var reflection = S.Deserialize<FastPathSelfClosingHolder>(Doc("<FastPathSelfClosingHolder><N /></FastPathSelfClosingHolder>"), new XmlSerializerOptions())!;
-        Assert.NotNull(reflection.N);
-        Assert.Null(reflection.N!.V);
-        Assert.Equal(n.N is not null, reflection.N is not null);
+        reflection.N.ShouldNotBeNull();
+        reflection.N!.V.ShouldBeNull();
+        (reflection.N is not null).ShouldBe(n.N is not null);
     }
 
-    [Fact]
+    [Test]
     public void SelfClosingWrappers_YieldEmptyCollections_OnObjectAndStringShapes()
     {
         var holderCtx = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        Assert.True(holderCtx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><Elems /></FastPathSelfClosingHolder>"), out var hv));
+        holderCtx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><Elems /></FastPathSelfClosingHolder>"), out var hv).ShouldBeTrue();
         var holder = (FastPathSelfClosingHolder)hv!;
-        Assert.NotNull(holder.Elems);
-        Assert.Empty(holder.Elems);
+        holder.Elems.ShouldNotBeNull();
+        holder.Elems.ShouldBeEmpty();
 
         // String array and string list wrappers take the same acceptance.
         var shapeCtx = new FastPathEmptyBodyContext(new XmlSerializerOptions());
         const string doc = "<FastPathEmptyBodyShape><Arr /><Items /></FastPathEmptyBodyShape>";
-        Assert.True(shapeCtx.TryDeserialize(typeof(FastPathEmptyBodyShape), Doc(doc), out var sv));
+        shapeCtx.TryDeserialize(typeof(FastPathEmptyBodyShape), Doc(doc), out var sv).ShouldBeTrue();
         var shape = (FastPathEmptyBodyShape)sv!;
-        Assert.NotNull(shape.Arr); Assert.Empty(shape.Arr);
-        Assert.NotNull(shape.Items); Assert.Empty(shape.Items);
+        shape.Arr.ShouldNotBeNull(); shape.Arr.ShouldBeEmpty();
+        shape.Items.ShouldNotBeNull(); shape.Items.ShouldBeEmpty();
 
         // Reflection agrees on both shapes.
         var refHolder = S.Deserialize<FastPathSelfClosingHolder>(Doc("<FastPathSelfClosingHolder><Elems /></FastPathSelfClosingHolder>"), new XmlSerializerOptions())!;
-        Assert.NotNull(refHolder.Elems); Assert.Empty(refHolder.Elems);
+        refHolder.Elems.ShouldNotBeNull(); refHolder.Elems.ShouldBeEmpty();
         var refShape = S.Deserialize<FastPathEmptyBodyShape>(Doc(doc), new XmlSerializerOptions())!;
-        Assert.NotNull(refShape.Arr); Assert.Empty(refShape.Arr);
+        refShape.Arr.ShouldNotBeNull(); refShape.Arr.ShouldBeEmpty();
     }
 
-    [Fact]
+    [Test]
     public void SelfClosingModelItems_MaterializeDefaultEntries()
     {
         const string doc = "<FastPathSelfClosingHolder><Elems><Item /><Item /></Elems></FastPathSelfClosingHolder>";
         var ctx = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        Assert.True(ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(doc), out var v));
+        ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(doc), out var v).ShouldBeTrue();
         var holder = (FastPathSelfClosingHolder)v!;
-        Assert.Equal(2, holder.Elems.Count);      // probe items-selfclosing-entries-FIXED: [E=0,E=0]
-        Assert.All(holder.Elems, e => Assert.Equal(0, e.E));
+        holder.Elems.Count.ShouldBe(2);      // probe items-selfclosing-entries-FIXED: [E=0,E=0]
+        holder.Elems.ShouldAllMatch(e => e.E.ShouldBe(0));
 
         var reflection = S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), new XmlSerializerOptions())!;
-        Assert.Equal(reflection.Elems.Count, holder.Elems.Count);
+        holder.Elems.Count.ShouldBe(reflection.Elems.Count);
     }
 
-    [Fact]
+    [Test]
     public void DuplicateSelfClosingObjectMember_DeclinesAndReflectionThrowsIdentically()
     {
         const string doc = "<FastPathSelfClosingHolder><N /><N /></FastPathSelfClosingHolder>";
         var gate = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        Assert.False(gate.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(doc), out _));   // seen flag declines...
+        gate.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(doc), out _).ShouldBeFalse();   // seen flag declines...
 
         // ...and reflection throws "Duplicate member", so the public route surfaces that throw either way.
         var pub = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        var viaCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), pub));
-        var viaRef = Xunit.Record.Exception(() => S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), new XmlSerializerOptions()));
-        Assert.NotNull(viaCtx);
-        Assert.Equal(viaRef!.Message, viaCtx.Message);
-        Assert.Contains("Duplicate member", viaCtx.Message);
+        var viaCtx = TestRecord.Exception(() => S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), pub));
+        var viaRef = TestRecord.Exception(() => S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), new XmlSerializerOptions()));
+        viaCtx.ShouldNotBeNull();
+        viaCtx.Message.ShouldBe(viaRef!.Message);
+        viaCtx.Message.ShouldContain("Duplicate member",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void AttributedSelfClosingAndUnknownSiblings_StillDeclineForFallback()
     {
         // Deferred ranks stay fail-closed: reflection ignores an unrelated attribute here (probe
         // inner-with-unrelated-attr) and skips unknown children (items-junk-sibling); the generated route
         // declines both so fallback decides, with no divergence.
         var ctx = new FastPathSelfClosingContext(new XmlSerializerOptions());
-        Assert.False(ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><N foo=\"1\" /></FastPathSelfClosingHolder>"), out _));
-        Assert.False(ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><Elems><Item /><Junk /></Elems></FastPathSelfClosingHolder>"), out _));
+        ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><N foo=\"1\" /></FastPathSelfClosingHolder>"), out _).ShouldBeFalse();
+        ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><Elems><Item /><Junk /></Elems></FastPathSelfClosingHolder>"), out _).ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void TextMemberModels_StayDeclinedWhilePairedFormsAndWrappersKeepAccepting()
     {
         // Oracle runs 9-10: the paired-empty path captures empty text through the reader loop and an empty
         // pending cannot reproduce that (null vs ""), so self-closing shapes of text-child members decline to
         // reflection, while the empty collection wrapper (no item construction involved) still accepts.
         var ctx = new FastPathTextContext(new XmlSerializerOptions());
-        Assert.False(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><T /></FastPathTextHolder>"), out _));
-        Assert.False(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L><Item /><Item /></L></FastPathTextHolder>"), out _));
+        ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><T /></FastPathTextHolder>"), out _).ShouldBeFalse();
+        ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L><Item /><Item /></L></FastPathTextHolder>"), out _).ShouldBeFalse();
 
         // The public route falls back and matches reflection exactly.
         const string doc = "<FastPathTextHolder><T /><L><Item /><Item /></L></FastPathTextHolder>";
         var pub = new FastPathTextContext(new XmlSerializerOptions());
         var viaCtx = S.Deserialize<FastPathTextHolder>(Doc(doc), pub)!;
         var viaRef = S.Deserialize<FastPathTextHolder>(Doc(doc), new XmlSerializerOptions())!;
-        Assert.NotNull(viaCtx.T);
-        Assert.Equal(viaRef.T!.Text, viaCtx.T!.Text);
-        Assert.Equal(viaRef.L.Count, viaCtx.L.Count);
+        viaCtx.T.ShouldNotBeNull();
+        viaCtx.T!.Text.ShouldBe(viaRef.T!.Text);
+        viaCtx.L.Count.ShouldBe(viaRef.L.Count);
 
         // Paired-empty object and empty wrapper acceptance are unchanged by the exclusion.
-        Assert.True(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><T></T></FastPathTextHolder>"), out var pv));
-        Assert.Equal("", ((FastPathTextHolder)pv!).T!.Text);
-        Assert.True(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L /></FastPathTextHolder>"), out var lv));
-        Assert.Empty(((FastPathTextHolder)lv!).L);
+        ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><T></T></FastPathTextHolder>"), out var pv).ShouldBeTrue();
+        ((FastPathTextHolder)pv!).T!.Text.ShouldBe("");
+        ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L /></FastPathTextHolder>"), out var lv).ShouldBeTrue();
+        ((FastPathTextHolder)lv!).L.ShouldBeEmpty();
     }
-    [Fact]
+    [Test]
     public void SelfClosingWithMissingRequiredMembers_DeclinesAndReflectionThrowsIdentically()
     {
         // Review P2 (oracle run-11/12): an empty pending would skip Read…'s required-presence checks and
@@ -352,31 +343,31 @@ public sealed class FastPathEmptySelfClosingTests
         const string nestedDoc = "<FastPathRequiredHolder><R /></FastPathRequiredHolder>";
         const string itemDoc = "<FastPathRequiredHolder><Its><Item /></Its></FastPathRequiredHolder>";
         var gate = new FastPathRequiredContext(new XmlSerializerOptions());
-        Assert.False(gate.TryDeserialize(typeof(FastPathRequiredHolder), Doc(nestedDoc), out _));
-        Assert.False(gate.TryDeserialize(typeof(FastPathRequiredHolder), Doc(itemDoc), out _));
+        gate.TryDeserialize(typeof(FastPathRequiredHolder), Doc(nestedDoc), out _).ShouldBeFalse();
+        gate.TryDeserialize(typeof(FastPathRequiredHolder), Doc(itemDoc), out _).ShouldBeFalse();
 
         // The public route surfaces reflection's throw unchanged on both shapes.
         var pub = new FastPathRequiredContext(new XmlSerializerOptions());
-        var nestedCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(nestedDoc), pub));
-        var nestedRef = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(nestedDoc), new XmlSerializerOptions()));
-        Assert.NotNull(nestedCtx);
-        Assert.Contains("Required member 'V'", nestedCtx!.Message);
-        Assert.Equal(nestedRef!.Message, nestedCtx.Message);
-        var itemCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(itemDoc), pub));
-        var itemRef = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(itemDoc), new XmlSerializerOptions()));
-        Assert.NotNull(itemCtx);
-        Assert.Contains("Required member 'N'", itemCtx!.Message);
-        Assert.Equal(itemRef!.Message, itemCtx.Message);
+        var nestedCtx = TestRecord.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(nestedDoc), pub));
+        var nestedRef = TestRecord.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(nestedDoc), new XmlSerializerOptions()));
+        nestedCtx.ShouldNotBeNull();
+        nestedCtx!.Message.ShouldContain("Required member 'V'",Shouldly.Case.Sensitive);
+        nestedCtx.Message.ShouldBe(nestedRef!.Message);
+        var itemCtx = TestRecord.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(itemDoc), pub));
+        var itemRef = TestRecord.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(itemDoc), new XmlSerializerOptions()));
+        itemCtx.ShouldNotBeNull();
+        itemCtx!.Message.ShouldContain("Required member 'N'",Shouldly.Case.Sensitive);
+        itemCtx.Message.ShouldBe(itemRef!.Message);
 
         // Eligibility is not lost broadly: a populated required member still takes the fast route, and an
         // empty wrapper (zero items constructs nothing) keeps its acceptance for required-item collections.
         var ok = new FastPathRequiredContext(new XmlSerializerOptions());
-        Assert.True(ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><R><V>x</V></R></FastPathRequiredHolder>"), out var pv));
-        Assert.Equal("x", ((FastPathRequiredHolder)pv!).R!.V);
-        Assert.True(ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><Its /></FastPathRequiredHolder>"), out var iv));
-        Assert.Empty(((FastPathRequiredHolder)iv!).Its);
+        ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><R><V>x</V></R></FastPathRequiredHolder>"), out var pv).ShouldBeTrue();
+        ((FastPathRequiredHolder)pv!).R!.V.ShouldBe("x");
+        ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><Its /></FastPathRequiredHolder>"), out var iv).ShouldBeTrue();
+        ((FastPathRequiredHolder)iv!).Its.ShouldBeEmpty();
     }
-    [Fact]
+    [Test]
     public void SelfClosingWithMissingRequiredAttributes_DeclinesAndReflectionThrowsIdentically()
     {
         // Round-2 finding: the element-only regression did not cover [XmlAttribute, XmlRequired]. Both the
@@ -385,19 +376,19 @@ public sealed class FastPathEmptySelfClosingTests
         const string nestedDoc = "<FastPathAttrReqHolder><At /></FastPathAttrReqHolder>";
         const string itemDoc = "<FastPathAttrReqHolder><Items><Item /></Items></FastPathAttrReqHolder>";
         var gate = new FastPathAttrReqContext(new XmlSerializerOptions());
-        Assert.False(gate.TryDeserialize(typeof(FastPathAttrReqHolder), Doc(nestedDoc), out _));
-        Assert.False(gate.TryDeserialize(typeof(FastPathAttrReqHolder), Doc(itemDoc), out _));
+        gate.TryDeserialize(typeof(FastPathAttrReqHolder), Doc(nestedDoc), out _).ShouldBeFalse();
+        gate.TryDeserialize(typeof(FastPathAttrReqHolder), Doc(itemDoc), out _).ShouldBeFalse();
 
         var pub = new FastPathAttrReqContext(new XmlSerializerOptions());
-        var nestedCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(nestedDoc), pub));
-        var nestedRef = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(nestedDoc), new XmlSerializerOptions()));
-        Assert.NotNull(nestedCtx);
-        Assert.Contains("Required member 'A'", nestedCtx!.Message);
-        Assert.Equal(nestedRef!.Message, nestedCtx.Message);
-        var itemCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(itemDoc), pub));
-        var itemRef = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(itemDoc), new XmlSerializerOptions()));
-        Assert.NotNull(itemCtx);
-        Assert.Contains("Required member 'A'", itemCtx!.Message);
-        Assert.Equal(itemRef!.Message, itemCtx.Message);
+        var nestedCtx = TestRecord.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(nestedDoc), pub));
+        var nestedRef = TestRecord.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(nestedDoc), new XmlSerializerOptions()));
+        nestedCtx.ShouldNotBeNull();
+        nestedCtx!.Message.ShouldContain("Required member 'A'",Shouldly.Case.Sensitive);
+        nestedCtx.Message.ShouldBe(nestedRef!.Message);
+        var itemCtx = TestRecord.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(itemDoc), pub));
+        var itemRef = TestRecord.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(itemDoc), new XmlSerializerOptions()));
+        itemCtx.ShouldNotBeNull();
+        itemCtx!.Message.ShouldContain("Required member 'A'",Shouldly.Case.Sensitive);
+        itemCtx.Message.ShouldBe(itemRef!.Message);
     }
 }

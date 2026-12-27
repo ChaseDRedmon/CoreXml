@@ -3,7 +3,8 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -35,66 +36,66 @@ public sealed class P24Batch1PerformanceInvariantTests
         public Dictionary<string, object?>? Extra { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void XmlSingleByteDecoder_Windows_and_ReflectionDiscoveryPolicy_have_BeforeFieldInit()
     {
         Assembly asm = typeof(XmlSerializer).Assembly;
 
         Type? windowsType = asm.GetType("CoreXml.Internal.Reader.XmlSingleByteDecoder+Windows", throwOnError: false);
-        Assert.NotNull(windowsType);
-        Assert.True(windowsType!.Attributes.HasFlag(TypeAttributes.BeforeFieldInit));
+        windowsType.ShouldNotBeNull();
+        windowsType!.Attributes.HasFlag(TypeAttributes.BeforeFieldInit).ShouldBeTrue();
 
         Type? policyType = asm.GetType("CoreXml.XmlSerializerOptions+ReflectionDiscoveryPolicy", throwOnError: false);
-        Assert.NotNull(policyType);
-        Assert.True(policyType!.Attributes.HasFlag(TypeAttributes.BeforeFieldInit));
+        policyType.ShouldNotBeNull();
+        policyType!.Attributes.HasFlag(TypeAttributes.BeforeFieldInit).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_ResolveXmlEncoding_handles_mixed_case_ASCII_and_rejects_invalid_names()
     {
-        Assert.Equal(Encoding.UTF8.CodePage, XmlEncoding.ResolveXmlEncoding("UTF-8")!.CodePage);
-        Assert.Equal(Encoding.UTF8.CodePage, XmlEncoding.ResolveXmlEncoding("uTf-8")!.CodePage);
-        Assert.Equal(Encoding.Latin1.CodePage, XmlEncoding.ResolveXmlEncoding("ISO-8859-1")!.CodePage);
-        Assert.Equal(Encoding.ASCII.CodePage, XmlEncoding.ResolveXmlEncoding("US-ASCII")!.CodePage);
-        Assert.Equal(1252, XmlEncoding.ResolveXmlEncoding("WiNdOwS-1252")!.CodePage);
+        XmlEncoding.ResolveXmlEncoding("UTF-8")!.CodePage.ShouldBe(Encoding.UTF8.CodePage);
+        XmlEncoding.ResolveXmlEncoding("uTf-8")!.CodePage.ShouldBe(Encoding.UTF8.CodePage);
+        XmlEncoding.ResolveXmlEncoding("ISO-8859-1")!.CodePage.ShouldBe(Encoding.Latin1.CodePage);
+        XmlEncoding.ResolveXmlEncoding("US-ASCII")!.CodePage.ShouldBe(Encoding.ASCII.CodePage);
+        XmlEncoding.ResolveXmlEncoding("WiNdOwS-1252")!.CodePage.ShouldBe(1252);
 
         // Non-ASCII and oversized names fail closed cleanly
-        Assert.Null(XmlEncoding.ResolveXmlEncoding("utf-\u0130"));
-        Assert.Null(XmlEncoding.ResolveXmlEncoding(new string('a', 65)));
+        XmlEncoding.ResolveXmlEncoding("utf-\u0130").ShouldBeNull();
+        XmlEncoding.ResolveXmlEncoding(new string('a', 65)).ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWrite_escapes_special_attribute_and_namespace_characters_identically()
     {
         var model = new AttrEscapeModel { Tag = "a&b\"c<d>e", Value = "plain" };
         var opts = new XmlSerializerOptions();
         byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(model, opts);
         string xml = Encoding.UTF8.GetString(bytes);
-        Assert.Contains("Tag=\"a&amp;b&quot;c&lt;d&gt;e\"", xml, StringComparison.Ordinal);
+        xml.ShouldContain("Tag=\"a&amp;b&quot;c&lt;d&gt;e\"",Shouldly.Case.Sensitive);
 
         AttrEscapeModel? roundTripped = XmlSerializer.Deserialize<AttrEscapeModel>(bytes, opts);
-        Assert.NotNull(roundTripped);
-        Assert.Equal("a&b\"c<d>e", roundTripped!.Tag);
-        Assert.Equal("plain", roundTripped.Value);
+        roundTripped.ShouldNotBeNull();
+        roundTripped!.Tag.ShouldBe("a&b\"c<d>e");
+        roundTripped.Value.ShouldBe("plain");
 
         // Unescaped fast path
         var plain = new AttrEscapeModel { Tag = "simple-tag", Value = "ok" };
         AttrEscapeModel? plainRt = XmlSerializer.Deserialize<AttrEscapeModel>(XmlSerializer.SerializeToUtf8Bytes(plain, opts), opts);
-        Assert.Equal("simple-tag", plainRt!.Tag);
+        plainRt!.Tag.ShouldBe("simple-tag");
 
         // Namespace URI attribute escaping via ReflectionFastWrite.EscapeAttr (both escaped and unescaped paths)
         byte[] escapedNsBytes = XmlSerializer.SerializeToUtf8Bytes(new EscapedNamespaceModel { Value = "v1" }, opts);
         string escapedNsXml = Encoding.UTF8.GetString(escapedNsBytes);
-        Assert.Contains("xmlns=\"urn:a&amp;b&quot;c&lt;d&gt;e\"", escapedNsXml, StringComparison.Ordinal);
-        Assert.Equal("v1", XmlSerializer.Deserialize<EscapedNamespaceModel>(escapedNsBytes, opts)!.Value);
+        escapedNsXml.ShouldContain("xmlns=\"urn:a&amp;b&quot;c&lt;d&gt;e\"",Shouldly.Case.Sensitive);
+        XmlSerializer.Deserialize<EscapedNamespaceModel>(escapedNsBytes, opts)!.Value.ShouldBe("v1");
 
         byte[] plainNsBytes = XmlSerializer.SerializeToUtf8Bytes(new PlainNamespaceModel { Value = "v2" }, opts);
         string plainNsXml = Encoding.UTF8.GetString(plainNsBytes);
-        Assert.Contains("xmlns=\"urn:plain:ns\"", plainNsXml, StringComparison.Ordinal);
-        Assert.Equal("v2", XmlSerializer.Deserialize<PlainNamespaceModel>(plainNsBytes, opts)!.Value);
+        plainNsXml.ShouldContain("xmlns=\"urn:plain:ns\"",Shouldly.Case.Sensitive);
+        XmlSerializer.Deserialize<PlainNamespaceModel>(plainNsBytes, opts)!.Value.ShouldBe("v2");
     }
 
-    [Fact]
+    [Test]
     public void XmlExtensionData_object_value_distinguishes_namespace_declarations_from_ordinary_attributes()
     {
         const string xml =
@@ -104,9 +105,9 @@ public sealed class P24Batch1PerformanceInvariantTests
             "</ExtDataHolder>";
 
         ExtDataHolder? parsed = XmlSerializer.Deserialize<ExtDataHolder>(xml);
-        Assert.NotNull(parsed?.Extra);
-        Assert.Equal("hello", Assert.IsType<string>(parsed!.Extra!["Plain"]));
-        XElement withAttr = Assert.IsType<XElement>(parsed.Extra["WithAttr"]);
-        Assert.Equal("1", withAttr.Attribute("k")?.Value);
+        (parsed?.Extra).ShouldNotBeNull();
+        parsed!.Extra!["Plain"].ShouldBeOfType<string>().ShouldBe("hello");
+        XElement withAttr = parsed.Extra["WithAttr"].ShouldBeOfType<XElement>();
+        (withAttr.Attribute("k")?.Value).ShouldBe("1");
     }
 }

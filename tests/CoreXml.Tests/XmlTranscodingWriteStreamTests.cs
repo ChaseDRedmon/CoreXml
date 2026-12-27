@@ -1,18 +1,19 @@
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlTranscodingWriteStreamTests
 {
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    [InlineData(4095)]
-    [InlineData(4096)]
-    [InlineData(65536)]
+    [TestCase(1)]
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4095)]
+    [TestCase(4096)]
+    [TestCase(65536)]
     public async Task Strict_utf8_decoder_carries_state_across_writes_and_flushes(int chunk)
     {
         string text = "<r>" + new string('x', 4092) + "🏥é&lt;€" + new string('y', 20000) + "</r>";
@@ -39,15 +40,15 @@ public sealed class XmlTranscodingWriteStreamTests
                 }
                 if (synchronous) sink.Finish();
                 else await sink.FinishAsync();
-                Assert.False(sink.CanWrite);
-                Assert.Throws<ObjectDisposedException>(() => sink.WriteByte(0));
+                sink.CanWrite.ShouldBeFalse();
+                ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => sink.WriteByte(0));
             }
-            Assert.True(destination.CanWrite);
-            Assert.Equal(new byte[] { 0xFE, 0xFF }.Concat(encoding.GetBytes(text)), destination.ToArray());
+            destination.CanWrite.ShouldBeTrue();
+            destination.ToArray().ShouldBe(new byte[] { 0xFE, 0xFF }.Concat(encoding.GetBytes(text)));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Ascii_fast_path_cannot_hide_incomplete_utf8()
     {
         var encoding = Encoding.GetEncoding(28591, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
@@ -60,15 +61,15 @@ public sealed class XmlTranscodingWriteStreamTests
                 await sink.WriteAsync(new byte[] { 0xc3 });
                 await sink.FlushAsync();
                 if (finish)
-                    await Assert.ThrowsAsync<DecoderFallbackException>(() => sink.FinishAsync().AsTask());
+                    await ShouldlyTestExtensions.ShouldThrowExactAsync<DecoderFallbackException>(() => sink.FinishAsync().AsTask());
                 else
-                    await Assert.ThrowsAsync<DecoderFallbackException>(() => sink.WriteAsync("a"u8.ToArray()).AsTask());
+                    await ShouldlyTestExtensions.ShouldThrowExactAsync<DecoderFallbackException>(() => sink.WriteAsync("a"u8.ToArray()).AsTask());
             }
-            Assert.Equal("ascii"u8.ToArray(), destination.ToArray());
+            destination.ToArray().ShouldBe("ascii"u8.ToArray());
         }
     }
 
-    [Fact]
+    [Test]
     public void State_clears_after_a_complete_split_code_point_and_late_encoding_failure_does_not_flush()
     {
         var encoding = Encoding.GetEncoding(28591, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
@@ -79,8 +80,8 @@ public sealed class XmlTranscodingWriteStreamTests
             sink.Write(new byte[] { 0xa9 });
             sink.Write("ASCII"u8);
             sink.Write("again"u8);
-            Assert.Throws<EncoderFallbackException>(() => sink.Write("€"u8));
+            ShouldlyTestExtensions.ShouldThrowExact<EncoderFallbackException>(() => sink.Write("€"u8));
         }
-        Assert.Equal("éASCIIagain", Encoding.Latin1.GetString(destination.ToArray()));
+        Encoding.Latin1.GetString(destination.ToArray()).ShouldBe("éASCIIagain");
     }
 }

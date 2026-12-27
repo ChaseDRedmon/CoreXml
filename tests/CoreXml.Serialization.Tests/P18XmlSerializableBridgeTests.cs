@@ -2,9 +2,11 @@ using CoreXml;
 using CoreXml.Serialization;
 using System.Xml;
 using System.Xml.Schema;
-using Xunit;
 using IXmlSerializable = System.Xml.Serialization.IXmlSerializable;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -157,7 +159,7 @@ public sealed class P18XmlSerializableBridgeTests
         public string? After { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void OptIn_Factory_And_AotSafe_Factory_RoundTrip_Root_Nested_Empty_And_Nil()
     {
         // Reflection factory
@@ -166,13 +168,13 @@ public sealed class P18XmlSerializableBridgeTests
 
         var payload = new P18LegacyPayload { Code = "A1", Body = "hello <world>" };
         string rootXml = Serializer.Serialize(payload, reflOpts);
-        Assert.Equal("<P18LegacyPayload code=\"A1\"><Body>hello &lt;world&gt;</Body></P18LegacyPayload>", rootXml);
+        rootXml.ShouldBe("<P18LegacyPayload code=\"A1\"><Body>hello &lt;world&gt;</Body></P18LegacyPayload>");
         P18LegacyPayload? rootBack = Serializer.Deserialize<P18LegacyPayload>(rootXml, reflOpts);
-        Assert.Equal(("A1", "hello <world>", false), (rootBack!.Code, rootBack.Body, rootBack.WasEmpty));
+        ((rootBack!.Code, rootBack.Body, rootBack.WasEmpty)).ShouldBe(("A1", "hello <world>", false));
 
         // Empty self-closing element
         P18LegacyPayload? emptyBack = Serializer.Deserialize<P18LegacyPayload>("<P18LegacyPayload code=\"E\" />", reflOpts);
-        Assert.Equal(("E", null, true), (emptyBack!.Code, emptyBack.Body, emptyBack.WasEmpty));
+        ((emptyBack!.Code, emptyBack.Body, emptyBack.WasEmpty)).ShouldBe(("E", null, true));
 
         // AOT-safe factory bound to source-generated context
         var aotOpts = new XmlSerializerOptions();
@@ -182,21 +184,21 @@ public sealed class P18XmlSerializableBridgeTests
         var env = new P18LegacyEnvelope { Id = "env-1", Payload = payload, After = "preserved" };
         string envXml = Serializer.Serialize(env, ctx);
         P18LegacyEnvelope? envBack = Serializer.Deserialize<P18LegacyEnvelope>(envXml, ctx);
-        Assert.NotNull(envBack);
-        Assert.Equal("env-1", envBack!.Id);
-        Assert.Equal("A1", envBack.Payload!.Code);
-        Assert.Equal("hello <world>", envBack.Payload.Body);
-        Assert.Equal("preserved", envBack.After);
+        envBack.ShouldNotBeNull();
+        envBack!.Id.ShouldBe("env-1");
+        envBack.Payload!.Code.ShouldBe("A1");
+        envBack.Payload.Body.ShouldBe("hello <world>");
+        envBack.After.ShouldBe("preserved");
 
         // xsi:nil="true" on nested IXmlSerializable property
         P18LegacyEnvelope? nilEnv = Serializer.Deserialize<P18LegacyEnvelope>(
             "<Envelope id=\"env-2\"><Payload xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" /><After>ok</After></Envelope>",
             ctx);
-        Assert.Null(nilEnv!.Payload);
-        Assert.Equal("ok", nilEnv.After);
+        nilEnv!.Payload.ShouldBeNull();
+        nilEnv.After.ShouldBe("ok");
     }
 
-    [Fact]
+    [Test]
     public void Subtree_Isolation_Prevents_OverRead_UnderRead_And_OuterReaderClose()
     {
         var opts = new XmlSerializerOptions();
@@ -206,11 +208,11 @@ public sealed class P18XmlSerializableBridgeTests
         Envelope<OverReadingLegacy>? over = Serializer.Deserialize<Envelope<OverReadingLegacy>>(
             "<Envelope><Inner><Child>1</Child></Inner><After>secret-sibling</After></Envelope>",
             opts);
-        Assert.NotNull(over);
-        Assert.Equal("secret-sibling", over!.After);
+        over.ShouldNotBeNull();
+        over!.After.ShouldBe("secret-sibling");
 
         // 2. Under-reading ReadXml fails deterministically
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             Serializer.Deserialize<Envelope<UnderReadingLegacy>>(
                 "<Envelope><Inner x=\"1\"><Child>1</Child></Inner><After>ok</After></Envelope>",
                 opts));
@@ -219,44 +221,44 @@ public sealed class P18XmlSerializableBridgeTests
         Envelope<ClosingReaderLegacy>? closed = Serializer.Deserialize<Envelope<ClosingReaderLegacy>>(
             "<Envelope><Inner></Inner><After>still-alive</After></Envelope>",
             opts);
-        Assert.Equal("still-alive", closed!.After);
+        closed!.After.ShouldBe("still-alive");
 
         // 4. NameTable atomization works with BCL XmlReader.ReadToDescendant
         Envelope<AtomizedSearchLegacy>? atomized = Serializer.Deserialize<Envelope<AtomizedSearchLegacy>>(
             "<Envelope><Inner><Skip/><Body>atomized-ok</Body></Inner><After>tail</After></Envelope>",
             opts);
-        Assert.Equal("atomized-ok", atomized!.Inner!.Found);
-        Assert.Equal("tail", atomized.After);
+        atomized!.Inner!.Found.ShouldBe("atomized-ok");
+        atomized.After.ShouldBe("tail");
     }
 
-    [Fact]
+    [Test]
     public void Writer_Isolation_Quotas_DtdProhibition_And_ErrorPropagation()
     {
         var opts = new XmlSerializerOptions { MaxDepth = 4, MaxCharactersInDocument = 128 };
         opts.Converters.Add(new XmlSerializableConverterFactory());
 
         // 1. Writer over-close, unbalanced open element, forbidden DOCTYPE
-        Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new OverClosingWriterLegacy(), opts));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new UnbalancedWriterLegacy(), opts));
-        Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new ForbiddenDocTypeWriterLegacy(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Serialize(new OverClosingWriterLegacy(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(new UnbalancedWriterLegacy(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Serialize(new ForbiddenDocTypeWriterLegacy(), opts));
 
         // 2. MaxDepth enforced on write & read
-        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new DeepWriterLegacy(6), opts));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P18LegacyPayload>(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Serialize(new DeepWriterLegacy(6), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P18LegacyPayload>(
             "<P18LegacyPayload><a><b><c><d><e /></d></c></b></a></P18LegacyPayload>", opts));
 
         // 3. MaxCharactersInDocument enforced on read
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P18LegacyPayload>(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P18LegacyPayload>(
             "<P18LegacyPayload><Body>" + new string('x', 200) + "</Body></P18LegacyPayload>", opts));
 
         // 4. DTD prohibited even if caller attempts AllowDtd = true
         var dtdOpts = new XmlSerializerOptions { AllowDtd = true };
         dtdOpts.Converters.Add(XmlSerializableConverterFactory.CreateConverter<P18LegacyPayload>());
-        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize<P18LegacyPayload>("<P18LegacyPayload />", dtdOpts));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<P18LegacyPayload>("<!DOCTYPE P18LegacyPayload><P18LegacyPayload />", opts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Deserialize<P18LegacyPayload>("<P18LegacyPayload />", dtdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<P18LegacyPayload>("<!DOCTYPE P18LegacyPayload><P18LegacyPayload />", opts));
 
         // 5. User exceptions propagate cleanly
-        Assert.Throws<InvalidDataException>(() => Serializer.Deserialize<ThrowingLegacy>("<ThrowingLegacy />", opts));
-        Assert.Throws<InvalidDataException>(() => Serializer.Serialize(new ThrowingLegacy(), opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Serializer.Deserialize<ThrowingLegacy>("<ThrowingLegacy />", opts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => Serializer.Serialize(new ThrowingLegacy(), opts));
     }
 }

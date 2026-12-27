@@ -1,16 +1,17 @@
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlEncodingUtf16DirectTests
 {
-    [Theory]
-    [InlineData(XmlDetectedEncoding.Utf16LittleEndian, false, false)]
-    [InlineData(XmlDetectedEncoding.Utf16LittleEndianWithBom, true, false)]
-    [InlineData(XmlDetectedEncoding.Utf16BigEndian, false, true)]
-    [InlineData(XmlDetectedEncoding.Utf16BigEndianWithBom, true, true)]
+    [TestCase(XmlDetectedEncoding.Utf16LittleEndian,false,false)]
+    [TestCase(XmlDetectedEncoding.Utf16LittleEndianWithBom,true,false)]
+    [TestCase(XmlDetectedEncoding.Utf16BigEndian,false,true)]
+    [TestCase(XmlDetectedEncoding.Utf16BigEndianWithBom,true,true)]
     public void EncodeUtf8ToDetectedEncoding_Utf16Direct_MatchesExpectedBytes(
         XmlDetectedEncoding detected,
         bool expectBom,
@@ -23,33 +24,31 @@ public sealed class XmlEncodingUtf16DirectTests
         Encoding expectedEnc = new UnicodeEncoding(bigEndian, expectBom, throwOnInvalidBytes: true);
         byte[] expected = [.. expectedEnc.GetPreamble(), .. expectedEnc.GetBytes(xml)];
 
-        Assert.Equal(expected, XmlEncoding.EncodeUtf8ToDetectedEncoding(utf8NoBom, detected));
-        Assert.Equal(expected, XmlEncoding.EncodeUtf8ToDetectedEncoding(utf8WithBom, detected));
+        XmlEncoding.EncodeUtf8ToDetectedEncoding(utf8NoBom, detected).ShouldBe(expected);
+        XmlEncoding.EncodeUtf8ToDetectedEncoding(utf8WithBom, detected).ShouldBe(expected);
 
         byte[] emptyExpected = expectedEnc.GetPreamble();
-        Assert.Equal(emptyExpected, XmlEncoding.EncodeUtf8ToDetectedEncoding([], detected));
-        Assert.Equal(emptyExpected, XmlEncoding.EncodeUtf8ToDetectedEncoding([0xEF, 0xBB, 0xBF], detected));
+        XmlEncoding.EncodeUtf8ToDetectedEncoding([], detected).ShouldBe(emptyExpected);
+        XmlEncoding.EncodeUtf8ToDetectedEncoding([0xEF, 0xBB, 0xBF], detected).ShouldBe(emptyExpected);
     }
-
-    [Theory]
-    [InlineData(XmlDetectedEncoding.Utf16LittleEndian)]
-    [InlineData(XmlDetectedEncoding.Utf16LittleEndianWithBom)]
-    [InlineData(XmlDetectedEncoding.Utf16BigEndian)]
-    [InlineData(XmlDetectedEncoding.Utf16BigEndianWithBom)]
+    [TestCase(XmlDetectedEncoding.Utf16LittleEndian)]
+    [TestCase(XmlDetectedEncoding.Utf16LittleEndianWithBom)]
+    [TestCase(XmlDetectedEncoding.Utf16BigEndian)]
+    [TestCase(XmlDetectedEncoding.Utf16BigEndianWithBom)]
     public void EncodeUtf8ToDetectedEncoding_Utf16Direct_RejectsInvalidUtf8(XmlDetectedEncoding detected)
     {
         byte[] invalid = [0x3C, 0x72, 0x3E, 0xFF, 0xFE, 0x3C, 0x2F, 0x72, 0x3E];
-        Assert.Throws<DecoderFallbackException>(() => XmlEncoding.EncodeUtf8ToDetectedEncoding(invalid, detected));
+        ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() => XmlEncoding.EncodeUtf8ToDetectedEncoding(invalid, detected));
     }
 
-    [Fact]
+    [Test]
     public void EncodeUtf8ToDetectedEncoding_WithDeclaredEncodingRewrite_StillRewritesDeclaration()
     {
         byte[] utf8 = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><r>ok</r>");
         byte[] result = XmlEncoding.EncodeUtf8ToDetectedEncoding(utf8, XmlDetectedEncoding.Utf16LittleEndianWithBom, "UTF-16");
-        Assert.Equal(0xFF, result[0]);
-        Assert.Equal(0xFE, result[1]);
+        result[0].ShouldBe((byte)0xFF);
+        result[1].ShouldBe((byte)0xFE);
         string decoded = Encoding.Unicode.GetString(result.AsSpan(2));
-        Assert.Contains("encoding=\"UTF-16\"", decoded, StringComparison.Ordinal);
+        decoded.ShouldContain("encoding=\"UTF-16\"",Shouldly.Case.Sensitive);
     }
 }

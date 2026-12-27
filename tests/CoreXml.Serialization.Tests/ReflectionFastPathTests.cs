@@ -2,7 +2,9 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -135,7 +137,7 @@ public sealed class ReflectionFastPathTests
         public string? Name { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWriteAndRead_AllScalarsAndNested_MatchCoreWriterAcrossColdAndCompiledCalls()
     {
         var dto = new FastScalarDto
@@ -176,14 +178,14 @@ public sealed class ReflectionFastPathTests
         for (int iter = 0; iter < 5; iter++)
         {
             byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(dto);
-            Assert.Equal(expectedBytes, utf8);
+            utf8.ShouldBe(expectedBytes);
 
             string str = XmlSerializer.Serialize(dto);
-            Assert.Equal(expectedStr, str);
+            str.ShouldBe(expectedStr);
 
             using var stream = new MemoryStream();
             XmlSerializer.Serialize(stream, dto);
-            Assert.Equal(expectedBytes, stream.ToArray());
+            stream.ToArray().ShouldBe(expectedBytes);
 
             FastScalarDto roundSpan = XmlSerializer.Deserialize<FastScalarDto>(utf8.AsSpan())!;
             FastScalarDto roundStr = XmlSerializer.Deserialize<FastScalarDto>(str)!;
@@ -193,29 +195,29 @@ public sealed class ReflectionFastPathTests
 
             foreach (var r in new[] { roundSpan, roundStr, roundChars, roundStream })
             {
-                Assert.Equal(dto.Id, r.Id);
-                Assert.Equal(dto.Big, r.Big);
-                Assert.Equal(dto.Active, r.Active);
-                Assert.Equal(dto.Ratio, r.Ratio);
-                Assert.Equal(dto.Weight, r.Weight);
-                Assert.Equal(dto.Price, r.Price);
-                Assert.Equal(dto.Created, r.Created);
-                Assert.Equal(dto.Updated, r.Updated);
-                Assert.Equal(dto.Duration, r.Duration);
-                Assert.Equal(dto.Token, r.Token);
-                Assert.Equal(dto.B, r.B);
-                Assert.Equal(dto.Sb, r.Sb);
-                Assert.Equal(dto.S16, r.S16);
-                Assert.Equal(dto.U16, r.U16);
-                Assert.Equal(dto.U32, r.U32);
-                Assert.Equal(dto.U64, r.U64);
-                Assert.Equal(dto.Name, r.Name);
-                Assert.Equal(dto.Tags, r.Tags);
+                r.Id.ShouldBe(dto.Id);
+                r.Big.ShouldBe(dto.Big);
+                r.Active.ShouldBe(dto.Active);
+                r.Ratio.ShouldBe(dto.Ratio);
+                r.Weight.ShouldBe(dto.Weight);
+                r.Price.ShouldBe(dto.Price);
+                r.Created.ShouldBe(dto.Created);
+                r.Updated.ShouldBe(dto.Updated);
+                r.Duration.ShouldBe(dto.Duration);
+                r.Token.ShouldBe(dto.Token);
+                r.B.ShouldBe(dto.B);
+                r.Sb.ShouldBe(dto.Sb);
+                r.S16.ShouldBe(dto.S16);
+                r.U16.ShouldBe(dto.U16);
+                r.U32.ShouldBe(dto.U32);
+                r.U64.ShouldBe(dto.U64);
+                r.Name.ShouldBe(dto.Name);
+                r.Tags.ShouldBe(dto.Tags);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWriteAndRead_NestedObjectsListsAndArrays_RoundTripAcrossWarmup()
     {
         var order = new FastOrder
@@ -238,27 +240,27 @@ public sealed class ReflectionFastPathTests
         for (int iter = 0; iter < 5; iter++)
         {
             byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(order);
-            Assert.Equal(expectedBytes, utf8);
+            utf8.ShouldBe(expectedBytes);
 
             FastOrder back = XmlSerializer.Deserialize<FastOrder>(utf8.AsSpan())!;
-            Assert.Equal(7, back.OrderId);
-            Assert.Equal("Ada", back.Customer);
-            Assert.NotNull(back.Primary);
-            Assert.Equal(1, back.Primary!.Code);
-            Assert.Equal("Main", back.Primary.Label);
-            Assert.NotNull(back.Items);
-            Assert.Equal(3, back.Items!.Count);
-            Assert.Equal(10, back.Items[0]!.Code);
-            Assert.Null(back.Items[1]);
-            Assert.Equal("", back.Items[2]!.Label);
-            Assert.NotNull(back.Extras);
-            Assert.Equal(2, back.Extras!.Length);
-            Assert.Equal(99, back.Extras[0]!.Code);
-            Assert.Null(back.Extras[1]);
+            back.OrderId.ShouldBe(7);
+            back.Customer.ShouldBe("Ada");
+            back.Primary.ShouldNotBeNull();
+            back.Primary!.Code.ShouldBe(1);
+            back.Primary.Label.ShouldBe("Main");
+            back.Items.ShouldNotBeNull();
+            back.Items!.Count.ShouldBe(3);
+            back.Items[0]!.Code.ShouldBe(10);
+            back.Items[1].ShouldBeNull();
+            back.Items[2]!.Label.ShouldBe("");
+            back.Extras.ShouldNotBeNull();
+            back.Extras!.Length.ShouldBe(2);
+            back.Extras[0]!.Code.ShouldBe(99);
+            back.Extras[1].ShouldBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWriteAndRead_DefaultAndMixedNamespaces_PreserveChildEmptyNamespace()
     {
         var def = new FastDefaultNsDto { Id = 42, Name = "Ω & Co", Active = true };
@@ -287,25 +289,25 @@ public sealed class ReflectionFastPathTests
         for (int iter = 0; iter < 5; iter++)
         {
             byte[] defBytes = XmlSerializer.SerializeToUtf8Bytes(def);
-            Assert.Equal(expectedDef, defBytes);
+            defBytes.ShouldBe(expectedDef);
             var defBack = XmlSerializer.Deserialize<FastDefaultNsDto>(defBytes.AsSpan())!;
-            Assert.Equal(42, defBack.Id);
-            Assert.Equal("Ω & Co", defBack.Name);
-            Assert.True(defBack.Active);
+            defBack.Id.ShouldBe(42);
+            defBack.Name.ShouldBe("Ω & Co");
+            defBack.Active.ShouldBeTrue();
 
             byte[] mixedBytes = XmlSerializer.SerializeToUtf8Bytes(mixed);
-            Assert.Equal(expectedMixed, mixedBytes);
+            mixedBytes.ShouldBe(expectedMixed);
             var mixedBack = XmlSerializer.Deserialize<FastMixedNsOuterDto>(mixedBytes.AsSpan())!;
-            Assert.Equal(7, mixedBack.Same);
-            Assert.Equal("W & D", mixedBack.Other);
-            Assert.False(mixedBack.Plain);
-            Assert.NotNull(mixedBack.Child);
-            Assert.Equal(5, mixedBack.Child!.Code);
-            Assert.Equal("inner", mixedBack.Child.Label);
+            mixedBack.Same.ShouldBe(7);
+            mixedBack.Other.ShouldBe("W & D");
+            mixedBack.Plain.ShouldBeFalse();
+            mixedBack.Child.ShouldNotBeNull();
+            mixedBack.Child!.Code.ShouldBe(5);
+            mixedBack.Child.Label.ShouldBe("inner");
         }
     }
 
-    [Fact]
+    [Test]
     public void DenseEscapedText_WithSurrogatesStraddlingChunkBoundary_MatchesCoreWriterAndRoundTrips()
     {
         // Build a string where surrogate pairs sit right across index 511/512 in the dense escape chunker.
@@ -326,13 +328,13 @@ public sealed class ReflectionFastPathTests
         }
 
         byte[] actual = XmlSerializer.SerializeToUtf8Bytes(dto);
-        Assert.Equal(expectedBytes, actual);
+        actual.ShouldBe(expectedBytes);
 
         FastScalarDto back = XmlSerializer.Deserialize<FastScalarDto>(actual.AsSpan())!;
-        Assert.Equal(dto.Name, back.Name);
+        back.Name.ShouldBe(dto.Name);
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWrite_IndentedAndIgnoreOptions_MatchCoreWriter()
     {
         var opts = new XmlSerializerOptions
@@ -353,11 +355,11 @@ public sealed class ReflectionFastPathTests
             expectedBytes = ms.ToArray();
         }
 
-        Assert.Equal(expectedBytes, XmlSerializer.SerializeToUtf8Bytes(dto, opts));
-        Assert.Equal(Encoding.UTF8.GetString(expectedBytes), XmlSerializer.Serialize(dto, opts));
+        XmlSerializer.SerializeToUtf8Bytes(dto, opts).ShouldBe(expectedBytes);
+        XmlSerializer.Serialize(dto, opts).ShouldBe(Encoding.UTF8.GetString(expectedBytes));
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWrite_Polymorphism_ThrowsNotSupportedOnColdAndCompiledCalls()
     {
         // Warm up PolyContainer and PolyBase to activate DynamicMethod.
@@ -370,31 +372,31 @@ public sealed class ReflectionFastPathTests
             });
         }
 
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes<PolyBase>(new PolyDerived { Id = 1 }));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new PolyContainer { Item = new PolyDerived { Id = 1 } }));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new PolyContainer { Items = [new PolyDerived { Id = 1 }] }));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes<PolyBase>(new PolyDerived { Id = 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new PolyContainer { Item = new PolyDerived { Id = 1 } }));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new PolyContainer { Items = [new PolyDerived { Id = 1 }] }));
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastRead_ImpureCtorAndSetter_PreserveSingleExecutionInvariantOnMalformedXml()
     {
         SideEffectCtorDto.CtorCount = 0;
         byte[] badCtorXml = Encoding.UTF8.GetBytes("<SideEffectCtorDto><A>1</A><B>not-an-int</B></SideEffectCtorDto>");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SideEffectCtorDto>(badCtorXml.AsSpan()));
-        Assert.Equal(1, SideEffectCtorDto.CtorCount);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SideEffectCtorDto>(badCtorXml.AsSpan()));
+        SideEffectCtorDto.CtorCount.ShouldBe(1);
 
         SideEffectCtorDto.CtorCount = 0;
         byte[] truncatedCtorXml = Encoding.UTF8.GetBytes("<SideEffectCtorDto><A>1</A><B>2</B>");
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<SideEffectCtorDto>(truncatedCtorXml.AsSpan()));
-        Assert.Equal(1, SideEffectCtorDto.CtorCount);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<SideEffectCtorDto>(truncatedCtorXml.AsSpan()));
+        SideEffectCtorDto.CtorCount.ShouldBe(1);
 
         SideEffectSetterDto.SetterCount = 0;
         byte[] badSetterXml = Encoding.UTF8.GetBytes("<SideEffectSetterDto><A>1</A><B>not-an-int</B></SideEffectSetterDto>");
-        Assert.Throws<FormatException>(() => XmlSerializer.Deserialize<SideEffectSetterDto>(badSetterXml.AsSpan()));
-        Assert.Equal(1, SideEffectSetterDto.SetterCount);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => XmlSerializer.Deserialize<SideEffectSetterDto>(badSetterXml.AsSpan()));
+        SideEffectSetterDto.SetterCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastPaths_ManualXmlTypeInfoLambdas_AreNeverBypassed()
     {
         int getCalls = 0;
@@ -415,13 +417,13 @@ public sealed class ReflectionFastPathTests
         for (int i = 0; i < 4; i++)
         {
             string xml = XmlSerializer.Serialize(new FastChild { Code = 5 }, opts, info);
-            Assert.Equal("<FastChild><Code>105</Code></FastChild>", xml);
+            xml.ShouldBe("<FastChild><Code>105</Code></FastChild>");
             FastChild read = XmlSerializer.Deserialize(xml, opts, info)!;
-            Assert.Equal(106, read.Code);
+            read.Code.ShouldBe(106);
         }
 
-        Assert.Equal(4, getCalls);
-        Assert.Equal(4, setCalls);
+        getCalls.ShouldBe(4);
+        setCalls.ShouldBe(4);
 
         // Wrong-type manual getter still throws ArgumentException, not InvalidCastException.
         var badInfo = new XmlTypeInfo<FastChild>(
@@ -430,10 +432,10 @@ public sealed class ReflectionFastPathTests
             [
                 new XmlPropertyInfo("Code", typeof(int), _ => "wrong-type", (_, _) => { }, XmlMemberKind.Element)
             ]);
-        Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(new FastChild(), opts, badInfo));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(new FastChild(), opts, badInfo));
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastRead_InvalidDocumentsAndSeekableStreamFallback_ThrowExactErrors()
     {
         // Warm up compiled reader.
@@ -441,23 +443,23 @@ public sealed class ReflectionFastPathTests
             _ = XmlSerializer.Deserialize<FastChild>("<FastChild><Code>1</Code><Label>a</Label></FastChild>"u8);
 
         // Duplicate element
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<FastChild>("<FastChild><Code>1</Code><Code>2</Code></FastChild>"u8));
 
         // xsi:nil on non-nullable int
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<FastChild>("<FastChild><Code xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></FastChild>"u8));
 
         // Missing required member
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             XmlSerializer.Deserialize<RequiredDto>("<RequiredDto><Name>x</Name></RequiredDto>"u8));
 
         // Seekable stream with XML declaration (declines fast path, restores Position, succeeds via fallback)
         byte[] withDecl = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><FastChild><Code>9</Code><Label>ok</Label></FastChild>");
         using var seekable = new NonPublicBufferStream(withDecl);
         FastChild parsed = XmlSerializer.Deserialize<FastChild>(seekable)!;
-        Assert.Equal(9, parsed.Code);
-        Assert.Equal("ok", parsed.Label);
+        parsed.Code.ShouldBe(9);
+        parsed.Label.ShouldBe("ok");
     }
 
     public sealed class RecursiveCtorA
@@ -503,7 +505,7 @@ public sealed class ReflectionFastPathTests
         public override XmlTypeInfo? GetTypeInfo(Type type) => type == typeof(FastChild) ? _info : null;
     }
 
-    [Fact]
+    [Test]
     public void ReviewRegressions_HandWrittenContext_RecursiveCtor_GuidControlChars_And_GeneratedRootNs()
     {
         // 1. Hand-written XmlSerializerContext custom lambdas are never bypassed or double-executed across warmup.
@@ -511,55 +513,55 @@ public sealed class ReflectionFastPathTests
         for (int i = 0; i < 4; i++)
         {
             string xml = XmlSerializer.Serialize(new FastChild { Code = 5 }, customCtx);
-            Assert.Equal("<FastChild><Code>15</Code></FastChild>", xml);
+            xml.ShouldBe("<FastChild><Code>15</Code></FastChild>");
             FastChild read = XmlSerializer.Deserialize<FastChild>(Encoding.UTF8.GetBytes("<FastChild><Code>5</Code></FastChild>").AsSpan(), customCtx)!;
-            Assert.Equal(7, read.Code);
+            read.Code.ShouldBe(7);
         }
-        Assert.Equal(4, customCtx.CtorCalls);
-        Assert.Equal(4, customCtx.GetCalls);
-        Assert.Equal(4, customCtx.SetCalls);
+        customCtx.CtorCalls.ShouldBe(4);
+        customCtx.GetCalls.ShouldBe(4);
+        customCtx.SetCalls.ShouldBe(4);
 
         // Malformed XML must still execute custom factory at most once (single-execution invariant).
         int beforeCtor = customCtx.CtorCalls;
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             XmlSerializer.Deserialize<FastChild>("<FastChild><Code>bad</Code></FastChild>"u8, customCtx));
-        Assert.Equal(beforeCtor + 1, customCtx.CtorCalls);
+        customCtx.CtorCalls.ShouldBe(beforeCtor + 1);
 
         // 2. Mutually recursive constructor IL does not stack-overflow IsPureConstructor.
         RecursiveCtorA rec = XmlSerializer.Deserialize<RecursiveCtorA>("<RecursiveCtorA><Value>3</Value></RecursiveCtorA>"u8)!;
-        Assert.Equal(3, rec.Value);
+        rec.Value.ShouldBe(3);
 
         // 3. FastXmlReader.TryReadGuid rejects illegal XML 1.0 control bytes 0x0B (VT) and 0x0C (FF).
         string guid = "12345678-9abc-def0-1234-56789abcdef0";
         foreach (byte badCtrl in new byte[] { 0x0B, 0x0C })
         {
             byte[] badGuidXml = Encoding.UTF8.GetBytes($"<FastScalarDto><Token>{(char)badCtrl}{guid}</Token></FastScalarDto>");
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FastScalarDto>(badGuidXml.AsSpan()));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FastScalarDto>(badGuidXml.AsSpan()));
         }
 
         // 4. Generated root-namespaced context rejects missing/wrong root namespace and emits xmlns="" on nil empty-ns child.
         var rootNsItem = new ReviewRootNsItem { Id = 7, UnqualifiedNull = null };
         string reflXml = XmlSerializer.Serialize(rootNsItem);
         string genXml = XmlSerializer.Serialize(rootNsItem, ReviewRootNsContext.Default);
-        Assert.Equal(reflXml, genXml);
-        Assert.Contains("xmlns=\"\"", genXml, StringComparison.Ordinal);
+        genXml.ShouldBe(reflXml);
+        genXml.ShouldContain("xmlns=\"\"",Shouldly.Case.Sensitive);
 
-        Assert.True(ReviewRootNsContext.Default.TryDeserialize(typeof(ReviewRootNsItem), Encoding.UTF8.GetBytes(genXml), out object? okObj));
-        var okItem = Assert.IsType<ReviewRootNsItem>(okObj);
-        Assert.Equal(7, okItem.Id);
-        Assert.Null(okItem.UnqualifiedNull);
+        (ReviewRootNsContext.Default.TryDeserialize(typeof(ReviewRootNsItem), Encoding.UTF8.GetBytes(genXml), out object? okObj)).ShouldBeTrue();
+        var okItem = okObj.ShouldBeOfType<ReviewRootNsItem>();
+        okItem.Id.ShouldBe(7);
+        okItem.UnqualifiedNull.ShouldBeNull();
 
         // Missing root namespace MUST NOT pass generated TryDeserialize and MUST throw XmlProcessingException!
         byte[] missingNsXml = Encoding.UTF8.GetBytes("<rev><Id>7</Id></rev>");
-        Assert.False(ReviewRootNsContext.Default.TryDeserialize(typeof(ReviewRootNsItem), missingNsXml, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ReviewRootNsItem>(missingNsXml.AsSpan(), ReviewRootNsContext.Default));
+        (ReviewRootNsContext.Default.TryDeserialize(typeof(ReviewRootNsItem), missingNsXml, out _)).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<ReviewRootNsItem>(missingNsXml.AsSpan(), ReviewRootNsContext.Default));
 
         // 5. Illegal U+FFFE/U+FFFF namespace URI throws instead of emitting ill-formed UTF-8.
         var badNsInfo = new XmlTypeInfo<FastChild>("FastChild", () => new FastChild(), [], "\uFFFE");
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.SerializeToUtf8Bytes(new FastChild(), new XmlSerializerOptions(), badNsInfo));
+        Should.Throw<Exception>(() => XmlSerializer.SerializeToUtf8Bytes(new FastChild(), new XmlSerializerOptions(), badNsInfo));
     }
 
-    [Fact]
+    [Test]
     public async Task Review460_LegacyIgnoreNullValues_vs_WhenWritingNull_And_BoundedPipeWriterNestedBudget()
     {
         // 1. Legacy IgnoreNullValues omits null value-type getter, while DefaultIgnoreCondition.WhenWritingNull throws.
@@ -574,10 +576,10 @@ public sealed class ReflectionFastPathTests
 
         var legacyOpts = new XmlSerializerOptions { TypeInfoResolver = resolver, IgnoreNullValues = true };
         string legacyXml = XmlSerializer.Serialize(new FastChild { Label = "ok" }, legacyOpts);
-        Assert.Equal("<FastChild><Label>ok</Label></FastChild>", legacyXml);
+        legacyXml.ShouldBe("<FastChild><Label>ok</Label></FastChild>");
 
         var whenNullOpts = new XmlSerializerOptions { TypeInfoResolver = resolver, DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new FastChild { Label = "ok" }, whenNullOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Serialize(new FastChild { Label = "ok" }, whenNullOpts));
 
         // 2. Nested collection whose aggregate size exceeds DefaultBufferSize MUST flush incrementally on PipeWriter
         // (regression for shared ref-budget tracking in EstimateWithinBudget).
@@ -607,11 +609,11 @@ public sealed class ReflectionFastPathTests
         await XmlSerializer.SerializeAsync(pipe.Writer, bigNested, new XmlSerializerOptions { DefaultBufferSize = 4096 });
         await pipe.Writer.CompleteAsync();
         await drain;
-        Assert.True(totalBytes > 60_000);
-        Assert.True(readChunks >= 3, $"Expected incremental flushes on PipeWriter, got {readChunks} read(s).");
+        (totalBytes > 60_000).ShouldBeTrue();
+        (readChunks >= 3).ShouldBeTrue($"Expected incremental flushes on PipeWriter, got {readChunks} read(s).");
     }
 
-    [Fact]
+    [Test]
     public void CompiledReader_handles_unwrapped_collections_and_XmlText_byte_array_including_self_closing()
     {
         byte[] payload = [0xDE, 0xAD, 0xBE, 0xEF, 0x42];
@@ -636,29 +638,29 @@ public sealed class ReflectionFastPathTests
         // Execute 5 times so HitCount >= 2 triggers DynamicMethod JIT compilation on both root and child plans.
         for (int iter = 0; iter < 5; iter++)
         {
-            Assert.True(CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(
-                wire, typeof(CompiledUnwrappedAndTextRoot), options, null, out object? obj));
-            var parsed = Assert.IsType<CompiledUnwrappedAndTextRoot>(obj);
-            Assert.Equal(["alpha", "beta"], parsed.Tags);
-            Assert.Equal(["x", "y"], parsed.TagArray);
-            Assert.Equal(2, parsed.Docs.Count);
-            Assert.Equal("d1", parsed.Docs[0].Id);
-            Assert.Equal(payload, parsed.Docs[0].Content);
-            Assert.Equal("d2", parsed.Docs[1].Id);
-            Assert.Empty(parsed.Docs[1].Content);
-            Assert.Single(parsed.DocArray);
-            Assert.Equal("a1", parsed.DocArray[0].Id);
-            Assert.Equal([1, 2, 3], parsed.DocArray[0].Content);
+            CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(
+                wire, typeof(CompiledUnwrappedAndTextRoot), options, null, out object? obj).ShouldBeTrue();
+            var parsed = obj.ShouldBeOfType<CompiledUnwrappedAndTextRoot>();
+            parsed.Tags.ShouldBe(["alpha", "beta"]);
+            parsed.TagArray.ShouldBe(["x", "y"]);
+            parsed.Docs.Count.ShouldBe(2);
+            parsed.Docs[0].Id.ShouldBe("d1");
+            parsed.Docs[0].Content.ShouldBe(payload);
+            parsed.Docs[1].Id.ShouldBe("d2");
+            parsed.Docs[1].Content.ShouldBeEmpty();
+            parsed.DocArray.ShouldHaveSingleItem();
+            parsed.DocArray[0].Id.ShouldBe("a1");
+            parsed.DocArray[0].Content.ShouldBe([1, 2, 3]);
         }
 
         // Self-closing [XmlText] byte[] element must decode to empty byte[].
         byte[] selfClosingWire = "<CompiledUnwrappedAndTextRoot><Doc id=\"empty\" /></CompiledUnwrappedAndTextRoot>"u8.ToArray();
-        Assert.True(CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(
-            selfClosingWire, typeof(CompiledUnwrappedAndTextRoot), options, null, out object? emptyObj));
-        var emptyParsed = Assert.IsType<CompiledUnwrappedAndTextRoot>(emptyObj);
-        var single = Assert.Single(emptyParsed.Docs);
-        Assert.Equal("empty", single.Id);
-        Assert.Empty(single.Content);
+        CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(
+            selfClosingWire, typeof(CompiledUnwrappedAndTextRoot), options, null, out object? emptyObj).ShouldBeTrue();
+        var emptyParsed = emptyObj.ShouldBeOfType<CompiledUnwrappedAndTextRoot>();
+        var single = emptyParsed.Docs.ShouldHaveSingleItem();
+        single.Id.ShouldBe("empty");
+        single.Content.ShouldBeEmpty();
     }
 
     private sealed class SingleTypeResolver(XmlTypeInfo info) : IXmlTypeInfoResolver

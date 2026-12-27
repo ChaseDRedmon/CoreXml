@@ -2,7 +2,9 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal.Reader;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -10,11 +12,11 @@ public sealed class CandidateXml11ContentModelTests
 {
     private const string Declaration = "<?xml version='1.1'?>";
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_grouped_models_normalize_only_the_document_element_text()
     {
         string root = CorpusRepository.CorpusRoot;
-        Assert.True(Path.IsPathFullyQualified(root));
+        Path.IsPathFullyQualified(root).ShouldBeTrue();
         foreach (var pin in new[]
         {
             (Id: "047", Length: 222, Hash: "9e6886b86a851e27f15585c89c2d9b7f8f4930e2d63e37c1d83c0883e812669c", Latin1: true),
@@ -22,11 +24,11 @@ public sealed class CandidateXml11ContentModelTests
         })
         {
             byte[] original = File.ReadAllBytes(Path.Combine(root, "eduni", "xml-1.1", pin.Id + ".xml"));
-            Assert.Equal(pin.Length, original.Length);
-            Assert.Equal(pin.Hash, Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant());
+            original.Length.ShouldBe(pin.Length);
+            Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant().ShouldBe(pin.Hash);
             string decoded = (pin.Latin1 ? Encoding.Latin1 : new UTF8Encoding(false, true)).GetString(original);
-            Assert.StartsWith("<?xml version=\"1.1\"", decoded);
-            Assert.Contains("<foo>" + (pin.Latin1 ? "\u0085" : "\u2028") + "</foo>", decoded);
+            decoded.ShouldStartWith("<?xml version=\"1.1\"",Shouldly.Case.Sensitive);
+            decoded.ShouldContain("<foo>" + (pin.Latin1 ? "\u0085" : "\u2028") + "</foo>",Shouldly.Case.Sensitive);
             foreach (bool bytes in new[] { false, true })
             foreach (int buffer in new[] { 1, 7 })
             {
@@ -38,27 +40,25 @@ public sealed class CandidateXml11ContentModelTests
                     if (reader.NodeType == CoreXmlNodeType.DocumentType)
                     {
                         dtd = true;
-                        Assert.Equal(DtdContentKind.Children, reader.Dtd!.Elements["foo"].ContentKind);
-                        Assert.Equal("(foo*)", reader.Dtd.Elements["foo"].ContentModel);
+                        reader.Dtd!.Elements["foo"].ContentKind.ShouldBe(DtdContentKind.Children);
+                        reader.Dtd.Elements["foo"].ContentModel.ShouldBe("(foo*)");
                     }
-                    if (reader.NodeType == CoreXmlNodeType.Element) { Assert.Equal("foo", reader.Name); inside = true; }
+                    if (reader.NodeType == CoreXmlNodeType.Element) { reader.Name.ShouldBe("foo"); inside = true; }
                     else if (reader.NodeType == CoreXmlNodeType.EndElement) inside = false;
                     else if (inside) text.Append(reader.Value);
                 }
-                Assert.True(dtd);
-                Assert.Equal("\n", text.ToString()); // Excludes prolog and trailing document whitespace.
-                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                dtd.ShouldBeTrue();
+                text.ToString().ShouldBe("\n"); // Excludes prolog and trailing document whitespace.
+                reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
             }
         }
     }
-
-    [Theory]
-    [InlineData("(a)", "Children")]
-    [InlineData("(a?,b*,c+)", "Children")]
-    [InlineData("((a|b)+,(c,d?)*)?", "Children")]
-    [InlineData("(#PCDATA)", "Mixed")]
-    [InlineData("(#PCDATA)*", "Mixed")]
-    [InlineData("(#PCDATA|a|b)*", "Mixed")]
+    [TestCase("(a)","Children")]
+    [TestCase("(a?,b*,c+)","Children")]
+    [TestCase("((a|b)+,(c,d?)*)?","Children")]
+    [TestCase("(#PCDATA)","Mixed")]
+    [TestCase("(#PCDATA)*","Mixed")]
+    [TestCase("(#PCDATA|a|b)*","Mixed")]
     public void Grammar_is_retained_without_validating_instance_content(string model, string kind)
     {
         foreach (bool bytes in new[] { false, true })
@@ -73,27 +73,25 @@ public sealed class CandidateXml11ContentModelTests
             {
                 if (reader.NodeType == CoreXmlNodeType.DocumentType)
                 {
-                    Assert.Equal(kind, reader.Dtd!.Elements["r"].ContentKind.ToString());
-                    Assert.Equal(model, reader.Dtd.Elements["r"].ContentModel);
+                    reader.Dtd!.Elements["r"].ContentKind.ToString().ShouldBe(kind);
+                    reader.Dtd.Elements["r"].ContentModel.ShouldBe(model);
                 }
                 if (reader.NodeType == CoreXmlNodeType.Text) text.Append(reader.Value);
                 if (reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.Name, "r", StringComparison.Ordinal))
-                    Assert.Equal(attributes ? "default" : null, reader.GetAttribute("a"));
+                    reader.GetAttribute("a").ShouldBe(attributes ? "default" : null);
                 child |= reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.Name, "unexpected", StringComparison.Ordinal);
             }
-            Assert.Equal("retained", text.ToString());
-            Assert.True(child);
+            text.ToString().ShouldBe("retained");
+            child.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData("()")][InlineData("(a,)")][InlineData("(a|)")]
-    [InlineData("(a,b|c)")][InlineData("(a**)")][InlineData("(#PCDATA|a)")]
-    [InlineData("(#PCDATA,a)*")][InlineData("(a b)")]
+    [TestCase("()")][TestCase("(a,)")][TestCase("(a|)")]
+    [TestCase("(a,b|c)")][TestCase("(a**)")][TestCase("(#PCDATA|a)")]
+    [TestCase("(#PCDATA,a)*")][TestCase("(a b)")]
     public void Invalid_models_never_publish_partial_dtd(string model)
         => Reject("<!ELEMENT r " + model + ">", ParserErrorCode.MalformedSubset);
 
-    [Fact]
+    [Test]
     public void Depth_is_exact_and_overflow_has_a_distinct_failure()
     {
         foreach (bool bytes in new[] { false, true })
@@ -104,53 +102,49 @@ public sealed class CandidateXml11ContentModelTests
         }
         Reject("<!ELEMENT r (((a)))>", ParserErrorCode.ContentModelNestingLimit, depth: 2);
     }
-
-    [Theory]
-    [InlineData("<!ENTITY e 'value'>")][InlineData("<!ENTITY % p 'value'>")]
-    [InlineData("<!NOTATION n SYSTEM 'urn:n'>")][InlineData("%p;")]
-    [InlineData("<!ATTLIST r a CDATA #IMPLIED>")]
+    [TestCase("<!ENTITY e 'value'>")][TestCase("<!ENTITY % p 'value'>")]
+    [TestCase("<!NOTATION n SYSTEM 'urn:n'>")][TestCase("%p;")]
+    [TestCase("<!ATTLIST r a CDATA #IMPLIED>")]
     public void Other_declarations_remain_excluded(string subset)
         => Reject(subset, ParserErrorCode.UnsupportedDtdProfile);
 
-    [Fact]
+    [Test]
     public void External_identifiers_remain_denied()
     {
         foreach (bool bytes in new[] { false, true })
         {
             using var reader = Open(Declaration + "<!DOCTYPE r SYSTEM 'urn:never-opened'><r/>", bytes);
-            Assert.Equal(ParserErrorCode.ExternalResource, Assert.Throws<ParserFailure>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
-            }).Code);
-            Assert.Null(reader.Dtd);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                while (reader.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
+            }).Code.ShouldBe(ParserErrorCode.ExternalResource);
+            reader.Dtd.ShouldBeNull();
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
 
-    [Fact]
+    [Test]
     public void Default_element_profile_still_excludes_groups()
     {
         foreach (bool bytes in new[] { false, true })
         {
             using var reader = Open(Declaration + "<!DOCTYPE r [<!ELEMENT r (a)>]><r/>", bytes, models: false);
-            Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
-            Assert.Null(reader.Dtd);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } }).Code.ShouldBe(ParserErrorCode.UnsupportedDtdProfile);
+            reader.Dtd.ShouldBeNull();
         }
     }
-
-    [Theory]
-    [InlineData(false, false, false)][InlineData(true, false, false)][InlineData(false, true, false)]
-    [InlineData(true, true, true)]
+    [TestCase(false,false,false)][TestCase(true,false,false)][TestCase(false,true,false)]
+    [TestCase(true,true,true)]
     public void Invalid_flag_combinations_fail_before_read(bool xml11, bool elements, bool allowDtd)
     {
         using var stream = new UnreadStream();
         using var text = new UnreadText();
-        Assert.Throws<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
-        Assert.Throws<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
-        Assert.Equal(0, stream.Reads);
-        Assert.Equal(0, text.Reads);
+        stream.Reads.ShouldBe(0);
+        text.Reads.ShouldBe(0);
     }
 
     private sealed class UnreadStream : MemoryStream
@@ -177,13 +171,13 @@ public sealed class CandidateXml11ContentModelTests
         foreach (int buffer in new[] { 1, 7 })
         {
             using var reader = Open(Declaration + "<!DOCTYPE r [<!ELEMENT before ANY>" + subset + "]><r/>", bytes, buffer, depth);
-            var error = Assert.Throws<ParserFailure>(() =>
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
             });
-            Assert.Equal(code, error.Code);
-            Assert.Null(reader.Dtd);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            error.Code.ShouldBe(code);
+            reader.Dtd.ShouldBeNull();
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
 

@@ -6,15 +6,16 @@ using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class FifthEditionLexicalOptInTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Actual_framework_cdata_nodes_use_opt_in_split_sections(bool linq)
     {
         const string value = "a]]>b]]>c";
@@ -23,20 +24,18 @@ public sealed class FifthEditionLexicalOptInTests
         {
             writer.WriteStartElement("r");
             WriteNode(new CoreXmlFrameworkWriter(writer), value, linq);
-            Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
+            writer.WriteState.ShouldBe(CoreXmlWriteState.Content);
             writer.WriteEndElement();
         }
         byte[] expected = "<r><![CDATA[a]]]]><![CDATA[>b]]]]><![CDATA[>c]]></r>"u8.ToArray();
-        Assert.Equal(expected, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(expected);
         using var native = XmlReader.Create(new MemoryStream(expected), new XmlReaderSettings { XmlResolver = null, CloseInput = true });
-        native.MoveToContent(); Assert.Equal(value, native.ReadElementContentAsString()); Assert.True(native.EOF);
+        native.MoveToContent(); native.ReadElementContentAsString().ShouldBe(value); native.EOF.ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public void Actual_framework_cdata_nodes_keep_omitted_and_explicit_false_strict(bool linq, bool explicitFalse)
     {
         var sink = new ArrayBufferWriter<byte>();
@@ -45,23 +44,23 @@ public sealed class FifthEditionLexicalOptInTests
             : new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.WrittenSpan.ToArray();
-        Assert.Throws<ArgumentException>(() => WriteNode(new CoreXmlFrameworkWriter(writer), "a]]>b", linq));
-        Assert.Equal(before, sink.WrittenSpan.ToArray()); Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteNode(new CoreXmlFrameworkWriter(writer), "a]]>b", linq));
+        sink.WrittenSpan.ToArray().ShouldBe(before); writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
     }
 
-    [Fact]
+    [Test]
     public void Split_option_is_appended_without_changing_existing_optional_positions()
     {
-        var parameters = Assert.Single(typeof(CoreUtf8XmlWriter).GetConstructors()).GetParameters();
-        Assert.Equal(18, parameters.Length);
-        Assert.Equal("sink", parameters[0].Name);
-        Assert.Equal("documentOperations", parameters[7].Name);
-        Assert.Equal("predefinedEntityReferenceContent", parameters[16].Name);
-        Assert.Equal("splitCDataSections", parameters[17].Name);
-        Assert.All(parameters.Skip(5), parameter =>
+        var parameters = typeof(CoreUtf8XmlWriter).GetConstructors().ShouldHaveSingleItem().GetParameters();
+        parameters.Length.ShouldBe(18);
+        parameters[0].Name.ShouldBe("sink");
+        parameters[7].Name.ShouldBe("documentOperations");
+        parameters[16].Name.ShouldBe("predefinedEntityReferenceContent");
+        parameters[17].Name.ShouldBe("splitCDataSections");
+        parameters.Skip(5).ShouldAllMatch(parameter =>
         {
-            Assert.Equal(typeof(bool), parameter.ParameterType);
-            Assert.True(parameter.IsOptional); Assert.Equal(false, parameter.DefaultValue);
+            parameter.ParameterType.ShouldBe(typeof(bool));
+            parameter.IsOptional.ShouldBeTrue(); parameter.DefaultValue.ShouldBe(false);
         });
     }
 

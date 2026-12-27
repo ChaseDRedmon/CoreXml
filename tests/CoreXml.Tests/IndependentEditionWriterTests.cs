@@ -4,8 +4,10 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,13 +15,12 @@ namespace CoreXml.Tests;
 // Native XML is an independent common-vocabulary oracle, not an edition selector.
 public sealed class IndependentEditionWriterTests
 {
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, "Àname", true)]
-    [InlineData(Xml10Edition.Fifth, "Àname", true)]
-    [InlineData(Xml10Edition.Fourth, "\u037Fname", false)]
-    [InlineData(Xml10Edition.Fifth, "\u037Fname", true)]
-    [InlineData(Xml10Edition.Fourth, "\U00010000name", false)]
-    [InlineData(Xml10Edition.Fifth, "\U00010000name", true)]
+    [TestCase(Xml10Edition.Fourth,"Àname",true)]
+    [TestCase(Xml10Edition.Fifth,"Àname",true)]
+    [TestCase(Xml10Edition.Fourth,"\u037Fname",false)]
+    [TestCase(Xml10Edition.Fifth,"\u037Fname",true)]
+    [TestCase(Xml10Edition.Fourth,"\U00010000name",false)]
+    [TestCase(Xml10Edition.Fifth,"\U00010000name",true)]
     public async Task Actual_token_and_stream_writers_select_names_in_every_name_position(
         Xml10Edition edition, string name, bool admitted)
     {
@@ -32,33 +33,31 @@ public sealed class IndependentEditionWriterTests
             var asyncWriter = Streaming(stream, edition);
             if (!admitted)
             {
-                Assert.Throws<ArgumentException>(() => WriteName(writer, position, name));
-                await Assert.ThrowsAsync<ArgumentException>(() => WriteNameAsync(asyncWriter, position, name));
+                ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => WriteName(writer, position, name));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => WriteNameAsync(asyncWriter, position, name));
                 continue;
             }
             WriteName(writer, position, name);
             writer.Complete();
             await WriteNameAsync(asyncWriter, position, name);
             await asyncWriter.CompleteAsync();
-            Assert.Equal(Encoding.UTF8.GetBytes(NameWire(position, name)), bytes.WrittenSpan.ToArray());
-            Assert.Equal(bytes.WrittenSpan.ToArray(), stream.ToArray());
-            Assert.True(stream.CanWrite);
+            bytes.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes(NameWire(position, name)));
+            stream.ToArray().ShouldBe(bytes.WrittenSpan.ToArray());
+            stream.CanWrite.ShouldBeTrue();
         }
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, "1.0", true)]
-    [InlineData(Xml10Edition.Fifth, "1.0", true)]
-    [InlineData(Xml10Edition.Fourth, "1.00", false)]
-    [InlineData(Xml10Edition.Fifth, "1.00", true)]
-    [InlineData(Xml10Edition.Fourth, "1.23", false)]
-    [InlineData(Xml10Edition.Fifth, "1.23", true)]
-    [InlineData(Xml10Edition.Fourth, "1.1", false)]
-    [InlineData(Xml10Edition.Fifth, "1.1", true)]
-    [InlineData(Xml10Edition.Fourth, "1.", false)]
-    [InlineData(Xml10Edition.Fifth, "1.", false)]
-    [InlineData(Xml10Edition.Fourth, "2.0", false)]
-    [InlineData(Xml10Edition.Fifth, "2.0", false)]
+    [TestCase(Xml10Edition.Fourth,"1.0",true)]
+    [TestCase(Xml10Edition.Fifth,"1.0",true)]
+    [TestCase(Xml10Edition.Fourth,"1.00",false)]
+    [TestCase(Xml10Edition.Fifth,"1.00",true)]
+    [TestCase(Xml10Edition.Fourth,"1.23",false)]
+    [TestCase(Xml10Edition.Fifth,"1.23",true)]
+    [TestCase(Xml10Edition.Fourth,"1.1",false)]
+    [TestCase(Xml10Edition.Fifth,"1.1",true)]
+    [TestCase(Xml10Edition.Fourth,"1.",false)]
+    [TestCase(Xml10Edition.Fifth,"1.",false)]
+    [TestCase(Xml10Edition.Fourth,"2.0",false)]
+    [TestCase(Xml10Edition.Fifth,"2.0",false)]
     public async Task Production_26_VersionNum_is_selected_without_changing_XML_version_support(
         Xml10Edition edition, string version, bool admitted)
     {
@@ -68,10 +67,10 @@ public sealed class IndependentEditionWriterTests
         var asyncWriter = Streaming(stream, edition);
         if (!admitted)
         {
-            Assert.Throws<ArgumentException>(() => writer.Xml10Declaration(version, true, false));
-            await Assert.ThrowsAsync<ArgumentException>(() => asyncWriter.Xml10DeclarationAsync(version, true, false).AsTask());
-            Assert.Empty(bytes.WrittenSpan.ToArray());
-            Assert.Empty(stream.ToArray());
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => writer.Xml10Declaration(version, true, false));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => asyncWriter.Xml10DeclarationAsync(version, true, false).AsTask());
+            bytes.WrittenSpan.ToArray().ShouldBeEmpty();
+            stream.ToArray().ShouldBeEmpty();
             return;
         }
         writer.Xml10Declaration(version, true, false);
@@ -80,11 +79,11 @@ public sealed class IndependentEditionWriterTests
         await asyncWriter.StartElementAsync("root"); await asyncWriter.EndElementAsync();
         await asyncWriter.CompleteAsync();
         byte[] expected = Encoding.UTF8.GetBytes($"<?xml version=\"{version}\" encoding=\"UTF-8\" standalone=\"no\"?><root/>");
-        Assert.Equal(expected, bytes.WrittenSpan.ToArray());
-        Assert.Equal(expected, stream.ToArray());
+        bytes.WrittenSpan.ToArray().ShouldBe(expected);
+        stream.ToArray().ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public async Task Old_constructor_signatures_and_omitted_serializer_options_remain_Fifth()
     {
         const string name = "\u037Fname";
@@ -99,22 +98,20 @@ public sealed class IndependentEditionWriterTests
             };
             if (signature == 2) writer.XmlDeclaration(false, null);
             writer.StartElement(name); writer.EndElement(); writer.Complete();
-            Assert.Equal((signature == 2 ? "<?xml version=\"1.0\"?>" : "") + $"<{name}/>", Encoding.UTF8.GetString(bytes.WrittenSpan));
+            Encoding.UTF8.GetString(bytes.WrittenSpan).ShouldBe((signature == 2 ? "<?xml version=\"1.0\"?>" : "") + $"<{name}/>");
         }
         using var stream = new MemoryStream();
         var oldStream = new Utf8XmlStreamWriter(stream, 8, 64, 8, 4096, 1024, true, true);
         await oldStream.XmlDeclarationAsync(false, null);
         await oldStream.StartElementAsync(name); await oldStream.EndElementAsync(); await oldStream.CompleteAsync();
-        Assert.Equal($"<?xml version=\"1.0\"?><{name}/>", Encoding.UTF8.GetString(stream.ToArray()));
-        Assert.Equal(Xml10Edition.Fifth, new XmlSerializerOptions().XmlEdition);
-        Assert.Equal("<\u037Froot><value>7</value></\u037Froot>", S.Serialize(new IndependentEditionOnlyModel()));
+        Encoding.UTF8.GetString(stream.ToArray()).ShouldBe($"<?xml version=\"1.0\"?><{name}/>");
+        new XmlSerializerOptions().XmlEdition.ShouldBe(Xml10Edition.Fifth);
+        S.Serialize(new IndependentEditionOnlyModel()).ShouldBe("<\u037Froot><value>7</value></\u037Froot>");
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, 0)] [InlineData(Xml10Edition.Fifth, 0)]
-    [InlineData(Xml10Edition.Fourth, 1)] [InlineData(Xml10Edition.Fifth, 1)]
-    [InlineData(Xml10Edition.Fourth, 2)] [InlineData(Xml10Edition.Fifth, 2)]
-    [InlineData(Xml10Edition.Fourth, 3)] [InlineData(Xml10Edition.Fifth, 3)]
+    [TestCase(Xml10Edition.Fourth,0)] [TestCase(Xml10Edition.Fifth,0)]
+    [TestCase(Xml10Edition.Fourth,1)] [TestCase(Xml10Edition.Fifth,1)]
+    [TestCase(Xml10Edition.Fourth,2)] [TestCase(Xml10Edition.Fifth,2)]
+    [TestCase(Xml10Edition.Fourth,3)] [TestCase(Xml10Edition.Fifth,3)]
     public async Task Common_legal_wire_is_exact_for_reflection_metadata_and_both_context_modes(Xml10Edition edition, int mode)
     {
         const string expected = "<wire><value>7</value><text>é &amp; &lt;</text></wire>";
@@ -129,8 +126,8 @@ public sealed class IndependentEditionWriterTests
         };
         if (context is not null)
         {
-            Assert.Same(options, context.Options);
-            info = Assert.IsType<XmlTypeInfo<IndependentEditionWireModel>>(context.GetTypeInfo(typeof(IndependentEditionWireModel)));
+            context.Options.ShouldBeSameAs(options);
+            info = context.GetTypeInfo(typeof(IndependentEditionWireModel)).ShouldBeOfType<XmlTypeInfo<IndependentEditionWireModel>>();
         }
         string text = mode == 0 ? S.Serialize(value, options) : context is not null ? S.Serialize(value, context) : S.Serialize(value, options, info);
         byte[] bytes = mode == 0 ? S.SerializeToUtf8Bytes(value, options) : context is not null ? S.SerializeToUtf8Bytes(value, context) : S.SerializeToUtf8Bytes(value, options, info);
@@ -141,23 +138,21 @@ public sealed class IndependentEditionWriterTests
         using var asyncOutput = new MemoryStream();
         if (mode == 0) await S.SerializeAsync(asyncOutput, value, options);
         else await S.SerializeAsync(asyncOutput, value, options, info);
-        Assert.Equal(expected, text);
-        Assert.Equal(Encoding.UTF8.GetBytes(expected), bytes);
-        Assert.Equal(bytes, sync.ToArray()); Assert.Equal(bytes, asyncOutput.ToArray());
-        Assert.True(sync.CanWrite); Assert.True(asyncOutput.CanWrite);
+        text.ShouldBe(expected);
+        bytes.ShouldBe(Encoding.UTF8.GetBytes(expected));
+        sync.ToArray().ShouldBe(bytes); asyncOutput.ToArray().ShouldBe(bytes);
+        sync.CanWrite.ShouldBeTrue(); asyncOutput.CanWrite.ShouldBeTrue();
         AssertFrozen(options, edition);
         using var reader = XmlReader.Create(new StringReader(text));
-        reader.MoveToContent(); Assert.Equal("wire", reader.LocalName);
-        reader.ReadStartElement(); Assert.Equal(7, reader.ReadElementContentAsInt("value", ""));
-        Assert.Equal(value.Text, reader.ReadElementContentAsString("text", ""));
-        reader.ReadEndElement(); Assert.False(reader.Read());
+        reader.MoveToContent(); reader.LocalName.ShouldBe("wire");
+        reader.ReadStartElement(); reader.ReadElementContentAsInt("value", "").ShouldBe(7);
+        reader.ReadElementContentAsString("text", "").ShouldBe(value.Text);
+        reader.ReadEndElement(); reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, 0)] [InlineData(Xml10Edition.Fifth, 0)]
-    [InlineData(Xml10Edition.Fourth, 1)] [InlineData(Xml10Edition.Fifth, 1)]
-    [InlineData(Xml10Edition.Fourth, 2)] [InlineData(Xml10Edition.Fifth, 2)]
-    [InlineData(Xml10Edition.Fourth, 3)] [InlineData(Xml10Edition.Fifth, 3)]
+    [TestCase(Xml10Edition.Fourth,0)] [TestCase(Xml10Edition.Fifth,0)]
+    [TestCase(Xml10Edition.Fourth,1)] [TestCase(Xml10Edition.Fifth,1)]
+    [TestCase(Xml10Edition.Fourth,2)] [TestCase(Xml10Edition.Fifth,2)]
+    [TestCase(Xml10Edition.Fourth,3)] [TestCase(Xml10Edition.Fifth,3)]
     public async Task Fifth_only_member_is_selected_before_model_effects_on_all_owned_routes(Xml10Edition edition, int mode)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition };
@@ -171,7 +166,7 @@ public sealed class IndependentEditionWriterTests
             ? new XmlTypeInfo<IndependentEditionObservedModel>("wire", null,
                 [new XmlPropertyInfo("\u037Fvalue", typeof(int), o => ((IndependentEditionObservedModel)o).Value, null)], "",
                 o => ((IXmlOnSerializing)o).OnSerializing(), o => ((IXmlOnSerialized)o).OnSerialized(), null, null)
-            : Assert.IsType<XmlTypeInfo<IndependentEditionObservedModel>>(context.GetTypeInfo(typeof(IndependentEditionObservedModel)));
+            : context.GetTypeInfo(typeof(IndependentEditionObservedModel)).ShouldBeOfType<XmlTypeInfo<IndependentEditionObservedModel>>();
         for (int route = 0; route < 4; route++)
         {
             var value = new IndependentEditionObservedModel();
@@ -192,22 +187,20 @@ public sealed class IndependentEditionWriterTests
             }
             if (edition == Xml10Edition.Fourth)
             {
-                await Assert.ThrowsAsync<XmlProcessingException>(Write);
-                Assert.Equal((0, 0, 0), (value.Getters, value.Before, value.After));
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(Write);
+                ((value.Getters, value.Before, value.After)).ShouldBe((0, 0, 0));
                 // Synchronous owned writers may close a root already started before member admission.
             }
             else
             {
-                Assert.Equal("<wire><\u037Fvalue>7</\u037Fvalue></wire>", await Write());
-                Assert.Equal((1, 1, 1), (value.Getters, value.Before, value.After));
+                (await Write()).ShouldBe("<wire><\u037Fvalue>7</\u037Fvalue></wire>");
+                ((value.Getters, value.Before, value.After)).ShouldBe((1, 1, 1));
             }
-            Assert.True(output.CanWrite);
+            output.CanWrite.ShouldBeTrue();
             AssertFrozen(options, edition);
         }
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public async Task Selected_Fourth_contract_refusal_precedes_callbacks_and_getters(bool memberName)
     {
         int getters = 0, before = 0, after = 0;
@@ -219,20 +212,18 @@ public sealed class IndependentEditionWriterTests
         {
             var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
             using var output = new ObservedStream();
-            if (route == 0) Assert.Throws<XmlProcessingException>(() => S.Serialize(value, options, info));
-            else if (route == 1) Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, options, info));
-            else if (route == 2) Assert.Throws<XmlProcessingException>(() => S.Serialize(output, value, options, info));
-            else await Assert.ThrowsAsync<XmlProcessingException>(() => S.SerializeAsync(output, value, options, info));
-            Assert.Equal((0, 0, 0), (getters, before, after));
+            if (route == 0) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(value, options, info));
+            else if (route == 1) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, options, info));
+            else if (route == 2) ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(output, value, options, info));
+            else await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => S.SerializeAsync(output, value, options, info));
+            ((getters, before, after)).ShouldBe((0, 0, 0));
             // Contract refusal promises no model effects, not rollback of an already started root.
-            Assert.True(output.CanWrite);
+            output.CanWrite.ShouldBeTrue();
             AssertFrozen(options, Xml10Edition.Fourth);
         }
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth, false)] [InlineData(Xml10Edition.Fifth, false)]
-    [InlineData(Xml10Edition.Fourth, true)] [InlineData(Xml10Edition.Fifth, true)]
+    [TestCase(Xml10Edition.Fourth,false)] [TestCase(Xml10Edition.Fifth,false)]
+    [TestCase(Xml10Edition.Fourth,true)] [TestCase(Xml10Edition.Fifth,true)]
     public void Actual_direct_handler_honors_root_and_member_edition_before_invocation(Xml10Edition edition, bool memberName)
     {
         int handlers = 0;
@@ -250,19 +241,19 @@ public sealed class IndependentEditionWriterTests
         var options = new XmlSerializerOptions { XmlEdition = edition };
         if (edition == Xml10Edition.Fourth)
         {
-            Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(model, options, info));
-            Assert.Equal(0, handlers);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.SerializeToUtf8Bytes(model, options, info));
+            handlers.ShouldBe(0);
         }
         else
         {
-            Assert.Equal($"<{root}><{member}>7</{member}></{root}>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(model, options, info)));
-            Assert.Equal(1, handlers); // A fallback to ordinary metadata cannot satisfy this assertion.
+            Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(model, options, info)).ShouldBe($"<{root}><{member}>7</{member}></{root}>");
+            handlers.ShouldBe(1); // A fallback to ordinary metadata cannot satisfy this assertion.
         }
-        Assert.Equal(edition == Xml10Edition.Fourth ? 0 : 1, model.Getters);
+        model.Getters.ShouldBe(edition == Xml10Edition.Fourth ? 0 : 1);
         AssertFrozen(options, edition);
     }
 
-    [Fact]
+    [Test]
     public async Task Fourth_converter_selected_native_routes_refuse_before_writer_or_model_effects()
     {
         int getters = 0, callbacks = 0;
@@ -274,48 +265,46 @@ public sealed class IndependentEditionWriterTests
         {
             var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
             options.Converters.Add(converter);
-            Assert.Same(converter, Assert.Single(options.Converters));
+            options.Converters.ShouldHaveSingleItem().ShouldBeSameAs(converter);
             using var output = new ObservedStream(asyncOnly: route == 3);
             var value = new IndependentEditionWireModel();
             getters = callbacks = 0;
             converter.Probes.Clear();
             const string wire = "<wire><value>7</value></wire>";
             // Historical identity retained; all four routes now use owned output.
-            if (route == 0) Assert.Equal(wire, S.Serialize(value, options, info));
-            else if (route == 1) Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            if (route == 0) S.Serialize(value, options, info).ShouldBe(wire);
+            else if (route == 1) S.SerializeToUtf8Bytes(value, options, info).ShouldBe(Encoding.UTF8.GetBytes(wire));
             else if (route == 2)
             {
                 S.Serialize(output, value, options, info);
-                Assert.Equal(Encoding.UTF8.GetBytes(wire), output.ToArray());
+                output.ToArray().ShouldBe(Encoding.UTF8.GetBytes(wire));
             }
             else
             {
                 await S.SerializeAsync(output, value, options, info);
-                Assert.Equal(Encoding.UTF8.GetBytes(wire), output.ToArray());
-                Assert.Equal((4, 1), (output.Writes, output.Flushes));
+                output.ToArray().ShouldBe(Encoding.UTF8.GetBytes(wire));
+                ((output.Writes, output.Flushes)).ShouldBe((4, 1));
             }
-            Assert.Equal((1, 2), (getters, callbacks));
-            Assert.Equal(0, converter.Calls);
+            ((getters, callbacks)).ShouldBe((1, 2));
+            converter.Calls.ShouldBe(0);
             // Ordinary resolution may query the factory, once per type in these fresh options;
             // no CreateConverter call is permitted for the unrelated registration.
-            Assert.Equal(new[] { typeof(IndependentEditionWireModel), typeof(int) }, converter.Probes);
+            converter.Probes.ShouldBe(new[] { typeof(IndependentEditionWireModel), typeof(int) });
             if (route == 2)
             {
-                Assert.True(output.Writes > 0);
-                Assert.Equal(1, output.Flushes);
+                (output.Writes > 0).ShouldBeTrue();
+                output.Flushes.ShouldBe(1);
             }
             else if (route < 2)
             {
-                Assert.Equal((0, 0), (output.Writes, output.Flushes));
-                Assert.Empty(output.ToArray());
+                ((output.Writes, output.Flushes)).ShouldBe((0, 0));
+                output.ToArray().ShouldBeEmpty();
             }
-            Assert.True(output.CanWrite);
+            output.CanWrite.ShouldBeTrue();
             AssertFrozen(options, Xml10Edition.Fourth);
         }
     }
-
-    [Theory]
-    [InlineData(0)] [InlineData(1)] [InlineData(2)]
+    [TestCase(0)] [TestCase(1)] [TestCase(2)]
     public async Task Fourth_async_residual_native_contracts_remain_unsupported_without_effects(int residual)
     {
         int getters = 0, callbacks = 0;
@@ -326,20 +315,18 @@ public sealed class IndependentEditionWriterTests
         var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         using var output = new ObservedStream(asyncOnly: true);
         await S.SerializeAsync(output, new IndependentEditionWireModel(), options, info);
-        Assert.Equal((1, 2), (getters, callbacks));
+        ((getters, callbacks)).ShouldBe((1, 2));
         string wire = residual switch {
             0 => "<wire>ordinary</wire>",
             1 => "<wire text=\"ordinary\" />",
             _ => "<wire xmlns=\"urn:wire\"><text xmlns=\"\">ordinary</text></wire>"
         };
-        Assert.Equal(Encoding.UTF8.GetBytes(wire), output.ToArray());
-        Assert.Equal((residual == 0 ? 2 : residual == 1 ? 1 : 4, 1), (output.Writes, output.Flushes));
-        Assert.True(output.CanWrite);
+        output.ToArray().ShouldBe(Encoding.UTF8.GetBytes(wire));
+        ((output.Writes, output.Flushes)).ShouldBe((residual == 0 ? 2 : residual == 1 ? 1 : 4, 1));
+        output.CanWrite.ShouldBeTrue();
         AssertFrozen(options, Xml10Edition.Fourth);
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth)] [InlineData(Xml10Edition.Fifth)]
+    [TestCase(Xml10Edition.Fourth)] [TestCase(Xml10Edition.Fifth)]
     public void Ordinary_native_writer_bytes_are_readable_with_the_selected_owned_reader(Xml10Edition edition)
     {
         using var stream = new MemoryStream();
@@ -349,10 +336,10 @@ public sealed class IndependentEditionWriterTests
             writer.WriteElementString("value", "7"); writer.WriteElementString("text", "é & <");
             writer.WriteEndElement();
         }
-        Assert.Equal("<wire><value>7</value><text>é &amp; &lt;</text></wire>", Encoding.UTF8.GetString(stream.ToArray()));
+        Encoding.UTF8.GetString(stream.ToArray()).ShouldBe("<wire><value>7</value><text>é &amp; &lt;</text></wire>");
         var options = new XmlSerializerOptions { XmlEdition = edition };
         var value = S.Deserialize<IndependentEditionWireModel>(stream.ToArray().AsSpan(), options);
-        Assert.NotNull(value); Assert.Equal(7, value.Value); Assert.Equal("é & <", value.Text);
+        value.ShouldNotBeNull(); value.Value.ShouldBe(7); value.Text.ShouldBe("é & <");
         AssertFrozen(options, edition);
     }
 
@@ -396,8 +383,8 @@ public sealed class IndependentEditionWriterTests
 
     private static void AssertFrozen(XmlSerializerOptions options, Xml10Edition edition)
     {
-        Assert.True(options.IsReadOnly); Assert.Equal(edition, options.XmlEdition);
-        Assert.Throws<InvalidOperationException>(() => options.XmlEdition = edition == Xml10Edition.Fourth ? Xml10Edition.Fifth : Xml10Edition.Fourth);
+        options.IsReadOnly.ShouldBeTrue(); options.XmlEdition.ShouldBe(edition);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => options.XmlEdition = edition == Xml10Edition.Fourth ? Xml10Edition.Fifth : Xml10Edition.Fourth);
     }
 
     private sealed class UnrelatedConverter : XmlConverterFactory

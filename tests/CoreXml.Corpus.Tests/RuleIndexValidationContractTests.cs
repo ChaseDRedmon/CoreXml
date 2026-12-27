@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.RuleIndexMetadataAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,7 +21,7 @@ internal static class RuleIndexValidationContractTests
             (Id: "id04", Member: "xmlconf/sun/invalid/id04.xml", Hash: "dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d", Status: "pass", Execution: "pass", Evaluation: Node(new { Outcome = "accepted-to-eof", ExceptionType = (string?)null, LineNumber = (int?)null, LinePosition = (int?)null, SourceUri = (string?)null })),
             (Id: "id05", Member: "xmlconf/sun/invalid/id05.xml", Hash: "64fd94120f0f5a1551a6f06ea2bcfdde543c2dcc35ef7383b04e93d5fc36165a", Status: "fail", Execution: "mismatch", Evaluation: Node(new { Outcome = "rejected", ExceptionType = "System.Xml.XmlException", LineNumber = 2, LinePosition = 3, SourceUri = (string?)null })),
             (Id: "rmt-e3e-13", Member: "xmlconf/eduni/errata-3e/E13.xml", Hash: "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14", Status: "policy-excluded", Execution: "policy-excluded", Evaluation: Node(new { Outcome = "policy-excluded", ExceptionType = "System.NotSupportedException", LineNumber = (int?)null, LinePosition = (int?)null, SourceUri = (string?)null })) };
-        foreach (var item in selected) { var original = Assert.Single(originals, o => string.Equals(o.Id, item.Id, StringComparison.Ordinal)); Assert.Equal(item.Member, original.InputMember); Assert.Equal("invalid", original.Attributes["TYPE"]); Assert.Equal(item.Hash, Hash(RuleIndexOriginalCorpusTests.ReadMember(archive, item.Member))); }
+        foreach (var item in selected) { var original = originals.Where(o => string.Equals(o.Id, item.Id, StringComparison.Ordinal)).ShouldHaveSingleItem(); original.InputMember.ShouldBe(item.Member); original.Attributes["TYPE"].ShouldBe("invalid"); Hash(RuleIndexOriginalCorpusTests.ReadMember(archive, item.Member)).ShouldBe(item.Hash); }
         var members = selected.Select(s => s.Member).Append("xmlconf/xmlconf.xml").Order(StringComparer.Ordinal).Select(member => { byte[] bytes = RuleIndexOriginalCorpusTests.ReadMember(archive, member); return new { Member = member, Bytes = bytes.Length, Sha256 = Hash(bytes) }; }).ToArray();
         var provenance = Node(new { ArchiveSha256 = CanonicalCorpusAudit.ArchiveHash, MatchesPinnedArchive = true, ExtractedCorpusVerified = false, SelectedSnapshotVerified = true,
             SelectedSnapshot = new { Verified = true, ArchiveMemberPrefix = "xmlconf/", OverlayControlExcluded = true, Files = members.Length, Bytes = members.Sum(m => m.Bytes), ArchiveMembers = 3697, ArchiveLimit = 67108864, MemberLimit = 100000, ExpandedLimit = 268435456, Members = members } });
@@ -41,7 +42,7 @@ internal static class RuleIndexValidationContractTests
         }
         var registry = Node(new { Profiles = new[] { "XML10-ed5", "NS10-ed3" }.Select(target =>
         {
-            var source = Assert.Single(trackedRegistry.GetProperty("Profiles").EnumerateArray(), p => string.Equals(Get(p, "Id"), target, StringComparison.Ordinal));
+            var source = trackedRegistry.GetProperty("Profiles").EnumerateArray().Where(p => string.Equals(Get(p, "Id"), target, StringComparison.Ordinal)).ShouldHaveSingleItem();
             var rules = pins.Values.Where(p => string.Equals(p.Profile, target, StringComparison.Ordinal)).SelectMany(p => p.Links).Distinct().OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Key, StringComparer.Ordinal);
             return new { Id = target, RecommendationUri = source.GetProperty("RecommendationUri"), SourceSha256 = source.GetProperty("SourceSha256"), Rules = rules.Select(r => new { r.Kind, r.Key, Name = r.Key, Anchor = r.Key }) };
         }) });
@@ -61,11 +62,11 @@ internal static class RuleIndexValidationContractTests
         var initial = Build(Element(baseline), reg, originals, pins, archive, overlay);
         Expect(initial, "ProductionStructuredOutcomes", true); Equal(initial.GetProperty("Baseline"), Element(baseline["Baseline"]!));
         var bound = initial.GetProperty("ArchiveBinding"); Equal(bound.GetProperty("SelectedSnapshot"), Element(provenance["SelectedSnapshot"]!));
-        Assert.Equal(new[] { "rmt-e3e-13", "id04", "id05" }.Order(StringComparer.Ordinal), bound.GetProperty("Profiles")[0].GetProperty("Bindings").EnumerateArray().Select(b => Get(b, "Id")).Order(StringComparer.Ordinal));
-        Assert.Empty(bound.GetProperty("Profiles")[1].GetProperty("Bindings").EnumerateArray());
+        bound.GetProperty("Profiles")[0].GetProperty("Bindings").EnumerateArray().Select(b => Get(b, "Id")).Order(StringComparer.Ordinal).ShouldBe(new[] { "rmt-e3e-13", "id04", "id05" }.Order(StringComparer.Ordinal));
+        bound.GetProperty("Profiles")[1].GetProperty("Bindings").EnumerateArray().ShouldBeEmpty();
         foreach (var s in selected)
         {
-            var c = Assert.Single(initial.GetProperty("Profiles")[0].GetProperty("Cases").EnumerateArray(), c => string.Equals(Get(c, "Id"), s.Id, StringComparison.Ordinal)); Expect(c.GetProperty("Observation"), "Status", s.Status); Equal(Element(s.Evaluation), c.GetProperty("ProductionEvaluation"));
+            var c = initial.GetProperty("Profiles")[0].GetProperty("Cases").EnumerateArray().Where(c => string.Equals(Get(c, "Id"), s.Id, StringComparison.Ordinal)).ShouldHaveSingleItem(); Expect(c.GetProperty("Observation"), "Status", s.Status); Equal(Element(s.Evaluation), c.GetProperty("ProductionEvaluation"));
         }
         var withFourth = registry.DeepClone(); withFourth["Profiles"]!.AsArray().Add(Parse(trackedRegistry.GetProperty("Profiles")[2])); Equal(initial, Build(Element(baseline), Element(withFourth), originals, pins, archive, overlay));
         // All supported routing generations and the legacy assertion-only API.
@@ -74,8 +75,8 @@ internal static class RuleIndexValidationContractTests
         {
             var header = Header(candidate, generation); string lane = (candidate ? "candidate-" : "legacy-") + (generation is null ? "unmarked" : generation.EndsWith("v1", StringComparison.Ordinal) ? "v1" : "v2");
             string sha = Save(lane + "-input.json", header); var value = Element(header); string before = CanonicalHash(value);
-            var index = Build(value, reg, originals, pins, candidate ? archive : null, overlay); Assert.Equal(before, CanonicalHash(value));
-            Assert.Equal(candidate, index.TryGetProperty("ArchiveBinding", out _)); Assert.Equal(generation is not null, index.TryGetProperty("RoutingContract", out _)); Equal(value.GetProperty("EngineIdentity"), index.GetProperty("EngineIdentity"));
+            var index = Build(value, reg, originals, pins, candidate ? archive : null, overlay); CanonicalHash(value).ShouldBe(before);
+            index.TryGetProperty("ArchiveBinding", out _).ShouldBe(candidate); index.TryGetProperty("RoutingContract", out _).ShouldBe(generation is not null); Equal(value.GetProperty("EngineIdentity"), index.GetProperty("EngineIdentity"));
             WriteIndex(Path.Combine(controls, lane + "-api.json"), index, sha, registryHash, false);
         }
 
@@ -83,8 +84,8 @@ internal static class RuleIndexValidationContractTests
         void Refuse(string label, Action<JsonNode> mutate, JsonNode? source = null, JsonNode? changedRegistry = null, bool withArchive = true)
         {
             var changed = (source ?? baseline).DeepClone(); mutate(changed); var value = Element(changed);
-            var error = Xunit.Record.Exception(() => BuildAndWrite(rejected, value, new string('0', 64), changedRegistry is null ? reg : Element(changedRegistry), registryHash, originals, pins, withArchive ? archive : null, overlay));
-            Assert.True(error is XunitException or InvalidOperationException or KeyNotFoundException or FormatException, label + ": " + (error?.ToString() ?? "accepted")); Assert.False(File.Exists(rejected)); refusalLabels.Add(label);
+            var error = TestRecord.Exception(() => BuildAndWrite(rejected, value, new string('0', 64), changedRegistry is null ? reg : Element(changedRegistry), registryHash, originals, pins, withArchive ? archive : null, overlay));
+            (error is ShouldAssertException or InvalidOperationException or KeyNotFoundException or FormatException).ShouldBeTrue(label + ": " + (error?.ToString() ?? "accepted")); File.Exists(rejected).ShouldBeFalse(); refusalLabels.Add(label);
         }
         Refuse("requires-archive", _ => { }, withArchive: false);
         foreach (var (name, mutate) in new (string, Action<JsonNode>)[]
@@ -134,7 +135,7 @@ internal static class RuleIndexValidationContractTests
         })
         {
             var test = JsonSerializer.SerializeToElement(new { Status = status, InputSha256 = sha, ExecutionStatus = exec, CoverageStatus = coverage, Attributes = new { RECOMMENDATION = family } });
-            if (accepted) ProductionTransportAudit.CheckStatus(test, "XML10-ed5"); else Assert.ThrowsAny<XunitException>(() => ProductionTransportAudit.CheckStatus(test, "XML10-ed5"));
+            if (accepted) ProductionTransportAudit.CheckStatus(test, "XML10-ed5"); else Should.Throw<ShouldAssertException>(() => ProductionTransportAudit.CheckStatus(test, "XML10-ed5"));
             // Re-exercise the full index on the unchanged actual inventory;
             // family-only controls above isolate the rule from catalog drift.
             if (!string.Equals(family, "XML1.0", StringComparison.Ordinal)) continue;
@@ -143,12 +144,12 @@ internal static class RuleIndexValidationContractTests
             if (!accepted) { Refuse(label, Change, Header(false, null), withArchive: false); continue; }
             var legacy = Header(false, null); Change(legacy); string hash = Save(label + "-input.json", legacy);
             var report = Build(Element(legacy), reg, originals, pins, null, overlay);
-            var indexed = Assert.Single(report.GetProperty("Profiles")[0].GetProperty("Cases").EnumerateArray(), c => string.Equals(Get(c, "Id"), "id04", StringComparison.Ordinal)); Expect(indexed.GetProperty("Observation"), "InputSha256", sha); Expect(indexed.GetProperty("Observation"), "Status", status);
+            var indexed = report.GetProperty("Profiles")[0].GetProperty("Cases").EnumerateArray().Where(c => string.Equals(Get(c, "Id"), "id04", StringComparison.Ordinal)).ShouldHaveSingleItem(); Expect(indexed.GetProperty("Observation"), "InputSha256", sha); Expect(indexed.GetProperty("Observation"), "Status", status);
             WriteIndex(Path.Combine(controls, label + "-api.json"), report, hash, registryHash, false);
         }
-        Assert.ThrowsAny<XunitException>(() => BuildAndWrite(rejected, Element(Header(false, null)), new string('0', 64), reg, registryHash, originals, pins, null, overlay, fixtureOutputs: true)); Assert.False(File.Exists(rejected));
+        Should.Throw<ShouldAssertException>(() => BuildAndWrite(rejected, Element(Header(false, null)), new string('0', 64), reg, registryHash, originals, pins, null, overlay, fixtureOutputs: true)); File.Exists(rejected).ShouldBeFalse();
         string existing = Path.Combine(controls, "existing.json"); byte[] sentinel = [7, 8, 9]; File.WriteAllBytes(existing, sentinel);
-        Assert.Throws<IOException>(() => WriteIndex(existing, initial, new string('0', 64), registryHash, false)); Assert.Equal(sentinel, File.ReadAllBytes(existing));
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => WriteIndex(existing, initial, new string('0', 64), registryHash, false)); File.ReadAllBytes(existing).ShouldBe(sentinel);
         Save("refusal-controls.json", Node(new { Refusals = refusalLabels, DirectStatusControls = 11, FixtureOutputArchiveRequired = true, ExistingOutputUnchanged = true, Scope = "Synthetic metadata only, no parser evidence." }));
         string Save(string name, JsonNode value) { byte[] raw = JsonSerializer.SerializeToUtf8Bytes(value); using var f = new FileStream(Path.Combine(controls, name), FileMode.CreateNew); f.Write(raw); return Hash(raw); }
     }

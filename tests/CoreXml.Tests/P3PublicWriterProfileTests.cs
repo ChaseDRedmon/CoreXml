@@ -3,8 +3,10 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,10 +20,8 @@ public sealed class P3PublicWriterProfileTests
         options.Converters.Add(new UnrelatedConverter());
         return options;
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Healthy_writer_closes_after_model_failure_but_terminal_transport_has_no_cleanup(bool native)
     {
         var primary = new InvalidOperationException("ordinary getter failure");
@@ -30,21 +30,21 @@ public sealed class P3PublicWriterProfileTests
             new XmlPropertyInfo("bad", typeof(string), _ => throw primary, null)]);
         var options = native ? NativeOptions() : new XmlSerializerOptions();
         using var healthy = new Sink();
-        Assert.Same(primary, Xunit.Record.Exception(() => S.Serialize(healthy, new Payload(), options, info)));
-        Assert.Equal("<root><first>buffered</first></root>", healthy.Text);
-        Assert.Equal(1, healthy.Flushes);
-        Assert.False(healthy.Closed);
-        Assert.True(healthy.CanWrite);
+        TestRecord.Exception(() => S.Serialize(healthy, new Payload(), options, info)).ShouldBeSameAs(primary);
+        healthy.Text.ShouldBe("<root><first>buffered</first></root>");
+        healthy.Flushes.ShouldBe(1);
+        healthy.Closed.ShouldBeFalse();
+        healthy.CanWrite.ShouldBeTrue();
 
         var transport = new IOException("ordinary transport failure");
         using var terminal = new Sink { Failure = transport };
         var valid = new XmlTypeInfo<Payload>("root", null, [new XmlPropertyInfo("value", typeof(int), _ => 4, null)]);
-        Assert.Same(transport, Xunit.Record.Exception(() => S.Serialize(terminal, new Payload(), options, valid)));
-        Assert.Equal(1, terminal.Writes);
-        Assert.Equal(0, terminal.Flushes);
-        Assert.Empty(terminal.Text);
-        Assert.False(terminal.Closed);
-        Assert.True(terminal.CanWrite);
+        TestRecord.Exception(() => S.Serialize(terminal, new Payload(), options, valid)).ShouldBeSameAs(transport);
+        terminal.Writes.ShouldBe(1);
+        terminal.Flushes.ShouldBe(0);
+        terminal.Text.ShouldBeEmpty();
+        terminal.Closed.ShouldBeFalse();
+        terminal.CanWrite.ShouldBeTrue();
 
         if (native)
         {
@@ -56,43 +56,43 @@ public sealed class P3PublicWriterProfileTests
                 CloseOutput = false, NewLineHandling = NewLineHandling.Entitize
             };
             using var nativeHealthy = new Sink();
-            Assert.Same(primary, Xunit.Record.Exception((Action)(() =>
+            TestRecord.Exception((Action)(() =>
             {
                 using var writer = XmlWriter.Create(nativeHealthy, settings);
                 writer.WriteStartElement("root");
                 writer.WriteElementString("first", "buffered");
                 throw primary;
-            })));
-            Assert.Equal("<root><first>buffered</first></root>", nativeHealthy.Text);
-            Assert.Equal(2, nativeHealthy.Flushes);
-            Assert.False(nativeHealthy.Closed); Assert.True(nativeHealthy.CanWrite);
+            })).ShouldBeSameAs(primary);
+            nativeHealthy.Text.ShouldBe("<root><first>buffered</first></root>");
+            nativeHealthy.Flushes.ShouldBe(2);
+            nativeHealthy.Closed.ShouldBeFalse(); nativeHealthy.CanWrite.ShouldBeTrue();
 
             using var nativeTerminal = new Sink { Failure = transport };
-            Assert.Same(transport, Xunit.Record.Exception(() =>
+            TestRecord.Exception(() =>
             {
                 using var writer = XmlWriter.Create(nativeTerminal, settings);
                 writer.WriteStartElement("root");
                 writer.WriteElementString("value", "4");
                 writer.WriteEndElement();
-            }));
-            Assert.Equal(1, nativeTerminal.Writes);
-            Assert.Equal(1, nativeTerminal.Flushes);
-            Assert.Empty(nativeTerminal.Text);
-            Assert.False(nativeTerminal.Closed); Assert.True(nativeTerminal.CanWrite);
+            }).ShouldBeSameAs(transport);
+            nativeTerminal.Writes.ShouldBe(1);
+            nativeTerminal.Flushes.ShouldBe(1);
+            nativeTerminal.Text.ShouldBeEmpty();
+            nativeTerminal.Closed.ShouldBeFalse(); nativeTerminal.CanWrite.ShouldBeTrue();
         }
     }
 
-    [Fact]
+    [Test]
     public void Candidate_final_flush_failure_is_terminal_and_borrowed()
     {
         var fault = new IOException("final flush");
         using var sink = new Sink { FlushFailure = fault };
         var info = new XmlTypeInfo<Payload>("root", null, [new XmlPropertyInfo("value", typeof(int), _ => 4, null)]);
-        Assert.Same(fault, Xunit.Record.Exception(() => S.Serialize(sink, new Payload(), new(), info)));
-        Assert.Equal("<root><value>4</value></root>", sink.Text);
-        Assert.Equal(1, sink.Flushes);
-        Assert.False(sink.Closed);
-        Assert.True(sink.CanWrite);
+        TestRecord.Exception(() => S.Serialize(sink, new Payload(), new(), info)).ShouldBeSameAs(fault);
+        sink.Text.ShouldBe("<root><value>4</value></root>");
+        sink.Flushes.ShouldBe(1);
+        sink.Closed.ShouldBeFalse();
+        sink.CanWrite.ShouldBeTrue();
     }
 
     private sealed class Payload;

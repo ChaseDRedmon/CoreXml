@@ -3,7 +3,9 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -18,18 +20,16 @@ public sealed class FusedStringWriteTests
 
         public List<string?>? Items { get; set; }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(7)]
-    [InlineData(8)]
-    [InlineData(15)]
-    [InlineData(16)]
-    [InlineData(31)]
-    [InlineData(32)]
-    [InlineData(64)]
-    [InlineData(257)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(7)]
+    [TestCase(8)]
+    [TestCase(15)]
+    [TestCase(16)]
+    [TestCase(31)]
+    [TestCase(32)]
+    [TestCase(64)]
+    [TestCase(257)]
     public void WriteValidatedTextAndAttribute_PlainAsciiAllLengths_MatchOracle(int length)
     {
         string value = new string('A', length);
@@ -42,8 +42,8 @@ public sealed class FusedStringWriteTests
             FastXmlEscape.WriteValidatedText(ref sbText, value);
             FastXmlEscape.WriteValidatedAttribute(ref sbAttr, value);
 
-            Assert.Equal(value, Encoding.UTF8.GetString(sbText.WrittenSpan));
-            Assert.Equal(value, Encoding.UTF8.GetString(sbAttr.WrittenSpan));
+            Encoding.UTF8.GetString(sbText.WrittenSpan).ShouldBe(value);
+            Encoding.UTF8.GetString(sbAttr.WrittenSpan).ShouldBe(value);
         }
         finally
         {
@@ -51,19 +51,17 @@ public sealed class FusedStringWriteTests
             sbAttr.Dispose();
         }
     }
-
-    [Theory]
-    [InlineData("a&b", "a&amp;b", "a&amp;b")]
-    [InlineData("a<b", "a&lt;b", "a&lt;b")]
-    [InlineData("a>b", "a&gt;b", "a&gt;b")]
-    [InlineData("a\rb", "a&#xD;b", "a&#xD;b")]
-    [InlineData("a\"b", "a\"b", "a&quot;b")]
-    [InlineData("a\nb", "a\nb", "a&#xA;b")]
-    [InlineData("a\tb", "a\tb", "a&#x9;b")]
-    [InlineData("héllo😀world", "héllo😀world", "héllo😀world")]
-    [InlineData("0123456789abcdef&tail", "0123456789abcdef&amp;tail", "0123456789abcdef&amp;tail")]
-    [InlineData("0123456789abcdef\"tail", "0123456789abcdef\"tail", "0123456789abcdef&quot;tail")]
-    [InlineData("0123456789abcdef\u00E9tail", "0123456789abcdef\u00E9tail", "0123456789abcdef\u00E9tail")]
+    [TestCase("a&b","a&amp;b","a&amp;b")]
+    [TestCase("a<b","a&lt;b","a&lt;b")]
+    [TestCase("a>b","a&gt;b","a&gt;b")]
+    [TestCase("a\rb","a&#xD;b","a&#xD;b")]
+    [TestCase("a\"b","a\"b","a&quot;b")]
+    [TestCase("a\nb","a\nb","a&#xA;b")]
+    [TestCase("a\tb","a\tb","a&#x9;b")]
+    [TestCase("héllo😀world","héllo😀world","héllo😀world")]
+    [TestCase("0123456789abcdef&tail","0123456789abcdef&amp;tail","0123456789abcdef&amp;tail")]
+    [TestCase("0123456789abcdef\"tail","0123456789abcdef\"tail","0123456789abcdef&quot;tail")]
+    [TestCase("0123456789abcdef\u00E9tail","0123456789abcdef\u00E9tail","0123456789abcdef\u00E9tail")]
     public void WriteValidatedTextAndAttribute_EscapesAndUnicode_MatchExpectedUtf8(
         string input, string expectedText, string expectedAttr)
     {
@@ -76,8 +74,8 @@ public sealed class FusedStringWriteTests
             FastXmlEscape.WriteValidatedText(ref sbText, input);
             FastXmlEscape.WriteValidatedAttribute(ref sbAttr, input);
 
-            Assert.Equal(expectedText, Encoding.UTF8.GetString(sbText.WrittenSpan));
-            Assert.Equal(expectedAttr, Encoding.UTF8.GetString(sbAttr.WrittenSpan));
+            Encoding.UTF8.GetString(sbText.WrittenSpan).ShouldBe(expectedText);
+            Encoding.UTF8.GetString(sbAttr.WrittenSpan).ShouldBe(expectedAttr);
         }
         finally
         {
@@ -85,26 +83,24 @@ public sealed class FusedStringWriteTests
             sbAttr.Dispose();
         }
     }
-
-    [Theory]
-    [InlineData("\0")]
-    [InlineData("short\0end")]
-    [InlineData("short&bad\0end")]
-    [InlineData("0123456789abcdef\0tail")]
-    [InlineData("0123456789abcdef&bad\0tail")]
-    [InlineData("\00123456789abcdef_long")]
-    [InlineData("short\u0008end")]
-    [InlineData("short\u000Bend")]
-    [InlineData("short\u000Cend")]
-    [InlineData("0123456789abcdef\u001Ftail")]
-    [InlineData("0123456789abcdef\uFFFEtail")]
-    [InlineData("0123456789abcdef\uFFFFtail")]
+    [TestCase("\0")]
+    [TestCase("short\0end")]
+    [TestCase("short&bad\0end")]
+    [TestCase("0123456789abcdef\0tail")]
+    [TestCase("0123456789abcdef&bad\0tail")]
+    [TestCase("\00123456789abcdef_long")]
+    [TestCase("short\u0008end")]
+    [TestCase("short\u000Bend")]
+    [TestCase("short\u000Cend")]
+    [TestCase("0123456789abcdef\u001Ftail")]
+    [TestCase("0123456789abcdef\uFFFEtail")]
+    [TestCase("0123456789abcdef\uFFFFtail")]
     public void WriteValidatedTextAndAttribute_InvalidXmlChars_ThrowWithoutAdvancingBuffer(string invalid)
     {
         AssertInvalidThrowsWithoutAdvancingBuffer(invalid);
     }
 
-    [Fact]
+    [Test]
     public void WriteValidatedTextAndAttribute_LoneSurrogates_ThrowWithoutAdvancingBuffer()
     {
         // Construct lone surrogates at runtime so xUnit serialization does not normalize them to U+FFFD.
@@ -121,7 +117,7 @@ public sealed class FusedStringWriteTests
             AssertInvalidThrowsWithoutAdvancingBuffer(invalid);
     }
 
-    [Fact]
+    [Test]
     public void WriteValidatedTextAndAttribute_InvalidAfterBufferGrowth_PreservesPriorContentAndLength()
     {
         string invalid = new string('A', 40) + "\0tail";
@@ -136,25 +132,25 @@ public sealed class FusedStringWriteTests
             int beforeText = sbText.Length;
             int beforeAttr = sbAttr.Length;
 
-            ArgumentException? expectedEx = Assert.Throws<ArgumentException>(() => FastWriteValidation.Validate(invalid));
+            ArgumentException? expectedEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => FastWriteValidation.Validate(invalid));
 
             ArgumentException? textEx = null;
             try { FastXmlEscape.WriteValidatedText(ref sbText, invalid); }
             catch (ArgumentException ex) { textEx = ex; }
-            Assert.NotNull(textEx);
-            Assert.Equal(expectedEx.Message, textEx!.Message);
-            Assert.Equal(expectedEx.ParamName, textEx.ParamName);
-            Assert.Equal(beforeText, sbText.Length);
-            Assert.Equal("hdr:", Encoding.UTF8.GetString(sbText.WrittenSpan));
+            textEx.ShouldNotBeNull();
+            textEx!.Message.ShouldBe(expectedEx.Message);
+            textEx.ParamName.ShouldBe(expectedEx.ParamName);
+            sbText.Length.ShouldBe(beforeText);
+            Encoding.UTF8.GetString(sbText.WrittenSpan).ShouldBe("hdr:");
 
             ArgumentException? attrEx = null;
             try { FastXmlEscape.WriteValidatedAttribute(ref sbAttr, invalid); }
             catch (ArgumentException ex) { attrEx = ex; }
-            Assert.NotNull(attrEx);
-            Assert.Equal(expectedEx.Message, attrEx!.Message);
-            Assert.Equal(expectedEx.ParamName, attrEx.ParamName);
-            Assert.Equal(beforeAttr, sbAttr.Length);
-            Assert.Equal("hdr:", Encoding.UTF8.GetString(sbAttr.WrittenSpan));
+            attrEx.ShouldNotBeNull();
+            attrEx!.Message.ShouldBe(expectedEx.Message);
+            attrEx.ParamName.ShouldBe(expectedEx.ParamName);
+            sbAttr.Length.ShouldBe(beforeAttr);
+            Encoding.UTF8.GetString(sbAttr.WrittenSpan).ShouldBe("hdr:");
         }
         finally
         {
@@ -165,7 +161,7 @@ public sealed class FusedStringWriteTests
 
     private static void AssertInvalidThrowsWithoutAdvancingBuffer(string invalid)
     {
-        ArgumentException expectedEx = Assert.Throws<ArgumentException>(() => FastWriteValidation.Validate(invalid));
+        ArgumentException expectedEx = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => FastWriteValidation.Validate(invalid));
         Span<byte> initText = stackalloc byte[64];
         Span<byte> initAttr = stackalloc byte[64];
         var sbText = new FastUtf8Buffer(initText);
@@ -180,27 +176,27 @@ public sealed class FusedStringWriteTests
             try
             {
                 FastXmlEscape.WriteValidatedText(ref sbText, invalid);
-                Assert.Fail("Expected ArgumentException for invalid text.");
+                NUnit.Framework.Assert.Fail("Expected ArgumentException for invalid text.");
             }
             catch (ArgumentException ex)
             {
-                Assert.Equal(expectedEx.Message, ex.Message);
-                Assert.Equal(expectedEx.ParamName, ex.ParamName);
-                Assert.Equal(beforeText, sbText.Length);
-                Assert.Equal("prefix:", Encoding.UTF8.GetString(sbText.WrittenSpan));
+                ex.Message.ShouldBe(expectedEx.Message);
+                ex.ParamName.ShouldBe(expectedEx.ParamName);
+                sbText.Length.ShouldBe(beforeText);
+                Encoding.UTF8.GetString(sbText.WrittenSpan).ShouldBe("prefix:");
             }
 
             try
             {
                 FastXmlEscape.WriteValidatedAttribute(ref sbAttr, invalid);
-                Assert.Fail("Expected ArgumentException for invalid attribute.");
+                NUnit.Framework.Assert.Fail("Expected ArgumentException for invalid attribute.");
             }
             catch (ArgumentException ex)
             {
-                Assert.Equal(expectedEx.Message, ex.Message);
-                Assert.Equal(expectedEx.ParamName, ex.ParamName);
-                Assert.Equal(beforeAttr, sbAttr.Length);
-                Assert.Equal("prefix:", Encoding.UTF8.GetString(sbAttr.WrittenSpan));
+                ex.Message.ShouldBe(expectedEx.Message);
+                ex.ParamName.ShouldBe(expectedEx.ParamName);
+                sbAttr.Length.ShouldBe(beforeAttr);
+                Encoding.UTF8.GetString(sbAttr.WrittenSpan).ShouldBe("prefix:");
             }
         }
         finally
@@ -209,10 +205,8 @@ public sealed class FusedStringWriteTests
             sbAttr.Dispose();
         }
     }
-
-    [Theory]
-    [InlineData("x")]
-    [InlineData("0123456789abcdef")]
+    [TestCase("x")]
+    [TestCase("0123456789abcdef")]
     public void WriteValidated_EveryCodeUnit_MatchesOracleValidationAndEscaping(string prefix)
     {
         Span<byte> initText = stackalloc byte[64];
@@ -241,18 +235,18 @@ public sealed class FusedStringWriteTests
                     ArgumentException? textEx = null;
                     try { FastXmlEscape.WriteValidatedText(ref sbFusedText, s); }
                     catch (ArgumentException ex) { textEx = ex; }
-                    Assert.NotNull(textEx);
-                    Assert.Equal(expectedEx.Message, textEx!.Message);
-                    Assert.Equal(expectedEx.ParamName, textEx.ParamName);
-                    Assert.Equal(0, sbFusedText.Length);
+                    textEx.ShouldNotBeNull();
+                    textEx!.Message.ShouldBe(expectedEx.Message);
+                    textEx.ParamName.ShouldBe(expectedEx.ParamName);
+                    sbFusedText.Length.ShouldBe(0);
 
                     ArgumentException? attrEx = null;
                     try { FastXmlEscape.WriteValidatedAttribute(ref sbFusedAttr, s); }
                     catch (ArgumentException ex) { attrEx = ex; }
-                    Assert.NotNull(attrEx);
-                    Assert.Equal(expectedEx.Message, attrEx!.Message);
-                    Assert.Equal(expectedEx.ParamName, attrEx.ParamName);
-                    Assert.Equal(0, sbFusedAttr.Length);
+                    attrEx.ShouldNotBeNull();
+                    attrEx!.Message.ShouldBe(expectedEx.Message);
+                    attrEx.ParamName.ShouldBe(expectedEx.ParamName);
+                    sbFusedAttr.Length.ShouldBe(0);
                 }
                 else
                 {
@@ -265,8 +259,8 @@ public sealed class FusedStringWriteTests
                     {
                         FastXmlEscape.WriteText(ref sbRefText, s);
                         FastXmlEscape.WriteAttribute(ref sbRefAttr, s);
-                        Assert.True(sbRefText.WrittenSpan.SequenceEqual(sbFusedText.WrittenSpan), $"Text mismatch at U+{u:X4}");
-                        Assert.True(sbRefAttr.WrittenSpan.SequenceEqual(sbFusedAttr.WrittenSpan), $"Attr mismatch at U+{u:X4}");
+                        sbRefText.WrittenSpan.SequenceEqual(sbFusedText.WrittenSpan).ShouldBeTrue($"Text mismatch at U+{u:X4}");
+                        sbRefAttr.WrittenSpan.SequenceEqual(sbFusedAttr.WrittenSpan).ShouldBeTrue($"Attr mismatch at U+{u:X4}");
                     }
                     finally
                     {
@@ -283,7 +277,7 @@ public sealed class FusedStringWriteTests
         }
     }
 
-    [Fact]
+    [Test]
     public void WriteValidated_NullThrowsArgumentNullException()
     {
         Span<byte> init = stackalloc byte[16];
@@ -293,7 +287,7 @@ public sealed class FusedStringWriteTests
             try
             {
                 FastXmlEscape.WriteValidatedText(ref sb, null!);
-                Assert.Fail("Expected ArgumentNullException.");
+                NUnit.Framework.Assert.Fail("Expected ArgumentNullException.");
             }
             catch (ArgumentNullException)
             {
@@ -302,7 +296,7 @@ public sealed class FusedStringWriteTests
             try
             {
                 FastXmlEscape.WriteValidatedAttribute(ref sb, null!);
-                Assert.Fail("Expected ArgumentNullException.");
+                NUnit.Framework.Assert.Fail("Expected ArgumentNullException.");
             }
             catch (ArgumentNullException)
             {
@@ -314,7 +308,7 @@ public sealed class FusedStringWriteTests
         }
     }
 
-    [Fact]
+    [Test]
     public void ReflectionFastWrite_ShortAndLongStrings_RoundTripAndRejectInvalidCharsAcrossCompiledCalls()
     {
         var model = new FusedStringModel
@@ -330,18 +324,18 @@ public sealed class FusedStringWriteTests
         for (int i = 0; i < 4; i++)
         {
             byte[] fast = XmlSerializer.SerializeToUtf8Bytes(model);
-            Assert.Equal(expected, fast);
+            fast.ShouldBe(expected);
             FusedStringModel round = XmlSerializer.Deserialize<FusedStringModel>(fast.AsSpan())!;
-            Assert.Equal(model.Tag, round.Tag);
-            Assert.Equal(model.Value, round.Value);
-            Assert.Equal(model.Items, round.Items);
+            round.Tag.ShouldBe(model.Tag);
+            round.Value.ShouldBe(model.Value);
+            round.Items.ShouldBe(model.Items);
         }
 
         var invalidModel = new FusedStringModel { Tag = "ok", Value = "bad\0val" };
-        Assert.Throws<ArgumentException>(() => XmlSerializer.SerializeToUtf8Bytes(invalidModel));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.SerializeToUtf8Bytes(invalidModel));
     }
 
-    [Fact]
+    [Test]
     public async Task ReflectionFastWriteStreaming_ShortAndLongStrings_RoundTripAndRejectInvalidChars()
     {
         var model = new FusedStringModel
@@ -357,13 +351,13 @@ public sealed class FusedStringWriteTests
         await XmlSerializer.SerializeAsync(pipe.Writer, model, streamOpts);
         await pipe.Writer.CompleteAsync();
         ReadResult read = await pipe.Reader.ReadAsync();
-        Assert.Equal(expected, read.Buffer.ToArray());
+        read.Buffer.ToArray().ShouldBe(expected);
         pipe.Reader.AdvanceTo(read.Buffer.End);
         await pipe.Reader.CompleteAsync();
 
         var invalidModel = new FusedStringModel { Tag = "ok", Value = "bad\0stream" };
         var errPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 0, resumeWriterThreshold: 0));
-        await Assert.ThrowsAsync<ArgumentException>(() => XmlSerializer.SerializeAsync(errPipe.Writer, invalidModel, streamOpts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() => XmlSerializer.SerializeAsync(errPipe.Writer, invalidModel, streamOpts));
         await errPipe.Writer.CompleteAsync();
         await errPipe.Reader.CompleteAsync();
     }

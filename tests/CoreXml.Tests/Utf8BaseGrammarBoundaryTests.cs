@@ -6,8 +6,10 @@ using System.Linq;
 using System.Text;
 using CoreXml;
 using System.Xml;
-using Xunit;
 using W = CoreXml.Utf8XmlWriter;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -34,7 +36,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
         tables.SelectMany(t => t).SelectMany(r => new[] { r.Low - 1, r.Low, r.High, r.High + 1 })
             .Where(s => s >= 0 && s <= 0x10FFFF).Distinct().OrderBy(s => s);
 
-    [Fact]
+    [Test]
     public void Name_start_and_continuation_endpoints_and_neighboring_holes()
     {
         foreach (int scalar in Edges(Starts, Continuations))
@@ -52,7 +54,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
                     var sink = new ArrayBufferWriter<byte>();
                     var writer = Writer(sink);
                     writer.StartElement(name); writer.EndElement(); writer.Complete();
-                    Assert.Equal(xml, sink.WrittenSpan.ToArray());
+                    sink.WrittenSpan.ToArray().ShouldBe(xml);
                 }
                 else
                 {
@@ -65,7 +67,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
                     Check(attributeXml, new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, name, "v"), T(PullTokenKind.EndElement, "r") });
                     var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink);
                     writer.StartElement("r"); writer.Attribute(name, "v"); writer.EndElement(); writer.Complete();
-                    Assert.Equal(attributeXml, sink.WrittenSpan.ToArray());
+                    sink.WrittenSpan.ToArray().ShouldBe(attributeXml);
                 }
                 else
                 {
@@ -76,7 +78,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Char_endpoints_and_holes_have_independent_raw_and_reference_oracles()
     {
         foreach (int scalar in Edges(Characters))
@@ -99,7 +101,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
             var writer = Writer(sink);
             writer.StartElement("r"); writer.Text(value); writer.EndElement(); writer.Complete();
             byte[] expected = scalar == 13 ? "<r>&#xD;</r>"u8.ToArray() : raw;
-            Assert.Equal(expected, sink.WrittenSpan.ToArray());
+            sink.WrittenSpan.ToArray().ShouldBe(expected);
             Check(expected, Events(value));
             byte[] attributeRaw = Join("<r a=\"", Raw(scalar), "\"/>");
             string normalized = scalar is 9 or 10 or 13 ? " " : value;
@@ -113,12 +115,12 @@ public sealed class Utf8BaseGrammarBoundaryTests
                 13 => "<r a=\"&#xD;\"/>"u8.ToArray(),
                 _ => attributeRaw
             };
-            Assert.Equal(attributeExpected, sink.WrittenSpan.ToArray());
+            sink.WrittenSpan.ToArray().ShouldBe(attributeExpected);
             Check(attributeExpected, new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, "a", value), T(PullTokenKind.EndElement, "r") });
         }
     }
 
-    [Fact]
+    [Test]
     public void Invalid_utf16_is_not_replaced_and_malformed_utf8_is_terminal_at_every_split()
     {
         foreach (string value in new[] { "\uD800", "\uDC00", "\uD800x", "x\uDC00", "\uDC00\uD800", "\0", "\uFFFE", "\uFFFF" })
@@ -142,7 +144,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Literal_pairing_and_shared_SystemXml_grammar()
     {
         var sink = new OwnedSink();
@@ -151,8 +153,8 @@ public sealed class Utf8BaseGrammarBoundaryTests
         writer.Text("<&>\r\n\té😀"); writer.StartElement("c"); writer.EndElement();
         writer.EndElement(); writer.Complete();
         byte[] expected = "<r a=\"&#x9;&#xA;&#xD;&lt;&amp;&gt;&quot;é😀\">&lt;&amp;&gt;&#xD;\n\té😀<c/></r>"u8.ToArray();
-        Assert.Equal(expected, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal((long)expected.Length, writer.BytesWritten);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(expected);
+        writer.BytesWritten.ShouldBe((long)expected.Length);
         var events = new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, "a", "\t\n\r<&>\"é😀"),
             T(PullTokenKind.Text, value: "<&>\r\n\té😀"), T(PullTokenKind.StartElement, "c"),
             T(PullTokenKind.EndElement, "c"), T(PullTokenKind.EndElement, "r") };
@@ -172,15 +174,15 @@ public sealed class Utf8BaseGrammarBoundaryTests
                         break;
                     case XmlNodeType.EndElement: native.Add(T(PullTokenKind.EndElement, xml.Name)); break;
                     case XmlNodeType.Text: native.Add(T(PullTokenKind.Text, value: xml.Value)); break;
-                    default: throw new Xunit.Sdk.XunitException($"Unexpected shared-grammar node {xml.NodeType}");
+                    default: throw new ShouldAssertException($"Unexpected shared-grammar node {xml.NodeType}");
                 }
-        Assert.Equal(events, native.ToArray());
-        Assert.False(sink.Disposed);
-        Assert.Throws<InvalidOperationException>(() => writer.Text("late"));
-        Assert.False(sink.Disposed);
+        native.ToArray().ShouldBe(events);
+        sink.Disposed.ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Text("late"));
+        sink.Disposed.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void Writer_transitions_and_feature_switches_are_terminal()
     {
         foreach (Action<W> operation in new Action<W>[]
@@ -199,7 +201,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
         }) WriterReject<ArgumentException>(operation);
     }
 
-    [Fact]
+    [Test]
     public void Exact_and_one_over_limits_distinguish_utf16_names_bytes_depth_and_attributes()
     {
         // U+10000: two UTF-16 units, four UTF-8 bytes, one scalar.
@@ -207,12 +209,12 @@ public sealed class Utf8BaseGrammarBoundaryTests
         var escapedSink = new ArrayBufferWriter<byte>();
         var escapedWriter = new W(escapedSink, 1, 1, 0, 12);
         escapedWriter.StartElement("r"); escapedWriter.Text("&"); escapedWriter.EndElement(); escapedWriter.Complete();
-        Assert.Equal("<r>&amp;</r>"u8.ToArray(), escapedSink.WrittenSpan.ToArray());
+        escapedSink.WrittenSpan.ToArray().ShouldBe("<r>&amp;</r>"u8.ToArray());
         WriterReject<XmlProcessingException>(w => { w.StartElement("r"); w.Text("&"); w.EndElement(); }, bytes: 11);
         var sink = new ArrayBufferWriter<byte>();
         var writer = new W(sink, 1, 2, 1, xml.Length);
         writer.StartElement("𐀀"); writer.Attribute("a", "é"); writer.EndElement(); writer.Complete();
-        Assert.Equal(xml, sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe(xml);
         WriterReject<XmlProcessingException>(w => w.StartElement("𐀀"), name: 1);
         WriterReject<XmlProcessingException>(w => { w.StartElement("𐀀"); w.Attribute("a", "é"); w.EndElement(); }, bytes: xml.Length - 1);
         WriterReject<XmlProcessingException>(w => { w.StartElement("r"); w.StartElement("c"); }, depth: 1);
@@ -220,10 +222,10 @@ public sealed class Utf8BaseGrammarBoundaryTests
         WriterReject<XmlProcessingException>(w => { w.StartElement("r"); w.Attribute("a", "1"); w.Attribute("b", "2"); }, attributes: 1);
         sink = new ArrayBufferWriter<byte>(); writer = new W(sink, 2, 1, 0, 100);
         writer.StartElement("r"); writer.StartElement("c"); writer.EndElement(); writer.EndElement(); writer.Complete();
-        Assert.Equal("<r><c/></r>"u8.ToArray(), sink.WrittenSpan.ToArray());
+        sink.WrittenSpan.ToArray().ShouldBe("<r><c/></r>"u8.ToArray());
     }
 
-    [Fact]
+    [Test]
     public void Supplementary_closing_names_and_malformed_attribute_names()
     {
         Check("<𐀀></𐀀>"u8.ToArray(), new[] { T(PullTokenKind.StartElement, "𐀀"), T(PullTokenKind.EndElement, "𐀀") });
@@ -232,15 +234,15 @@ public sealed class Utf8BaseGrammarBoundaryTests
         Reject(Join("<r ", new byte[] { 0xED, 0xA0, 0x80 }, "='v'/>"));
     }
 
-    [Fact]
+    [Test]
     public void Sink_failure_identity_is_preserved_and_sink_is_never_retried_or_disposed()
     {
         var sink = new FaultSink(); var writer = Writer(sink);
-        Assert.Same(sink.Error, Assert.Throws<IOException>(() => writer.StartElement("r")));
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => writer.StartElement("r")).ShouldBeSameAs(sink.Error);
         int calls = sink.Calls;
-        Assert.Throws<InvalidOperationException>(() => writer.StartElement("r"));
-        Assert.Throws<InvalidOperationException>(() => writer.Complete());
-        Assert.Equal(calls, sink.Calls); Assert.False(sink.Disposed);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.StartElement("r"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Complete());
+        sink.Calls.ShouldBe(calls); sink.Disposed.ShouldBeFalse();
     }
     private sealed class FaultSink : IBufferWriter<byte>, IDisposable
     {
@@ -259,20 +261,20 @@ public sealed class Utf8BaseGrammarBoundaryTests
         where TException : Exception
     {
         var sink = new OwnedSink(); var writer = new W(sink, depth, name, attributes, bytes);
-        Assert.Throws<TException>(() => operation(writer));
+        ShouldlyTestExtensions.ShouldThrowExact<TException>(() => operation(writer));
         byte[] prefix = sink.Buffer.WrittenSpan.ToArray();
-        Assert.Throws<InvalidOperationException>(() => writer.StartElement("r"));
-        Assert.Throws<InvalidOperationException>(() => writer.Complete());
-        Assert.Equal(prefix, sink.Buffer.WrittenSpan.ToArray()); Assert.False(sink.Disposed);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.StartElement("r"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Complete());
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(prefix); sink.Disposed.ShouldBeFalse();
     }
     private static void Check(byte[] bytes, PullToken[] expected)
     {
-        Assert.Equal(expected, PullTokenTestHelper.ReadAll(bytes, resolveNamespaces: false));
-        Assert.Equal(expected, PullTokenTestHelper.ReadSplit(bytes, bytes.Length / 2, resolveNamespaces: false));
+        PullTokenTestHelper.ReadAll(bytes, resolveNamespaces: false).ShouldBe(expected);
+        PullTokenTestHelper.ReadSplit(bytes, bytes.Length / 2, resolveNamespaces: false).ShouldBe(expected);
     }
     private static void Reject(byte[] bytes)
     {
-        Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(bytes, resolveNamespaces: false));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadAll(bytes, resolveNamespaces: false));
     }
     private static byte[] Join(string before, byte[] middle, string after) =>
         Encoding.ASCII.GetBytes(before).Concat(middle).Concat(Encoding.ASCII.GetBytes(after)).ToArray();

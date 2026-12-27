@@ -1,8 +1,10 @@
 using System.Text.Json;
-using Xunit;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -36,7 +38,7 @@ internal static class RuleIndexArchiveAudit
     internal static JsonElement Bind(JsonElement matrix, CanonicalCorpusAudit.Original[] originals, MatrixArchiveVerification archive,
         JsonElement overlay, bool fixtureOutputs, bool verifySnapshot, IReadOnlyDictionary<string, JsonElement>? pinOverrides = null)
     {
-        Assert.Equal(2585, originals.Length);
+        originals.Length.ShouldBe(2585);
         Equal(overlay, matrix.GetProperty("AppliedOverlay"));
         Expect(overlay, "CaseIds", OverlayIds);
         var snapshot = matrix.GetProperty("Provenance").GetProperty("SelectedSnapshot");
@@ -45,33 +47,33 @@ internal static class RuleIndexArchiveAudit
         FileIdentity Identity(string name)
         {
             if (identities.TryGetValue(name, out var identity)) return identity;
-            var entry = archive.GetFile(name); Assert.InRange(entry.Length, 0, 4194304);
-            using var source = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; source.ReadExactly(bytes); Assert.Equal(-1, source.ReadByte());
+            var entry = archive.GetFile(name); entry.Length.ShouldBeInRange(0,4194304);
+            using var source = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; source.ReadExactly(bytes); source.ReadByte().ShouldBe(-1);
             identity = new(name, bytes.Length, Hash(bytes)); identities.Add(name, identity); return identity;
         }
         if (verifySnapshot)
         {
             Expect(snapshot, "ArchiveMembers", 3697);
             foreach (var (name, supplied) in members) Equal(JsonSerializer.SerializeToElement(Identity(name)), supplied);
-            Assert.Equal(ManifestHash, Get(members["xmlconf/xmlconf.xml"], "Sha256"));
+            Get(members["xmlconf/xmlconf.xml"], "Sha256").ShouldBe(ManifestHash);
         }
         // Compact independent source-table mapping; no XML payloads or reported
         // paths. The full static output digest below independently fixes every
         // original, companion, and optional OUTPUT member's bytes and hash.
         string path = Path.Combine(CorpusRepository.Root, "tools/XmlConformance/rules/original-fixture-members.json");
-        byte[] raw = ReadBounded(path, 1048576); Assert.Equal(MetadataHash, Hash(raw));
+        byte[] raw = ReadBounded(path, 1048576); Hash(raw).ShouldBe(MetadataHash);
         using var metadata = JsonDocument.Parse(raw); var map = metadata.RootElement;
         var masks = map.GetProperty("Profiles").EnumerateObject().ToDictionary(p => p.Name, p => Convert.FromBase64String(p.Value.GetString()!), StringComparer.Ordinal);
         byte[] explicitOutputs = Convert.FromBase64String(Get(map, "ExplicitHistoricalOutputMask"));
-        Assert.All(masks.Values.Append(explicitOutputs), mask => Assert.Equal((originals.Length + 7) / 8, mask.Length));
+        masks.Values.Append(explicitOutputs).ShouldAllMatch(mask => mask.Length.ShouldBe((originals.Length + 7) / 8));
         static bool Selected(byte[] mask, int ordinal) => (mask[ordinal / 8] & (1 << (ordinal % 8))) != 0;
         var companions = map.GetProperty("CompanionMembers");
         var fixtures = new List<JsonElement>(); var profiles = new List<object>();
         var outputCohorts = new List<(bool Chapter2, string Id, FileIdentity? Output)>();
         foreach (string target in Targets)
         {
-            var profile = Assert.Single(matrix.GetProperty("Rows").EnumerateArray(), r => string.Equals(Get(r.GetProperty("Profile"), "Id"), target, StringComparison.Ordinal));
-            var cases = profile.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(originals.Length, cases.Length);
+            var profile = matrix.GetProperty("Rows").EnumerateArray().Where(r => string.Equals(Get(r.GetProperty("Profile"), "Id"), target, StringComparison.Ordinal)).ShouldHaveSingleItem();
+            var cases = profile.GetProperty("Results").EnumerateArray().ToArray(); cases.Length.ShouldBe(originals.Length);
             var verified = new List<Binding>(); int fixtureCount = 0;
             for (int i = 0; i < cases.Length; i++)
             {
@@ -81,7 +83,7 @@ internal static class RuleIndexArchiveAudit
                 if (correction >= 0)
                 {
                     string file = FormattableString.Invariant($"{correction + 1:000}.xml");
-                    Assert.Equal("xmlconf/eduni/namespaces/misc/" + file, name); Assert.Equal(file, original.Attributes["URI"]);
+                    name.ShouldBe("xmlconf/eduni/namespaces/misc/" + file); original.Attributes["URI"].ShouldBe(file);
                     name = "xmlconf/eduni/misc/" + file;
                 }
                 if (Selected(masks[target], i))
@@ -92,12 +94,12 @@ internal static class RuleIndexArchiveAudit
                     if (fixtureOutputs)
                     {
                         bool hasOutput = original.Attributes.TryGetValue("OUTPUT", out string? outputAttribute);
-                        Assert.True(!hasOutput && original.ExpectedMember is null || hasOutput && !string.IsNullOrEmpty(outputAttribute) && original.ExpectedMember is not null);
+                        (!hasOutput && original.ExpectedMember is null || hasOutput && !string.IsNullOrEmpty(outputAttribute) && original.ExpectedMember is not null).ShouldBeTrue();
                         FileIdentity? expected = original.ExpectedMember is { } member ? Identity(member) : null;
                         fixture = JsonSerializer.SerializeToElement(new { Profile = target, original.Id, Original = input, RequiredCompanions = required, HistoricalOutput = expected });
                         if (Selected(explicitOutputs, i) && rawName.StartsWith("xmlconf/xmltest/", StringComparison.Ordinal))
                         {
-                            Assert.Empty(required);
+                            required.ShouldBeEmpty();
                             outputCohorts.Add((original.Attributes["SECTIONS"].StartsWith("2.", StringComparison.Ordinal), original.Id, expected));
                         }
                     }
@@ -107,35 +109,34 @@ internal static class RuleIndexArchiveAudit
                     fixtures.Add(fixture); fixtureCount++;
                 }
                 string? sha = row.GetProperty("InputSha256").GetString();
-                if (sha is null) { Assert.DoesNotContain(Get(row, "Status"), new[] { "pass", "fail" }, StringComparer.Ordinal); continue; }
-                var actual = Identity(name); Assert.True(string.Equals(actual.Sha256, sha, StringComparison.Ordinal), "input does not match exact archive/snapshot member: " + original.Id);
-                Assert.True(members.TryGetValue(name, out var supplied), $"Missing same named snapshot member: {name}");
+                if (sha is null) { (new[] { "pass", "fail" }).Contains(Get(row, "Status"), StringComparer.Ordinal).ShouldBeFalse(); continue; }
+                var actual = Identity(name); string.Equals(actual.Sha256, sha, StringComparison.Ordinal).ShouldBeTrue("input does not match exact archive/snapshot member: " + original.Id);
+                members.TryGetValue(name, out var supplied).ShouldBeTrue($"Missing same named snapshot member: {name}");
                 Equal(JsonSerializer.SerializeToElement(actual), supplied);
                 verified.Add(new(i + 1, original.Id, rawName, actual.Member, actual.Bytes, actual.Sha256));
             }
-            Assert.Equal(string.Equals(target, "XML10-ed5", StringComparison.Ordinal) ? 1126 : 5, fixtureCount);
+            fixtureCount.ShouldBe(string.Equals(target, "XML10-ed5", StringComparison.Ordinal) ? 1126 : 5);
             profiles.Add(new { Id = target, Bindings = verified });
         }
-        Assert.Equal(1131, fixtures.Count);
+        fixtures.Count.ShouldBe(1131);
         var staticSource = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Claim"] = FixtureScope, ["Fixtures"] = fixtures };
         if (fixtureOutputs)
         {
             staticSource["HistoricalOutputScope"] = OutputScope;
-            Assert.Equal(277, fixtures.Count(f => f.GetProperty("HistoricalOutput").ValueKind != JsonValueKind.Null));
+            fixtures.Count(f => f.GetProperty("HistoricalOutput").ValueKind != JsonValueKind.Null).ShouldBe(277);
             foreach (var (chapter2, total, selected, bytes, sha) in new[]
             {
                 (true, 100, 34, 726, "a736460469a25333f8dd88b61a0619b17abed92ac701e96ee7b69ccf5da55ece"),
                 (false, 120, 62, 1523, "896db8a5f0e2e3045c05fcb75023b7c52a571392f61e6fdfdbf558b3ebaa369f")
             })
             {
-                var cohort = outputCohorts.Where(c => c.Chapter2 == chapter2).ToArray(); Assert.Equal(total, cohort.Length);
+                var cohort = outputCohorts.Where(c => c.Chapter2 == chapter2).ToArray(); cohort.Length.ShouldBe(total);
                 var outputs = cohort.Where(c => c.Output is not null).OrderBy(c => c.Id, StringComparer.Ordinal).ToArray();
-                Assert.Equal(selected, outputs.Length); Assert.Equal(bytes, outputs.Sum(p => p.Output!.Bytes));
-                Assert.Equal(sha, CanonicalHash(JsonSerializer.SerializeToElement(outputs.Select(p => new object[] { p.Id, p.Output!.Member, p.Output.Bytes, p.Output.Sha256 }))));
+                outputs.Length.ShouldBe(selected); outputs.Sum(p => p.Output!.Bytes).ShouldBe(bytes);
+                CanonicalHash(JsonSerializer.SerializeToElement(outputs.Select(p => new object[] { p.Id, p.Output!.Member, p.Output.Bytes, p.Output.Sha256 }))).ShouldBe(sha);
             }
         }
-        Assert.Equal(fixtureOutputs ? "fc76c12b2c3d527dc399b22eea6d72a944c274da929759befb2b939d06e52be2" : "22f1354445665d4a7415ae374897a9ed2dc6f06fe9c1edbe61fb4bc12dfdda1f",
-            CanonicalHash(JsonSerializer.SerializeToElement(staticSource)));
+        CanonicalHash(JsonSerializer.SerializeToElement(staticSource)).ShouldBe(fixtureOutputs ? "fc76c12b2c3d527dc399b22eea6d72a944c274da929759befb2b939d06e52be2" : "22f1354445665d4a7415ae374897a9ed2dc6f06fe9c1edbe61fb4bc12dfdda1f");
         var report = new Dictionary<string, object?>(StringComparer.Ordinal)
         { ["ArchiveSha256"] = CanonicalCorpusAudit.ArchiveHash, ["ArchiveBytes"] = 1574648,
             ["Scope"] = BindingScope, ["Profiles"] = profiles, ["StaticFixtureSourceVerification"] = staticSource };
@@ -170,7 +171,7 @@ internal static class RuleIndexArchiveAudit
                 (true, true) => "2df6c55eac56db4ff337e9b349141299f849b73fa43d54e61a5d3a4f4c2db807"
             };
             using (var file = new FileStream(Path.Combine(directory, outputs ? "rule-archive-binding-outputs.json" : "rule-archive-binding.json"), FileMode.CreateNew)) JsonSerializer.Serialize(file, report);
-            Assert.Equal(expected, CanonicalHash(report)); bindings.Add(report);
+            CanonicalHash(report).ShouldBe(expected); bindings.Add(report);
             if (!inventory && !outputs)
             {
                 // A hash still present in an unrelated report record must not
@@ -179,7 +180,7 @@ internal static class RuleIndexArchiveAudit
                 string name = Get(report.GetProperty("Profiles")[0].GetProperty("Bindings")[0], "Member");
                 var members = matrix.GetProperty("Provenance").GetProperty("SelectedSnapshot").GetProperty("Members").EnumerateArray().Select(m => string.Equals(Get(m, "Member"), name, StringComparison.Ordinal) ? JsonSerializer.SerializeToElement(new { Member = "xmlconf/ordinary-report-substitution", Bytes = m.GetProperty("Bytes"), Sha256 = m.GetProperty("Sha256") }) : m);
                 var altered = JsonSerializer.SerializeToElement(new { AppliedOverlay = overlay, Provenance = new { SelectedSnapshot = new { Members = members } }, Rows = matrix.GetProperty("Rows") });
-                Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Bind(altered, originals, archive, overlay, fixtureOutputs: false, verifySnapshot: false));
+                Should.Throw<ShouldAssertException>(() => Bind(altered, originals, archive, overlay, fixtureOutputs: false, verifySnapshot: false));
             }
         }
         return bindings.ToArray();

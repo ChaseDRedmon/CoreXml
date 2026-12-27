@@ -2,45 +2,47 @@ using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class CoreXmlReaderAbiTests
 {
-    [Fact]
+    [Test]
     public void Public_reader_signatures_use_exact_owned_contract_identities()
     {
         Type reader = typeof(CoreXmlReader);
-        Assert.Same(typeof(XmlSerializerOptions).Assembly, reader.Assembly);
-        Assert.Equal(typeof(object), reader.BaseType);
-        Assert.False(typeof(XmlReader).IsAssignableFrom(reader));
-        Assert.Contains(typeof(ICoreXmlNamespaceResolver), reader.GetInterfaces());
+        reader.Assembly.ShouldBeSameAs(typeof(XmlSerializerOptions).Assembly);
+        reader.BaseType.ShouldBe(typeof(object));
+        typeof(XmlReader).IsAssignableFrom(reader).ShouldBeFalse();
+        reader.GetInterfaces().ShouldContain(typeof(ICoreXmlNamespaceResolver));
         foreach (string factory in new[] { "CreateReader", "CreateEventReader" })
         foreach (Type input in new[] { typeof(Stream), typeof(TextReader) })
         {
             var method = typeof(XmlSerializerOptions).GetMethod(factory, [input]);
-            Assert.NotNull(method); Assert.True(method.IsPublic); Assert.False(method.IsStatic);
-            Assert.Equal(reader, method.ReturnType);
-            Assert.Equal(new[] { input }, method.GetParameters().Select(p => p.ParameterType).ToArray());
+            method.ShouldNotBeNull(); method.IsPublic.ShouldBeTrue(); method.IsStatic.ShouldBeFalse();
+            method.ReturnType.ShouldBe(reader);
+            method.GetParameters().Select(p => p.ParameterType).ToArray().ShouldBe(new[] { input });
         }
         var read = typeof(XmlConverter<int>).GetMethod("Read", [reader, typeof(XmlSerializerOptions)]);
-        Assert.NotNull(read); Assert.True(read.IsPublic); Assert.True(read.IsAbstract);
-        Assert.Equal(typeof(int), read.ReturnType);
-        Assert.Equal(new[] { reader, typeof(XmlSerializerOptions) }, read.GetParameters().Select(p => p.ParameterType).ToArray());
-        Assert.Equal(reader, reader.GetMethod(nameof(CoreXmlReader.ReadSubtree), Type.EmptyTypes)!.ReturnType);
+        read.ShouldNotBeNull(); read.IsPublic.ShouldBeTrue(); read.IsAbstract.ShouldBeTrue();
+        read.ReturnType.ShouldBe(typeof(int));
+        read.GetParameters().Select(p => p.ParameterType).ToArray().ShouldBe(new[] { reader, typeof(XmlSerializerOptions) });
+        reader.GetMethod(nameof(CoreXmlReader.ReadSubtree), Type.EmptyTypes)!.ReturnType.ShouldBe(reader);
         foreach (string name in new[] { "ReadContentAs", "ReadElementContentAs" })
         {
             var method = reader.GetMethod(name, [typeof(Type), typeof(ICoreXmlNamespaceResolver)]);
-            Assert.NotNull(method); Assert.Equal(typeof(object), method.ReturnType);
-            Assert.Equal(typeof(ICoreXmlNamespaceResolver), method.GetParameters()[1].ParameterType);
+            method.ShouldNotBeNull(); method.ReturnType.ShouldBe(typeof(object));
+            method.GetParameters()[1].ParameterType.ShouldBe(typeof(ICoreXmlNamespaceResolver));
         }
         foreach (string name in new[] { "ReadContentAsAsync", "ReadElementContentAsAsync" })
         {
             var method = reader.GetMethod(name, [typeof(Type), typeof(ICoreXmlNamespaceResolver)]);
-            Assert.NotNull(method); Assert.Equal(typeof(Task<object>), method.ReturnType);
-            Assert.Equal(typeof(ICoreXmlNamespaceResolver), method.GetParameters()[1].ParameterType);
+            method.ShouldNotBeNull(); method.ReturnType.ShouldBe(typeof(Task<object>));
+            method.GetParameters()[1].ParameterType.ShouldBe(typeof(ICoreXmlNamespaceResolver));
         }
         foreach (var (property, owned, native) in new[]
         {
@@ -51,33 +53,31 @@ public sealed class CoreXmlReaderAbiTests
             ("Settings", typeof(CoreXmlReaderSettings), typeof(XmlReaderSettings))
         })
         {
-            Assert.Equal(owned, reader.GetProperty(property)!.PropertyType);
-            Assert.Same(reader.Assembly, owned.Assembly); Assert.NotEqual(native, owned);
+            reader.GetProperty(property)!.PropertyType.ShouldBe(owned);
+            owned.Assembly.ShouldBeSameAs(reader.Assembly); owned.ShouldNotBe(native);
         }
-        Assert.Same(reader.Assembly, typeof(ICoreXmlNamespaceResolver).Assembly);
-        Assert.NotEqual(typeof(IXmlNamespaceResolver), typeof(ICoreXmlNamespaceResolver));
-        Assert.Same(reader.Assembly, typeof(CoreXmlNamespaceScope).Assembly);
-        Assert.NotEqual(typeof(XmlNamespaceScope), typeof(CoreXmlNamespaceScope));
+        typeof(ICoreXmlNamespaceResolver).Assembly.ShouldBeSameAs(reader.Assembly);
+        (typeof(ICoreXmlNamespaceResolver)).ShouldNotBe(typeof(IXmlNamespaceResolver));
+        typeof(CoreXmlNamespaceScope).Assembly.ShouldBeSameAs(reader.Assembly);
+        (typeof(CoreXmlNamespaceScope)).ShouldNotBe(typeof(XmlNamespaceScope));
         foreach (Type resolver in new[] { reader, typeof(ICoreXmlNamespaceResolver) })
         {
             var scope = resolver.GetMethod("GetNamespacesInScope")!;
-            Assert.Equal(typeof(CoreXmlNamespaceScope), Assert.Single(scope.GetParameters()).ParameterType);
-            Assert.Equal(typeof(IDictionary<string, string>), scope.ReturnType);
+            scope.GetParameters().ShouldHaveSingleItem().ParameterType.ShouldBe(typeof(CoreXmlNamespaceScope));
+            scope.ReturnType.ShouldBe(typeof(IDictionary<string, string>));
             foreach (string name in new[] { "LookupNamespace", "LookupPrefix" })
             {
                 var lookup = resolver.GetMethod(name, [typeof(string)])!;
-                Assert.Equal(typeof(string), lookup.ReturnType);
-                Assert.Equal(typeof(string), Assert.Single(lookup.GetParameters()).ParameterType);
+                lookup.ReturnType.ShouldBe(typeof(string));
+                lookup.GetParameters().ShouldHaveSingleItem().ParameterType.ShouldBe(typeof(string));
             }
         }
-        Assert.All(typeof(CoreXmlReaderSettings).GetProperties(), p => Assert.Null(p.SetMethod));
+        typeof(CoreXmlReaderSettings).GetProperties().ShouldAllMatch(p => p.SetMethod.ShouldBeNull());
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public void Four_default_factories_return_actual_owned_candidates(bool events, bool bytes)
     {
         using var text = new StringReader("<r/>");
@@ -86,30 +86,30 @@ public sealed class CoreXmlReaderAbiTests
         using var reader = events
             ? bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text)
             : bytes ? options.CreateReader(stream) : options.CreateReader(text);
-        Assert.Equal(typeof(CoreXmlReader).Assembly.GetType("CoreXml.DepthLimitedXmlReader", throwOnError: true), reader.GetType());
-        Assert.False((object)reader is XmlReader or IXmlNamespaceResolver or IXmlLineInfo);
-        Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
-        Assert.True(options.IsReadOnly);
-        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
-        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-        Assert.NotNull(reader.Settings); Assert.Equal(events, reader.Settings.EventObservation);
-        Assert.True(reader.Read()); Assert.Equal("r", reader.Name);
-        Assert.True(reader.HasLineInfo()); Assert.Equal(1, reader.LineNumber); Assert.Equal(1, reader.LinePosition);
-        Assert.Same(reader.NameTable.Get("r"), reader.Name);
-        Assert.False(reader.Read()); Assert.True(reader.EOF);
-        Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-        reader.Close(); Assert.True(stream.CanRead);
+        reader.GetType().ShouldBe(typeof(CoreXmlReader).Assembly.GetType("CoreXml.DepthLimitedXmlReader", throwOnError: true));
+        ((object)reader is XmlReader or IXmlNamespaceResolver or IXmlLineInfo).ShouldBeFalse();
+        reader.ShouldBeAssignableTo<ICoreXmlNamespaceResolver>();
+        options.IsReadOnly.ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.Initial);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+        reader.Settings.ShouldNotBeNull(); reader.Settings.EventObservation.ShouldBe(events);
+        reader.Read().ShouldBeTrue(); reader.Name.ShouldBe("r");
+        reader.HasLineInfo().ShouldBeTrue(); reader.LineNumber.ShouldBe(1); reader.LinePosition.ShouldBe(1);
+        reader.Name.ShouldBeSameAs(reader.NameTable.Get("r"));
+        reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
+        reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+        reader.Close(); stream.CanRead.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Ordinary_converter_receives_actual_owned_subtree_and_same_frozen_operation_options()
     {
         var options = new XmlSerializerOptions { MaxDepth = 17 };
         var converter = new IntConverter(options);
         options.Converters.Add(converter);
-        Assert.Equal(42, Serializer.Deserialize<int>("<Int32>42</Int32>", options));
-        Assert.Equal(1, converter.Calls); Assert.True(converter.Completed);
-        Assert.True(options.IsReadOnly);
+        Serializer.Deserialize<int>("<Int32>42</Int32>", options).ShouldBe(42);
+        converter.Calls.ShouldBe(1); converter.Completed.ShouldBeTrue();
+        options.IsReadOnly.ShouldBeTrue();
     }
 
     private sealed class IntConverter(XmlSerializerOptions expected) : XmlConverter<int>
@@ -120,16 +120,16 @@ public sealed class CoreXmlReaderAbiTests
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         {
             Calls++;
-            Assert.Same(expected, options); Assert.True(options.IsReadOnly);
-            Assert.Equal(typeof(CoreXmlReader).Assembly.GetType("CoreXml.CoreXmlSubtreeReader", throwOnError: true), reader.GetType());
-            Assert.False((object)reader is XmlReader or IXmlNamespaceResolver or IXmlLineInfo);
-            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            Assert.Equal("Int32", reader.Name); Assert.Equal(0, reader.Depth);
-            Assert.Equal(17, reader.Settings!.MaxDepth);
+            options.ShouldBeSameAs(expected); options.IsReadOnly.ShouldBeTrue();
+            reader.GetType().ShouldBe(typeof(CoreXmlReader).Assembly.GetType("CoreXml.CoreXmlSubtreeReader", throwOnError: true));
+            ((object)reader is XmlReader or IXmlNamespaceResolver or IXmlLineInfo).ShouldBeFalse();
+            reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            reader.Name.ShouldBe("Int32"); reader.Depth.ShouldBe(0);
+            reader.Settings!.MaxDepth.ShouldBe(17);
             int value = reader.ReadElementContentAsInt();
-            Assert.Equal(42, value); Assert.True(reader.EOF);
-            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
+            value.ShouldBe(42); reader.EOF.ShouldBeTrue();
+            reader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+            reader.NodeType.ShouldBe(CoreXmlNodeType.None);
             Completed = true;
             return value;
         }

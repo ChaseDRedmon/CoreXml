@@ -11,8 +11,10 @@ using System.Xml;
 using System.Xml.Linq;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -25,7 +27,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
     #region FrozenSet<T>
 
-    [Fact]
+    [Test]
     public async Task FrozenSet_RoundTrips_Primitives_Strings_Nullables_Objects_Nested_Empty_Null_And_Transports()
     {
         const string rootWire = "<FrozenSet><Item>3</Item><Item>1</Item><Item>3</Item></FrozenSet>";
@@ -33,12 +35,12 @@ public sealed class FrozenAndReadOnlyCollectionTests
         AssertSetMembers(rootFromString, 1, 3);
         AssertSetMembers(S.Deserialize<FrozenSet<int>>(rootWire.AsSpan())!, 1, 3);
         AssertSetMembers(S.Deserialize<FrozenSet<int>>(Encoding.UTF8.GetBytes(rootWire).AsSpan())!, 1, 3);
-        AssertSetMembers(Assert.IsAssignableFrom<FrozenSet<int>>(S.Deserialize(rootWire, typeof(FrozenSet<int>))), 1, 3);
+        AssertSetMembers(S.Deserialize(rootWire, typeof(FrozenSet<int>)).ShouldBeAssignableTo<FrozenSet<int>>()!, 1, 3);
 
         using (var input = new MemoryStream(Encoding.UTF8.GetBytes(rootWire)))
         {
             AssertSetMembers(S.Deserialize<FrozenSet<int>>(input)!, 1, 3);
-            Assert.True(input.CanRead);
+            input.CanRead.ShouldBeTrue();
         }
 
         using (var asyncInput = new MemoryStream(Encoding.UTF8.GetBytes(rootWire)))
@@ -54,18 +56,18 @@ public sealed class FrozenAndReadOnlyCollectionTests
         }
 
         // Immutability contract
-        Assert.True(((ICollection<int>)rootFromString).IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => ((ICollection<int>)rootFromString).Add(9));
-        Assert.Throws<NotSupportedException>(() => ((ICollection<int>)rootFromString).Clear());
+        ((ICollection<int>)rootFromString).IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((ICollection<int>)rootFromString).Add(9));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((ICollection<int>)rootFromString).Clear());
 
         // Root empty and nil
         foreach (string empty in new[] { "<FrozenSet/>", "<FrozenSet></FrozenSet>" })
         {
             FrozenSet<int> emptySet = S.Deserialize<FrozenSet<int>>(empty)!;
-            Assert.Same(FrozenSet<int>.Empty, emptySet);
+            emptySet.ShouldBeSameAs(FrozenSet<int>.Empty);
         }
-        Assert.Null(S.Deserialize<FrozenSet<int>>($"<FrozenSet xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlProcessingException>(() =>
+        S.Deserialize<FrozenSet<int>>($"<FrozenSet xmlns:i='{Xsi}' i:nil='true'/>").ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenSet<int>>($"<FrozenSet xmlns:i='{Xsi}'><Item i:nil='true'/></FrozenSet>"));
 
         // Rich envelope across UTF-16, UTF-8, and Stream
@@ -84,7 +86,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
         VerifyEnvelope(first);
         FrozenSetEnvelope fromBytes = S.Deserialize<FrozenSetEnvelope>(Encoding.UTF8.GetBytes(envelopeWire).AsSpan())!;
         VerifyEnvelope(fromBytes);
-        Assert.NotSame(first.Numbers, fromBytes.Numbers);
+        fromBytes.Numbers.ShouldNotBeSameAs(first.Numbers);
 
         byte[] serializedBytes = S.SerializeToUtf8Bytes(first);
         FrozenSetEnvelope roundTripped = S.Deserialize<FrozenSetEnvelope>(serializedBytes.AsSpan())!;
@@ -92,41 +94,41 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
         string serializedString = S.Serialize(first);
         XElement parsed = XElement.Parse(serializedString);
-        Assert.Equal(2, parsed.Elements("Tag").Count());
-        Assert.Equal(2, parsed.Element("CustomTags")!.Elements("Tag").Count());
+        parsed.Elements("Tag").Count().ShouldBe(2);
+        parsed.Element("CustomTags")!.Elements("Tag").Count().ShouldBe(2);
         VerifyEnvelope(S.Deserialize<FrozenSetEnvelope>(serializedString)!);
 
         // Missing element preserves property initializer; empty returns FrozenSet<T>.Empty; nil returns null
         FrozenSetEnvelope missing = S.Deserialize<FrozenSetEnvelope>("<FrozenSetEnvelope/>")!;
         AssertSetMembers(missing.Numbers!, 42);
         foreach (string empty in new[] { "<Numbers/>", "<Numbers></Numbers>" })
-            Assert.Same(FrozenSet<int>.Empty, S.Deserialize<FrozenSetEnvelope>($"<FrozenSetEnvelope>{empty}</FrozenSetEnvelope>")!.Numbers);
-        Assert.Null(S.Deserialize<FrozenSetEnvelope>($"<FrozenSetEnvelope><Numbers xmlns:i='{Xsi}' i:nil='true'/></FrozenSetEnvelope>")!.Numbers);
+            S.Deserialize<FrozenSetEnvelope>($"<FrozenSetEnvelope>{empty}</FrozenSetEnvelope>")!.Numbers.ShouldBeSameAs(FrozenSet<int>.Empty);
+        S.Deserialize<FrozenSetEnvelope>($"<FrozenSetEnvelope><Numbers xmlns:i='{Xsi}' i:nil='true'/></FrozenSetEnvelope>")!.Numbers.ShouldBeNull();
 
         // Source comparers are not wire metadata; default equality is ordinal
         FrozenSet<string> insensitive = new[] { "A" }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         FrozenSet<string> copied = S.Deserialize<FrozenSet<string>>(S.Serialize(insensitive))!;
-        Assert.Same(EqualityComparer<string>.Default, copied.Comparer);
-        Assert.Contains("A", (IReadOnlySet<string>)copied);
-        Assert.DoesNotContain("a", (IReadOnlySet<string>)copied);
+        copied.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+        ((IReadOnlySet<string>)copied).ShouldContain("A");
+        ((IReadOnlySet<string>)copied).ShouldNotContain("a");
 
         static void VerifyEnvelope(FrozenSetEnvelope env)
         {
             AssertSetMembers(env.Numbers!, 1, 3);
             AssertSetMembers(env.Text!, "a", "A", "a<&é", "", null);
             AssertSetMembers(env.Nullable!, null, 4);
-            CollectionLeafItem leaf = Assert.Single(env.Leaves!);
-            Assert.Equal(7, leaf.N);
-            Assert.Equal("leaf", leaf.Label);
-            Assert.Equal(2, env.Nested!.Count);
-            Assert.Contains(env.Nested, s => s.Count == 1 && s.Contains(8));
-            Assert.Contains(env.Nested, s => ReferenceEquals(s, FrozenSet<int>.Empty));
+            CollectionLeafItem leaf = (env.Leaves!).ShouldHaveSingleItem();
+            leaf.N.ShouldBe(7);
+            leaf.Label.ShouldBe("leaf");
+            env.Nested!.Count.ShouldBe(2);
+            env.Nested.Any(s => s.Count == 1 && s.Contains(8)).ShouldBeTrue();
+            env.Nested.Any(s => ReferenceEquals(s, FrozenSet<int>.Empty)).ShouldBeTrue();
             AssertSetMembers(env.UnwrappedTags!, "alpha", "beta");
             AssertSetMembers(env.CustomTags!, "x", "y");
         }
     }
 
-    [Fact]
+    [Test]
     public void FrozenSet_Defers_Hashing_And_Enforces_Security_Bounds_And_Parallel_Reuse()
     {
         var converter = new DeferredHashTokenConverter();
@@ -135,13 +137,13 @@ public sealed class FrozenAndReadOnlyCollectionTests
         int hashes = 0;
         converter.Hash = () =>
         {
-            Assert.Equal(3, converter.Reads);
+            converter.Reads.ShouldBe(3);
             hashes++;
         };
         const string xml = "<FrozenSet><Item>1:first</Item><Item>1:dup</Item><Item>2:second</Item></FrozenSet>";
         FrozenSet<DeferredHashToken> set = S.Deserialize<FrozenSet<DeferredHashToken>>(xml, options)!;
-        Assert.Equal(2, set.Count);
-        Assert.True(hashes > 0);
+        set.Count.ShouldBe(2);
+        (hashes > 0).ShouldBeTrue();
 
         // Malformed trailing input fails before Complete hashes anything
         var partial = new DeferredHashTokenConverter();
@@ -149,21 +151,21 @@ public sealed class FrozenAndReadOnlyCollectionTests
         partial.Hash = () => partialHashes++;
         var partialOptions = new XmlSerializerOptions();
         partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenSet<DeferredHashToken>>("<FrozenSet><Item>1:a</Item><Item>2:b</Item>", partialOptions));
-        Assert.Equal(2, partial.Reads);
-        Assert.Equal(0, partialHashes);
+        partial.Reads.ShouldBe(2);
+        partialHashes.ShouldBe(0);
 
         // Security quotas: MaxCharactersInDocument, MaxDepth, Disallow unmapped, DTD blocked by default
         const string rootWire = "<FrozenSet><Item>3</Item><Item>1</Item></FrozenSet>";
         AssertSetMembers(S.Deserialize<FrozenSet<int>>(rootWire, new XmlSerializerOptions { MaxCharactersInDocument = rootWire.Length })!, 1, 3);
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenSet<int>>(rootWire, new XmlSerializerOptions { MaxCharactersInDocument = rootWire.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenSet<FrozenSet<int>>>("<FrozenSet><Item><Item>1</Item></Item></FrozenSet>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenSet<int>>("<FrozenSet><x:Item xmlns:x='urn:wrong'>1</x:Item></FrozenSet>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenSet<int>>("<!DOCTYPE FrozenSet [<!ENTITY e '3'>]><FrozenSet><Item>&e;</Item></FrozenSet>"));
 
         // CollectionShape.Inspect contract & parallel deserialization with shared frozen options
@@ -173,8 +175,8 @@ public sealed class FrozenAndReadOnlyCollectionTests
         var create = (Func<object>)shape.GetType().GetProperty("Create", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
         var complete = (Func<object, object>)shape.GetType().GetProperty("Complete", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
         object builder = create();
-        Assert.IsType<List<int>>(builder);
-        Assert.Same(FrozenSet<int>.Empty, complete(builder));
+        builder.ShouldBeOfType<List<int>>();
+        complete(builder).ShouldBeSameAs(FrozenSet<int>.Empty);
 
         var shared = new XmlSerializerOptions();
         shared.MakeReadOnly();
@@ -183,14 +185,14 @@ public sealed class FrozenAndReadOnlyCollectionTests
             results[i] = S.Deserialize<FrozenSet<int>>($"<FrozenSet><Item>{i}</Item><Item>{i}</Item></FrozenSet>", shared)!);
         for (int i = 0; i < results.Length; i++)
             AssertSetMembers(results[i], i);
-        Assert.Equal(results.Length, results.Distinct(ReferenceEqualityComparer.Instance).Count());
+        results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(results.Length);
     }
 
     #endregion
 
     #region FrozenDictionary<TKey, TValue>
 
-    [Fact]
+    [Test]
     public async Task FrozenDictionary_StringKeys_RoundTrips_All_Fast_And_Fallback_Value_Paths()
     {
         const string rootXml = "<FrozenDictionary><Entry key='b'><Value>2</Value></Entry><Entry key='a'><Value>1</Value></Entry></FrozenDictionary>";
@@ -198,12 +200,12 @@ public sealed class FrozenAndReadOnlyCollectionTests
         AssertIntMap(fromString);
         AssertIntMap(S.Deserialize<FrozenDictionary<string, int>>(rootXml.AsSpan())!);
         AssertIntMap(S.Deserialize<FrozenDictionary<string, int>>(Encoding.UTF8.GetBytes(rootXml).AsSpan())!);
-        AssertIntMap(Assert.IsAssignableFrom<FrozenDictionary<string, int>>(S.Deserialize(rootXml, typeof(FrozenDictionary<string, int>))));
+        AssertIntMap(S.Deserialize(rootXml, typeof(FrozenDictionary<string, int>)).ShouldBeAssignableTo<FrozenDictionary<string, int>>()!);
 
         using (var input = new MemoryStream(Encoding.UTF8.GetBytes(rootXml)))
         {
             AssertIntMap(S.Deserialize<FrozenDictionary<string, int>>(input)!);
-            Assert.True(input.CanRead);
+            input.CanRead.ShouldBeTrue();
         }
 
         using (var asyncIn = new MemoryStream(Encoding.UTF8.GetBytes(rootXml)))
@@ -220,17 +222,17 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
         // Immutability checks
         var nonGeneric = (IDictionary)fromString;
-        Assert.True(nonGeneric.IsReadOnly);
-        Assert.True(nonGeneric.IsFixedSize);
-        Assert.Throws<NotSupportedException>(() => nonGeneric.Add("c", 3));
-        Assert.Throws<NotSupportedException>(() => nonGeneric["a"] = 9);
-        Assert.Throws<NotSupportedException>(() => nonGeneric.Clear());
+        nonGeneric.IsReadOnly.ShouldBeTrue();
+        nonGeneric.IsFixedSize.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => nonGeneric.Add("c", 3));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => nonGeneric["a"] = 9);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => nonGeneric.Clear());
 
         // Empty and nil
         foreach (string empty in new[] { "<FrozenDictionary/>", "<FrozenDictionary></FrozenDictionary>" })
-            Assert.Same(FrozenDictionary<string, int>.Empty, S.Deserialize<FrozenDictionary<string, int>>(empty)!);
-        Assert.Null(S.Deserialize<FrozenDictionary<string, int>>($"<FrozenDictionary xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlProcessingException>(() =>
+            (S.Deserialize<FrozenDictionary<string, int>>(empty)!).ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
+        S.Deserialize<FrozenDictionary<string, int>>($"<FrozenDictionary xmlns:i='{Xsi}' i:nil='true'/>").ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenDictionary<string, int>>($"<FrozenDictionary xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></FrozenDictionary>"));
 
         // Rich envelope exercising raw string-string, raw string-byte[], raw string-struct, raw string-nullable-struct, objects, and nested dicts
@@ -283,15 +285,15 @@ public sealed class FrozenAndReadOnlyCollectionTests
             i => $"key_{i:D4}",
             i => $"value_{i:D4}_payload_padding_text").ToFrozenDictionary();
         byte[] bigUtf8 = S.SerializeToUtf8Bytes(bigSource);
-        Assert.True(bigUtf8.Length > 16384);
+        (bigUtf8.Length > 16384).ShouldBeTrue();
         FrozenDictionary<string, string> bigCopy = S.Deserialize<FrozenDictionary<string, string>>(bigUtf8.AsSpan())!;
-        Assert.Equal(600, bigCopy.Count);
-        Assert.Equal("value_0599_payload_padding_text", bigCopy["key_0599"]);
+        bigCopy.Count.ShouldBe(600);
+        bigCopy["key_0599"].ShouldBe("value_0599_payload_padding_text");
 
         // Empty serialized output is self-closing
         string emptyOut = S.Serialize(FrozenDictionary<string, int>.Empty);
-        Assert.Equal("<FrozenDictionary />", emptyOut);
-        Assert.Same(FrozenDictionary<string, int>.Empty, S.Deserialize<FrozenDictionary<string, int>>(emptyOut));
+        emptyOut.ShouldBe("<FrozenDictionary />");
+        S.Deserialize<FrozenDictionary<string, int>>(emptyOut).ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
 
         // Ordinal key semantics regardless of current culture
         CultureInfo prevCulture = CultureInfo.CurrentCulture;
@@ -304,15 +306,15 @@ public sealed class FrozenAndReadOnlyCollectionTests
                 new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["A"] = 1 }
                     .ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
             FrozenDictionary<string, int> copied = S.Deserialize<FrozenDictionary<string, int>>(S.Serialize(insensitive))!;
-            Assert.Same(EqualityComparer<string>.Default, copied.Comparer);
-            Assert.False(copied.ContainsKey("a"));
+            copied.Comparer.ShouldBeSameAs(EqualityComparer<string>.Default);
+            copied.ContainsKey("a").ShouldBeFalse();
             FrozenDictionary<string, int> distinct = S.Deserialize<FrozenDictionary<string, int>>(
                 "<FrozenDictionary><Entry key='A'><Value>1</Value></Entry><Entry key='a'><Value>2</Value></Entry><Entry key='é'><Value>3</Value></Entry><Entry key='e\u0301'><Value>4</Value></Entry></FrozenDictionary>")!;
-            Assert.Equal(4, distinct.Count);
-            Assert.Equal(1, distinct["A"]);
-            Assert.Equal(2, distinct["a"]);
-            Assert.Equal(3, distinct["é"]);
-            Assert.Equal(4, distinct["e\u0301"]);
+            distinct.Count.ShouldBe(4);
+            distinct["A"].ShouldBe(1);
+            distinct["a"].ShouldBe(2);
+            distinct["é"].ShouldBe(3);
+            distinct["e\u0301"].ShouldBe(4);
         }
         finally
         {
@@ -323,35 +325,35 @@ public sealed class FrozenAndReadOnlyCollectionTests
         static void VerifyEnvelope(FrozenDictionaryEnvelope env)
         {
             AssertIntMap(env.Numbers!);
-            Assert.Equal(3, env.Text!.Count);
-            Assert.Equal("val<&é", env.Text["special<&é"]);
-            Assert.Equal("", env.Text["empty"]);
-            Assert.Null(env.Text["nil"]);
+            env.Text!.Count.ShouldBe(3);
+            env.Text["special<&é"].ShouldBe("val<&é");
+            env.Text["empty"].ShouldBe("");
+            env.Text["nil"].ShouldBeNull();
 
-            Assert.Equal(3, env.Nullable!.Count);
-            Assert.Null(env.Nullable["before"]);
-            Assert.Equal(42, env.Nullable["mid"]);
-            Assert.Null(env.Nullable["after"]);
+            env.Nullable!.Count.ShouldBe(3);
+            env.Nullable["before"].ShouldBeNull();
+            env.Nullable["mid"].ShouldBe(42);
+            env.Nullable["after"].ShouldBeNull();
 
-            Assert.Equal(3, env.Binary!.Count);
-            Assert.Equal(new byte[] { 1, 2, 3, 4 }, env.Binary["data"]);
-            Assert.Empty(env.Binary["empty"]!);
-            Assert.Null(env.Binary["nil"]);
+            env.Binary!.Count.ShouldBe(3);
+            env.Binary["data"].ShouldBe(new byte[] { 1, 2, 3, 4 });
+            (env.Binary["empty"]!).ShouldBeEmpty();
+            env.Binary["nil"].ShouldBeNull();
 
-            Assert.NotNull(env.Leaves);
-            Assert.Single(env.Leaves);
-            Assert.Equal(7, env.Leaves["leaf"].N);
-            Assert.Equal("ok", env.Leaves["leaf"].Label);
+            env.Leaves.ShouldNotBeNull();
+            env.Leaves.ShouldHaveSingleItem();
+            env.Leaves["leaf"].N.ShouldBe(7);
+            env.Leaves["leaf"].Label.ShouldBe("ok");
 
-            Assert.Equal(2, env.Nested!.Count);
-            Assert.Equal(8, env.Nested["full"]["inner"]);
-            Assert.Same(FrozenDictionary<string, int>.Empty, env.Nested["empty"]);
+            env.Nested!.Count.ShouldBe(2);
+            env.Nested["full"]["inner"].ShouldBe(8);
+            env.Nested["empty"].ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
 
-            Assert.Equal(99, env.InterfaceBacked!["iface"]);
+            env.InterfaceBacked!["iface"].ShouldBe(99);
         }
     }
 
-    [Fact]
+    [Test]
     public void FrozenDictionary_Supported_NonString_Keys_And_Unsupported_Int_Key_In_Regular_Xml()
     {
         const string hl7Ns = "urn:hl7-org:v3";
@@ -366,11 +368,11 @@ public sealed class FrozenAndReadOnlyCollectionTests
             Namespaces = new XmlSerializerNamespaces { { "hl7", hl7Ns } }
         };
         string qnameXml = S.Serialize(qnameMap, hoistedOpts);
-        Assert.Contains("key=\"hl7:CodeA\"", qnameXml, StringComparison.Ordinal);
+        qnameXml.ShouldContain("key=\"hl7:CodeA\"",Shouldly.Case.Sensitive);
         FrozenDictionary<XmlQualifiedName, string> qnameCopy =
             S.Deserialize<FrozenDictionary<XmlQualifiedName, string>>(qnameXml, hoistedOpts)!;
-        Assert.Equal("Alpha", qnameCopy[new XmlQualifiedName("CodeA", hl7Ns)]);
-        Assert.Equal("Beta", qnameCopy[new XmlQualifiedName("Bare", "")]);
+        qnameCopy[new XmlQualifiedName("CodeA", hl7Ns)].ShouldBe("Alpha");
+        qnameCopy[new XmlQualifiedName("Bare", "")].ShouldBe("Beta");
 
         // Duplicate QName key must be rejected
         const string dupQName =
@@ -378,8 +380,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<Entry key='a:CodeA'><Value>1</Value></Entry>" +
             "<Entry key='b:CodeA'><Value>2</Value></Entry>" +
             "</FrozenDictionary>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<XmlQualifiedName, string>>(dupQName)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<XmlQualifiedName, string>>(dupQName)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         // XmlExpandedName key
         var expandedMap = new Dictionary<XmlExpandedName, string>
@@ -390,18 +391,16 @@ public sealed class FrozenAndReadOnlyCollectionTests
         string expandedXml = S.Serialize(expandedMap, hoistedOpts);
         FrozenDictionary<XmlExpandedName, string> expandedCopy =
             S.Deserialize<FrozenDictionary<XmlExpandedName, string>>(expandedXml, hoistedOpts)!;
-        Assert.Equal("Gamma", expandedCopy[new XmlExpandedName("CodeX", hl7Ns)]);
-        Assert.Equal("Delta", expandedCopy[new XmlExpandedName("LocalOnly", "")]);
+        expandedCopy[new XmlExpandedName("CodeX", hl7Ns)].ShouldBe("Gamma");
+        expandedCopy[new XmlExpandedName("LocalOnly", "")].ShouldBe("Delta");
 
         // Regular XML mode rejects unsupported int keys (consistent with Dictionary<int, string> / ImmutableDictionary<int, int>)
         FrozenDictionary<int, string> intMap = new Dictionary<int, string> { [1] = "one" }.ToFrozenDictionary();
-        Assert.Equal("XML dictionary keys must be strings.",
-            Assert.Throws<NotSupportedException>(() => S.Serialize(intMap)).Message);
-        Assert.Equal("XML dictionary keys must be strings.",
-            Assert.Throws<NotSupportedException>(() => S.Deserialize<FrozenDictionary<int, string>>("<FrozenDictionary/>")).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(intMap)).Message.ShouldBe("XML dictionary keys must be strings.");
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize<FrozenDictionary<int, string>>("<FrozenDictionary/>")).Message.ShouldBe("XML dictionary keys must be strings.");
     }
 
-    [Fact]
+    [Test]
     public async Task FrozenDictionary_Enforces_DuplicateKey_Rejection_DictionaryKeyPolicy_And_Security_Bounds()
     {
         // Duplicate key rejection across UTF-8 raw fast path, UTF-16 typed path, Stream, AsyncStream, and complex values
@@ -414,65 +413,58 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
         foreach (string dup in dupPayloads)
         {
-            Assert.Contains("Duplicate dictionary key",
-                Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(dup)).Message);
-            Assert.Contains("Duplicate dictionary key",
-                Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(Encoding.UTF8.GetBytes(dup).AsSpan())).Message);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(dup)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(Encoding.UTF8.GetBytes(dup).AsSpan())).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(dup));
-            Assert.Contains("Duplicate dictionary key",
-                Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(stream)).Message);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(stream)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
             using var asyncStream = new MemoryStream(Encoding.UTF8.GetBytes(dup));
-            XmlProcessingException asyncEx = await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            XmlProcessingException asyncEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
                 await S.DeserializeAsync<FrozenDictionary<string, int>>(asyncStream));
-            Assert.Contains("Duplicate dictionary key", asyncEx.Message);
+            asyncEx.Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
         }
 
         // Duplicate key on string?, nullable int?, byte[]?, and complex object values
         const string dupStr = "<FrozenDictionary><Entry key='k'><Value>x</Value></Entry><Entry key='k'><Value xsi:nil='true' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'/></Entry></FrozenDictionary>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, string?>>(Encoding.UTF8.GetBytes(dupStr).AsSpan())).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, string?>>(Encoding.UTF8.GetBytes(dupStr).AsSpan())).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         const string dupNullable = "<FrozenDictionary><Entry key='k'><Value>5</Value></Entry><Entry key='k'><Value xsi:nil='true' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'/></Entry></FrozenDictionary>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int?>>(Encoding.UTF8.GetBytes(dupNullable).AsSpan())).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int?>>(Encoding.UTF8.GetBytes(dupNullable).AsSpan())).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         const string dupBytes = "<FrozenDictionary><Entry key='k'><Value>AQID</Value></Entry><Entry key='k'><Value>BAUG</Value></Entry></FrozenDictionary>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, byte[]?>>(Encoding.UTF8.GetBytes(dupBytes).AsSpan())).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, byte[]?>>(Encoding.UTF8.GetBytes(dupBytes).AsSpan())).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         const string dupLeaf = "<FrozenDictionary><Entry key='k'><Value><N>1</N></Value></Entry><Entry key='k'><Value><N>2</N></Value></Entry></FrozenDictionary>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, CollectionLeafItem>>(Encoding.UTF8.GetBytes(dupLeaf).AsSpan())).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, CollectionLeafItem>>(Encoding.UTF8.GetBytes(dupLeaf).AsSpan())).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         // DictionaryKeyPolicy transforms keys on write and rejects post-policy collisions
         var camelOpts = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
         FrozenDictionary<string, int> pascal = new Dictionary<string, int> { ["FirstKey"] = 1, ["SecondKey"] = 2 }.ToFrozenDictionary();
         string camelXml = S.Serialize(pascal, camelOpts);
-        Assert.Contains("key=\"firstKey\"", camelXml, StringComparison.Ordinal);
-        Assert.Contains("key=\"secondKey\"", camelXml, StringComparison.Ordinal);
+        camelXml.ShouldContain("key=\"firstKey\"",Shouldly.Case.Sensitive);
+        camelXml.ShouldContain("key=\"secondKey\"",Shouldly.Case.Sensitive);
         FrozenDictionary<string, int> camelCopy = S.Deserialize<FrozenDictionary<string, int>>(camelXml, camelOpts)!;
-        Assert.Equal(1, camelCopy["firstKey"]);
-        Assert.Equal(2, camelCopy["secondKey"]);
+        camelCopy["firstKey"].ShouldBe(1);
+        camelCopy["secondKey"].ShouldBe(2);
 
         FrozenDictionary<string, int> colliding = new Dictionary<string, int> { ["Key"] = 1, ["key"] = 2 }.ToFrozenDictionary();
-        Assert.Throws<XmlProcessingException>(() => S.Serialize(colliding, camelOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(colliding, camelOpts));
 
         // MaxDepth, MaxCharactersInDocument, UnmappedMemberHandling.Disallow, DTD rejection
         const string nestedXml = "<FrozenDictionary><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></FrozenDictionary>";
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenDictionary<string, FrozenDictionary<string, int>>>(nestedXml, new XmlSerializerOptions { MaxDepth = 3 }));
         FrozenDictionary<string, FrozenDictionary<string, int>> nestedOk =
             S.Deserialize<FrozenDictionary<string, FrozenDictionary<string, int>>>(nestedXml, new XmlSerializerOptions { MaxDepth = 5 })!;
-        Assert.Equal(1, nestedOk["a"]["b"]);
+        nestedOk["a"]["b"].ShouldBe(1);
 
         const string wire = "<FrozenDictionary><Entry key='a'><Value>1</Value></Entry></FrozenDictionary>";
-        Assert.Equal(1, S.Deserialize<FrozenDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!["a"]);
-        Assert.Throws<XmlProcessingException>(() =>
+        S.Deserialize<FrozenDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!["a"].ShouldBe(1);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenDictionary<string, int>>("<FrozenDictionary><x:Entry xmlns:x='urn:wrong' key='a'><Value>1</Value></x:Entry></FrozenDictionary>",
                 new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<FrozenDictionary<string, int>>("<!DOCTYPE FrozenDictionary [<!ENTITY e '1'>]><FrozenDictionary><Entry key='a'><Value>&e;</Value></Entry></FrozenDictionary>"));
 
         // Parallel deserialization with shared frozen options
@@ -483,54 +475,54 @@ public sealed class FrozenAndReadOnlyCollectionTests
             parallelResults[i] = S.Deserialize<FrozenDictionary<string, int>>(
                 $"<FrozenDictionary><Entry key='k'><Value>{i}</Value></Entry></FrozenDictionary>", shared)!);
         for (int i = 0; i < parallelResults.Length; i++)
-            Assert.Equal(i, parallelResults[i]["k"]);
-        Assert.Equal(parallelResults.Length, parallelResults.Distinct(ReferenceEqualityComparer.Instance).Count());
+            parallelResults[i]["k"].ShouldBe(i);
+        parallelResults.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(parallelResults.Length);
     }
 
     #endregion
 
     #region ReadOnlyCollection<T>
 
-    [Fact]
+    [Test]
     public async Task ReadOnlyCollection_RoundTrips_All_Shapes_Order_Duplicates_Empty_Null_And_Transports()
     {
         const string rootXml = "<ReadOnlyCollection><Item>3</Item><Item>1</Item><Item>3</Item></ReadOnlyCollection>";
         ReadOnlyCollection<int> fromString = S.Deserialize<ReadOnlyCollection<int>>(rootXml)!;
-        Assert.Equal([3, 1, 3], fromString);
-        Assert.Equal([3, 1, 3], S.Deserialize<ReadOnlyCollection<int>>(rootXml.AsSpan())!);
-        Assert.Equal([3, 1, 3], S.Deserialize<ReadOnlyCollection<int>>(Encoding.UTF8.GetBytes(rootXml).AsSpan())!);
-        Assert.Equal([3, 1, 3], Assert.IsType<ReadOnlyCollection<int>>(S.Deserialize(rootXml, typeof(ReadOnlyCollection<int>))));
+        fromString.ShouldBe([3, 1, 3]);
+        (S.Deserialize<ReadOnlyCollection<int>>(rootXml.AsSpan())!).ShouldBe([3, 1, 3]);
+        (S.Deserialize<ReadOnlyCollection<int>>(Encoding.UTF8.GetBytes(rootXml).AsSpan())!).ShouldBe([3, 1, 3]);
+        S.Deserialize(rootXml, typeof(ReadOnlyCollection<int>)).ShouldBeOfType<ReadOnlyCollection<int>>().ShouldBe([3, 1, 3]);
 
         using (var input = new MemoryStream(Encoding.UTF8.GetBytes(rootXml)))
         {
-            Assert.Equal([3, 1, 3], S.Deserialize<ReadOnlyCollection<int>>(input)!);
-            Assert.True(input.CanRead);
+            (S.Deserialize<ReadOnlyCollection<int>>(input)!).ShouldBe([3, 1, 3]);
+            input.CanRead.ShouldBeTrue();
         }
 
         using (var asyncIn = new MemoryStream(Encoding.UTF8.GetBytes(rootXml)))
         {
             ReadOnlyCollection<int>? asyncRoc = await S.DeserializeAsync<ReadOnlyCollection<int>>(asyncIn);
-            Assert.Equal([3, 1, 3], asyncRoc!);
+            (asyncRoc!).ShouldBe([3, 1, 3]);
         }
 
         using (var asyncOut = new MemoryStream())
         {
             await S.SerializeAsync(asyncOut, fromString);
-            Assert.Equal([3, 1, 3], S.Deserialize<ReadOnlyCollection<int>>(asyncOut.ToArray().AsSpan())!);
+            (S.Deserialize<ReadOnlyCollection<int>>(asyncOut.ToArray().AsSpan())!).ShouldBe([3, 1, 3]);
         }
 
         // Immutability & fresh backing instance per non-empty deserialization
-        Assert.True(((IList<int>)fromString).IsReadOnly);
-        Assert.Throws<NotSupportedException>(() => ((IList<int>)fromString).Add(9));
-        Assert.Throws<NotSupportedException>(() => ((IList)fromString).Add(9));
+        ((IList<int>)fromString).IsReadOnly.ShouldBeTrue();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList<int>)fromString).Add(9));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList)fromString).Add(9));
         ReadOnlyCollection<int> second = S.Deserialize<ReadOnlyCollection<int>>(rootXml)!;
-        Assert.NotSame(fromString, second);
+        second.ShouldNotBeSameAs(fromString);
 
         // Empty returns ReadOnlyCollection<T>.Empty; nil returns null
         foreach (string empty in new[] { "<ReadOnlyCollection/>", "<ReadOnlyCollection></ReadOnlyCollection>" })
-            Assert.Same(ReadOnlyCollection<int>.Empty, S.Deserialize<ReadOnlyCollection<int>>(empty)!);
-        Assert.Null(S.Deserialize<ReadOnlyCollection<int>>($"<ReadOnlyCollection xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlProcessingException>(() =>
+            (S.Deserialize<ReadOnlyCollection<int>>(empty)!).ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
+        S.Deserialize<ReadOnlyCollection<int>>($"<ReadOnlyCollection xmlns:i='{Xsi}' i:nil='true'/>").ShouldBeNull();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<ReadOnlyCollection<int>>($"<ReadOnlyCollection xmlns:i='{Xsi}'><Item i:nil='true'/></ReadOnlyCollection>"));
 
         // Rich envelope: primitives, strings (null, empty, special), nullables, nested objects, nested ROC, unwrapped, custom array
@@ -551,38 +543,38 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
         string xml = S.Serialize(source);
         XElement parsed = XElement.Parse(xml);
-        Assert.Equal(3, parsed.Elements("Entry").Count());
-        Assert.Equal(2, parsed.Element("CustomItems")!.Elements("CustomEntry").Count());
+        parsed.Elements("Entry").Count().ShouldBe(3);
+        parsed.Element("CustomItems")!.Elements("CustomEntry").Count().ShouldBe(2);
         VerifyEnvelope(S.Deserialize<ReadOnlyCollectionEnvelope>(xml)!);
 
         // Missing element preserves initializer; empty yields ReadOnlyCollection<T>.Empty; nil yields null
-        Assert.Equal([42], S.Deserialize<ReadOnlyCollectionEnvelope>("<ReadOnlyCollectionEnvelope/>")!.Numbers!);
+        (S.Deserialize<ReadOnlyCollectionEnvelope>("<ReadOnlyCollectionEnvelope/>")!.Numbers!).ShouldBe([42]);
         foreach (string empty in new[] { "<Numbers/>", "<Numbers></Numbers>" })
-            Assert.Same(ReadOnlyCollection<int>.Empty, S.Deserialize<ReadOnlyCollectionEnvelope>($"<ReadOnlyCollectionEnvelope>{empty}</ReadOnlyCollectionEnvelope>")!.Numbers);
-        Assert.Null(S.Deserialize<ReadOnlyCollectionEnvelope>($"<ReadOnlyCollectionEnvelope><Numbers xmlns:i='{Xsi}' i:nil='true'/></ReadOnlyCollectionEnvelope>")!.Numbers);
+            S.Deserialize<ReadOnlyCollectionEnvelope>($"<ReadOnlyCollectionEnvelope>{empty}</ReadOnlyCollectionEnvelope>")!.Numbers.ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
+        S.Deserialize<ReadOnlyCollectionEnvelope>($"<ReadOnlyCollectionEnvelope><Numbers xmlns:i='{Xsi}' i:nil='true'/></ReadOnlyCollectionEnvelope>")!.Numbers.ShouldBeNull();
 
         // Security quotas
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<ReadOnlyCollection<ReadOnlyCollection<int>>>("<ReadOnlyCollection><Item><Item>1</Item></Item></ReadOnlyCollection>",
                 new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<ReadOnlyCollection<int>>(rootXml, new XmlSerializerOptions { MaxCharactersInDocument = rootXml.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             S.Deserialize<ReadOnlyCollection<int>>("<!DOCTYPE ReadOnlyCollection [<!ENTITY e '1'>]><ReadOnlyCollection><Item>&e;</Item></ReadOnlyCollection>"));
 
         static void VerifyEnvelope(ReadOnlyCollectionEnvelope env)
         {
-            Assert.Equal([10, 20, 10], env.Numbers!);
-            Assert.Equal([null, "", "a<&é", "dup", "dup"], env.Names!);
-            Assert.Equal([null, 5, null], env.Nullable!);
-            Assert.Equal(2, env.Leaves!.Count);
-            Assert.Equal(1, env.Leaves[0].N);
-            Assert.Equal("two", env.Leaves[1].Label);
-            Assert.Equal(2, env.Nested!.Count);
-            Assert.Equal([1, 2], env.Nested[0]);
-            Assert.Same(ReadOnlyCollection<int>.Empty, env.Nested[1]);
-            Assert.Equal(["u1", "u2", "u1"], env.UnwrappedEntries!);
-            Assert.Equal(["c1", "c2"], env.CustomItems!);
+            (env.Numbers!).ShouldBe([10, 20, 10]);
+            (env.Names!).ShouldBe([null, "", "a<&é", "dup", "dup"]);
+            (env.Nullable!).ShouldBe([null, 5, null]);
+            env.Leaves!.Count.ShouldBe(2);
+            env.Leaves[0].N.ShouldBe(1);
+            env.Leaves[1].Label.ShouldBe("two");
+            env.Nested!.Count.ShouldBe(2);
+            env.Nested[0].ShouldBe([1, 2]);
+            env.Nested[1].ShouldBeSameAs(ReadOnlyCollection<int>.Empty);
+            (env.UnwrappedEntries!).ShouldBe(["u1", "u2", "u1"]);
+            (env.CustomItems!).ShouldBe(["c1", "c2"]);
         }
     }
 
@@ -590,7 +582,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
     #region DataContract Wire Parity & Naming
 
-    [Fact]
+    [Test]
     public void DataContract_FrozenDictionary_Wire_Parity_NonString_Keys_Empty_Null_Duplicates_And_References()
     {
         XmlSerializerOptions dcOptions = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -599,58 +591,55 @@ public sealed class FrozenAndReadOnlyCollectionTests
         FrozenDictionary<string, int> rootStrInt = new Dictionary<string, int> { ["cpu"] = 90, ["mem"] = 64 }.ToFrozenDictionary();
         string dcRootXml = S.Serialize(rootStrInt, dcOptions);
         XElement dcRootElem = XElement.Parse(dcRootXml);
-        Assert.Equal(XName.Get("ArrayOfKeyValueOfstringint", DcArraysNs), dcRootElem.Name);
+        dcRootElem.Name.ShouldBe(XName.Get("ArrayOfKeyValueOfstringint", DcArraysNs));
         XElement[] entries = dcRootElem.Elements(XName.Get("KeyValueOfstringint", DcArraysNs)).ToArray();
-        Assert.Equal(2, entries.Length);
+        entries.Length.ShouldBe(2);
         FrozenDictionary<string, int> dcRootCopy = S.Deserialize<FrozenDictionary<string, int>>(dcRootXml, dcOptions)!;
-        Assert.Equal(90, dcRootCopy["cpu"]);
-        Assert.Equal(64, dcRootCopy["mem"]);
+        dcRootCopy["cpu"].ShouldBe(90);
+        dcRootCopy["mem"].ShouldBe(64);
 
         // Non-string scalar key: FrozenDictionary<int, string> (wire format, direct root round-trip, and BCL DataContractSerializer interop)
         FrozenDictionary<int, string> rootIntStr = new Dictionary<int, string> { [1] = "one", [2] = "two" }.ToFrozenDictionary();
         string intKeyRootXml = S.Serialize(rootIntStr, dcOptions);
         XElement intKeyElem = XElement.Parse(intKeyRootXml);
-        Assert.Equal(XName.Get("ArrayOfKeyValueOfintstring", DcArraysNs), intKeyElem.Name);
-        Assert.Equal(2, intKeyElem.Elements(XName.Get("KeyValueOfintstring", DcArraysNs)).Count());
+        intKeyElem.Name.ShouldBe(XName.Get("ArrayOfKeyValueOfintstring", DcArraysNs));
+        intKeyElem.Elements(XName.Get("KeyValueOfintstring", DcArraysNs)).Count().ShouldBe(2);
 
         // Direct root Deserialize<FrozenDictionary<int, string>> across string, char span, UTF-8 span, and Stream (#1356 follow-up)
         FrozenDictionary<int, string> rootIntStrCopy = S.Deserialize<FrozenDictionary<int, string>>(intKeyRootXml, dcOptions)!;
-        Assert.Equal(2, rootIntStrCopy.Count);
-        Assert.Equal("one", rootIntStrCopy[1]);
-        Assert.Equal("two", rootIntStrCopy[2]);
+        rootIntStrCopy.Count.ShouldBe(2);
+        rootIntStrCopy[1].ShouldBe("one");
+        rootIntStrCopy[2].ShouldBe("two");
         FrozenDictionary<int, string> rootIntStrFromSpan = S.Deserialize<FrozenDictionary<int, string>>(intKeyRootXml.AsSpan(), dcOptions)!;
-        Assert.Equal("one", rootIntStrFromSpan[1]);
-        Assert.Equal("two", rootIntStrFromSpan[2]);
+        rootIntStrFromSpan[1].ShouldBe("one");
+        rootIntStrFromSpan[2].ShouldBe("two");
         byte[] intKeyRootUtf8 = Encoding.UTF8.GetBytes(intKeyRootXml);
         FrozenDictionary<int, string> rootIntStrFromBytes = S.Deserialize<FrozenDictionary<int, string>>(intKeyRootUtf8.AsSpan(), dcOptions)!;
-        Assert.Equal("one", rootIntStrFromBytes[1]);
-        Assert.Equal("two", rootIntStrFromBytes[2]);
+        rootIntStrFromBytes[1].ShouldBe("one");
+        rootIntStrFromBytes[2].ShouldBe("two");
         using (var intRootStream = new MemoryStream(intKeyRootUtf8))
         {
             FrozenDictionary<int, string> rootIntStrFromStream = S.Deserialize<FrozenDictionary<int, string>>(intRootStream, dcOptions)!;
-            Assert.Equal("one", rootIntStrFromStream[1]);
-            Assert.Equal("two", rootIntStrFromStream[2]);
+            rootIntStrFromStream[1].ShouldBe("one");
+            rootIntStrFromStream[2].ShouldBe("two");
         }
 
         // Direct root empty, nil, and duplicate-key rejection for FrozenDictionary<int, string>
-        Assert.Same(FrozenDictionary<int, string>.Empty,
-            S.Deserialize<FrozenDictionary<int, string>>($"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}'/>", dcOptions)!);
-        Assert.Null(
-            S.Deserialize<FrozenDictionary<int, string>>($"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}' xmlns:i='{Xsi}' i:nil='true'/>", dcOptions));
+        (S.Deserialize<FrozenDictionary<int, string>>($"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}'/>", dcOptions)!).ShouldBeSameAs(FrozenDictionary<int, string>.Empty);
+        S.Deserialize<FrozenDictionary<int, string>>($"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}' xmlns:i='{Xsi}' i:nil='true'/>", dcOptions).ShouldBeNull();
         string dupRootDcInt =
             $"<ArrayOfKeyValueOfintstring xmlns='{DcArraysNs}'>" +
             "<KeyValueOfintstring><Key>5</Key><Value>a</Value></KeyValueOfintstring>" +
             "<KeyValueOfintstring><Key>5</Key><Value>b</Value></KeyValueOfintstring>" +
             "</ArrayOfKeyValueOfintstring>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<int, string>>(dupRootDcInt, dcOptions)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<int, string>>(dupRootDcInt, dcOptions)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         var intMapHost = new DcIntMapHost { Entries = rootIntStr };
         string intMapHostXml = S.Serialize(intMapHost, dcOptions);
         DcIntMapHost intMapHostCopy = S.Deserialize<DcIntMapHost>(intMapHostXml, dcOptions)!;
-        Assert.NotNull(intMapHostCopy.Entries);
-        Assert.Equal("one", intMapHostCopy.Entries[1]);
-        Assert.Equal("two", intMapHostCopy.Entries[2]);
+        intMapHostCopy.Entries.ShouldNotBeNull();
+        intMapHostCopy.Entries[1].ShouldBe("one");
+        intMapHostCopy.Entries[2].ShouldBe("two");
 
         // Cross-check wire compatibility: BCL DataContractSerializer XML for Dictionary<int, string> member deserializes into FrozenDictionary<int, string>
         var bclDcs = new DataContractSerializer(typeof(DcBclIntMapHost));
@@ -661,9 +650,9 @@ public sealed class FrozenAndReadOnlyCollectionTests
             bclXml = Encoding.UTF8.GetString(ms.ToArray());
         }
         DcIntMapHost fromBcl = S.Deserialize<DcIntMapHost>(bclXml, dcOptions)!;
-        Assert.NotNull(fromBcl.Entries);
-        Assert.Equal("seven", fromBcl.Entries[7]);
-        Assert.Equal("eight", fromBcl.Entries[8]);
+        fromBcl.Entries.ShouldNotBeNull();
+        fromBcl.Entries[7].ShouldBe("seven");
+        fromBcl.Entries[8].ShouldBe("eight");
 
         // Empty and nil in DataContract mode
         foreach (string empty in new[]
@@ -672,20 +661,18 @@ public sealed class FrozenAndReadOnlyCollectionTests
             $"<ArrayOfKeyValueOfstringint xmlns='{DcArraysNs}'></ArrayOfKeyValueOfstringint>"
         })
         {
-            Assert.Same(FrozenDictionary<string, int>.Empty, S.Deserialize<FrozenDictionary<string, int>>(empty, dcOptions)!);
+            (S.Deserialize<FrozenDictionary<string, int>>(empty, dcOptions)!).ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
         }
-        Assert.Null(S.Deserialize<FrozenDictionary<string, int>>($"<ArrayOfKeyValueOfstringint xmlns='{DcArraysNs}' xmlns:i='{Xsi}' i:nil='true'/>", dcOptions));
-        Assert.Same(FrozenDictionary<int, string>.Empty,
-            S.Deserialize<DcIntMapHost>($"<DcIntMapHost xmlns='urn:dc:col'><Entries xmlns:a='{DcArraysNs}'/></DcIntMapHost>", dcOptions)!.Entries);
-        Assert.Null(
-            S.Deserialize<DcIntMapHost>($"<DcIntMapHost xmlns='urn:dc:col'><Entries xmlns:i='{Xsi}' i:nil='true'/></DcIntMapHost>", dcOptions)!.Entries);
+        S.Deserialize<FrozenDictionary<string, int>>($"<ArrayOfKeyValueOfstringint xmlns='{DcArraysNs}' xmlns:i='{Xsi}' i:nil='true'/>", dcOptions).ShouldBeNull();
+        S.Deserialize<DcIntMapHost>($"<DcIntMapHost xmlns='urn:dc:col'><Entries xmlns:a='{DcArraysNs}'/></DcIntMapHost>", dcOptions)!.Entries.ShouldBeSameAs(FrozenDictionary<int, string>.Empty);
+        S.Deserialize<DcIntMapHost>($"<DcIntMapHost xmlns='urn:dc:col'><Entries xmlns:i='{Xsi}' i:nil='true'/></DcIntMapHost>", dcOptions)!.Entries.ShouldBeNull();
 
         // Nullable string value with xsi:nil="true"
         FrozenDictionary<string, string?> nilValMap = new Dictionary<string, string?> { ["present"] = "ok", ["absent"] = null }.ToFrozenDictionary();
         string nilValXml = S.Serialize(nilValMap, dcOptions);
         FrozenDictionary<string, string?> nilValCopy = S.Deserialize<FrozenDictionary<string, string?>>(nilValXml, dcOptions)!;
-        Assert.Equal("ok", nilValCopy["present"]);
-        Assert.Null(nilValCopy["absent"]);
+        nilValCopy["present"].ShouldBe("ok");
+        nilValCopy["absent"].ShouldBeNull();
 
         // Duplicate key rejection in DataContract mode (both string and int keys)
         string dupDcStr =
@@ -693,16 +680,14 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<KeyValueOfstringint><Key>dup</Key><Value>1</Value></KeyValueOfstringint>" +
             "<KeyValueOfstringint><Key>dup</Key><Value>2</Value></KeyValueOfstringint>" +
             "</ArrayOfKeyValueOfstringint>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(dupDcStr, dcOptions)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<FrozenDictionary<string, int>>(dupDcStr, dcOptions)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         string dupDcInt =
             $"<DcIntMapHost xmlns='urn:dc:col'><Entries xmlns:a='{DcArraysNs}'>" +
             "<a:KeyValueOfintstring><a:Key>5</a:Key><a:Value>a</a:Value></a:KeyValueOfintstring>" +
             "<a:KeyValueOfintstring><a:Key>5</a:Key><a:Value>b</a:Value></a:KeyValueOfintstring>" +
             "</Entries></DcIntMapHost>";
-        Assert.Contains("Duplicate dictionary key",
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<DcIntMapHost>(dupDcInt, dcOptions)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DcIntMapHost>(dupDcInt, dcOptions)).Message.ShouldContain("Duplicate dictionary key",Shouldly.Case.Sensitive);
 
         // Reference preservation for shared FrozenDictionary<string, int>, FrozenDictionary<int, string>, FrozenSet<int>, and ReadOnlyCollection<int>
         XmlSerializerOptions preserveOpts = DataContractXmlTypeInfoResolver.CreateOptions(
@@ -723,20 +708,20 @@ public sealed class FrozenAndReadOnlyCollectionTests
             SecondRoc = sharedRoc
         };
         string refXml = S.Serialize(refHost, preserveOpts);
-        Assert.Contains(DcSerializationNs, refXml, StringComparison.Ordinal);
+        refXml.ShouldContain(DcSerializationNs,Shouldly.Case.Sensitive);
         DcSharedFrozenDictHost refCopy = S.Deserialize<DcSharedFrozenDictHost>(refXml, preserveOpts)!;
-        Assert.NotNull(refCopy.First);
-        Assert.Same(refCopy.First, refCopy.Second);
-        Assert.Equal(7, refCopy.First["k"]);
-        Assert.NotNull(refCopy.FirstInt);
-        Assert.Same(refCopy.FirstInt, refCopy.SecondInt);
-        Assert.Equal("three", refCopy.FirstInt[3]);
-        Assert.NotNull(refCopy.FirstSet);
-        Assert.Same(refCopy.FirstSet, refCopy.SecondSet);
+        refCopy.First.ShouldNotBeNull();
+        refCopy.Second.ShouldBeSameAs(refCopy.First);
+        refCopy.First["k"].ShouldBe(7);
+        refCopy.FirstInt.ShouldNotBeNull();
+        refCopy.SecondInt.ShouldBeSameAs(refCopy.FirstInt);
+        refCopy.FirstInt[3].ShouldBe("three");
+        refCopy.FirstSet.ShouldNotBeNull();
+        refCopy.SecondSet.ShouldBeSameAs(refCopy.FirstSet);
         AssertSetMembers(refCopy.FirstSet, 10, 20);
-        Assert.NotNull(refCopy.FirstRoc);
-        Assert.Same(refCopy.FirstRoc, refCopy.SecondRoc);
-        Assert.Equal([5, 6], refCopy.FirstRoc);
+        refCopy.FirstRoc.ShouldNotBeNull();
+        refCopy.SecondRoc.ShouldBeSameAs(refCopy.FirstRoc);
+        refCopy.FirstRoc.ShouldBe([5, 6]);
 
         // Regular XML mode XmlReferenceHandler.Preserve for FrozenSet<int>, FrozenDictionary<string, int>, ReadOnlyCollection<int>
         var xmlPreserveOpts = new XmlSerializerOptions { ReferenceHandler = XmlReferenceHandler.Preserve };
@@ -751,15 +736,15 @@ public sealed class FrozenAndReadOnlyCollectionTests
         };
         string xmlRefWire = S.Serialize(xmlRefHost, xmlPreserveOpts);
         XmlSharedFrozenHost xmlRefCopy = S.Deserialize<XmlSharedFrozenHost>(xmlRefWire, xmlPreserveOpts)!;
-        Assert.Same(xmlRefCopy.SetA, xmlRefCopy.SetB);
-        Assert.Same(xmlRefCopy.DictA, xmlRefCopy.DictB);
-        Assert.Same(xmlRefCopy.RocA, xmlRefCopy.RocB);
+        xmlRefCopy.SetB.ShouldBeSameAs(xmlRefCopy.SetA);
+        xmlRefCopy.DictB.ShouldBeSameAs(xmlRefCopy.DictA);
+        xmlRefCopy.RocB.ShouldBeSameAs(xmlRefCopy.RocA);
         AssertSetMembers(xmlRefCopy.SetA!, 10, 20);
-        Assert.Equal(7, xmlRefCopy.DictA!["k"]);
-        Assert.Equal([5, 6], xmlRefCopy.RocA!);
+        xmlRefCopy.DictA!["k"].ShouldBe(7);
+        (xmlRefCopy.RocA!).ShouldBe([5, 6]);
     }
 
-    [Fact]
+    [Test]
     public void DataContract_Naming_And_RoundTrip_Cover_Frozen_ReadOnly_Set_ObjectModel_And_ImmutableArray()
     {
         XmlSerializerOptions dcOptions = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -795,33 +780,33 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
         string xml = S.Serialize(container, dcOptions);
         XElement root = XElement.Parse(xml);
-        Assert.Equal(XName.Get("DcAllCollections", "urn:dc:col"), root.Name);
+        root.Name.ShouldBe(XName.Get("DcAllCollections", "urn:dc:col"));
 
         // Verify exact DataContract item element names and namespaces for every property
-        Assert.All(root.Element(XName.Get("FrozenInts", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("int", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("FrozenItems", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("DcItem", "urn:dc:col"), e.Name));
-        Assert.All(root.Element(XName.Get("FrozenStrMap", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("KeyValueOfstringint", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("FrozenIntMap", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("KeyValueOfintstring", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("ReadOnlyInts", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("int", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("ReadOnlyItems", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("DcItem", "urn:dc:col"), e.Name));
-        Assert.All(root.Element(XName.Get("MutableSet", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("string", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("ReadOnlySet", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("string", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("ObjectModelCol", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("int", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("ImmutableArr", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("int", DcArraysNs), e.Name));
-        Assert.All(root.Element(XName.Get("NullableImmutableArr", "urn:dc:col"))!.Elements(), e => Assert.Equal(XName.Get("int", DcArraysNs), e.Name));
+        root.Element(XName.Get("FrozenInts", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("int", DcArraysNs)));
+        root.Element(XName.Get("FrozenItems", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("DcItem", "urn:dc:col")));
+        root.Element(XName.Get("FrozenStrMap", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("KeyValueOfstringint", DcArraysNs)));
+        root.Element(XName.Get("FrozenIntMap", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("KeyValueOfintstring", DcArraysNs)));
+        root.Element(XName.Get("ReadOnlyInts", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("int", DcArraysNs)));
+        root.Element(XName.Get("ReadOnlyItems", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("DcItem", "urn:dc:col")));
+        root.Element(XName.Get("MutableSet", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("string", DcArraysNs)));
+        root.Element(XName.Get("ReadOnlySet", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("string", DcArraysNs)));
+        root.Element(XName.Get("ObjectModelCol", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("int", DcArraysNs)));
+        root.Element(XName.Get("ImmutableArr", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("int", DcArraysNs)));
+        root.Element(XName.Get("NullableImmutableArr", "urn:dc:col"))!.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get("int", DcArraysNs)));
 
         DcAllCollectionsContract copy = S.Deserialize<DcAllCollectionsContract>(xml, dcOptions)!;
         AssertSetMembers(copy.FrozenInts!, 1, 2);
-        Assert.Equal("F1", Assert.Single(copy.FrozenItems!).Code);
-        Assert.Equal(5, copy.FrozenStrMap!["k"]);
-        Assert.Equal("nine", copy.FrozenIntMap![9]);
-        Assert.Equal([3, 4, 3], copy.ReadOnlyInts!);
-        Assert.Equal("R1", Assert.Single(copy.ReadOnlyItems!).Code);
-        Assert.True(copy.MutableSet!.SetEquals(["s1", "s2"]));
-        Assert.True(copy.ReadOnlySet!.SetEquals(["rs1"]));
-        Assert.Equal([7, 8], copy.ObjectModelCol!);
-        Assert.Equal<int>([11, 12], copy.ImmutableArr);
-        Assert.Equal<int>([13], copy.NullableImmutableArr!.Value);
+        (copy.FrozenItems!).ShouldHaveSingleItem().Code.ShouldBe("F1");
+        copy.FrozenStrMap!["k"].ShouldBe(5);
+        copy.FrozenIntMap![9].ShouldBe("nine");
+        (copy.ReadOnlyInts!).ShouldBe([3, 4, 3]);
+        (copy.ReadOnlyItems!).ShouldHaveSingleItem().Code.ShouldBe("R1");
+        copy.MutableSet!.SetEquals(["s1", "s2"]).ShouldBeTrue();
+        copy.ReadOnlySet!.SetEquals(["rs1"]).ShouldBeTrue();
+        (copy.ObjectModelCol!).ShouldBe([7, 8]);
+        copy.ImmutableArr.ShouldBe<int>([11, 12]);
+        copy.NullableImmutableArr!.Value.ShouldBe<int>([13]);
 
         // BCL DataContractSerializer interoperability for standard DataContract ArrayOfint wire format
         var bclColDcs = new DataContractSerializer(typeof(Collection<int>));
@@ -832,15 +817,15 @@ public sealed class FrozenAndReadOnlyCollectionTests
             bclColXml = Encoding.UTF8.GetString(ms.ToArray());
         }
         ReadOnlyCollection<int> rocFromBcl = S.Deserialize<ReadOnlyCollection<int>>(bclColXml, dcOptions)!;
-        Assert.Equal([5, 6, 5], rocFromBcl);
+        rocFromBcl.ShouldBe([5, 6, 5]);
         FrozenSet<int> frozenFromBcl = S.Deserialize<FrozenSet<int>>(bclColXml, dcOptions)!;
         AssertSetMembers(frozenFromBcl, 5, 6);
 
         string coreRocXml = S.Serialize(rocFromBcl, dcOptions);
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(coreRocXml)))
         {
-            var bclBack = Assert.IsType<Collection<int>>(bclColDcs.ReadObject(ms));
-            Assert.Equal([5, 6, 5], bclBack);
+            var bclBack = bclColDcs.ReadObject(ms).ShouldBeOfType<Collection<int>>();
+            bclBack.ShouldBe([5, 6, 5]);
         }
     }
 
@@ -848,7 +833,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
 
     #region Capabilities, Security, Reference Preservation, and Async Coverage
 
-    [Fact]
+    [Test]
     public void Capabilities_CanSerialize_CanDeserialize_CanDeserializeAsync_And_HasUnconvertibleObjectMember()
     {
         FrozenSet<int> intSet = new[] { 1, 2 }.ToFrozenSet();
@@ -861,68 +846,66 @@ public sealed class FrozenAndReadOnlyCollectionTests
         FrozenDictionary<string, object> objDict = new Dictionary<string, object> { ["a"] = "x" }.ToFrozenDictionary();
 
         // Static declared types (regular XML mode)
-        Assert.True(S.CanSerialize(typeof(FrozenSet<int>)));
-        Assert.True(S.CanDeserialize(typeof(FrozenSet<int>)));
-        Assert.True(S.CanDeserializeAsync(typeof(FrozenSet<int>)));
+        S.CanSerialize(typeof(FrozenSet<int>)).ShouldBeTrue();
+        S.CanDeserialize(typeof(FrozenSet<int>)).ShouldBeTrue();
+        S.CanDeserializeAsync(typeof(FrozenSet<int>)).ShouldBeTrue();
 
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<string, int>)));
-        Assert.True(S.CanDeserialize(typeof(FrozenDictionary<string, int>)));
-        Assert.True(S.CanDeserializeAsync(typeof(FrozenDictionary<string, int>)));
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<XmlQualifiedName, string>)));
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<XmlExpandedName, string>)));
-        Assert.False(S.CanSerialize(typeof(FrozenDictionary<int, string>)));
-        Assert.False(S.CanDeserialize(typeof(FrozenDictionary<int, string>)));
-        Assert.False(S.CanDeserializeAsync(typeof(FrozenDictionary<int, string>)));
+        S.CanSerialize(typeof(FrozenDictionary<string, int>)).ShouldBeTrue();
+        S.CanDeserialize(typeof(FrozenDictionary<string, int>)).ShouldBeTrue();
+        S.CanDeserializeAsync(typeof(FrozenDictionary<string, int>)).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenDictionary<XmlQualifiedName, string>)).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenDictionary<XmlExpandedName, string>)).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenDictionary<int, string>)).ShouldBeFalse();
+        S.CanDeserialize(typeof(FrozenDictionary<int, string>)).ShouldBeFalse();
+        S.CanDeserializeAsync(typeof(FrozenDictionary<int, string>)).ShouldBeFalse();
 
-        Assert.True(S.CanSerialize(typeof(ReadOnlyCollection<int>)));
-        Assert.True(S.CanDeserialize(typeof(ReadOnlyCollection<int>)));
-        Assert.True(S.CanDeserializeAsync(typeof(ReadOnlyCollection<int>)));
+        S.CanSerialize(typeof(ReadOnlyCollection<int>)).ShouldBeTrue();
+        S.CanDeserialize(typeof(ReadOnlyCollection<int>)).ShouldBeTrue();
+        S.CanDeserializeAsync(typeof(ReadOnlyCollection<int>)).ShouldBeTrue();
 
         // Declared + concrete runtime .GetType() (AspNetCore OutputFormatter path)
-        Assert.True(S.CanSerialize(typeof(FrozenSet<int>), intSet.GetType()));
-        Assert.True(S.CanSerialize(typeof(FrozenSet<int>), emptySet.GetType()));
-        Assert.True(S.CanSerialize(typeof(IReadOnlySet<int>), intSet.GetType()));
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<string, int>), strDict.GetType()));
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<string, int>), emptyDict.GetType()));
-        Assert.True(S.CanSerialize(typeof(IReadOnlyDictionary<string, int>), strDict.GetType()));
-        Assert.True(S.CanSerialize(typeof(ReadOnlyCollection<int>), intRoc.GetType()));
-        Assert.True(S.CanSerialize(typeof(ReadOnlyCollection<int>), emptyRoc.GetType()));
-        Assert.True(S.CanSerialize(typeof(IReadOnlyList<int>), intRoc.GetType()));
-        Assert.False(S.CanSerialize(typeof(FrozenSet<int>), typeof(List<int>)));
-        Assert.False(S.CanSerialize(typeof(FrozenDictionary<string, int>), typeof(Dictionary<string, int>)));
+        S.CanSerialize(typeof(FrozenSet<int>), intSet.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenSet<int>), emptySet.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(IReadOnlySet<int>), intSet.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenDictionary<string, int>), strDict.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenDictionary<string, int>), emptyDict.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(IReadOnlyDictionary<string, int>), strDict.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(ReadOnlyCollection<int>), intRoc.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(ReadOnlyCollection<int>), emptyRoc.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(IReadOnlyList<int>), intRoc.GetType()).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenSet<int>), typeof(List<int>)).ShouldBeFalse();
+        S.CanSerialize(typeof(FrozenDictionary<string, int>), typeof(Dictionary<string, int>)).ShouldBeFalse();
 
         // Internal concrete FrozenSet/FrozenDictionary runtime subclasses cannot be used as standalone regular XML types
-        Assert.False(S.CanSerialize(intSet.GetType()));
-        Assert.False(S.CanDeserialize(intSet.GetType()));
-        Assert.False(S.CanDeserializeAsync(intSet.GetType()));
-        Assert.False(S.CanSerialize(strDict.GetType()));
-        Assert.False(S.CanDeserialize(strDict.GetType()));
-        Assert.False(S.CanDeserializeAsync(strDict.GetType()));
+        S.CanSerialize(intSet.GetType()).ShouldBeFalse();
+        S.CanDeserialize(intSet.GetType()).ShouldBeFalse();
+        S.CanDeserializeAsync(intSet.GetType()).ShouldBeFalse();
+        S.CanSerialize(strDict.GetType()).ShouldBeFalse();
+        S.CanDeserialize(strDict.GetType()).ShouldBeFalse();
+        S.CanDeserializeAsync(strDict.GetType()).ShouldBeFalse();
 
         // DataContract options recognize FrozenDictionary<int, string> and concrete internal FrozenDictionary runtime subclasses
         XmlSerializerOptions dcOptions = DataContractXmlTypeInfoResolver.CreateOptions();
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<int, string>), dcOptions));
-        Assert.True(S.CanDeserialize(typeof(FrozenDictionary<int, string>), dcOptions));
-        Assert.False(S.CanDeserializeAsync(typeof(FrozenDictionary<int, string>), dcOptions));
-        Assert.True(S.CanSerialize(typeof(FrozenDictionary<string, int>), strDict.GetType(), dcOptions));
-        Assert.True(S.CanSerialize(strDict.GetType(), dcOptions));
-        Assert.True(S.CanSerialize(typeof(FrozenSet<int>), intSet.GetType(), dcOptions));
-        Assert.True(S.CanSerialize(typeof(ReadOnlyCollection<int>), intRoc.GetType(), dcOptions));
+        S.CanSerialize(typeof(FrozenDictionary<int, string>), dcOptions).ShouldBeTrue();
+        S.CanDeserialize(typeof(FrozenDictionary<int, string>), dcOptions).ShouldBeTrue();
+        S.CanDeserializeAsync(typeof(FrozenDictionary<int, string>), dcOptions).ShouldBeFalse();
+        S.CanSerialize(typeof(FrozenDictionary<string, int>), strDict.GetType(), dcOptions).ShouldBeTrue();
+        S.CanSerialize(strDict.GetType(), dcOptions).ShouldBeTrue();
+        S.CanSerialize(typeof(FrozenSet<int>), intSet.GetType(), dcOptions).ShouldBeTrue();
+        S.CanSerialize(typeof(ReadOnlyCollection<int>), intRoc.GetType(), dcOptions).ShouldBeTrue();
 
         // HasUnconvertibleObjectMember / object-element rejection
-        Assert.False(S.CanSerialize(typeof(FrozenSet<object>)));
-        Assert.False(S.CanSerialize(typeof(FrozenSet<object>), objSet.GetType()));
-        Assert.False(S.CanSerialize(typeof(FrozenDictionary<string, object>)));
-        Assert.False(S.CanSerialize(typeof(FrozenDictionary<string, object>), objDict.GetType()));
-        Assert.False(S.CanSerialize(typeof(ReadOnlyCollection<object>)));
-        Assert.False(S.CanSerialize(typeof(ModelWithFrozenSetOfObject)));
-        Assert.False(S.CanSerialize(typeof(ModelWithFrozenDictOfObject)));
-        Assert.False(S.CanSerialize(typeof(ModelWithReadOnlyCollectionOfObject)));
+        S.CanSerialize(typeof(FrozenSet<object>)).ShouldBeFalse();
+        S.CanSerialize(typeof(FrozenSet<object>), objSet.GetType()).ShouldBeFalse();
+        S.CanSerialize(typeof(FrozenDictionary<string, object>)).ShouldBeFalse();
+        S.CanSerialize(typeof(FrozenDictionary<string, object>), objDict.GetType()).ShouldBeFalse();
+        S.CanSerialize(typeof(ReadOnlyCollection<object>)).ShouldBeFalse();
+        S.CanSerialize(typeof(ModelWithFrozenSetOfObject)).ShouldBeFalse();
+        S.CanSerialize(typeof(ModelWithFrozenDictOfObject)).ShouldBeFalse();
+        S.CanSerialize(typeof(ModelWithReadOnlyCollectionOfObject)).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Security_Cyclic_And_MidConstruction_Records_In_FrozenSet_And_DataContract_FrozenDictionary_FailClosed(bool preserveAll)
     {
         // Standard XmlReferenceHandler.Preserve: cyclic record & mid-construction self-ref in FrozenSet<T>
@@ -931,14 +914,14 @@ public sealed class FrozenAndReadOnlyCollectionTests
             $"<StdFrozenSetCycleHost xmlns:z=\"{StxRefNs}\">" +
             "<Set><Item z:id=\"1\"><Name>loop</Name><Next z:ref=\"1\" /></Item></Set>" +
             "</StdFrozenSetCycleHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<StdFrozenSetCycleHost>(cyclicStdSetXml, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<StdFrozenSetCycleHost>(cyclicStdSetXml, stdOpts));
 
         string midConstructStdSetXml =
             $"<StdMidConstructFrozenSetHost xmlns:z=\"{StxRefNs}\" z:id=\"1\">" +
             "<Set><Item z:ref=\"1\" /></Set>" +
             "<Name>alice</Name>" +
             "</StdMidConstructFrozenSetHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<StdMidConstructFrozenSetHost>(midConstructStdSetXml, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<StdMidConstructFrozenSetHost>(midConstructStdSetXml, stdOpts));
 
         // DataContract mode: cyclic record & mid-construction back-ref in FrozenSet & FrozenDictionary
         XmlSerializerOptions dcOpts = DataContractXmlTypeInfoResolver.CreateOptions(
@@ -948,7 +931,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             $"<DcFrozenCycleHost xmlns=\"urn:dc:col\" xmlns:z=\"{DcSerializationNs}\">" +
             "<Set><DcCyclicRecord z:Id=\"i1\"><Name>loop</Name><Next z:Ref=\"i1\" /></DcCyclicRecord></Set>" +
             "</DcFrozenCycleHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<DcFrozenCycleHost>(cyclicDcSetXml, dcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DcFrozenCycleHost>(cyclicDcSetXml, dcOpts));
 
         string cyclicDcDictXml =
             $"<DcFrozenCycleHost xmlns=\"urn:dc:col\" xmlns:z=\"{DcSerializationNs}\" xmlns:a=\"{DcArraysNs}\">" +
@@ -959,7 +942,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "</a:KeyValueOfDcCyclicRecordstring>" +
             "</Map>" +
             "</DcFrozenCycleHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<DcFrozenCycleHost>(cyclicDcDictXml, dcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DcFrozenCycleHost>(cyclicDcDictXml, dcOpts));
 
         string midConstructDcDictXml =
             $"<DcMidConstructFrozenDictHost xmlns=\"urn:dc:col\" xmlns:z=\"{DcSerializationNs}\" xmlns:a=\"{DcArraysNs}\" z:Id=\"i1\">" +
@@ -971,7 +954,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "</Map>" +
             "<Name>alice</Name>" +
             "</DcMidConstructFrozenDictHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<DcMidConstructFrozenDictHost>(midConstructDcDictXml, dcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DcMidConstructFrozenDictHost>(midConstructDcDictXml, dcOpts));
 
         // Positive control: valid acyclic diamond DAG succeeds in both FrozenSet and DataContract FrozenDictionary
         string dagStdSetXml =
@@ -983,8 +966,8 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "</Set>" +
             "</StdFrozenSetCycleHost>";
         StdFrozenSetCycleHost stdDag = S.Deserialize<StdFrozenSetCycleHost>(dagStdSetXml, stdOpts)!;
-        Assert.NotNull(stdDag.Set);
-        Assert.Equal(3, stdDag.Set.Count);
+        stdDag.Set.ShouldNotBeNull();
+        stdDag.Set.Count.ShouldBe(3);
 
         string dagDcXml =
             $"<DcFrozenCycleHost xmlns=\"urn:dc:col\" xmlns:z=\"{DcSerializationNs}\" xmlns:a=\"{DcArraysNs}\">" +
@@ -996,13 +979,13 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<Set><DcCyclicRecord z:Ref=\"i1\" /><DcCyclicRecord z:Ref=\"i2\" /></Set>" +
             "</DcFrozenCycleHost>";
         DcFrozenCycleHost dcDag = S.Deserialize<DcFrozenCycleHost>(dagDcXml, dcOpts)!;
-        Assert.NotNull(dcDag.Map);
-        Assert.Equal(3, dcDag.Map.Count);
-        Assert.NotNull(dcDag.Set);
-        Assert.Equal(2, dcDag.Set.Count);
+        dcDag.Map.ShouldNotBeNull();
+        dcDag.Map.Count.ShouldBe(3);
+        dcDag.Set.ShouldNotBeNull();
+        dcDag.Set.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Security_Reference_TypeConfusion_Rejected_And_InterfaceSlot_Sharing_Succeeds()
     {
         var stdOpts = new XmlSerializerOptions { ReferenceHandler = XmlReferenceHandler.Preserve };
@@ -1015,7 +998,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<IntList z:id=\"1\"><Item>1</Item></IntList>" +
             "<IntFrozenSet z:ref=\"1\" />" +
             "</TypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(listToFrozenSet, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(listToFrozenSet, stdOpts));
 
         // FrozenSet<int> slot <- FrozenSet<string>
         string strSetToIntSet =
@@ -1023,7 +1006,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<StrFrozenSet z:id=\"1\"><Item>a</Item></StrFrozenSet>" +
             "<IntFrozenSet z:ref=\"1\" />" +
             "</TypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(strSetToIntSet, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(strSetToIntSet, stdOpts));
 
         // FrozenDictionary<string, int> slot <- Dictionary<string, int> (regular XML & DataContract)
         string dictToFrozenDict =
@@ -1031,14 +1014,14 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<MutableDict z:id=\"1\"><Entry key=\"k\"><Value>1</Value></Entry></MutableDict>" +
             "<FrozenDict z:ref=\"1\" />" +
             "</TypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(dictToFrozenDict, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(dictToFrozenDict, stdOpts));
 
         string dcDictToFrozenDict =
             $"<DcTypeConfusionHost xmlns=\"urn:dc:col\" xmlns:z=\"{DcSerializationNs}\" xmlns:a=\"{DcArraysNs}\">" +
             "<MutableDict z:Id=\"i1\"><a:KeyValueOfstringint><a:Key>k</a:Key><a:Value>1</a:Value></a:KeyValueOfstringint></MutableDict>" +
             "<FrozenDict z:Ref=\"i1\" />" +
             "</DcTypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<DcTypeConfusionHost>(dcDictToFrozenDict, dcPreserveOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<DcTypeConfusionHost>(dcDictToFrozenDict, dcPreserveOpts));
 
         // IReadOnlySet<RefBase> slot <- FrozenSet<RefDerived> (incompatible element type)
         string derivedSetToBaseIface =
@@ -1046,7 +1029,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<DerivedFrozenSet z:id=\"1\"><Item><Name>d</Name></Item></DerivedFrozenSet>" +
             "<BaseReadOnlySet z:ref=\"1\" />" +
             "</TypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(derivedSetToBaseIface, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(derivedSetToBaseIface, stdOpts));
 
         // ReadOnlyCollection<int> slot <- unregistered CustomReadOnlyCollection subclass
         string customRocToRoc =
@@ -1054,7 +1037,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<CustomRoc z:id=\"1\" />" +
             "<StandardRoc z:ref=\"1\" />" +
             "</TypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(customRocToRoc, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(customRocToRoc, stdOpts));
 
         // IReadOnlyList<int> slot <- unregistered CustomReadOnlyCollection subclass (not allowlisted)
         string customRocToIface =
@@ -1062,7 +1045,7 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<CustomRoc z:id=\"1\" />" +
             "<IntReadOnlyList z:ref=\"1\" />" +
             "</TypeConfusionHost>";
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(customRocToIface, stdOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TypeConfusionHost>(customRocToIface, stdOpts));
 
         // Positive interface-slot sharing: IReadOnlySet<int> <- FrozenSet<int>, IReadOnlyDictionary<string, int> <- FrozenDictionary<string, int>, IReadOnlyList<int> <- ReadOnlyCollection<int>
         string positiveIfaceSharing =
@@ -1075,18 +1058,18 @@ public sealed class FrozenAndReadOnlyCollectionTests
             "<SharedList z:ref=\"3\" />" +
             "</PositiveInterfaceSharingHost>";
         PositiveInterfaceSharingHost shared = S.Deserialize<PositiveInterfaceSharingHost>(positiveIfaceSharing, stdOpts)!;
-        Assert.NotNull(shared.ConcreteSet);
-        Assert.Same(shared.ConcreteSet, shared.SharedSet);
+        shared.ConcreteSet.ShouldNotBeNull();
+        shared.SharedSet.ShouldBeSameAs(shared.ConcreteSet);
         AssertSetMembers(shared.ConcreteSet, 10, 20);
-        Assert.NotNull(shared.ConcreteDict);
-        Assert.Same(shared.ConcreteDict, shared.SharedDict);
-        Assert.Equal(7, shared.ConcreteDict["k"]);
-        Assert.NotNull(shared.ConcreteRoc);
-        Assert.Same(shared.ConcreteRoc, shared.SharedList);
-        Assert.Equal([4, 5], shared.ConcreteRoc);
+        shared.ConcreteDict.ShouldNotBeNull();
+        shared.SharedDict.ShouldBeSameAs(shared.ConcreteDict);
+        shared.ConcreteDict["k"].ShouldBe(7);
+        shared.ConcreteRoc.ShouldNotBeNull();
+        shared.SharedList.ShouldBeSameAs(shared.ConcreteRoc);
+        shared.ConcreteRoc.ShouldBe([4, 5]);
     }
 
-    [Fact]
+    [Test]
     public void DataContract_TrackOnlyIsReferenceTypes_DoesNotEmitIdOnCollections_WhilePreservingIsReferenceElements()
     {
         XmlSerializerOptions defaultDcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -1119,35 +1102,35 @@ public sealed class FrozenAndReadOnlyCollectionTests
         foreach (string propName in new[] { "StrMapA", "StrMapB", "IntMapA", "IntMapB", "SetA", "SetB", "RocA", "RocB" })
         {
             XElement propElem = root.Element(XName.Get(propName, "urn:dc:col"))!;
-            Assert.Null(propElem.Attribute(zId));
-            Assert.Null(propElem.Attribute(zRef));
+            propElem.Attribute(zId).ShouldBeNull();
+            propElem.Attribute(zRef).ShouldBeNull();
         }
 
         // [DataContract(IsReference = true)] elements INSIDE the collections/dictionaries MUST still preserve reference identity
-        Assert.Contains(root.Descendants(), e => e.Attribute(zId) is not null);
-        Assert.Contains(root.Descendants(), e => e.Attribute(zRef) is not null);
+        root.Descendants().Any(e => e.Attribute(zId) is not null).ShouldBeTrue();
+        root.Descendants().Any(e => e.Attribute(zRef) is not null).ShouldBeTrue();
 
         DcTrackOnlyIsRefHost copy = S.Deserialize<DcTrackOnlyIsRefHost>(xml, defaultDcOpts)!;
-        Assert.NotSame(copy.StrMapA, copy.StrMapB);
-        Assert.NotSame(copy.IntMapA, copy.IntMapB);
-        Assert.NotSame(copy.SetA, copy.SetB);
-        Assert.NotSame(copy.RocA, copy.RocB);
+        copy.StrMapB.ShouldNotBeSameAs(copy.StrMapA);
+        copy.IntMapB.ShouldNotBeSameAs(copy.IntMapA);
+        copy.SetB.ShouldNotBeSameAs(copy.SetA);
+        copy.RocB.ShouldNotBeSameAs(copy.RocA);
 
         DcIsRefNode firstNode = copy.StrMapA!["a"];
-        Assert.Equal("shared", firstNode.Label);
-        Assert.Same(firstNode, copy.StrMapA["b"]);
-        Assert.Same(firstNode, copy.StrMapB!["a"]);
-        Assert.Same(firstNode, copy.IntMapA![1]);
-        Assert.Same(firstNode, copy.IntMapA[2]);
-        Assert.Same(firstNode, copy.IntMapB![1]);
-        Assert.Same(firstNode, Assert.Single(copy.SetA!));
-        Assert.Same(firstNode, Assert.Single(copy.SetB!));
-        Assert.Same(firstNode, copy.RocA![0]);
-        Assert.Same(firstNode, copy.RocA[1]);
-        Assert.Same(firstNode, copy.RocB![0]);
+        firstNode.Label.ShouldBe("shared");
+        copy.StrMapA["b"].ShouldBeSameAs(firstNode);
+        copy.StrMapB!["a"].ShouldBeSameAs(firstNode);
+        copy.IntMapA![1].ShouldBeSameAs(firstNode);
+        copy.IntMapA[2].ShouldBeSameAs(firstNode);
+        copy.IntMapB![1].ShouldBeSameAs(firstNode);
+        (copy.SetA!).ShouldHaveSingleItem().ShouldBeSameAs(firstNode);
+        (copy.SetB!).ShouldHaveSingleItem().ShouldBeSameAs(firstNode);
+        copy.RocA![0].ShouldBeSameAs(firstNode);
+        copy.RocA[1].ShouldBeSameAs(firstNode);
+        copy.RocB![0].ShouldBeSameAs(firstNode);
     }
 
-    [Fact]
+    [Test]
     public async Task DataContract_SerializeAsync_And_ConcreteRuntimeFrozenDictionaryType_WorkCleanly()
     {
         // SerializeAsync with PreserveObjectReferences = false AND true for FrozenDictionary<int, string>
@@ -1159,14 +1142,14 @@ public sealed class FrozenAndReadOnlyCollectionTests
         {
             await S.SerializeAsync(msRootInt, sharedIntMap, defaultDcOpts);
             FrozenDictionary<int, string> rootIntSync = S.Deserialize<FrozenDictionary<int, string>>(msRootInt.ToArray().AsSpan(), defaultDcOpts)!;
-            Assert.Equal("one", rootIntSync[1]);
-            Assert.Equal("two", rootIntSync[2]);
+            rootIntSync[1].ShouldBe("one");
+            rootIntSync[2].ShouldBe("two");
 
             // Root DataContract dictionary uses a root converter, so DeserializeAsync fails closed matching CanDeserializeAsync == false.
             msRootInt.Position = 0;
-            NotSupportedException asyncRootEx = await Assert.ThrowsAsync<NotSupportedException>(() =>
+            NotSupportedException asyncRootEx = await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() =>
                 S.DeserializeAsync<FrozenDictionary<int, string>>(msRootInt, defaultDcOpts).AsTask());
-            Assert.Contains("converter", asyncRootEx.Message, StringComparison.OrdinalIgnoreCase);
+            asyncRootEx.Message.ShouldContain("converter",Shouldly.Case.Insensitive);
         }
 
         using (var msDefault = new MemoryStream())
@@ -1176,17 +1159,17 @@ public sealed class FrozenAndReadOnlyCollectionTests
             string xmlDefault = Encoding.UTF8.GetString(defaultBytes);
             XElement rootDefault = XElement.Parse(xmlDefault);
             XName zId = XName.Get("Id", DcSerializationNs);
-            Assert.Null(rootDefault.Element(XName.Get("FirstInt", "urn:dc:col"))!.Attribute(zId));
+            rootDefault.Element(XName.Get("FirstInt", "urn:dc:col"))!.Attribute(zId).ShouldBeNull();
             DcSharedFrozenDictHost copyDefault = S.Deserialize<DcSharedFrozenDictHost>(xmlDefault, defaultDcOpts)!;
-            Assert.NotSame(copyDefault.FirstInt, copyDefault.SecondInt);
-            Assert.Equal("one", copyDefault.FirstInt![1]);
-            Assert.Equal("two", copyDefault.SecondInt![2]);
+            copyDefault.SecondInt.ShouldNotBeSameAs(copyDefault.FirstInt);
+            copyDefault.FirstInt![1].ShouldBe("one");
+            copyDefault.SecondInt![2].ShouldBe("two");
 
             using var asyncReadDefault = new MemoryStream(defaultBytes);
             DcSharedFrozenDictHost asyncCopyDefault = (await S.DeserializeAsync<DcSharedFrozenDictHost>(asyncReadDefault, defaultDcOpts))!;
-            Assert.NotSame(asyncCopyDefault.FirstInt, asyncCopyDefault.SecondInt);
-            Assert.Equal("one", asyncCopyDefault.FirstInt![1]);
-            Assert.Equal("two", asyncCopyDefault.SecondInt![2]);
+            asyncCopyDefault.SecondInt.ShouldNotBeSameAs(asyncCopyDefault.FirstInt);
+            asyncCopyDefault.FirstInt![1].ShouldBe("one");
+            asyncCopyDefault.SecondInt![2].ShouldBe("two");
         }
 
         XmlSerializerOptions preserveDcOpts = DataContractXmlTypeInfoResolver.CreateOptions(
@@ -1197,40 +1180,40 @@ public sealed class FrozenAndReadOnlyCollectionTests
             byte[] preserveBytes = msPreserve.ToArray();
             string xmlPreserve = Encoding.UTF8.GetString(preserveBytes);
             XElement rootPreserve = XElement.Parse(xmlPreserve);
-            Assert.NotNull(rootPreserve.Element(XName.Get("FirstInt", "urn:dc:col"))!.Attribute(XName.Get("Id", DcSerializationNs)));
-            Assert.NotNull(rootPreserve.Element(XName.Get("SecondInt", "urn:dc:col"))!.Attribute(XName.Get("Ref", DcSerializationNs)));
+            rootPreserve.Element(XName.Get("FirstInt", "urn:dc:col"))!.Attribute(XName.Get("Id", DcSerializationNs)).ShouldNotBeNull();
+            rootPreserve.Element(XName.Get("SecondInt", "urn:dc:col"))!.Attribute(XName.Get("Ref", DcSerializationNs)).ShouldNotBeNull();
             DcSharedFrozenDictHost copyPreserve = S.Deserialize<DcSharedFrozenDictHost>(xmlPreserve, preserveDcOpts)!;
-            Assert.Same(copyPreserve.FirstInt, copyPreserve.SecondInt);
-            Assert.Equal("one", copyPreserve.FirstInt![1]);
-            Assert.Equal("two", copyPreserve.FirstInt[2]);
+            copyPreserve.SecondInt.ShouldBeSameAs(copyPreserve.FirstInt);
+            copyPreserve.FirstInt![1].ShouldBe("one");
+            copyPreserve.FirstInt[2].ShouldBe("two");
 
             using var asyncReadPreserve = new MemoryStream(preserveBytes);
             DcSharedFrozenDictHost asyncCopyPreserve = (await S.DeserializeAsync<DcSharedFrozenDictHost>(asyncReadPreserve, preserveDcOpts))!;
-            Assert.Same(asyncCopyPreserve.FirstInt, asyncCopyPreserve.SecondInt);
-            Assert.Equal("one", asyncCopyPreserve.FirstInt![1]);
-            Assert.Equal("two", asyncCopyPreserve.FirstInt[2]);
+            asyncCopyPreserve.SecondInt.ShouldBeSameAs(asyncCopyPreserve.FirstInt);
+            asyncCopyPreserve.FirstInt![1].ShouldBe("one");
+            asyncCopyPreserve.FirstInt[2].ShouldBe("two");
         }
 
         // Serializing with concrete internal BCL FrozenDictionary runtime type (.GetType()) works cleanly
         FrozenDictionary<string, int> strMap = new Dictionary<string, int> { ["k"] = 7 }.ToFrozenDictionary();
         string concreteStrXml = S.Serialize(strMap, strMap.GetType(), defaultDcOpts);
         XElement concreteStrRoot = XElement.Parse(concreteStrXml);
-        Assert.Equal(XName.Get("ArrayOfKeyValueOfstringint", DcArraysNs), concreteStrRoot.Name);
-        Assert.Equal(7, S.Deserialize<FrozenDictionary<string, int>>(concreteStrXml, defaultDcOpts)!["k"]);
+        concreteStrRoot.Name.ShouldBe(XName.Get("ArrayOfKeyValueOfstringint", DcArraysNs));
+        S.Deserialize<FrozenDictionary<string, int>>(concreteStrXml, defaultDcOpts)!["k"].ShouldBe(7);
 
         string concreteEmptyXml = S.Serialize(FrozenDictionary<string, int>.Empty, FrozenDictionary<string, int>.Empty.GetType(), defaultDcOpts);
-        Assert.Equal(XName.Get("ArrayOfKeyValueOfstringint", DcArraysNs), XElement.Parse(concreteEmptyXml).Name);
-        Assert.Same(FrozenDictionary<string, int>.Empty, S.Deserialize<FrozenDictionary<string, int>>(concreteEmptyXml, defaultDcOpts));
+        XElement.Parse(concreteEmptyXml).Name.ShouldBe(XName.Get("ArrayOfKeyValueOfstringint", DcArraysNs));
+        S.Deserialize<FrozenDictionary<string, int>>(concreteEmptyXml, defaultDcOpts).ShouldBeSameAs(FrozenDictionary<string, int>.Empty);
 
         string concreteIntXml = S.Serialize(sharedIntMap, sharedIntMap.GetType(), defaultDcOpts);
-        Assert.Equal(XName.Get("ArrayOfKeyValueOfintstring", DcArraysNs), XElement.Parse(concreteIntXml).Name);
+        XElement.Parse(concreteIntXml).Name.ShouldBe(XName.Get("ArrayOfKeyValueOfintstring", DcArraysNs));
 
         // Deserializing directly into concrete internal BCL FrozenDictionary subclass fails closed with NotSupportedException
-        Assert.Throws<NotSupportedException>(() => S.Deserialize(concreteStrXml, strMap.GetType(), defaultDcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Deserialize(concreteStrXml, strMap.GetType(), defaultDcOpts));
 
         // Non-new() concrete dictionary types fail cleanly with NotSupportedException (not raw ArgumentException)
         var readOnlyDict = new ReadOnlyDictionary<string, int>(new Dictionary<string, int> { ["a"] = 1 });
-        Assert.Throws<NotSupportedException>(() => S.Serialize(readOnlyDict, defaultDcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => S.Serialize(readOnlyDict, defaultDcOpts));
     }
 
     #endregion
@@ -1247,26 +1230,26 @@ public sealed class FrozenAndReadOnlyCollectionTests
     {
         string xml = S.Serialize(value, dcOptions);
         XElement root = XElement.Parse(xml);
-        Assert.Equal(XName.Get(expectedRootLocalName, expectedRootNs), root.Name);
-        Assert.NotEmpty(root.Elements());
-        Assert.All(root.Elements(), e => Assert.Equal(XName.Get(expectedItemLocalName, expectedItemNs), e.Name));
+        root.Name.ShouldBe(XName.Get(expectedRootLocalName, expectedRootNs));
+        root.Elements().ShouldNotBeEmpty();
+        root.Elements().ShouldAllMatch(e => e.Name.ShouldBe(XName.Get(expectedItemLocalName, expectedItemNs)));
         T? copy = S.Deserialize<T>(xml, dcOptions);
-        Assert.NotNull(copy);
+        (copy is not null).ShouldBeTrue();
     }
 
     private static void AssertSetMembers<T>(FrozenSet<T> set, params T[] expected)
     {
-        Assert.IsAssignableFrom<FrozenSet<T>>(set);
-        Assert.Equal(expected.Length, set.Count);
-        Assert.True(set.SetEquals(expected));
+        set.ShouldBeAssignableTo<FrozenSet<T>>();
+        set.Count.ShouldBe(expected.Length);
+        set.SetEquals(expected).ShouldBeTrue();
     }
 
     private static void AssertIntMap(FrozenDictionary<string, int> value)
     {
-        Assert.IsAssignableFrom<FrozenDictionary<string, int>>(value);
-        Assert.Equal(new[] { "a", "b" }, value.Keys.Order(StringComparer.Ordinal), StringComparer.Ordinal);
-        Assert.Equal(1, value["a"]);
-        Assert.Equal(2, value["b"]);
+        value.ShouldBeAssignableTo<FrozenDictionary<string, int>>();
+        NUnit.Framework.Assert.That(value.Keys.Order(StringComparer.Ordinal), Is.EqualTo(new[] { "a", "b" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        value["a"].ShouldBe(1);
+        value["b"].ShouldBe(2);
     }
 
     public sealed class CollectionLeafItem

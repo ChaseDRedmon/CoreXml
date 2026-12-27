@@ -2,8 +2,10 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,12 +22,11 @@ public sealed class TextGroup
 
 public sealed partial class MemoryBackedStreamsTests
 {
-    [Theory]
-    [InlineData(1, 4095)]
-    [InlineData(37, 4096)]
-    [InlineData(997, 36863)]
-    [InlineData(4096, 69631)]
-    [InlineData(65536, 1048575)]
+    [TestCase(1,4095)]
+    [TestCase(37,4096)]
+    [TestCase(997,36863)]
+    [TestCase(4096,69631)]
+    [TestCase(65536,1048575)]
     public async Task Fragmented_text_preserves_surrogate_pairs_entities_and_multiple_siblings(int chunk, int length)
     {
         string prefix = new('a', length);
@@ -48,14 +49,14 @@ public sealed partial class MemoryBackedStreamsTests
 
         void Check(P7BOrder? order)
         {
-            Assert.NotNull(order);
-            Assert.Equal(9, order.Id);
-            Assert.Equal(expectedCustomer, order.Customer);
-            Assert.Equal(new[] { prefix + "🚀Z", "small", "💊" }, order.Items, StringComparer.Ordinal);
+            order.ShouldNotBeNull();
+            order.Id.ShouldBe(9);
+            order.Customer.ShouldBe(expectedCustomer);
+            NUnit.Framework.Assert.That(order.Items, Is.EqualTo(new[] { prefix + "🚀Z", "small", "💊" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Sibling_text_owners_reuse_pages_without_publishing_skipped_children()
     {
         string parent = new('x', 40003);
@@ -64,11 +65,11 @@ public sealed partial class MemoryBackedStreamsTests
             $"<Last>{child}🌳</Last></TextGroup>");
         using var source = new BoundedChunkRecordingStream(data, 997);
         var received = await Serializer.DeserializeAsync<TextGroup>(source);
-        Assert.Equal(parent + "after&end", received?.First?.Text);
-        Assert.Equal(child + "🌳", received?.Last?.Text);
+        (received?.First?.Text).ShouldBe(parent + "after&end");
+        (received?.Last?.Text).ShouldBe(child + "🌳");
     }
 
-    [Fact]
+    [Test]
     public async Task Released_fragment_storage_cannot_leak_rejected_or_oversize_values()
     {
         string data = new('x', 100000);
@@ -77,17 +78,17 @@ public sealed partial class MemoryBackedStreamsTests
         foreach (string fault in new[] { "&missing;", "]]>", "\0" })
         {
             using var bad = new BoundedChunkRecordingStream(Encoding.UTF8.GetBytes(start + fault + end), 997);
-            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<P7BOrder>(bad).AsTask());
-            Assert.True(bad.CanRead);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<P7BOrder>(bad).AsTask());
+            bad.CanRead.ShouldBeTrue();
         }
         using var large = new BoundedChunkRecordingStream(Encoding.UTF8.GetBytes(start + end), 997);
         var options = new XmlSerializerOptions { MaxCharactersInDocument = 65000 };
-        await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<P7BOrder>(large, options).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<P7BOrder>(large, options).AsTask());
         using var next = new BoundedChunkRecordingStream("<p7b-order xmlns='urn:p7b'><customer>ok</customer></p7b-order>"u8.ToArray(), 2);
-        Assert.Equal("ok", (await Serializer.DeserializeAsync<P7BOrder>(next))?.Customer);
+        ((await Serializer.DeserializeAsync<P7BOrder>(next))?.Customer).ShouldBe("ok");
     }
 
-    [Fact]
+    [Test]
     public async Task Scalar_text_skips_recopying_single_nodes_and_preserves_mixed_text_and_whitespace()
     {
         string large = new('x', 70000);
@@ -96,14 +97,14 @@ public sealed partial class MemoryBackedStreamsTests
         foreach (int chunk in new[] { 17, 4096 })
         {
             using var single = new BoundedChunkRecordingStream(Encoding.UTF8.GetBytes($"<String>{large}</String>"), chunk);
-            Assert.Equal(large, await Serializer.DeserializeAsync<string>(single));
+            (await Serializer.DeserializeAsync<string>(single)).ShouldBe(large);
             using var multiple = new BoundedChunkRecordingStream(Encoding.UTF8.GetBytes($"<String>{payload}</String>"), chunk);
-            Assert.Equal(expected, await Serializer.DeserializeAsync<string>(multiple));
+            (await Serializer.DeserializeAsync<string>(multiple)).ShouldBe(expected);
             using var many = new BoundedChunkRecordingStream(
                 Encoding.UTF8.GetBytes($"<List><Item>{payload}</Item><Item> </Item><Item /></List>"), chunk);
             var values = new List<string?>();
             await foreach (var item in Serializer.DeserializeAsyncEnumerable<string>(many)) values.Add(item);
-            Assert.Equal(new[] { expected, " ", "" }, values, StringComparer.Ordinal);
+            NUnit.Framework.Assert.That(values, Is.EqualTo(new[] { expected, " ", "" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
         }
     }
 }

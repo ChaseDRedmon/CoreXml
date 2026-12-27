@@ -4,7 +4,9 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -68,22 +70,22 @@ public sealed class Utf8XmlReaderAttributeHotPathTests
         return tokens;
     }
 
-    [Fact]
+    [Test]
     public void Bloom_collision_names_succeed_when_distinct_and_fail_when_duplicated_inline()
     {
         // Identical (length=5, first='a', mid='1', last='b') -> guaranteed identical 2-bit bloom mask.
         byte[] distinct = "<r ax1yb=\"1\" az1wb=\"2\"/>"u8.ToArray();
         var tokens = ReadAll(new ReadOnlySequence<byte>(distinct));
-        Assert.Equal(2, tokens.Count(t => t.Type == XmlTokenType.Attribute));
+        tokens.Count(t => t.Type == XmlTokenType.Attribute).ShouldBe(2);
 
         byte[] dupFirst = "<r ax1yb=\"1\" az1wb=\"2\" ax1yb=\"3\"/>"u8.ToArray();
-        Assert.Throws<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupFirst)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupFirst)));
 
         byte[] dupSecond = "<r ax1yb=\"1\" az1wb=\"2\" az1wb=\"3\"/>"u8.ToArray();
-        Assert.Throws<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupSecond)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupSecond)));
     }
 
-    [Fact]
+    [Test]
     public void Bloom_collision_names_succeed_when_distinct_and_fail_when_duplicated_overflow()
     {
         var sb = new StringBuilder("<r");
@@ -92,91 +94,87 @@ public sealed class Utf8XmlReaderAttributeHotPathTests
         sb.Append(" ax1yb=\"1\" az1wb=\"2\"/>");
         byte[] distinct = Encoding.UTF8.GetBytes(sb.ToString());
         var tokens = ReadAll(new ReadOnlySequence<byte>(distinct));
-        Assert.Equal(28, tokens.Count(t => t.Type == XmlTokenType.Attribute));
+        tokens.Count(t => t.Type == XmlTokenType.Attribute).ShouldBe(28);
 
         byte[] dupOverflow = Encoding.UTF8.GetBytes(sb.ToString().Replace("/>", " ax1yb=\"dup\"/>", StringComparison.Ordinal));
-        Assert.Throws<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupOverflow)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupOverflow)));
 
         byte[] dupInlineInOverflow = Encoding.UTF8.GetBytes(sb.ToString().Replace("/>", " attr_00=\"dup\"/>", StringComparison.Ordinal));
-        Assert.Throws<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupInlineInOverflow)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(dupInlineInOverflow)));
     }
-
-    [Theory]
-    [InlineData("<r p:a=\"1\"/>", "p:a", "1")]
-    [InlineData("<r a = \"1\"/>", "a", "1")]
-    [InlineData("<r a=\t\"1\"/>", "a", "1")]
-    [InlineData("<r a='1'/>", "a", "1")]
-    [InlineData("<r a=\"\"/>", "a", "")]
-    [InlineData("<r café=\"1\"/>", "café", "1")]
-    [InlineData("<r p:café=\"1\"/>", "p:café", "1")]
-    [InlineData("<r a_1-2.3=\"ok\"/>", "a_1-2.3", "ok")]
+    [TestCase("<r p:a=\"1\"/>","p:a","1")]
+    [TestCase("<r a = \"1\"/>","a","1")]
+    [TestCase("<r a=\t\"1\"/>","a","1")]
+    [TestCase("<r a='1'/>","a","1")]
+    [TestCase("<r a=\"\"/>","a","")]
+    [TestCase("<r café=\"1\"/>","café","1")]
+    [TestCase("<r p:café=\"1\"/>","p:café","1")]
+    [TestCase("<r a_1-2.3=\"ok\"/>","a_1-2.3","ok")]
     public void Valid_attribute_qnames_and_spacing_parse_identically(string xml, string expectedName, string expectedValue)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
         var single = ReadAll(new ReadOnlySequence<byte>(bytes));
         var split = ReadAll(SplitIntoOneByteSegments(bytes));
-        Assert.Equal(single, split);
-        var attr = Assert.Single(single, t => t.Type == XmlTokenType.Attribute);
-        Assert.Equal(expectedName, attr.Name);
-        Assert.Equal(expectedValue, attr.Value);
+        split.ShouldBe(single);
+        var attr = single.Where(t => t.Type == XmlTokenType.Attribute).ShouldHaveSingleItem();
+        attr.Name.ShouldBe(expectedName);
+        attr.Value.ShouldBe(expectedValue);
     }
-
-    [Theory]
-    [InlineData("<r :a=\"1\"/>")]
-    [InlineData("<r a:=\"1\"/>")]
-    [InlineData("<r a:b:c=\"1\"/>")]
-    [InlineData("<r a:1=\"1\"/>")]
-    [InlineData("<r 1a=\"1\"/>")]
-    [InlineData("<r a=\"1\"b=\"2\"/>")]
+    [TestCase("<r :a=\"1\"/>")]
+    [TestCase("<r a:=\"1\"/>")]
+    [TestCase("<r a:b:c=\"1\"/>")]
+    [TestCase("<r a:1=\"1\"/>")]
+    [TestCase("<r 1a=\"1\"/>")]
+    [TestCase("<r a=\"1\"b=\"2\"/>")]
     public void Invalid_attribute_qnames_and_missing_whitespace_throw(string xml)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Assert.Throws<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(bytes)));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => ReadAll(new ReadOnlySequence<byte>(bytes)));
     }
 
-    [Fact]
+    [Test]
     public void Xml10_fourth_vs_fifth_edition_non_ascii_attribute_name()
     {
         // U+0370 (Greek capital letter Heta) is valid in 5th Ed, invalid in 4th Ed.
         byte[] bytes = Encoding.UTF8.GetBytes("<r \u0370=\"1\"/>");
         var fifth = ReadAll(new ReadOnlySequence<byte>(bytes), new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth });
-        Assert.Equal("\u0370", Assert.Single(fifth, t => t.Type == XmlTokenType.Attribute).Name);
+        fifth.Where(t => t.Type == XmlTokenType.Attribute).ShouldHaveSingleItem().Name.ShouldBe("\u0370");
 
-        Assert.Throws<FormatException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() =>
             ReadAll(new ReadOnlySequence<byte>(bytes), new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
     }
 
-    [Fact]
+    [Test]
     public void Xml11_nel_and_ls_whitespace_around_attributes_and_equals()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("<?xml version=\"1.1\"?><r\u0085a\u2028=\u0085\"v\"/>");
         var tokens = ReadAll(new ReadOnlySequence<byte>(bytes), new Utf8XmlReaderOptions { Version = XmlVersion.Xml11 });
-        var attr = Assert.Single(tokens, t => t.Type == XmlTokenType.Attribute);
-        Assert.Equal("a", attr.Name);
-        Assert.Equal("v", attr.Value);
+        var attr = tokens.Where(t => t.Type == XmlTokenType.Attribute).ShouldHaveSingleItem();
+        attr.Name.ShouldBe("a");
+        attr.Value.ShouldBe("v");
     }
 
-    [Fact]
+    [Test]
     public void Attribute_quotas_enforced_for_ascii_and_non_ascii_names()
     {
-        Assert.Throws<XmlProcessingException>(() => ReadAll(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAll(
             new ReadOnlySequence<byte>("<r a=\"1\" b=\"2\"/>"u8.ToArray()),
             new Utf8XmlReaderOptions { MaxAttributes = 1 }));
 
-        Assert.Throws<XmlProcessingException>(() => ReadAll(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAll(
             new ReadOnlySequence<byte>("<r xmlns:a=\"urn:a\" xmlns:b=\"urn:b\"/>"u8.ToArray()),
             new Utf8XmlReaderOptions { MaxAttributes = 4, MaxNamespaceDeclarations = 1 }));
 
-        Assert.Throws<XmlProcessingException>(() => ReadAll(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAll(
             new ReadOnlySequence<byte>("<r abcdef=\"1\"/>"u8.ToArray()),
             new Utf8XmlReaderOptions { MaxNameLength = 5 }));
 
-        Assert.Throws<XmlProcessingException>(() => ReadAll(
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadAll(
             new ReadOnlySequence<byte>("<r abc:def=\"1\"/>"u8.ToArray()),
             new Utf8XmlReaderOptions { MaxNameLength = 6 }));
     }
 
-    [Fact]
+    [Test]
     public void Byte_by_byte_chunk_splits_and_state_roundtrip_match_single_segment()
     {
         byte[] data = "<el a=\"1\" p:b=\"x&amp;y\" c='2' d=\"\"/>"u8.ToArray();
@@ -207,9 +205,9 @@ public sealed class Utf8XmlReaderAttributeHotPathTests
                     r2.TokenType is XmlTokenType.Attribute or XmlTokenType.Text ? DecodeValue(in r2) : string.Empty,
                     r2.IsEmptyElement));
             }
-            Assert.Equal(expected, actual);
+            actual.ShouldBe(expected);
         }
 
-        Assert.Equal(expected, ReadAll(SplitIntoOneByteSegments(data)));
+        ReadAll(SplitIntoOneByteSegments(data)).ShouldBe(expected);
     }
 }

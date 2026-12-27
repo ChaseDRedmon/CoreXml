@@ -2,32 +2,34 @@ using System.Buffers;
 using System.Text;
 using CoreXml;
 using CoreXml.Internal.Writer;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class P24Batch2PerformanceInvariantTests
 {
-    [Fact]
+    [Test]
     public void XmlExpandedName_Get_parses_Clark_notation_empty_namespace_and_unqualified()
     {
         XmlExpandedName qualified = XmlExpandedName.Get("{urn:example:ns}Item");
-        Assert.Equal("Item", qualified.Name);
-        Assert.Equal("urn:example:ns", qualified.Namespace);
+        qualified.Name.ShouldBe("Item");
+        qualified.Namespace.ShouldBe("urn:example:ns");
 
         XmlExpandedName emptyNs = XmlExpandedName.Get("{}Item");
-        Assert.Equal("Item", emptyNs.Name);
-        Assert.Equal(string.Empty, emptyNs.Namespace);
+        emptyNs.Name.ShouldBe("Item");
+        emptyNs.Namespace.ShouldBe(string.Empty);
 
         XmlExpandedName plain = XmlExpandedName.Get("Plain");
-        Assert.Equal("Plain", plain.Name);
-        Assert.Equal(string.Empty, plain.Namespace);
+        plain.Name.ShouldBe("Plain");
+        plain.Namespace.ShouldBe(string.Empty);
 
-        Assert.Throws<ArgumentException>(() => XmlExpandedName.Get("{unclosed"));
-        Assert.Throws<ArgumentException>(() => XmlExpandedName.Get("{urn:ns}"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlExpandedName.Get("{unclosed"));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlExpandedName.Get("{urn:ns}"));
     }
 
-    [Fact]
+    [Test]
     public void CoreUtf8XmlWriter_wide_namespace_scope_updates_and_inserts_bindings_cleanly()
     {
         var buffer = new ArrayBufferWriter<byte>(1024);
@@ -43,18 +45,18 @@ public sealed class P24Batch2PerformanceInvariantTests
         }
 
         string xml = Encoding.UTF8.GetString(buffer.WrittenSpan);
-        Assert.Contains("xmlns:p0=\"urn:ns:0\"", xml, StringComparison.Ordinal);
-        Assert.Contains("xmlns:p20=\"urn:ns:20\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<p20:Child>ok</p20:Child>", xml, StringComparison.Ordinal);
+        xml.ShouldContain("xmlns:p0=\"urn:ns:0\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("xmlns:p20=\"urn:ns:20\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<p20:Child>ok</p20:Child>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void XmlSerializer_deserializes_utf8_with_xml_declaration_attributes()
     {
         byte[] bytes = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><DeclSample><Value>42</Value></DeclSample>");
         DeclSample? parsed = XmlSerializer.Deserialize<DeclSample>(bytes);
-        Assert.NotNull(parsed);
-        Assert.Equal(42, parsed!.Value);
+        parsed.ShouldNotBeNull();
+        parsed!.Value.ShouldBe(42);
     }
 
     public sealed class DeclSample

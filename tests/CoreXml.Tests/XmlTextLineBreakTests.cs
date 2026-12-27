@@ -1,62 +1,61 @@
 using CoreXml;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlTextLineBreakTests
 {
-    [Theory]
-    [InlineData("\n", 1, true, 1)]
-    [InlineData("\r", 1, false, 0)]
-    [InlineData("\r\n", 1, false, 0)]
-    [InlineData("\r\n", 2, true, 2)]
-    [InlineData("\rX", 2, true, 1)]
-    [InlineData("\r\r", 2, true, 1)]
-    [InlineData("\n\r", 2, true, 1)]
+    [TestCase("\n",1,true,1)]
+    [TestCase("\r",1,false,0)]
+    [TestCase("\r\n",1,false,0)]
+    [TestCase("\r\n",2,true,2)]
+    [TestCase("\rX",2,true,1)]
+    [TestCase("\r\r",2,true,1)]
+    [TestCase("\n\r",2,true,1)]
     public void NormalizesOnlyWhenTheWholeBreakIsKnown(string raw, int size, bool recognized, int consumed)
     {
         using var input = new ParserInput(new StringReader(raw + "<"), bufferSize: size);
-        Assert.Equal(raw[0], input.Peek());
+        input.Peek().ShouldBe(raw[0]);
         int available = input.BufferedCharacters;
-        Assert.Equal(recognized, input.TryReadBufferedTextCharacter(out char value));
-        Assert.Equal(recognized ? '\n' : default, value);
-        Assert.Equal(available - consumed, input.BufferedCharacters);
-        Assert.Equal((recognized ? 2 : 1, 1), (input.Location.Line, input.Location.Column));
-        Assert.Equal(size, input.Budget.DocumentCharacters);
-        Assert.Equal((raw + "<")[consumed], input.Peek());
+        input.TryReadBufferedTextCharacter(out char value).ShouldBe(recognized);
+        value.ShouldBe(recognized ? '\n' : default);
+        input.BufferedCharacters.ShouldBe(available - consumed);
+        ((input.Location.Line, input.Location.Column)).ShouldBe((recognized ? 2 : 1, 1));
+        input.Budget.DocumentCharacters.ShouldBe(size);
+        input.Peek().ShouldBe((raw + "<")[consumed]);
     }
 
-    [Fact]
+    [Test]
     public void CaptureAndEntityInputStayWithTheLexer()
     {
         using var captured = new ParserInput(new StringReader("\r\n!"));
         captured.BeginCapture();
-        Assert.Equal('\r', captured.Peek());
-        Assert.False(captured.TryReadBufferedTextCharacter(out _));
-        Assert.Equal('\r', captured.Read());
-        Assert.Equal('\n', captured.Read());
-        Assert.Equal("\n", captured.EndCapture());
+        captured.Peek().ShouldBe('\r');
+        captured.TryReadBufferedTextCharacter(out _).ShouldBeFalse();
+        captured.Read().ShouldBe('\r');
+        captured.Read().ShouldBe('\n');
+        captured.EndCapture().ShouldBe("\n");
 
         using var nested = new ParserInput(new StringReader("text"));
         nested.PushEntity(new EntityDefinition("e", false, "\r\n", Line: int.MaxValue));
-        Assert.Equal('\r', nested.Peek());
-        Assert.False(nested.TryReadBufferedTextCharacter(out _));
-        Assert.Equal(ParserErrorCode.LocationLimit, Assert.Throws<ParserFailure>(() => nested.Read()).Code);
+        nested.Peek().ShouldBe('\r');
+        nested.TryReadBufferedTextCharacter(out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => nested.Read()).Code.ShouldBe(ParserErrorCode.LocationLimit);
         using var input11 = new ParserInput(new StringReader("\r\u0085"), xml11: true);
-        Assert.Equal('\n', input11.Peek());
-        Assert.False(input11.TryReadBufferedTextCharacter(out _));
+        input11.Peek().ShouldBe('\n');
+        input11.TryReadBufferedTextCharacter(out _).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(1, false)]
-    [InlineData(2, true)]
-    [InlineData(7, false)]
-    [InlineData(31, true)]
-    [InlineData(57, false)]
-    [InlineData(512, true)]
-    [InlineData(1024, false)]
-    [InlineData(4096, true)]
+    [TestCase(1,false)]
+    [TestCase(2,true)]
+    [TestCase(7,false)]
+    [TestCase(31,true)]
+    [TestCase(57,false)]
+    [TestCase(512,true)]
+    [TestCase(1024,false)]
+    [TestCase(4096,true)]
     public async Task TextNodesPreservePhysicalLocationsAndReferencedCharacters(int cap, bool asynchronous)
     {
         string raw = string.Concat(Enumerable.Repeat("記録\r\nx\ry\n\r\r\n]]\r>&amp;&#xD;&#xA;\t", 211));
@@ -72,73 +71,68 @@ public sealed class XmlTextLineBreakTests
             while (true)
             {
                 bool more = reference.Read();
-                Assert.Equal(more, asynchronous ? await reader.ReadAsync() : reader.Read());
+                (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBe(more);
                 if (!more) break;
-                Assert.Equal((reference.NodeType, reference.Name, reference.Value, reference.LineNumber, reference.LinePosition),
-                    (reader.NodeType, reader.Name, reader.Value, reader.LineNumber, reader.LinePosition));
+                ((reader.NodeType, reader.Name, reader.Value, reader.LineNumber, reader.LinePosition)).ShouldBe((reference.NodeType, reference.Name, reference.Value, reference.LineNumber, reference.LinePosition));
                 if (reader.NodeType == CoreXmlNodeType.Text)
                 {
-                    Assert.Equal(expected, reader.Value);
+                    reader.Value.ShouldBe(expected);
                     textCount++;
                 }
-                if (reader.NodeType == CoreXmlNodeType.Whitespace) Assert.Equal("\n\n", reader.Value);
+                if (reader.NodeType == CoreXmlNodeType.Whitespace) reader.Value.ShouldBe("\n\n");
             }
-            Assert.Equal(1, textCount);
-            Assert.Equal(xml.Length, reader.Input.Budget.DocumentCharacters);
+            textCount.ShouldBe(1);
+            reader.Input.Budget.DocumentCharacters.ShouldBe(xml.Length);
         }
     }
-
-    [Theory]
-    [InlineData("\r\n]]>")]
-    [InlineData("\r\u0001")]
-    [InlineData("\n&missing;")]
+    [TestCase("\r\n]]>")]
+    [TestCase("\r\u0001")]
+    [TestCase("\n&missing;")]
     public async Task FaultsAfterPhysicalBreaksKeepTheirLocation(string suffix)
     {
         string xml = "<r>" + string.Concat(Enumerable.Repeat("ok\r\n", 128)) + suffix + "</r>";
         using var reference = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
-        Assert.True(reference.Read());
-        var expected = Assert.Throws<ParserFailure>(() => reference.Read());
+        reference.Read().ShouldBeTrue();
+        var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reference.Read());
         foreach (int size in new[] { 2, 13, 57, 1024 })
         {
             using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: size);
-            Assert.True(await reader.ReadAsync());
-            var actual = await Assert.ThrowsAsync<ParserFailure>(async () => { await reader.ReadAsync(); });
-            Assert.Equal((expected.Code, expected.Location, expected.Message), (actual.Code, actual.Location, actual.Message));
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            (await reader.ReadAsync()).ShouldBeTrue();
+            var actual = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () => { await reader.ReadAsync(); });
+            ((actual.Code, actual.Location, actual.Message)).ShouldBe((expected.Code, expected.Location, expected.Message));
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
-
-    [Theory]
-    [InlineData("\nC</r>", false)]
-    [InlineData("C</r>", false)]
-    [InlineData("\nC</r>", true)]
+    [TestCase("\nC</r>",false)]
+    [TestCase("C</r>",false)]
+    [TestCase("\nC</r>",true)]
     public async Task SplitCarriageReturnWaitsForThePendingRead(string tail, bool cancel)
     {
         using var source = new SplitReader();
         using var reader = new StandardXmlReader(source);
         using var cancellation = new CancellationTokenSource();
-        Assert.True(await reader.ReadAsync());
+        (await reader.ReadAsync()).ShouldBeTrue();
         var pending = reader.ReadAsync(cancellation.Token).AsTask();
-        Assert.Equal(2, source.Calls);
+        source.Calls.ShouldBe(2);
         if (cancel) cancellation.Cancel();
-        Assert.False(pending.IsCompleted);
+        pending.IsCompleted.ShouldBeFalse();
         source.Complete(tail);
         if (cancel)
         {
-            var error = await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-            Assert.Equal(cancellation.Token, error.CancellationToken);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            var error = await Should.ThrowAsync<OperationCanceledException>(() => pending);
+            error.CancellationToken.ShouldBe(cancellation.Token);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
             return;
         }
 
-        Assert.True(await pending);
-        Assert.Equal("A\nB\nC", reader.Value);
-        Assert.True(await reader.ReadAsync());
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-        Assert.Equal(3, reader.LineNumber);
-        Assert.False(await reader.ReadAsync());
-        Assert.Equal(3, source.Calls);
-        Assert.Equal(SplitReader.First.Length + tail.Length, reader.Input.Budget.DocumentCharacters);
+        (await pending).ShouldBeTrue();
+        reader.Value.ShouldBe("A\nB\nC");
+        (await reader.ReadAsync()).ShouldBeTrue();
+        reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+        reader.LineNumber.ShouldBe(3);
+        (await reader.ReadAsync()).ShouldBeFalse();
+        source.Calls.ShouldBe(3);
+        reader.Input.Budget.DocumentCharacters.ShouldBe(SplitReader.First.Length + tail.Length);
     }
 
     private sealed class SplitReader : TextReader

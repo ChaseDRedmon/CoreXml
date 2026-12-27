@@ -4,13 +4,14 @@ using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 /// <summary>Five original witnesses, not corpus conformance or general transport parity.</summary>
-public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
+public sealed class CorpusTransportAgreementTests
 {
     // Historical "production" labels below denote the nonshipping guarded native reader.
     // Frozen from original.zip (W3C 2013-09-23), bytes and catalog, before parser evaluation.
@@ -32,58 +33,58 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             "XML 1.0 4.3.3: UTF8 BOM conflicts with iso-8859-1 declaration", false)
     ];
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_negative_witnesses_preserve_transport_scope_and_syntax_expectations()
     {
         string configured = CorpusRepository.CorpusRoot;
-        Assert.True(Path.IsPathFullyQualified(configured), "Corpus root must be absolute.");
+        Path.IsPathFullyQualified(configured).ShouldBeTrue("Corpus root must be absolute.");
         foreach (var pin in Pins)
         {
             byte[] bytes = File.ReadAllBytes(Path.Combine(configured, pin.Path));
-            Assert.Equal(pin.Length, bytes.Length);
-            Assert.Equal(pin.Sha256, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
+            bytes.Length.ShouldBe(pin.Length);
+            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant().ShouldBe(pin.Sha256);
             bool encodingSensitive = string.Equals(pin.Id, "hst-lhs-007", StringComparison.Ordinal);
             int bom = bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
             string text = new UTF8Encoding(false, true).GetString(bytes, bom, bytes.Length - bom);
-            Assert.DoesNotContain("<!DOCTYPE", text);
-            output.WriteLine($"{pin.Id}: normative=reject; {pin.Rule}; bytes={pin.Length}; sha256={pin.Sha256}");
+            text.ShouldNotContain("<!DOCTYPE",Shouldly.Case.Sensitive);
+            global::NUnit.Framework.TestContext.Out.WriteLine($"{pin.Id}: normative=reject; {pin.Rule}; bytes={pin.Length}; sha256={pin.Sha256}");
 
             using var productionStream = new MemoryStream(bytes, writable: false);
             string production = Observe(() => HistoricalNativeReaderFactory.CreateReader(productionStream, SecureOptions()));
             Report(pin, "production encoding-aware Stream", production);
-            Assert.Equal("reject", production);
+            production.ShouldBe("reject");
             if (encodingSensitive)
             {
                 // #148 explicitly migrates only this production expectation. Previous receipt
                 // at 2f9ef3474f67b90fb56ba8c2de32f6d696e7ce47 pinned production=accept,
                 // KNOWN ACCEPTANCE / NORMATIVE DISCREPANCY; normative=reject. Original
                 // path, byte length, SHA256, rule and candidate InvalidEncoding pin stay intact.
-                output.WriteLine($"{pin.Id}: #148 migrated previous production=accept known discrepancy to normative production=reject");
+                global::NUnit.Framework.TestContext.Out.WriteLine($"{pin.Id}: #148 migrated previous production=accept known discrepancy to normative production=reject");
                 // Keep a genuine native rejection, separate from normalized ordinary failures.
                 using var nativeInput = new MemoryStream(bytes, writable: false);
-                Assert.Throws<XmlException>(() =>
+                ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() =>
                 {
                     using var reader = HistoricalNativeReaderFactory.CreateReader(nativeInput, SecureOptions());
                     while (reader.Read()) { }
                 });
-                Assert.True(nativeInput.CanRead);
+                nativeInput.CanRead.ShouldBeTrue();
                 foreach (var options in new[] { XmlSerializerOptions.Default, new XmlSerializerOptions
                     { MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16 } })
                 {
                     using var ordinaryInput = new MemoryStream(bytes, writable: false);
-                    var error = Assert.Throws<XmlProcessingException>(() =>
+                    var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                     {
                         using var reader = options.CreateReader(ordinaryInput);
                         while (reader.Read()) { }
                     });
-                    var cause = Assert.IsType<CoreXml.Internal.Reader.ParserFailure>(error.InnerException);
-                    Assert.Equal(CoreXml.Internal.Reader.ParserErrorCode.InvalidEncoding, cause.Code);
-                    Assert.Equal("XML encoding declaration contradicts the byte-order mark or signature.", cause.RawMessage);
-                    Assert.Equal(cause.LineNumber, error.LineNumber);
-                    Assert.Equal(cause.LinePosition, error.LinePosition);
-                    Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
-                    Assert.Equal(new XmlProcessingException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message, error.Message);
-                    Assert.True(ordinaryInput.CanRead);
+                    var cause = error.InnerException.ShouldBeOfType<CoreXml.Internal.Reader.ParserFailure>();
+                    cause.Code.ShouldBe(CoreXml.Internal.Reader.ParserErrorCode.InvalidEncoding);
+                    cause.RawMessage.ShouldBe("XML encoding declaration contradicts the byte-order mark or signature.");
+                    error.LineNumber.ShouldBe(cause.LineNumber);
+                    error.LinePosition.ShouldBe(cause.LinePosition);
+                    (error.LineNumber > 0).ShouldBeTrue(); (error.LinePosition > 0).ShouldBeTrue();
+                    error.Message.ShouldBe(new XmlProcessingException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message);
+                    ordinaryInput.CanRead.ShouldBeTrue();
                     Report(pin, "ordinary public Stream (normalized InvalidEncoding; borrowed input)", "reject");
                 }
             }
@@ -91,13 +92,13 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             using var candidateStream = new MemoryStream(bytes, writable: false);
             if (encodingSensitive)
             {
-                var failure = Assert.Throws<ParserFailure>(() =>
+                var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
                 {
                     using var reader = new StandardXmlReader(candidateStream, allowDtd: false,
                         documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
                     while (reader.Read()) { }
                 });
-                Assert.Equal(ParserErrorCode.InvalidEncoding, failure.Code);
+                failure.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
                 Report(pin, "candidate Stream (InvalidEncoding)", "reject");
             }
             else
@@ -105,27 +106,27 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                 string candidate = Observe(() => new StandardXmlReader(candidateStream, allowDtd: false,
                     documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true));
                 Report(pin, "candidate Stream", candidate);
-                Assert.Equal("reject", candidate);
+                candidate.ShouldBe("reject");
             }
 
             if (encodingSensitive)
             {
-                output.WriteLine($"{pin.Id}: production/candidate TextReader=N/A (BOM/declaration compatibility is a byte-level rule); Utf8XmlReader=N/A (non-UTF8 declared encoding outside shared grammar)");
+                global::NUnit.Framework.TestContext.Out.WriteLine($"{pin.Id}: production/candidate TextReader=N/A (BOM/declaration compatibility is a byte-level rule); Utf8XmlReader=N/A (non-UTF8 declared encoding outside shared grammar)");
                 continue;
             }
             using var productionText = new StringReader(text);
             string decodedProduction = Observe(() => HistoricalNativeReaderFactory.CreateReader(productionText, SecureOptions()));
             Report(pin, "production decoded TextReader", decodedProduction);
-            Assert.Equal("reject", decodedProduction);
+            decodedProduction.ShouldBe("reject");
             using var candidateText = new StringReader(text);
             string decodedCandidate = Observe(() => new StandardXmlReader(candidateText, allowDtd: false,
                 documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true));
             Report(pin, "candidate decoded TextReader", decodedCandidate);
-            Assert.Equal("reject", decodedCandidate);
+            decodedCandidate.ShouldBe("reject");
 
             if (!pin.SharedGrammar)
             {
-                output.WriteLine($"{pin.Id}: Utf8XmlReader=N/A (XML declaration outside this base-grammar comparison)");
+                global::NUnit.Framework.TestContext.Out.WriteLine($"{pin.Id}: Utf8XmlReader=N/A (XML declaration outside this base-grammar comparison)");
                 continue;
             }
             // Every two-part split, including empty first and empty final blocks. Only syntax
@@ -133,22 +134,21 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             for (int split = 0; split <= bytes.Length; split++)
             {
                 int currentSplit = split;
-                Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadSplit(bytes, currentSplit, resolveNamespaces: false));
+                ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => PullTokenTestHelper.ReadSplit(bytes, currentSplit, resolveNamespaces: false));
             }
-            output.WriteLine($"{pin.Id}: Utf8XmlReader syntax reject at all {bytes.Length + 1} splits, including bounds");
+            global::NUnit.Framework.TestContext.Out.WriteLine($"{pin.Id}: Utf8XmlReader syntax reject at all {bytes.Length + 1} splits, including bounds");
         }
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_invalid_no_prolog_witness_is_accepted_nonvalidating_with_ordered_events()
     {
         string root = CorpusRepository.CorpusRoot;
-        Assert.True(Path.IsPathFullyQualified(root), "Corpus root must be absolute.");
+        Path.IsPathFullyQualified(root).ShouldBeTrue("Corpus root must be absolute.");
         byte[] bytes = File.ReadAllBytes(Path.Combine(root, "oasis/p01pass1.xml"));
-        Assert.Equal(33, bytes.Length);
-        Assert.Equal("e0bfacb4b8b716ada376d5802561c258da58c56795d3ba1255430f7c8052491d",
-            Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
-        Assert.Equal("<doc>\r\n<a><b><c/></b></a>\r\n</doc>", Encoding.UTF8.GetString(bytes));
+        bytes.Length.ShouldBe(33);
+        Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant().ShouldBe("e0bfacb4b8b716ada376d5802561c258da58c56795d3ba1255430f7c8052491d");
+        Encoding.UTF8.GetString(bytes).ShouldBe("<doc>\r\n<a><b><c/></b></a>\r\n</doc>");
         // Original oasis/oasis.xml: o-p01pass1, TYPE=invalid, section 2.1 [1],
         // 'no prolog'. Invalid means accept for these nonvalidating readers, not not-wf.
         // Literal oracle is independent of every parser and retains text/event order.
@@ -177,12 +177,12 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         using var ct = new StandardXmlReader(candidateText, allowDtd: false,
             documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
         foreach (var reader in new CoreXmlReader[] { ns, nt, cs, ct })
-            Assert.Equal(expected, StructuralEvents(reader));
+            StructuralEvents(reader).ShouldBe(expected);
         for (int split = 0; split <= bytes.Length; split++)
         {
-            Assert.Equal(expected, PullTokenTestHelper.ReadSplit(bytes, split, resolveNamespaces: false));
+            PullTokenTestHelper.ReadSplit(bytes, split, resolveNamespaces: false).ShouldBe(expected);
         }
-        output.WriteLine("o-p01pass1: TYPE=invalid; expected=accept (nonvalidating); four reader routes and all 34 token splits; ordered structural events and CRLF normalization");
+        global::NUnit.Framework.TestContext.Out.WriteLine("o-p01pass1: TYPE=invalid; expected=accept (nonvalidating); four reader routes and all 34 token splits; ordered structural events and CRLF normalization");
     }
 
     private static PullToken[] StructuralEvents(CoreXmlReader reader)
@@ -193,7 +193,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             switch (reader.NodeType)
             {
                 case CoreXmlNodeType.Element:
-                    Assert.Equal(0, reader.AttributeCount);
+                    reader.AttributeCount.ShouldBe(0);
                     events.Add(new(PullTokenKind.StartElement, reader.Name, ""));
                     if (reader.IsEmptyElement)
                         events.Add(new(PullTokenKind.EndElement, reader.Name, ""));
@@ -207,8 +207,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                     events.Add(new(PullTokenKind.Text, "", reader.Value));
                     break;
                 default:
-                    Assert.Fail($"Unexpected node: {reader.NodeType}");
-                    break;
+                    throw new ShouldAssertException($"Unexpected node: {reader.NodeType}");
             }
         }
         return events.ToArray();
@@ -234,7 +233,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
     }
 
     private void Report(Pin pin, string route, string actual) =>
-        output.WriteLine($"{pin.Id}: {route}; expected=reject; actual={actual}; status={(string.Equals(actual, "reject", StringComparison.Ordinal) ? "syntax agreement" : "NORMATIVE DISCREPANCY")}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"{pin.Id}: {route}; expected=reject; actual={actual}; status={(string.Equals(actual, "reject", StringComparison.Ordinal) ? "syntax agreement" : "NORMATIVE DISCREPANCY")}");
 
     private sealed record Pin(string Id, string Path, int Length, string Sha256, string Rule, bool SharedGrammar);
 }

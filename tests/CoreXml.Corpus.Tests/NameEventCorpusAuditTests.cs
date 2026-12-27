@@ -1,29 +1,28 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
-public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
+public sealed class NameEventCorpusAuditTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Legacy_name_event_profiles_preserve_exact_schema_wires_and_observational_rejections()
     {
         string repository = CorpusRepository.Root, archive = CorpusRepository.ArchivePath;
         string pins = Path.Combine(repository, "tools/XmlConformance/overlays/candidate-name-corpus-pins.json");
         var oracle = NameEventCorpusAudit.Authenticate(repository, archive, pins);
         string directory = Path.Combine(CorpusRepository.ReportRoot, "legacy-name-events-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
-        var profiles = NameEventCorpusAudit.LegacyProfiles; Assert.Equal(12, profiles.Length); Assert.Equal(12, profiles.Select(p => p.Schema).Distinct(StringComparer.Ordinal).Count());
+        var profiles = NameEventCorpusAudit.LegacyProfiles; profiles.Length.ShouldBe(12); profiles.Select(p => p.Schema).Distinct(StringComparer.Ordinal).Count().ShouldBe(12);
         var receipts = new List<object>();
         foreach (var profile in profiles)
         {
             string path = Path.Combine(directory, profile.Schema + ".json");
-            Assert.Equal(0, NameEventRoundtrip.Run(["--name-event-roundtrip", archive, pins, path, .. profile.Flags]));
+            NameEventRoundtrip.Run(["--name-event-roundtrip", archive, pins, path, .. profile.Flags]).ShouldBe(0);
             using var document = ReadReport(path, NameEventCorpusAudit.ReportLimit); var report = document.RootElement;
             NameEventCorpusAudit.Verify(report, oracle, profile.Schema);
             NameEventAuditContractTests.CheckCurrentReport(report, oracle);
@@ -47,7 +46,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
             void Refuse(int i, Action<JsonNode> mutate)
             {
                 var changed = JsonNode.Parse(rows[i].GetRawText())!; mutate(changed);
-                Assert.ThrowsAny<XunitException>(() => NameEventCorpusAudit.VerifyRow(JsonSerializer.SerializeToElement(changed), oracle[i], profile.Schema));
+                Should.Throw<ShouldAssertException>(() => NameEventCorpusAudit.VerifyRow(JsonSerializer.SerializeToElement(changed), oracle[i], profile.Schema));
             }
             if (string.Equals(profile.Schema, "name-event-roundtrip-v1", StringComparison.Ordinal)) Refuse(0, r => r["RootMetadata"] = new JsonObject());
             if (string.Equals(profile.Schema, "name-event-roundtrip-v4", StringComparison.Ordinal)) Refuse(0, r => r["DependencyPaths"]!["LinqViaProductionReader"] = new JsonObject());
@@ -55,7 +54,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
             if (string.Equals(profile.Schema, "name-event-roundtrip-production-output-v2", StringComparison.Ordinal)) Refuse(0, r => r["ProductionOutputTextReader"]!["ReachedEof"] = true);
             if (profile.Fields.Contains("Utf8WriterRoundtrip"))
             {
-                int different = Array.FindIndex(oracle, r => !string.Equals(Get(r, "WireSha256"), Get(r, "ShippingWireSha256"), StringComparison.Ordinal)); Assert.True(different >= 0);
+                int different = Array.FindIndex(oracle, r => !string.Equals(Get(r, "WireSha256"), Get(r, "ShippingWireSha256"), StringComparison.Ordinal)); (different >= 0).ShouldBeTrue();
                 Refuse(different, r => r["Utf8WriterRoundtrip"]!["OutputSha256"] = Get(oracle[different], "WireSha256"));
                 Refuse(different, r => r["Utf8WriterRoundtrip"]!["ProductionOutputReread"]!["OutputSha256"] = Get(oracle[different], "WireSha256"));
                 if (profile.Fields.Contains("StreamWriterRoundtrip"))
@@ -66,10 +65,10 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
             }
         }
         using (var file = new FileStream(Path.Combine(directory, "summary.json"), FileMode.CreateNew)) JsonSerializer.Serialize(file, new { OracleSha256 = NameEventCorpusAudit.OracleHash, Profiles = receipts });
-        output.WriteLine($"12 legacy name-event schemas, {313 * profiles.Length} original case reports, independent baseline and shipping wire identities. Reports: {directory}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"12 legacy name-event schemas, {313 * profiles.Length} original case reports, independent baseline and shipping wire identities. Reports: {directory}");
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Public_name_events_originals_match_independent_literal_projection_and_native_controls()
     {
         string repository = CorpusRepository.Root, archive = CorpusRepository.ArchivePath;
@@ -77,7 +76,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
         var oracle = NameEventCorpusAudit.Authenticate(repository, archive, pins);
         string directory = Path.Combine(CorpusRepository.ReportRoot, "name-events-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "public-name-events.json");
-        Assert.Equal(0, NameEventRoundtrip.Run(["--name-event-roundtrip", archive, pins, path, "--public-name-evidence"]));
+        NameEventRoundtrip.Run(["--name-event-roundtrip", archive, pins, path, "--public-name-evidence"]).ShouldBe(0);
         using var report = ReadReport(path, NameEventCorpusAudit.ReportLimit);
         NameEventCorpusAudit.VerifyPublic(report.RootElement, oracle);
         NameEventAuditContractTests.CheckCurrentReport(report.RootElement, oracle);
@@ -90,14 +89,14 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
             DependencyPaths = Routes(rows.Select(r => r.GetProperty("DependencyPaths"))),
             NativeDependencyPaths = Routes(rows.Select(r => r.GetProperty("DependencyPaths").GetProperty("NativeControls"))) };
         using (var file = new FileStream(Path.Combine(directory, "summary.json"), FileMode.CreateNew)) JsonSerializer.Serialize(file, summary);
-        output.WriteLine($"313 authenticated public name-event originals, {summary.SourceEvents} literal events, {summary.Witnesses} non-native name witnesses, {summary.TypedMembers} member roundtrips; native controls remain observations only. Report: {path}");
+        global::NUnit.Framework.TestContext.Out.WriteLine($"313 authenticated public name-event originals, {summary.SourceEvents} literal events, {summary.Witnesses} non-native name witnesses, {summary.TypedMembers} member roundtrips; native controls remain observations only. Report: {path}");
 
         // Reject matching producer claims with a changed independent event or wire,
         // and retain the boundary between actual native failures and owned success.
         void Refuse(Action<JsonNode> mutate, int row = 0)
         {
             var copy = JsonNode.Parse(rows[row].GetRawText())!; mutate(copy);
-            Assert.ThrowsAny<XunitException>(() => NameEventCorpusAudit.VerifyPublicRow(JsonSerializer.SerializeToElement(copy), oracle[row]));
+            Should.Throw<ShouldAssertException>(() => NameEventCorpusAudit.VerifyPublicRow(JsonSerializer.SerializeToElement(copy), oracle[row]));
         }
         Refuse(r => { r["SourceEvents"]![0]!["Value"] = "changed observation"; r["OutputEvents"] = r["SourceEvents"]!.DeepClone(); });
         Refuse(r => { r["OutputBase64"] = JsonNode.Parse(rows[1].GetProperty("OutputBase64").GetRawText()); r["OutputSha256"] = Get(rows[1], "OutputSha256"); });
@@ -107,9 +106,9 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
         Refuse(r => { var control = r["NativeNameControls"]!.AsArray().First(c => (bool)c!["XmlConvertRejected"]!)!; control["XmlConvertRejected"] = false; });
         Refuse(r => r["Utf8WriterRoundtrip"] = new JsonObject());
         Refuse(r => r["NativeOutputReread"]!["SuccessfulReads"] = 4194304);
-        int nativeRejected = Array.FindIndex(rows, r => string.Equals(Get(r.GetProperty("DependencyPaths").GetProperty("NativeControls").GetProperty("ProductionReader"), "Classification"), "rejected", StringComparison.Ordinal)); Assert.True(nativeRejected >= 0);
+        int nativeRejected = Array.FindIndex(rows, r => string.Equals(Get(r.GetProperty("DependencyPaths").GetProperty("NativeControls").GetProperty("ProductionReader"), "Classification"), "rejected", StringComparison.Ordinal)); (nativeRejected >= 0).ShouldBeTrue();
         Refuse(r => r["DependencyPaths"]!["NativeControls"]!["ProductionReader"]!["Exception"]!["Type"] = "CoreXml.XmlProcessingException", nativeRejected);
-        int bulk = Array.FindIndex(oracle, r => string.Equals(Get(r, "Cohort"), "dtd-element", StringComparison.Ordinal)); Assert.True(bulk >= 0);
+        int bulk = Array.FindIndex(oracle, r => string.Equals(Get(r, "Cohort"), "dtd-element", StringComparison.Ordinal)); (bulk >= 0).ShouldBeTrue();
         Refuse(r => { var members = r["MemberRoundtrip"]!.AsArray(); var original = members[0]!.DeepClone(); members[0] = members[1]!.DeepClone(); members[1] = original; }, bulk);
         int split = Enumerable.Range(1, oracle[0].GetProperty("Events").GetArrayLength() - 1).First(i => !oracle[0].GetProperty("CaptureBoundaries").EnumerateArray().Any(b => b.GetInt32() == i));
         Refuse(r => { var native = r["NativeOutputReread"]!; native["ObservedEventCount"] = split; native["ObservedEvents"] = JsonSerializer.SerializeToNode(oracle[0].GetProperty("Events").EnumerateArray().Take(split).ToArray()); });
@@ -120,7 +119,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
         })
         {
             var header = new JsonObject(); foreach (var property in report.RootElement.EnumerateObject().Where(p => !string.Equals(p.Name, "Results", StringComparison.Ordinal))) header.Add(property.Name, JsonNode.Parse(property.Value.GetRawText()));
-            mutate(header); Assert.ThrowsAny<XunitException>(() => NameEventCorpusAudit.CheckProvenance(JsonSerializer.SerializeToElement(header)));
+            mutate(header); Should.Throw<ShouldAssertException>(() => NameEventCorpusAudit.CheckProvenance(JsonSerializer.SerializeToElement(header)));
         }
         static Dictionary<string, int> Counts(IEnumerable<JsonElement> observations) => observations.GroupBy(r => Get(r, "Classification"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         static Dictionary<string, Dictionary<string, int>> Routes(IEnumerable<JsonElement> routes) => routes.SelectMany(r => r.EnumerateObject().Where(p => !string.Equals(p.Name, "NativeControls", StringComparison.Ordinal)))

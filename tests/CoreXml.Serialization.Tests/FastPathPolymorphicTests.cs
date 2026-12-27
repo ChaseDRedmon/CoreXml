@@ -9,7 +9,9 @@ using System.Xml.Linq;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -636,9 +638,7 @@ public sealed class FastPathPolymorphicTests
         using var ms = new MemoryStream();
         using (CoreXmlWriter writer = options.CreateCandidateWriter(ms))
         {
-            Assert.True(
-                ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null),
-                $"Expected ReflectionFastWrite.TrySerializeToCoreWriter to engage for {type.Name}.");
+            ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null).ShouldBeTrue(                $"Expected ReflectionFastWrite.TrySerializeToCoreWriter to engage for {type.Name}.");
             writer.Flush();
         }
         return ms.ToArray();
@@ -654,9 +654,7 @@ public sealed class FastPathPolymorphicTests
                 string rootName = expectedRootName ?? (typeof(T).IsSZArray
                     ? "ArrayOf" + (typeof(T).GetElementType()!.Name)
                     : "ArrayOf" + typeof(T).GetGenericArguments()[0].Name);
-                Assert.True(
-                    ReflectionFastWrite.TryGetStreamingCollectionPlan(value, typeof(T), rootName, string.Empty, options, rootInfo: null, out _),
-                    $"Expected streaming fast plan for {typeof(T).Name} (root '{rootName}').");
+                ReflectionFastWrite.TryGetStreamingCollectionPlan(value, typeof(T), rootName, string.Empty, options, rootInfo: null, out _).ShouldBeTrue(                    $"Expected streaming fast plan for {typeof(T).Name} (root '{rootName}').");
             }
         }
         var pipe = new Pipe();
@@ -695,28 +693,20 @@ public sealed class FastPathPolymorphicTests
         T? lastRead = default;
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.True(
-                ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, rootInfo: null, out byte[]? fastBytes),
-                $"Expected ReflectionFastWrite.TrySerializeToBytes to engage for {typeof(T).Name} on iter {iter}.");
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, rootInfo: null, out byte[]? fastBytes).ShouldBeTrue(                $"Expected ReflectionFastWrite.TrySerializeToBytes to engage for {typeof(T).Name} on iter {iter}.");
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
 
-            Assert.True(
-                ReflectionFastWrite.TrySerializeToString(value, typeof(T), options, rootInfo: null, out string? fastStr),
-                $"Expected ReflectionFastWrite.TrySerializeToString to engage for {typeof(T).Name} on iter {iter}.");
-            Assert.Equal(oracleXml, fastStr);
+            ReflectionFastWrite.TrySerializeToString(value, typeof(T), options, rootInfo: null, out string? fastStr).ShouldBeTrue(                $"Expected ReflectionFastWrite.TrySerializeToString to engage for {typeof(T).Name} on iter {iter}.");
+            fastStr.ShouldBe(oracleXml);
 
-            Assert.True(
-                ReflectionFastRead.TryDeserializeSpan(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? fastObj),
-                $"Expected ReflectionFastRead.TryDeserializeSpan to engage for {typeof(T).Name} on iter {iter}.");
+            ReflectionFastRead.TryDeserializeSpan(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? fastObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeSpan to engage for {typeof(T).Name} on iter {iter}.");
             lastRead = (T)fastObj!;
             assertModel(lastRead);
         }
 
         if (checkDeferredRead)
         {
-            Assert.True(
-                ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? defObj),
-                $"Expected ReflectionFastRead.TryDeserializeSpanInterpretedDeferred to engage for {typeof(T).Name}.");
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(oracleBytes.AsSpan(), typeof(T), options, rootInfo: null, out object? defObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeSpanInterpretedDeferred to engage for {typeof(T).Name}.");
             assertModel((T)defObj!);
         }
 
@@ -724,7 +714,7 @@ public sealed class FastPathPolymorphicTests
             !typeof(T).IsSZArray && !(typeof(T).IsGenericType && (typeof(T).GetGenericTypeDefinition() == typeof(List<>) || typeof(T).GetGenericTypeDefinition() == typeof(Dictionary<,>) || typeof(T).GetGenericTypeDefinition() == typeof(FrozenDictionary<,>) || typeof(T).GetGenericTypeDefinition() == typeof(ReadOnlyCollection<>) || typeof(T).GetGenericTypeDefinition() == typeof(ImmutableArray<>))))
         {
             byte[] cwBytes = SerializeWithCoreWriterFastPath(value, typeof(T), options);
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(cwBytes));
+            Encoding.UTF8.GetString(cwBytes).ShouldBe(oracleXml);
         }
 
         if (checkCoreReader && options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Skip &&
@@ -732,9 +722,7 @@ public sealed class FastPathPolymorphicTests
         {
             using var ms = new MemoryStream(oracleBytes);
             using CoreXmlReader reader = options.CreateReader(ms);
-            Assert.True(
-                ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? crObj),
-                $"Expected ReflectionFastRead.TryDeserializeFromCoreReader to engage for {typeof(T).Name}.");
+            ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? crObj).ShouldBeTrue(                $"Expected ReflectionFastRead.TryDeserializeFromCoreReader to engage for {typeof(T).Name}.");
             assertModel((T)crObj!);
         }
 
@@ -742,19 +730,13 @@ public sealed class FastPathPolymorphicTests
         {
             string rootLocalName = XElement.Parse(oracleXml).Name.LocalName;
             byte[] streamBytes = SerializeWithStreamingFastPathAsync(value, options, rootLocalName).GetAwaiter().GetResult();
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(streamBytes));
+            Encoding.UTF8.GetString(streamBytes).ShouldBe(oracleXml);
         }
 
         return lastRead!;
     }
-
-    // -------------------------------------------------------------------------
-    // 1. Root & Nested Polymorphism: xsi:type, Custom Discriminator, Default {stx}type
-    // -------------------------------------------------------------------------
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void RootPolymorphic_DefaultStx_XsiType_AndCustomDiscriminators_FastPathParity(bool indented)
     {
         var modes = new XmlSerializerOptions[]
@@ -770,64 +752,62 @@ public sealed class FastPathPolymorphicTests
             FpShape circle = new FpCircle { Label = "c1", Radius = 4.5, Note = null };
             AssertFullFastPathRoundtrip(circle, opts, r =>
             {
-                var c = Assert.IsType<FpCircle>(r);
-                Assert.Equal("c1", c.Label);
-                Assert.Equal(4.5, c.Radius);
-                Assert.Null(c.Note);
+                var c = r.ShouldBeOfType<FpCircle>();
+                c.Label.ShouldBe("c1");
+                c.Radius.ShouldBe(4.5);
+                c.Note.ShouldBeNull();
             });
 
             FpConcreteBase baseOnly = new FpConcreteBase { Name = "plain" };
             AssertFullFastPathRoundtrip(baseOnly, opts, r =>
             {
-                Assert.Equal(typeof(FpConcreteBase), r.GetType());
-                Assert.Equal("plain", r.Name);
+                r.GetType().ShouldBe(typeof(FpConcreteBase));
+                r.Name.ShouldBe("plain");
             });
 
             FpConcreteBase derived = new FpConcreteDerivedA { Name = "sub", Rank = 9 };
             AssertFullFastPathRoundtrip(derived, opts, r =>
             {
-                var d = Assert.IsType<FpConcreteDerivedA>(r);
-                Assert.Equal("sub", d.Name);
-                Assert.Equal(9, d.Rank);
+                var d = r.ShouldBeOfType<FpConcreteDerivedA>();
+                d.Name.ShouldBe("sub");
+                d.Rank.ShouldBe(9);
             });
 
             IFpWidget iface = new FpIfaceImpl1 { Title = "w1", Weight = 12 };
             AssertFullFastPathRoundtrip(iface, opts, r =>
             {
-                var w = Assert.IsType<FpIfaceImpl1>(r);
-                Assert.Equal("w1", w.Title);
-                Assert.Equal(12, w.Weight);
+                var w = r.ShouldBeOfType<FpIfaceImpl1>();
+                w.Title.ShouldBe("w1");
+                w.Weight.ShouldBe(12);
             });
 
             FpIncludePet pet = new FpIncludeDog { Name = "Rex", GoodBoy = true };
             AssertFullFastPathRoundtrip(pet, opts, r =>
             {
-                var dog = Assert.IsType<FpIncludeDog>(r);
-                Assert.Equal("Rex", dog.Name);
-                Assert.True(dog.GoodBoy);
+                var dog = r.ShouldBeOfType<FpIncludeDog>();
+                dog.Name.ShouldBe("Rex");
+                dog.GoodBoy.ShouldBeTrue();
             });
         }
     }
 
-    [Fact]
+    [Test]
     public void ConcreteBase_ExplicitXsiType_SelfToken_FastPathRead()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
         byte[] xml = Encoding.UTF8.GetBytes($"<FpConcreteBase xsi:type=\"FpConcreteBase\" xmlns:xsi=\"{Xsi}\"><Name>explicit-base</Name></FpConcreteBase>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(xml, typeof(FpConcreteBase), opts, null, out object? obj));
-        Assert.Equal(typeof(FpConcreteBase), obj!.GetType());
-        Assert.Equal("explicit-base", ((FpConcreteBase)obj).Name);
+        ReflectionFastRead.TryDeserializeSpan(xml, typeof(FpConcreteBase), opts, null, out object? obj).ShouldBeTrue();
+        obj!.GetType().ShouldBe(typeof(FpConcreteBase));
+        ((FpConcreteBase)obj).Name.ShouldBe("explicit-base");
 
         using var ms = new MemoryStream(xml);
         using CoreXmlReader reader = opts.CreateReader(ms);
-        Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpConcreteBase), opts, null, out object? crObj));
-        Assert.Equal(typeof(FpConcreteBase), crObj!.GetType());
-        Assert.Equal("explicit-base", ((FpConcreteBase)crObj).Name);
+        ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(FpConcreteBase), opts, null, out object? crObj).ShouldBeTrue();
+        crObj!.GetType().ShouldBe(typeof(FpConcreteBase));
+        ((FpConcreteBase)crObj).Name.ShouldBe("explicit-base");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void NestedContainer_AllPositions_XsiType_AndCustomDiscriminators_FastPathParity(bool indented)
     {
         var drawing = new FpDrawing
@@ -862,36 +842,34 @@ public sealed class FastPathPolymorphicTests
         {
             AssertFullFastPathRoundtrip(drawing, opts, r =>
             {
-                Assert.Equal(2.5, Assert.IsType<FpCircle>(r.Primary).Radius);
-                Assert.Null(Assert.IsType<FpCircle>(r.Primary).Note);
-                Assert.Equal(typeof(FpConcreteBase), r.Concrete!.GetType());
-                Assert.Equal("base-inst", r.Concrete.Name);
-                Assert.Equal("blue", Assert.IsType<FpIfaceImpl2>(r.Widget).Tag);
-                Assert.Equal(3, r.ShapesList!.Count);
-                Assert.IsType<FpCircle>(r.ShapesList[0]);
-                Assert.Null(r.ShapesList[1]);
-                Assert.Equal(4, Assert.IsType<FpRect>(r.ShapesList[2]).Height);
-                Assert.Equal(2, r.ShapesArray!.Length);
-                Assert.Equal(5, Assert.IsType<FpRect>(r.ShapesArray[0]).Width);
-                Assert.Null(r.ShapesArray[1]);
-                Assert.Single(r.ReadOnlyShapes!);
-                Assert.Single(r.RocShapes!);
-                Assert.Equal(2, r.ImmShapes.Length);
-                Assert.Null(r.ImmShapes[1]);
-                Assert.Equal(2, r.UnwrappedShapes!.Count);
-                Assert.Equal(11, Assert.IsType<FpCircle>(r.UnwrappedShapes[0]).Radius);
-                Assert.Equal(3, r.ShapeMap!.Count);
-                Assert.Null(r.ShapeMap["n"]);
-                Assert.Equal(16, Assert.IsType<FpRect>(r.ShapeMap["r"]).Height);
-                Assert.Equal(17, Assert.IsType<FpCircle>(r.FrozenMap!["k"]).Radius);
-                Assert.Equal(19, Assert.IsType<FpRect>(r.ImmMap!["im"]).Height);
+                r.Primary.ShouldBeOfType<FpCircle>().Radius.ShouldBe(2.5);
+                r.Primary.ShouldBeOfType<FpCircle>().Note.ShouldBeNull();
+                r.Concrete!.GetType().ShouldBe(typeof(FpConcreteBase));
+                r.Concrete.Name.ShouldBe("base-inst");
+                r.Widget.ShouldBeOfType<FpIfaceImpl2>().Tag.ShouldBe("blue");
+                r.ShapesList!.Count.ShouldBe(3);
+                r.ShapesList[0].ShouldBeOfType<FpCircle>();
+                r.ShapesList[1].ShouldBeNull();
+                r.ShapesList[2].ShouldBeOfType<FpRect>().Height.ShouldBe(4);
+                r.ShapesArray!.Length.ShouldBe(2);
+                r.ShapesArray[0].ShouldBeOfType<FpRect>().Width.ShouldBe(5);
+                r.ShapesArray[1].ShouldBeNull();
+                (r.ReadOnlyShapes!).ShouldHaveSingleItem();
+                (r.RocShapes!).ShouldHaveSingleItem();
+                r.ImmShapes.Length.ShouldBe(2);
+                r.ImmShapes[1].ShouldBeNull();
+                r.UnwrappedShapes!.Count.ShouldBe(2);
+                r.UnwrappedShapes[0].ShouldBeOfType<FpCircle>().Radius.ShouldBe(11);
+                r.ShapeMap!.Count.ShouldBe(3);
+                r.ShapeMap["n"].ShouldBeNull();
+                r.ShapeMap["r"].ShouldBeOfType<FpRect>().Height.ShouldBe(16);
+                r.FrozenMap!["k"].ShouldBeOfType<FpCircle>().Radius.ShouldBe(17);
+                r.ImmMap!["im"].ShouldBeOfType<FpRect>().Height.ShouldBe(19);
             });
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void RootCollectionsAndDictionaries_PolymorphicItems_FastPathParity(bool indented)
     {
         var modes = new XmlSerializerOptions[]
@@ -917,39 +895,39 @@ public sealed class FastPathPolymorphicTests
         {
             AssertFullFastPathRoundtrip(list, opts, r =>
             {
-                Assert.Equal(3, r.Count);
-                Assert.Equal(3, Assert.IsType<FpCircle>(r[0]).Radius);
-                Assert.Null(r[1]);
-                Assert.Equal(5, Assert.IsType<FpRect>(r[2]).Height);
+                r.Count.ShouldBe(3);
+                r[0].ShouldBeOfType<FpCircle>().Radius.ShouldBe(3);
+                r[1].ShouldBeNull();
+                r[2].ShouldBeOfType<FpRect>().Height.ShouldBe(5);
             });
             AssertFullFastPathRoundtrip(arr, opts, r =>
             {
-                Assert.Equal(2, r.Length);
-                Assert.Equal(4, Assert.IsType<FpRect>(r[0]).Width);
-                Assert.Equal(1.5, Assert.IsType<FpCircle>(r[1]).Radius);
+                r.Length.ShouldBe(2);
+                r[0].ShouldBeOfType<FpRect>().Width.ShouldBe(4);
+                r[1].ShouldBeOfType<FpCircle>().Radius.ShouldBe(1.5);
             });
             AssertFullFastPathRoundtrip(roc, opts, r =>
             {
-                Assert.Single(r);
-                Assert.Equal(6, Assert.IsType<FpCircle>(r[0]).Radius);
+                r.ShouldHaveSingleItem();
+                r[0].ShouldBeOfType<FpCircle>().Radius.ShouldBe(6);
             });
             AssertFullFastPathRoundtrip(imm, opts, r =>
             {
-                Assert.Single(r);
-                Assert.Equal(10, Assert.IsType<FpRect>(r[0]).Height);
+                r.ShouldHaveSingleItem();
+                r[0].ShouldBeOfType<FpRect>().Height.ShouldBe(10);
             }, checkStreaming: false);
             AssertFullFastPathRoundtrip(dict, opts, r =>
             {
-                Assert.Equal(3, r.Count);
-                Assert.Equal(2.25, Assert.IsType<FpCircle>(r["a"]).Radius);
-                Assert.Null(r["b"]);
-                Assert.Equal(4, Assert.IsType<FpRect>(r["c"]).Height);
+                r.Count.ShouldBe(3);
+                r["a"].ShouldBeOfType<FpCircle>().Radius.ShouldBe(2.25);
+                r["b"].ShouldBeNull();
+                r["c"].ShouldBeOfType<FpRect>().Height.ShouldBe(4);
             });
             AssertFullFastPathRoundtrip(frozen, opts, r =>
             {
-                Assert.Equal(3, r.Count);
-                Assert.Equal(2.25, Assert.IsType<FpCircle>(r["a"]).Radius);
-                Assert.Null(r["b"]);
+                r.Count.ShouldBe(3);
+                r["a"].ShouldBeOfType<FpCircle>().Radius.ShouldBe(2.25);
+                r["b"].ShouldBeNull();
             });
         }
     }
@@ -958,7 +936,7 @@ public sealed class FastPathPolymorphicTests
     // 2. Multi-Level Hierarchy, Cross-Namespace d2p1, Hoisted Namespaces, Positional Records
     // -------------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public void MultiLevelHierarchy_AndPositionalRecords_FastPathParity()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -966,25 +944,25 @@ public sealed class FastPathPolymorphicTests
         FpAnimal dog = new FpDog { Species = "canis", WarmBlooded = true, Breed = "Collie" };
         AssertFullFastPathRoundtrip(dog, opts, r =>
         {
-            var d = Assert.IsType<FpDog>(r);
-            Assert.Equal("canis", d.Species);
-            Assert.True(d.WarmBlooded);
-            Assert.Equal("Collie", d.Breed);
+            var d = r.ShouldBeOfType<FpDog>();
+            d.Species.ShouldBe("canis");
+            d.WarmBlooded.ShouldBeTrue();
+            d.Breed.ShouldBe("Collie");
         });
 
         FpAnimal mammal = new FpMammal { Species = "generic-mammal", WarmBlooded = true };
         AssertFullFastPathRoundtrip(mammal, opts, r =>
         {
-            Assert.Equal(typeof(FpMammal), r.GetType());
-            Assert.Equal("generic-mammal", r.Species);
+            r.GetType().ShouldBe(typeof(FpMammal));
+            r.Species.ShouldBe("generic-mammal");
         });
 
         FpMarkerBase marker = new FpLocatedMarker { Name = "pin", Location = new FpPointRecord(10, 20) };
         AssertFullFastPathRoundtrip(marker, opts, r =>
         {
-            var m = Assert.IsType<FpLocatedMarker>(r);
-            Assert.Equal("pin", m.Name);
-            Assert.Equal(new FpPointRecord(10, 20), m.Location);
+            var m = r.ShouldBeOfType<FpLocatedMarker>();
+            m.Name.ShouldBe("pin");
+            m.Location.ShouldBe(new FpPointRecord(10, 20));
         });
 
         var canvas = new FpPolyCanvasRecord(
@@ -994,17 +972,15 @@ public sealed class FastPathPolymorphicTests
             new Dictionary<string, FpShape?>(StringComparer.Ordinal) { ["k"] = new FpCircle { Radius = 8 } });
         AssertFullFastPathRoundtrip(canvas, opts, r =>
         {
-            Assert.Equal("Board", r.Title);
-            Assert.Equal(5, Assert.IsType<FpCircle>(r.Primary).Radius);
-            Assert.Equal(2, r.Shapes.Count);
-            Assert.Null(r.Shapes[1]);
-            Assert.Equal(8, Assert.IsType<FpCircle>(r.ByName["k"]).Radius);
+            r.Title.ShouldBe("Board");
+            r.Primary.ShouldBeOfType<FpCircle>().Radius.ShouldBe(5);
+            r.Shapes.Count.ShouldBe(2);
+            r.Shapes[1].ShouldBeNull();
+            r.ByName["k"].ShouldBeOfType<FpCircle>().Radius.ShouldBe(8);
         });
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void CrossNamespaceDerived_D2P1_AndNestedShadowing_AndHoistedNamespaces_ExactWireParity(bool indented)
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, WriteIndented = indented };
@@ -1018,11 +994,11 @@ public sealed class FastPathPolymorphicTests
         };
         AssertFullFastPathRoundtrip(car, opts, r =>
         {
-            var c = Assert.IsType<FpCrossNsCar>(r);
-            Assert.Equal("V1", c.Vin);
-            Assert.Equal(4, c.Doors);
-            Assert.Null(c.Model);
-            Assert.Equal(300, c.Engine!.Horsepower);
+            var c = r.ShouldBeOfType<FpCrossNsCar>();
+            c.Vin.ShouldBe("V1");
+            c.Doors.ShouldBe(4);
+            c.Model.ShouldBeNull();
+            c.Engine!.Horsepower.ShouldBe(300);
         });
 
         // Nested cross-namespace shadowing: Boat (urn:fp:other) -> Tender Car (urn:fp:derived)
@@ -1034,11 +1010,11 @@ public sealed class FastPathPolymorphicTests
         };
         AssertFullFastPathRoundtrip(boat, opts, r =>
         {
-            var b = Assert.IsType<FpCrossNsBoat>(r);
-            Assert.Equal("B1", b.Vin);
-            Assert.Equal(40, b.LengthFeet);
-            var t = Assert.IsType<FpCrossNsCar>(b.Tender);
-            Assert.Equal(300, t.Engine!.Horsepower);
+            var b = r.ShouldBeOfType<FpCrossNsBoat>();
+            b.Vin.ShouldBe("B1");
+            b.LengthFeet.ShouldBe(40);
+            var t = b.Tender.ShouldBeOfType<FpCrossNsCar>();
+            t.Engine!.Horsepower.ShouldBe(300);
         });
 
         // Hoisted XmlSerializerNamespaces with custom prefix for derived namespace AND xsi prebound
@@ -1054,14 +1030,14 @@ public sealed class FastPathPolymorphicTests
         };
         AssertFullFastPathRoundtrip(car, hoistedOpts, r =>
         {
-            var c = Assert.IsType<FpCrossNsCar>(r);
-            Assert.Equal("V1", c.Vin);
-            Assert.Equal(4, c.Doors);
-            Assert.Equal(300, c.Engine!.Horsepower);
+            var c = r.ShouldBeOfType<FpCrossNsCar>();
+            c.Vin.ShouldBe("V1");
+            c.Doors.ShouldBe(4);
+            c.Engine!.Horsepower.ShouldBe(300);
         }, checkCoreWriter: false, checkStreaming: false);
     }
 
-    [Fact]
+    [Test]
     public void DataContract_KnownType_XsiTypeAndITypeRead_FastPathParity()
     {
         XmlSerializerOptions dcOpts = DataContractXmlTypeInfoResolver.CreateOptions();
@@ -1078,31 +1054,25 @@ public sealed class FastPathPolymorphicTests
 
         AssertFullFastPathRoundtrip(env, dcOpts, r =>
         {
-            var m = Assert.IsType<FpDcDerivedA>(r.Main);
-            Assert.Equal(1, m.Id);
-            Assert.Equal("alpha", m.Tag);
-            Assert.Equal(3, r.Items!.Count);
-            Assert.Equal(typeof(FpDcBase), r.Items[0]!.GetType());
-            Assert.Equal(99, Assert.IsType<FpDcDerivedB>(r.Items[1]).Score);
-            Assert.Null(r.Items[2]);
+            var m = r.Main.ShouldBeOfType<FpDcDerivedA>();
+            m.Id.ShouldBe(1);
+            m.Tag.ShouldBe("alpha");
+            r.Items!.Count.ShouldBe(3);
+            r.Items[0]!.GetType().ShouldBe(typeof(FpDcBase));
+            r.Items[1].ShouldBeOfType<FpDcDerivedB>().Score.ShouldBe(99);
+            r.Items[2].ShouldBeNull();
         }, checkCoreReader: false, checkStreaming: false);
 
         // Verify i:type wire interoperability (DataContractSerializer convention) stays on fast path!
         byte[] iTypeXml = Encoding.UTF8.GetBytes(
             $"<FpDcBase xmlns=\"urn:fp:dc\" xmlns:i=\"{Xsi}\" i:type=\"FpDcDerivedA\"><Id>42</Id><Tag>from-i</Tag></FpDcBase>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(iTypeXml, typeof(FpDcBase), dcOpts, null, out object? fastObj));
-        var d = Assert.IsType<FpDcDerivedA>(fastObj);
-        Assert.Equal(42, d.Id);
-        Assert.Equal("from-i", d.Tag);
+        ReflectionFastRead.TryDeserializeSpan(iTypeXml, typeof(FpDcBase), dcOpts, null, out object? fastObj).ShouldBeTrue();
+        var d = fastObj.ShouldBeOfType<FpDcDerivedA>();
+        d.Id.ShouldBe(42);
+        d.Tag.ShouldBe("from-i");
     }
-
-    // -------------------------------------------------------------------------
-    // 3. Self-Referential Polymorphic AST, MaxDepth, and Cycle Detection
-    // -------------------------------------------------------------------------
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void SelfReferentialAst_Roundtrip_MaxDepth_AndCycleRejection(bool indented)
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, WriteIndented = indented };
@@ -1118,35 +1088,35 @@ public sealed class FastPathPolymorphicTests
 
         AssertFullFastPathRoundtrip(ast, opts, r =>
         {
-            var top = Assert.IsType<FpAddExpr>(r);
-            var left = Assert.IsType<FpAddExpr>(top.Left);
-            Assert.Equal(1, Assert.IsType<FpLitExpr>(left.Left).Value);
-            Assert.Equal(2, Assert.IsType<FpLitExpr>(left.Right).Value);
-            Assert.Equal(3, Assert.IsType<FpLitExpr>(top.Right).Value);
+            var top = r.ShouldBeOfType<FpAddExpr>();
+            var left = top.Left.ShouldBeOfType<FpAddExpr>();
+            left.Left.ShouldBeOfType<FpLitExpr>().Value.ShouldBe(1);
+            left.Right.ShouldBeOfType<FpLitExpr>().Value.ShouldBe(2);
+            top.Right.ShouldBeOfType<FpLitExpr>().Value.ShouldBe(3);
         });
 
         // MaxDepth exceeded on both write and read
         var shallow = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, MaxDepth = 2 };
         byte[] deepWire = XmlSerializer.SerializeToUtf8Bytes(ast, opts);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.SerializeToUtf8Bytes(ast, shallow));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpExpr>(deepWire.AsSpan(), shallow));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.SerializeToUtf8Bytes(ast, shallow));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpExpr>(deepWire.AsSpan(), shallow));
 
         // Runtime reference cycle must throw XmlProcessingException on fast write, CoreWriter, and Streaming
         var cyclic = new FpAddExpr();
         cyclic.Left = cyclic;
-        Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(cyclic, typeof(FpExpr), opts, null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(cyclic, typeof(FpExpr), opts, null, out _));
         if (!indented)
         {
-            Assert.Throws<XmlProcessingException>(() => SerializeWithCoreWriterFastPath(cyclic, typeof(FpExpr), opts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeWithCoreWriterFastPath(cyclic, typeof(FpExpr), opts));
         }
-        Assert.Throws<XmlProcessingException>(() => SerializeWithStreamingFastPathAsync<FpExpr>(cyclic, opts).GetAwaiter().GetResult());
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeWithStreamingFastPathAsync<FpExpr>(cyclic, opts).GetAwaiter().GetResult());
     }
 
     // -------------------------------------------------------------------------
     // 4. Multi-Prefixed Attributes & XML Namespaces 1.0 Expanded-Name Duplicate Check
     // -------------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public void FastXmlReader_MultiPrefixedAttributes_DistinctStayOnFastPath_DuplicatesRejected()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1154,45 +1124,45 @@ public sealed class FastPathPolymorphicTests
         // 2 distinct prefixed attributes on polymorphic element: xsi:type + a:tag -> stays on fast path!
         byte[] twoDistinctPoly = Encoding.UTF8.GetBytes(
             $"<FpShape xmlns:xsi=\"{Xsi}\" xmlns:a=\"urn:a\" xsi:type=\"circle\" a:tag=\"ok\"><Radius>3.5</Radius></FpShape>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(twoDistinctPoly, typeof(FpShape), opts, null, out object? polyObj));
-        Assert.Equal(3.5, Assert.IsType<FpCircle>(polyObj).Radius);
+        ReflectionFastRead.TryDeserializeSpan(twoDistinctPoly, typeof(FpShape), opts, null, out object? polyObj).ShouldBeTrue();
+        polyObj.ShouldBeOfType<FpCircle>().Radius.ShouldBe(3.5);
 
         // 2 distinct prefixed attributes on ordinary element (different URIs, same local name) -> fast path!
         byte[] twoDistinct = Encoding.UTF8.GetBytes(
             "<FpAttrDupBox xmlns:a=\"urn:x\" xmlns:b=\"urn:y\" a:id=\"1\" b:id=\"2\"><Value>42</Value></FpAttrDupBox>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(twoDistinct, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out object? boxObj));
-        Assert.Equal(42, Assert.IsType<FpAttrDupBox>(boxObj).Value);
+        ReflectionFastRead.TryDeserializeSpan(twoDistinct, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out object? boxObj).ShouldBeTrue();
+        boxObj.ShouldBeOfType<FpAttrDupBox>().Value.ShouldBe(42);
 
         // 3 distinct prefixed attributes (exercises >2 HashSet path) -> fast path!
         byte[] threeDistinct = Encoding.UTF8.GetBytes(
             "<FpAttrDupBox xmlns:a=\"urn:x\" xmlns:b=\"urn:y\" xmlns:c=\"urn:z\" a:id=\"1\" b:id=\"2\" c:id=\"3\"><Value>77</Value></FpAttrDupBox>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(threeDistinct, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out object? boxObj3));
-        Assert.Equal(77, Assert.IsType<FpAttrDupBox>(boxObj3).Value);
+        ReflectionFastRead.TryDeserializeSpan(threeDistinct, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out object? boxObj3).ShouldBeTrue();
+        boxObj3.ShouldBeOfType<FpAttrDupBox>().Value.ShouldBe(77);
 
         // Duplicate expanded name (2 prefixes bound to SAME URI) -> strictly rejected!
         byte[] twoDup = Encoding.UTF8.GetBytes(
             "<FpAttrDupBox xmlns:a=\"urn:x\" xmlns:b=\"urn:x\" a:id=\"1\" b:id=\"2\"><Value>42</Value></FpAttrDupBox>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(twoDup, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpAttrDupBox>(twoDup.AsSpan()));
+        ReflectionFastRead.TryDeserializeSpan(twoDup, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpAttrDupBox>(twoDup.AsSpan()));
 
         // Duplicate expanded name among 3 prefixed attributes -> strictly rejected!
         byte[] threeDup = Encoding.UTF8.GetBytes(
             "<FpAttrDupBox xmlns:a=\"urn:x\" xmlns:b=\"urn:y\" xmlns:c=\"urn:x\" a:id=\"1\" b:id=\"2\" c:id=\"3\"><Value>42</Value></FpAttrDupBox>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(threeDup, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpAttrDupBox>(threeDup.AsSpan()));
+        ReflectionFastRead.TryDeserializeSpan(threeDup, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpAttrDupBox>(threeDup.AsSpan()));
 
         // Undeclared prefix on attribute -> strictly rejected!
         byte[] undeclared = Encoding.UTF8.GetBytes(
             "<FpAttrDupBox xmlns:a=\"urn:x\" a:id=\"1\" bogus:id=\"2\"><Value>42</Value></FpAttrDupBox>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(undeclared, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpAttrDupBox>(undeclared.AsSpan()));
+        ReflectionFastRead.TryDeserializeSpan(undeclared, typeof(FpAttrDupBox), XmlSerializer.DefaultOptions, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpAttrDupBox>(undeclared.AsSpan()));
     }
 
     // -------------------------------------------------------------------------
     // 5. Security Fail-Closed, Disallow, Nil, Budget, Purity, Cache Isolation
     // -------------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public void FailClosed_SecurityInvariants_WriteAndRead()
     {
         var xsiOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1212,99 +1182,99 @@ public sealed class FastPathPolymorphicTests
         FpUnregisteredThrowingGetter.GetterHits = 0;
         var unregistered = new FpUnregisteredThrowingGetter();
         var buf = new ArrayBufferWriter<byte>();
-        Assert.False(ReflectionFastWrite.TrySerializeToBufferWriterBounded(unregistered, typeof(FpShape), xsiOpts, rootInfo: null, buf, maxBytes: 4096));
-        Assert.Equal(0, FpUnregisteredThrowingGetter.GetterHits);
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes<FpShape>(new FpUnregisteredTriangle { Side = 3 }, xsiOpts));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new FpDrawing { Primary = new FpUnregisteredTriangle { Side = 3 } }, xsiOpts));
+        ReflectionFastWrite.TrySerializeToBufferWriterBounded(unregistered, typeof(FpShape), xsiOpts, rootInfo: null, buf, maxBytes: 4096).ShouldBeFalse();
+        FpUnregisteredThrowingGetter.GetterHits.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes<FpShape>(new FpUnregisteredTriangle { Side = 3 }, xsiOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(new FpDrawing { Primary = new FpUnregisteredTriangle { Side = 3 } }, xsiOpts));
 
         // 2. Unregistered xsi:type & custom token on read -> XmlProcessingException
         byte[] unknownXsi = Encoding.UTF8.GetBytes($"<FpShape xmlns:xsi=\"{Xsi}\" xsi:type=\"Unknown\"><Radius>1</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(unknownXsi, typeof(FpShape), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(unknownXsi.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(unknownXsi, typeof(FpShape), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(unknownXsi.AsSpan(), xsiOpts));
 
         byte[] unknownCustom = Encoding.UTF8.GetBytes("<FpShape xmlns:p1=\"urn:fp:disc\" p1:kind=\"bogus\"><Radius>1</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(unknownCustom, typeof(FpShape), customOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(unknownCustom.AsSpan(), customOpts));
+        ReflectionFastRead.TryDeserializeSpan(unknownCustom, typeof(FpShape), customOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(unknownCustom.AsSpan(), customOpts));
 
         // 3. Spoofed namespace URI on xsi:type -> rejected!
         byte[] spoofedNs = Encoding.UTF8.GetBytes(
             $"<Vehicle xmlns=\"urn:fp:base\" xmlns:xsi=\"{Xsi}\" xmlns:evil=\"urn:evil\" xsi:type=\"evil:car\"><Vin>1</Vin></Vehicle>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(spoofedNs, typeof(FpCrossNsVehicle), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpCrossNsVehicle>(spoofedNs.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(spoofedNs, typeof(FpCrossNsVehicle), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpCrossNsVehicle>(spoofedNs.AsSpan(), xsiOpts));
 
         // 4. Undeclared prefix in xsi:type -> rejected!
         byte[] undeclaredXsiPfx = Encoding.UTF8.GetBytes(
             $"<FpShape xmlns:xsi=\"{Xsi}\" xsi:type=\"missing:circle\"><Radius>1</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(undeclaredXsiPfx, typeof(FpShape), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(undeclaredXsiPfx.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(undeclaredXsiPfx, typeof(FpShape), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(undeclaredXsiPfx.AsSpan(), xsiOpts));
 
         // 5. Duplicate xsi:type via two prefixes bound to Xsi -> rejected!
         byte[] dupXsiType = Encoding.UTF8.GetBytes(
             $"<FpShape xmlns:x1=\"{Xsi}\" xmlns:x2=\"{Xsi}\" x1:type=\"circle\" x2:type=\"circle\"><Radius>1</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(dupXsiType, typeof(FpShape), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(dupXsiType.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(dupXsiType, typeof(FpShape), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(dupXsiType.AsSpan(), xsiOpts));
 
         // 6. Missing discriminator on abstract / interface base -> rejected!
         byte[] missingAbstract = Encoding.UTF8.GetBytes("<FpShape />");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(missingAbstract, typeof(FpShape), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(missingAbstract.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(missingAbstract, typeof(FpShape), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(missingAbstract.AsSpan(), xsiOpts));
 
         byte[] missingIface = Encoding.UTF8.GetBytes("<IFpWidget />");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(missingIface, typeof(IFpWidget), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<IFpWidget>(missingIface.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(missingIface, typeof(IFpWidget), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<IFpWidget>(missingIface.AsSpan(), xsiOpts));
 
         // 7. xsi:nil="true" on abstract / interface base -> returns null on BOTH fast span and CoreReader!
         byte[] nilAbstract = Encoding.UTF8.GetBytes($"<FpShape xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" />");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilAbstract, typeof(FpShape), xsiOpts, null, out object? nilObj));
-        Assert.Null(nilObj);
+        ReflectionFastRead.TryDeserializeSpan(nilAbstract, typeof(FpShape), xsiOpts, null, out object? nilObj).ShouldBeTrue();
+        nilObj.ShouldBeNull();
         using (var ms = new MemoryStream(nilAbstract))
         using (CoreXmlReader r = xsiOpts.CreateReader(ms))
         {
-            Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(r, typeof(FpShape), xsiOpts, null, out object? nilCr));
-            Assert.Null(nilCr);
+            ReflectionFastRead.TryDeserializeFromCoreReader(r, typeof(FpShape), xsiOpts, null, out object? nilCr).ShouldBeTrue();
+            nilCr.ShouldBeNull();
         }
 
         byte[] nilIface = Encoding.UTF8.GetBytes($"<IFpWidget xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" />");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilIface, typeof(IFpWidget), xsiOpts, null, out object? nilIfaceObj));
-        Assert.Null(nilIfaceObj);
+        ReflectionFastRead.TryDeserializeSpan(nilIface, typeof(IFpWidget), xsiOpts, null, out object? nilIfaceObj).ShouldBeTrue();
+        nilIfaceObj.ShouldBeNull();
 
         // 8. xsi:nil="true" WITH discriminator -> strictly rejected!
         byte[] nilWithXsiType = Encoding.UTF8.GetBytes($"<FpShape xsi:nil=\"true\" xsi:type=\"circle\" xmlns:xsi=\"{Xsi}\" />");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilWithXsiType, typeof(FpShape), xsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(nilWithXsiType.AsSpan(), xsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(nilWithXsiType, typeof(FpShape), xsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(nilWithXsiType.AsSpan(), xsiOpts));
 
         byte[] nilWithStxType = Encoding.UTF8.GetBytes($"<FpShape xsi:nil=\"true\" xmlns:xsi=\"{Xsi}\" p1:type=\"circle\" xmlns:p1=\"{Stx}\" />");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilWithStxType, typeof(FpShape), XmlSerializer.DefaultOptions, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(nilWithStxType.AsSpan()));
+        ReflectionFastRead.TryDeserializeSpan(nilWithStxType, typeof(FpShape), XmlSerializer.DefaultOptions, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(nilWithStxType.AsSpan()));
 
         byte[] nilWithAltDisc = Encoding.UTF8.GetBytes($"<FpDrawing><Primary xsi:nil=\"true\" xsi:type=\"circle\" xmlns:xsi=\"{Xsi}\" /></FpDrawing>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilWithAltDisc, typeof(FpDrawing), customOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpDrawing>(nilWithAltDisc.AsSpan(), customOpts));
+        ReflectionFastRead.TryDeserializeSpan(nilWithAltDisc, typeof(FpDrawing), customOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpDrawing>(nilWithAltDisc.AsSpan(), customOpts));
 
         // 9. Alternative discriminator under TypeDiscriminatorAttribute -> strictly rejected!
         byte[] altDiscOnElem = Encoding.UTF8.GetBytes($"<FpShape xsi:type=\"circle\" xmlns:xsi=\"{Xsi}\"><Radius>1</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(altDiscOnElem, typeof(FpShape), customOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(altDiscOnElem.AsSpan(), customOpts));
+        ReflectionFastRead.TryDeserializeSpan(altDiscOnElem, typeof(FpShape), customOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(altDiscOnElem.AsSpan(), customOpts));
 
         // 10. UnmappedMemberHandling.Disallow accepts discriminator, rejects extra unknown attributes!
         byte[] validDisallowXsi = Encoding.UTF8.GetBytes($"<FpShape xsi:type=\"circle\" label=\"ok\" xmlns:xsi=\"{Xsi}\"><Radius>2</Radius></FpShape>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validDisallowXsi, typeof(FpShape), disallowXsiOpts, null, out object? disXsiObj));
-        Assert.Equal("ok", Assert.IsType<FpCircle>(disXsiObj).Label);
+        ReflectionFastRead.TryDeserializeSpan(validDisallowXsi, typeof(FpShape), disallowXsiOpts, null, out object? disXsiObj).ShouldBeTrue();
+        disXsiObj.ShouldBeOfType<FpCircle>().Label.ShouldBe("ok");
 
         byte[] badDisallowXsi = Encoding.UTF8.GetBytes($"<FpShape xsi:type=\"circle\" extra=\"nope\" xmlns:xsi=\"{Xsi}\"><Radius>2</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badDisallowXsi, typeof(FpShape), disallowXsiOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(badDisallowXsi.AsSpan(), disallowXsiOpts));
+        ReflectionFastRead.TryDeserializeSpan(badDisallowXsi, typeof(FpShape), disallowXsiOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(badDisallowXsi.AsSpan(), disallowXsiOpts));
 
         byte[] validDisallowCustom = Encoding.UTF8.GetBytes("<FpShape kind=\"circle\" label=\"ok\"><Radius>2</Radius></FpShape>");
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(validDisallowCustom, typeof(FpShape), disallowCustomOpts, null, out object? disCustObj));
-        Assert.Equal("ok", Assert.IsType<FpCircle>(disCustObj).Label);
+        ReflectionFastRead.TryDeserializeSpan(validDisallowCustom, typeof(FpShape), disallowCustomOpts, null, out object? disCustObj).ShouldBeTrue();
+        disCustObj.ShouldBeOfType<FpCircle>().Label.ShouldBe("ok");
 
         byte[] badDisallowCustom = Encoding.UTF8.GetBytes("<FpShape kind=\"circle\" extra=\"nope\"><Radius>2</Radius></FpShape>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badDisallowCustom, typeof(FpShape), disallowCustomOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(badDisallowCustom.AsSpan(), disallowCustomOpts));
+        ReflectionFastRead.TryDeserializeSpan(badDisallowCustom, typeof(FpShape), disallowCustomOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpShape>(badDisallowCustom.AsSpan(), disallowCustomOpts));
     }
 
-    [Fact]
+    [Test]
     public void ImpureConstructors_SingleExecutionPurity_OnMalformedTrailingXml()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1312,27 +1282,27 @@ public sealed class FastPathPolymorphicTests
         // Impure derived parameterless constructor: fast path declines without instantiating, general engine runs ctor once.
         byte[] badDerivedXml = Encoding.UTF8.GetBytes($"<FpImpurePolyBase xsi:type=\"impure\" xmlns:xsi=\"{Xsi}\"><Label>a</Label><Code>7</Code></FpImpurePolyBase><trailing />");
         FpImpureDerivedCtor.CtorCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badDerivedXml, typeof(FpImpurePolyBase), opts, null, out _));
-        Assert.Equal(0, FpImpureDerivedCtor.CtorCount);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpImpurePolyBase>(badDerivedXml.AsSpan(), opts));
-        Assert.Equal(1, FpImpureDerivedCtor.CtorCount);
+        ReflectionFastRead.TryDeserializeSpan(badDerivedXml, typeof(FpImpurePolyBase), opts, null, out _).ShouldBeFalse();
+        FpImpureDerivedCtor.CtorCount.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpImpurePolyBase>(badDerivedXml.AsSpan(), opts));
+        FpImpureDerivedCtor.CtorCount.ShouldBe(1);
 
         // Derived type containing impure parameterized child: deferred materialization runs fast path on valid XML and executes 0 times on malformed trailing XML!
         byte[] goodNestedXml = Encoding.UTF8.GetBytes($"<FpImpureNestedPolyBase xsi:type=\"withParam\" xmlns:xsi=\"{Xsi}\"><Id>5</Id><Child><Name>ok</Name></Child></FpImpureNestedPolyBase>");
         FpImpureParamChild.CtorCount = 0;
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(goodNestedXml, typeof(FpImpureNestedPolyBase), opts, null, out object? goodObj));
-        Assert.Equal("ok", Assert.IsType<FpDerivedWithImpureParam>(goodObj).Child!.Name);
-        Assert.Equal(1, FpImpureParamChild.CtorCount);
+        ReflectionFastRead.TryDeserializeSpan(goodNestedXml, typeof(FpImpureNestedPolyBase), opts, null, out object? goodObj).ShouldBeTrue();
+        goodObj.ShouldBeOfType<FpDerivedWithImpureParam>().Child!.Name.ShouldBe("ok");
+        FpImpureParamChild.CtorCount.ShouldBe(1);
 
         byte[] badNestedXml = Encoding.UTF8.GetBytes($"<FpImpureNestedPolyBase xsi:type=\"withParam\" xmlns:xsi=\"{Xsi}\"><Id>5</Id><Child><Name>ok</Name></Child></FpImpureNestedPolyBase><trailing />");
         FpImpureParamChild.CtorCount = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badNestedXml, typeof(FpImpureNestedPolyBase), opts, null, out _));
-        Assert.Equal(0, FpImpureParamChild.CtorCount);
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpImpureNestedPolyBase>(badNestedXml.AsSpan(), opts));
-        Assert.Equal(1, FpImpureParamChild.CtorCount);
+        ReflectionFastRead.TryDeserializeSpan(badNestedXml, typeof(FpImpureNestedPolyBase), opts, null, out _).ShouldBeFalse();
+        FpImpureParamChild.CtorCount.ShouldBe(0);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpImpureNestedPolyBase>(badNestedXml.AsSpan(), opts));
+        FpImpureParamChild.CtorCount.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void OptionsCacheIsolation_BetweenDefault_XsiType_AndCustomDiscriminator()
     {
         // Default options (root-only polymorphism) vs UseXsiTypeDiscriminator vs Custom must NEVER cross-contaminate!
@@ -1345,34 +1315,34 @@ public sealed class FastPathPolymorphicTests
 
         // Prime defaultOpts cache (Concrete is non-polymorphic nested under defaultOpts!)
         byte[] defBytes = SerializeWithGeneralOracle(box, defaultOpts);
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(box, typeof(FpConcreteHolder), defaultOpts, null, out byte[]? fastDefBytes));
-        Assert.Equal(defBytes, fastDefBytes);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(defBytes, typeof(FpConcreteHolder), defaultOpts, null, out object? fastDefObj));
-        Assert.Equal("ok", Assert.IsType<FpConcreteHolder>(fastDefObj).Concrete!.Name);
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(boxDerived, defaultOpts));
+        ReflectionFastWrite.TrySerializeToBytes(box, typeof(FpConcreteHolder), defaultOpts, null, out byte[]? fastDefBytes).ShouldBeTrue();
+        fastDefBytes.ShouldBe(defBytes);
+        ReflectionFastRead.TryDeserializeSpan(defBytes, typeof(FpConcreteHolder), defaultOpts, null, out object? fastDefObj).ShouldBeTrue();
+        fastDefObj.ShouldBeOfType<FpConcreteHolder>().Concrete!.Name.ShouldBe("ok");
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(boxDerived, defaultOpts));
 
         // Now xsiOpts must NOT reuse defaultOpts's non-polymorphic nested plan!
         AssertFullFastPathRoundtrip(boxDerived, xsiOpts, r =>
         {
-            var d = Assert.IsType<FpConcreteDerivedA>(r.Concrete);
-            Assert.Equal("sub", d.Name);
-            Assert.Equal(3, d.Rank);
+            var d = r.Concrete.ShouldBeOfType<FpConcreteDerivedA>();
+            d.Name.ShouldBe("sub");
+            d.Rank.ShouldBe(3);
         });
 
         // And customOpts must emit kind="a", NOT xsi:type="a"!
         byte[] customOracle = SerializeWithGeneralOracle(boxDerived, customOpts);
-        Assert.Contains("kind=\"a\"", Encoding.UTF8.GetString(customOracle), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(customOracle).ShouldContain("kind=\"a\"",Shouldly.Case.Sensitive);
         AssertFullFastPathRoundtrip(boxDerived, customOpts, r =>
         {
-            Assert.Equal(3, Assert.IsType<FpConcreteDerivedA>(r.Concrete).Rank);
+            r.Concrete.ShouldBeOfType<FpConcreteDerivedA>().Rank.ShouldBe(3);
         });
 
         // Verify defaultOpts STILL rejects boxDerived after xsiOpts & customOpts were primed!
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(boxDerived, defaultOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(boxDerived, defaultOpts));
     }
 
 #if NET11_0_OR_GREATER
-    [Fact]
+    [Test]
     public void CSharp15_ClosedHierarchy_FastPath_AndCacheIsolation()
     {
         var xsiOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1381,19 +1351,19 @@ public sealed class FastPathPolymorphicTests
         FpClosedEvent click = new FpClosedClick { Source = "ui", X = 10, Y = 20 };
         AssertFullFastPathRoundtrip(click, xsiOpts, r =>
         {
-            var c = Assert.IsType<FpClosedClick>(r);
-            Assert.Equal("ui", c.Source);
-            Assert.Equal(10, c.X);
-            Assert.Equal(20, c.Y);
+            var c = r.ShouldBeOfType<FpClosedClick>();
+            c.Source.ShouldBe("ui");
+            c.X.ShouldBe(10);
+            c.Y.ShouldBe(20);
         });
 
         // Nested closed branch (FpClosedKeyBase -> FpClosedKeyDown)
         FpClosedEvent keyDown = new FpClosedKeyDown { Source = "kbd", Shift = true, Key = "Enter" };
         AssertFullFastPathRoundtrip(keyDown, xsiOpts, r =>
         {
-            var k = Assert.IsType<FpClosedKeyDown>(r);
-            Assert.True(k.Shift);
-            Assert.Equal("Enter", k.Key);
+            var k = r.ShouldBeOfType<FpClosedKeyDown>();
+            k.Shift.ShouldBeTrue();
+            k.Key.ShouldBe("Enter");
         });
 
         // Container with nested, List, and Dictionary of closed hierarchy
@@ -1405,18 +1375,18 @@ public sealed class FastPathPolymorphicTests
         };
         AssertFullFastPathRoundtrip(container, xsiOpts, r =>
         {
-            Assert.Equal(10, Assert.IsType<FpClosedClick>(r.Primary).X);
-            Assert.Equal(4, r.Events!.Count);
-            Assert.Equal("Enter", Assert.IsType<FpClosedKeyDown>(r.Events[1]).Key);
-            Assert.Equal("t1", Assert.IsType<FpClosedOpenDescendant>(r.Events[2]).Tag);
-            Assert.Null(r.Events[3]);
-            Assert.Equal("Enter", Assert.IsType<FpClosedKeyDown>(r.ByKey!["k"]).Key);
-            Assert.Null(r.ByKey["n"]);
+            r.Primary.ShouldBeOfType<FpClosedClick>().X.ShouldBe(10);
+            r.Events!.Count.ShouldBe(4);
+            r.Events[1].ShouldBeOfType<FpClosedKeyDown>().Key.ShouldBe("Enter");
+            r.Events[2].ShouldBeOfType<FpClosedOpenDescendant>().Tag.ShouldBe("t1");
+            r.Events[3].ShouldBeNull();
+            r.ByKey!["k"].ShouldBeOfType<FpClosedKeyDown>().Key.ShouldBe("Enter");
+            r.ByKey["n"].ShouldBeNull();
         });
 
         // Unregistered grandchild of open descendant must still fail closed!
         FpClosedEvent bad = new FpClosedUnregisteredGrandchild { Source = "bad", Tag = "x", Extra = 1 };
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(bad, xsiOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(bad, xsiOpts));
 
         // 2. Global InferClosedTypePolymorphism = true vs false cache isolation!
         var closedOffOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true, InferClosedTypePolymorphism = false };
@@ -1425,23 +1395,23 @@ public sealed class FastPathPolymorphicTests
         FpGlobalClosedNode leafNode = new FpGlobalClosedLeaf { Id = "leaf", Weight = 7 };
 
         // Prime closedOffOpts first -> leafNode MUST fail closed under closedOffOpts (abstract closed class without opt-in is non-polymorphic)
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(leafNode, typeof(FpGlobalClosedNode), closedOffOpts, null, out _));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(leafNode, closedOffOpts));
+        ReflectionFastWrite.TrySerializeToBytes(leafNode, typeof(FpGlobalClosedNode), closedOffOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(leafNode, closedOffOpts));
 
         // closedOnOpts MUST NOT inherit closedOffOpts's non-polymorphic/ineligible plan and MUST engage fast path!
         AssertFullFastPathRoundtrip(leafNode, closedOnOpts, r =>
         {
-            var leaf = Assert.IsType<FpGlobalClosedLeaf>(r);
-            Assert.Equal("leaf", leaf.Id);
-            Assert.Equal(7, leaf.Weight);
+            var leaf = r.ShouldBeOfType<FpGlobalClosedLeaf>();
+            leaf.Id.ShouldBe("leaf");
+            leaf.Weight.ShouldBe(7);
         });
 
         // And closedOffOpts MUST STILL reject leafNode after closedOnOpts was primed!
         byte[] leafWire = XmlSerializer.SerializeToUtf8Bytes(leafNode, closedOnOpts);
-        Assert.False(ReflectionFastWrite.TrySerializeToBytes(leafNode, typeof(FpGlobalClosedNode), closedOffOpts, null, out _));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(leafNode, closedOffOpts));
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(leafWire, typeof(FpGlobalClosedNode), closedOffOpts, null, out _));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<FpGlobalClosedNode>(leafWire.AsSpan(), closedOffOpts));
+        ReflectionFastWrite.TrySerializeToBytes(leafNode, typeof(FpGlobalClosedNode), closedOffOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.SerializeToUtf8Bytes(leafNode, closedOffOpts));
+        ReflectionFastRead.TryDeserializeSpan(leafWire, typeof(FpGlobalClosedNode), closedOffOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<FpGlobalClosedNode>(leafWire.AsSpan(), closedOffOpts));
     }
 #endif
 
@@ -1449,7 +1419,7 @@ public sealed class FastPathPolymorphicTests
     // Adversarial-Review Regression Tests (Items 1-7)
     // -------------------------------------------------------------------------
 
-    [Fact]
+    [Test]
     public async Task CrossNamespaceDerived_WithComplexMembers_NeverEmitsPartialXml_OnCompiledCompactOrStreaming()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1480,16 +1450,16 @@ public sealed class FastPathPolymorphicTests
             for (int i = 0; i < 4; i++)
             {
                 byte[] actual = XmlSerializer.SerializeToUtf8Bytes(host, opts);
-                Assert.Equal(hostOracleXml, Encoding.UTF8.GetString(actual));
+                Encoding.UTF8.GetString(actual).ShouldBe(hostOracleXml);
                 if (ReflectionFastWrite.TrySerializeToBytes(host, typeof(FpReg1Host), opts, null, out byte[]? fastBytes))
-                    Assert.Equal(hostOracleXml, Encoding.UTF8.GetString(fastBytes!));
+                    Encoding.UTF8.GetString(fastBytes!).ShouldBe(hostOracleXml);
 
                 FpReg1Host roundTripped = XmlSerializer.Deserialize<FpReg1Host>(actual.AsSpan(), opts)!;
-                Assert.Equal(variant.Title, roundTripped.Item!.Title);
+                roundTripped.Item!.Title.ShouldBe(variant.Title);
             }
 
             // Streaming PipeWriter parity (including grandchild transitive detection -> must decline streaming fast path cleanly)
-            Assert.False(ReflectionFastWrite.TryGetStreamingPlan(host, typeof(FpReg1Host), opts, null, out _));
+            ReflectionFastWrite.TryGetStreamingPlan(host, typeof(FpReg1Host), opts, null, out _).ShouldBeFalse();
             var pipe = new Pipe();
             Task writeTask = XmlSerializer.SerializeAsync(pipe.Writer, host, opts).ContinueWith(t =>
             {
@@ -1505,7 +1475,7 @@ public sealed class FastPathPolymorphicTests
                 if (rr.IsCompleted) break;
             }
             await writeTask;
-            Assert.Equal(hostOracleXml, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(hostOracleXml);
 
             // Root List<FpReg1Base> & root Dictionary<string, FpReg1Base> (compact root writers)
             var rootList = new List<FpReg1Base> { variant };
@@ -1513,9 +1483,9 @@ public sealed class FastPathPolymorphicTests
             for (int i = 0; i < 4; i++)
             {
                 byte[] actualList = XmlSerializer.SerializeToUtf8Bytes(rootList, opts);
-                Assert.Equal(listOracleXml, Encoding.UTF8.GetString(actualList));
+                Encoding.UTF8.GetString(actualList).ShouldBe(listOracleXml);
                 if (ReflectionFastWrite.TrySerializeToBytes(rootList, typeof(List<FpReg1Base>), opts, null, out byte[]? fastListBytes))
-                    Assert.Equal(listOracleXml, Encoding.UTF8.GetString(fastListBytes!));
+                    Encoding.UTF8.GetString(fastListBytes!).ShouldBe(listOracleXml);
             }
 
             var rootDict = new Dictionary<string, FpReg1Base>(StringComparer.Ordinal) { ["k"] = variant };
@@ -1523,14 +1493,14 @@ public sealed class FastPathPolymorphicTests
             for (int i = 0; i < 4; i++)
             {
                 byte[] actualDict = XmlSerializer.SerializeToUtf8Bytes(rootDict, opts);
-                Assert.Equal(dictOracleXml, Encoding.UTF8.GetString(actualDict));
+                Encoding.UTF8.GetString(actualDict).ShouldBe(dictOracleXml);
                 if (ReflectionFastWrite.TrySerializeToBytes(rootDict, typeof(Dictionary<string, FpReg1Base>), opts, null, out byte[]? fastDictBytes))
-                    Assert.Equal(dictOracleXml, Encoding.UTF8.GetString(fastDictBytes!));
+                    Encoding.UTF8.GetString(fastDictBytes!).ShouldBe(dictOracleXml);
             }
         }
     }
 
-    [Fact]
+    [Test]
     public async Task XsiPreboundIsolation_SiblingPolymorphicProperty_EmitsXmlnsXsiOnNilChild()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1546,17 +1516,17 @@ public sealed class FastPathPolymorphicTests
         byte[] oracleBytes = SerializeWithGeneralOracle(rootNullFirst, opts);
         string oracleXml = Encoding.UTF8.GetString(oracleBytes);
         _ = XDocument.Parse(oracleXml);
-        Assert.Contains($"xmlns:xsi=\"{Xsi}\"", oracleXml, StringComparison.Ordinal);
+        oracleXml.ShouldContain($"xmlns:xsi=\"{Xsi}\"",Shouldly.Case.Sensitive);
 
         AssertFullFastPathRoundtrip(rootNullFirst, opts, r =>
         {
-            Assert.Null(r.First);
-            Assert.NotNull(r.Second);
-            Assert.Null(r.Second!.Label);
+            r.First.ShouldBeNull();
+            r.Second.ShouldNotBeNull();
+            r.Second!.Label.ShouldBeNull();
         });
 
         byte[] streamBytes = await SerializeWithStreamingFastPathAsync(rootNullFirst, opts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(streamBytes));
+        Encoding.UTF8.GetString(streamBytes).ShouldBe(oracleXml);
 
         // Also verify when First IS WrapperDerived (Inner.Label omits redundant xmlns:xsi, Second.Label STILL declares xmlns:xsi!)
         var rootBoth = new FpReg2Root
@@ -1569,15 +1539,15 @@ public sealed class FastPathPolymorphicTests
         _ = XDocument.Parse(bothOracleXml);
         AssertFullFastPathRoundtrip(rootBoth, opts, r =>
         {
-            var wd = Assert.IsType<FpReg2WrapperDerived>(r.First);
-            Assert.Null(wd.Inner!.Label);
-            Assert.Null(r.Second!.Label);
+            var wd = r.First.ShouldBeOfType<FpReg2WrapperDerived>();
+            wd.Inner!.Label.ShouldBeNull();
+            r.Second!.Label.ShouldBeNull();
         });
         byte[] bothStream = await SerializeWithStreamingFastPathAsync(rootBoth, opts);
-        Assert.Equal(bothOracleXml, Encoding.UTF8.GetString(bothStream));
+        Encoding.UTF8.GetString(bothStream).ShouldBe(bothOracleXml);
     }
 
-    [Fact]
+    [Test]
     public void ReadSessionSeparation_RootOnlySelfReferential_And_MultiLevelIntermediateProperty()
     {
         // 3a: Default root-only options must NEVER leak root polymorphism into self-referential nested children!
@@ -1587,19 +1557,19 @@ public sealed class FastPathPolymorphicTests
         byte[] concreteNestedStx = Encoding.UTF8.GetBytes(
             $"<FpReg3ConcreteNode stx:type=\"sub\" xmlns:stx=\"{Stx}\"><Name>root</Name><Child stx:type=\"sub\"><Name>nested</Name><Extra>42</Extra></Child><Extra>1</Extra></FpReg3ConcreteNode>");
         FpReg3ConcreteNode concreteOracle = XmlSerializer.Deserialize<FpReg3ConcreteNode>(concreteNestedStx.AsSpan(), defaultOpts)!;
-        Assert.IsType<FpReg3ConcreteSub>(concreteOracle);
-        Assert.Equal(typeof(FpReg3ConcreteNode), concreteOracle.Child!.GetType()); // Nested child MUST stay base type under default options!
+        concreteOracle.ShouldBeOfType<FpReg3ConcreteSub>();
+        concreteOracle.Child!.GetType().ShouldBe(typeof(FpReg3ConcreteNode)); // Nested child MUST stay base type under default options!
 
         if (ReflectionFastRead.TryDeserializeSpan(concreteNestedStx, typeof(FpReg3ConcreteNode), defaultOpts, null, out object? fastConcrete))
         {
-            var fastSub = Assert.IsType<FpReg3ConcreteSub>(fastConcrete);
-            Assert.Equal(typeof(FpReg3ConcreteNode), fastSub.Child!.GetType());
+            var fastSub = fastConcrete.ShouldBeOfType<FpReg3ConcreteSub>();
+            fastSub.Child!.GetType().ShouldBe(typeof(FpReg3ConcreteNode));
         }
 
         byte[] absNestedStx = Encoding.UTF8.GetBytes(
             $"<FpReg3AbsNode stx:type=\"sub\" xmlns:stx=\"{Stx}\"><Child stx:type=\"sub\"><Val>2</Val></Child><Val>1</Val></FpReg3AbsNode>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(absNestedStx, typeof(FpReg3AbsNode), defaultOpts, null, out _));
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<FpReg3AbsNode>(absNestedStx.AsSpan(), defaultOpts));
+        ReflectionFastRead.TryDeserializeSpan(absNestedStx, typeof(FpReg3AbsNode), defaultOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<FpReg3AbsNode>(absNestedStx.AsSpan(), defaultOpts));
 
         // 3b: Multi-level intermediate polymorphic property (Shape -> Circle -> FilledCircle; Holder : Shape has Circle? Inner)
         var xsiOpts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1611,14 +1581,14 @@ public sealed class FastPathPolymorphicTests
         };
         AssertFullFastPathRoundtrip(holder, xsiOpts, r =>
         {
-            var h = Assert.IsType<FpReg3Holder>(r);
-            var fc = Assert.IsType<FpReg3FilledCircle>(h.Inner);
-            Assert.Equal(7, fc.Radius);
-            Assert.Equal("blue", fc.Fill);
+            var h = r.ShouldBeOfType<FpReg3Holder>();
+            var fc = h.Inner.ShouldBeOfType<FpReg3FilledCircle>();
+            fc.Radius.ShouldBe(7);
+            fc.Fill.ShouldBe("blue");
         });
     }
 
-    [Fact]
+    [Test]
     public void StructDispatch_InPolymorphicGraph_FailsClosedOnBogusXsiType()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1639,22 +1609,22 @@ public sealed class FastPathPolymorphicTests
         };
         AssertFullFastPathRoundtrip(validHost, opts, r =>
         {
-            Assert.Equal(3, Assert.IsType<FpCircle>(r.Shape).Radius);
-            Assert.Equal(1, r.Origin.X);
-            Assert.Equal(15, r.OptPointMap!["p"]!.Value.X);
+            r.Shape.ShouldBeOfType<FpCircle>().Radius.ShouldBe(3);
+            r.Origin.X.ShouldBe(1);
+            r.OptPointMap!["p"]!.Value.X.ShouldBe(15);
         });
 
         var validStructRoot = new FpReg4StructRoot { Shape = new FpCircle { Radius = 2 }, Id = 99 };
         AssertFullFastPathRoundtrip(validStructRoot, opts, r =>
         {
-            Assert.Equal(2, Assert.IsType<FpCircle>(r.Shape).Radius);
-            Assert.Equal(99, r.Id);
+            r.Shape.ShouldBeOfType<FpCircle>().Radius.ShouldBe(2);
+            r.Id.ShouldBe(99);
         });
 
         // Root struct with bogus xsi:type must fail closed
         byte[] bogusRoot = Encoding.UTF8.GetBytes($"<FpReg4StructRoot xsi:type=\"BogusType\" xmlns:xsi=\"{Xsi}\"><Id>1</Id></FpReg4StructRoot>");
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(bogusRoot, typeof(FpReg4StructRoot), opts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpReg4StructRoot>(bogusRoot.AsSpan(), opts));
+        ReflectionFastRead.TryDeserializeSpan(bogusRoot, typeof(FpReg4StructRoot), opts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpReg4StructRoot>(bogusRoot.AsSpan(), opts));
 
         // Every nested struct / nullable struct / list / unwrapped / dict position with bogus xsi:type must fail closed!
         string[] bogusHostPayloads =
@@ -1672,12 +1642,12 @@ public sealed class FastPathPolymorphicTests
         foreach (string xml in bogusHostPayloads)
         {
             byte[] utf8 = Encoding.UTF8.GetBytes(xml);
-            Assert.False(ReflectionFastRead.TryDeserializeSpan(utf8, typeof(FpReg4Host), opts, null, out _), $"Expected TryDeserializeSpan=false for: {xml}");
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<FpReg4Host>(utf8.AsSpan(), opts));
+            ReflectionFastRead.TryDeserializeSpan(utf8, typeof(FpReg4Host), opts, null, out _).ShouldBeFalse($"Expected TryDeserializeSpan=false for: {xml}");
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<FpReg4Host>(utf8.AsSpan(), opts));
         }
     }
 
-    [Fact]
+    [Test]
     public async Task ShadowedD2P1Prefix_FromOptionsNamespaces_MatchesGeneralOracleByteForByte()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1697,14 +1667,14 @@ public sealed class FastPathPolymorphicTests
         // Verify XML namespace of <Val> is genuinely urn:reg5-other (NOT shadowed urn:reg5-derived!)
         XDocument doc = XDocument.Parse(oracleXml);
         XElement valElem = doc.Descendants().Single(e => string.Equals(e.Name.LocalName, "Val", StringComparison.Ordinal));
-        Assert.Equal("urn:reg5-other", valElem.Name.NamespaceName);
+        valElem.Name.NamespaceName.ShouldBe("urn:reg5-other");
 
         for (int i = 0; i < 4; i++)
         {
             byte[] actual = XmlSerializer.SerializeToUtf8Bytes(model, opts);
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(actual));
+            Encoding.UTF8.GetString(actual).ShouldBe(oracleXml);
             if (ReflectionFastWrite.TrySerializeToBytes(model, typeof(FpReg5Root), opts, null, out byte[]? fastBytes))
-                Assert.Equal(oracleXml, Encoding.UTF8.GetString(fastBytes!));
+                Encoding.UTF8.GetString(fastBytes!).ShouldBe(oracleXml);
         }
 
         // Streaming PipeWriter parity
@@ -1723,7 +1693,7 @@ public sealed class FastPathPolymorphicTests
             if (rr.IsCompleted) break;
         }
         await writeTask;
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(oracleXml);
 
         // CoreXmlWriter & round-trip deserialize parity (options.HasNamespacePrefixes declines CoreWriter fast path cleanly)
         using (var cwMs = new MemoryStream())
@@ -1733,15 +1703,15 @@ public sealed class FastPathPolymorphicTests
                 XmlSerializer.Serialize(cw, model, opts);
                 cw.Flush();
             }
-            Assert.Equal(oracleXml, Encoding.UTF8.GetString(cwMs.ToArray()));
+            Encoding.UTF8.GetString(cwMs.ToArray()).ShouldBe(oracleXml);
         }
         FpReg5Root roundTripped = XmlSerializer.Deserialize<FpReg5Root>(oracleBytes.AsSpan(), opts)!;
-        var derived = Assert.IsType<FpReg5Derived>(roundTripped.Item);
-        Assert.Equal("hello", derived.Val);
-        Assert.Null(derived.NilVal);
+        var derived = roundTripped.Item.ShouldBeOfType<FpReg5Derived>();
+        derived.Val.ShouldBe("hello");
+        derived.NilVal.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Streaming_NamespacedPolymorphicCollection_MatchesGeneralOracleByteForByte()
     {
         var opts = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
@@ -1772,22 +1742,22 @@ public sealed class FastPathPolymorphicTests
 
         AssertFullFastPathRoundtrip(root, opts, r =>
         {
-            var outer = Assert.IsType<FpReg6OuterDerived>(r.Outer);
-            Assert.Equal(3, outer.Items!.Count);
-            Assert.Equal(1, Assert.IsType<FpReg6ItemSameNs>(outer.Items[0]).Depth);
-            Assert.Equal(2, Assert.IsType<FpReg6ItemOtherNs>(outer.Items[1]).Alt);
-            Assert.Null(outer.Items[2]);
-            Assert.Equal(3, r.Direct!.Count);
-            Assert.Equal(3, Assert.IsType<FpReg6ItemSameNs>(r.Direct[0]).Depth);
-            Assert.Equal(4, Assert.IsType<FpReg6ItemOtherNs>(r.Direct[1]).Alt);
-            Assert.Null(r.Direct[2]);
+            var outer = r.Outer.ShouldBeOfType<FpReg6OuterDerived>();
+            outer.Items!.Count.ShouldBe(3);
+            outer.Items[0].ShouldBeOfType<FpReg6ItemSameNs>().Depth.ShouldBe(1);
+            outer.Items[1].ShouldBeOfType<FpReg6ItemOtherNs>().Alt.ShouldBe(2);
+            outer.Items[2].ShouldBeNull();
+            r.Direct!.Count.ShouldBe(3);
+            r.Direct[0].ShouldBeOfType<FpReg6ItemSameNs>().Depth.ShouldBe(3);
+            r.Direct[1].ShouldBeOfType<FpReg6ItemOtherNs>().Alt.ShouldBe(4);
+            r.Direct[2].ShouldBeNull();
         });
 
         byte[] streamBytes = await SerializeWithStreamingFastPathAsync(root, opts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(streamBytes));
+        Encoding.UTF8.GetString(streamBytes).ShouldBe(oracleXml);
     }
 
-    [Fact]
+    [Test]
     public async Task QNameAttributeSyntheticBinding_IncrementsHistoryCount_MatchingNestedCustomDiscriminator()
     {
         var opts = new XmlSerializerOptions
@@ -1807,14 +1777,14 @@ public sealed class FastPathPolymorphicTests
 
         AssertFullFastPathRoundtrip(root, opts, r =>
         {
-            Assert.Equal("foo", r.Q!.Name);
-            Assert.Equal("urn:reg7-q", r.Q.Namespace);
-            var c = Assert.IsType<FpCircle>(r.Child);
-            Assert.Equal(2.5, c.Radius);
-            Assert.Equal("ok", c.Note);
+            r.Q!.Name.ShouldBe("foo");
+            r.Q.Namespace.ShouldBe("urn:reg7-q");
+            var c = r.Child.ShouldBeOfType<FpCircle>();
+            c.Radius.ShouldBe(2.5);
+            c.Note.ShouldBe("ok");
         });
 
         byte[] streamBytes = await SerializeWithStreamingFastPathAsync(root, opts);
-        Assert.Equal(oracleXml, Encoding.UTF8.GetString(streamBytes));
+        Encoding.UTF8.GetString(streamBytes).ShouldBe(oracleXml);
     }
 }

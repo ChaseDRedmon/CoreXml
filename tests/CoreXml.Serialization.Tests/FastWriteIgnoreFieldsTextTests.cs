@@ -7,7 +7,9 @@ using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -197,13 +199,14 @@ public sealed class FastWriteTextParentEnvelope
 [XmlSerializable(typeof(FastWriteTextParentEnvelope))]
 public partial class FastWriteMetadataOnlyTestContext : XmlSerializerContext;
 
+// Serialized because parallel TestCase runs can observe plan.CompiledBody == null while another thread holds CompilationState == 1 (see ReflectionFastWrite.Compiled.cs:209).
+[NonParallelizable]
 public sealed class FastWriteIgnoreFieldsTextTests
 {
-    [Theory]
-    [InlineData(XmlIgnoreCondition.Never, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingNull, false)]
-    [InlineData(XmlIgnoreCondition.WhenWritingDefault, false)]
-    [InlineData(XmlIgnoreCondition.Never, true)]
+    [TestCase(XmlIgnoreCondition.Never,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingNull,false)]
+    [TestCase(XmlIgnoreCondition.WhenWritingDefault,false)]
+    [TestCase(XmlIgnoreCondition.Never,true)]
     public async Task PerMemberIgnoreConditions_OverrideAndInheritOptionsIdenticallyAcrossAllFastWriteRoutes(
         XmlIgnoreCondition defaultIgnore,
         bool legacyIgnoreNullValues)
@@ -295,10 +298,10 @@ public sealed class FastWriteIgnoreFieldsTextTests
 
             foreach (FastWriteOmissionMatrixDto sample in samples)
             {
-                Assert.True(ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(FastWriteOmissionMatrixDto), fastOpts, rootInfo: null, out var plan));
+                ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(FastWriteOmissionMatrixDto), fastOpts, rootInfo: null, out var plan).ShouldBeTrue();
                 if (RuntimeFeature.IsDynamicCodeSupported)
                 {
-                    Assert.All(plan!.Attributes, a => Assert.NotNull(a.WriteDirect));
+                    plan!.Attributes.ShouldAllMatch(a => a.WriteDirect.ShouldNotBeNull());
                 }
 
                 byte[] expectedBytes = XmlSerializer.SerializeToUtf8Bytes(sample, generalOpts);
@@ -306,40 +309,40 @@ public sealed class FastWriteIgnoreFieldsTextTests
 
                 for (int iter = 0; iter < 4; iter++)
                 {
-                    Assert.Equal(expectedBytes, XmlSerializer.SerializeToUtf8Bytes(sample, fastOpts));
-                    Assert.Equal(expectedXml, XmlSerializer.Serialize(sample, fastOpts));
+                    XmlSerializer.SerializeToUtf8Bytes(sample, fastOpts).ShouldBe(expectedBytes);
+                    XmlSerializer.Serialize(sample, fastOpts).ShouldBe(expectedXml);
 
                     var bw = new ArrayBufferWriter<byte>();
                     XmlSerializer.Serialize(bw, sample, fastOpts);
-                    Assert.Equal(expectedBytes, bw.WrittenSpan.ToArray());
+                    bw.WrittenSpan.ToArray().ShouldBe(expectedBytes);
 
                     using var ms = new MemoryStream();
                     XmlSerializer.Serialize(ms, sample, fastOpts);
-                    Assert.Equal(expectedBytes, ms.ToArray());
+                    ms.ToArray().ShouldBe(expectedBytes);
 
                     var cwSink = new ArrayBufferWriter<byte>();
                     using (CoreXmlWriter cw = fastOpts.CreateCandidateWriter(cwSink))
                     {
                         XmlSerializer.Serialize(cw, sample, fastOpts);
                     }
-                    Assert.Equal(expectedBytes, cwSink.WrittenSpan.ToArray());
+                    cwSink.WrittenSpan.ToArray().ShouldBe(expectedBytes);
 
                     using var pipeStream = new MemoryStream();
                     var pipeWriter = PipeWriter.Create(pipeStream, new StreamPipeWriterOptions(leaveOpen: true));
                     await XmlSerializer.SerializeAsync(pipeWriter, sample, fastOpts);
                     await pipeWriter.CompleteAsync();
-                    Assert.Equal(expectedBytes, pipeStream.ToArray());
+                    pipeStream.ToArray().ShouldBe(expectedBytes);
                 }
 
                 if (RuntimeFeature.IsDynamicCodeSupported)
                 {
-                    Assert.NotNull(plan!.CompiledBody);
+                    plan!.CompiledBody.ShouldNotBeNull();
                 }
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void MappedFields_AndDataContractEmitDefaultValue_CompileAndMatchGeneralSerializer()
     {
         var dtoDefaults = new FastWriteFieldsDto { Id = 0, InternalSeq = 42, Flags = 0 };
@@ -363,19 +366,19 @@ public sealed class FastWriteIgnoreFieldsTextTests
 
             foreach (FastWriteFieldsDto sample in new[] { dtoDefaults, dtoFull })
             {
-                Assert.True(ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(FastWriteFieldsDto), fastOpts, rootInfo: null, out var plan));
+                ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(FastWriteFieldsDto), fastOpts, rootInfo: null, out var plan).ShouldBeTrue();
                 byte[] expected = XmlSerializer.SerializeToUtf8Bytes(sample, generalOpts);
                 for (int iter = 0; iter < 4; iter++)
                 {
-                    Assert.Equal(expected, XmlSerializer.SerializeToUtf8Bytes(sample, fastOpts));
+                    XmlSerializer.SerializeToUtf8Bytes(sample, fastOpts).ShouldBe(expected);
 
                     var cwSink = new ArrayBufferWriter<byte>();
                     using (CoreXmlWriter cw = fastOpts.CreateCandidateWriter(cwSink))
                         XmlSerializer.Serialize(cw, sample, fastOpts);
-                    Assert.Equal(expected, cwSink.WrittenSpan.ToArray());
+                    cwSink.WrittenSpan.ToArray().ShouldBe(expected);
                 }
                 if (RuntimeFeature.IsDynamicCodeSupported)
-                    Assert.NotNull(plan!.CompiledBody);
+                    plan!.CompiledBody.ShouldNotBeNull();
             }
         }
 
@@ -398,18 +401,18 @@ public sealed class FastWriteIgnoreFieldsTextTests
 
         foreach (FastWriteDataContractEmitDefaultDto sample in new[] { dcZero, dcPopulated })
         {
-            Assert.True(ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(FastWriteDataContractEmitDefaultDto), dcFast, rootInfo: null, out var dcPlan));
+            ReflectionFastWrite.TryGetEligiblePlan(sample, typeof(FastWriteDataContractEmitDefaultDto), dcFast, rootInfo: null, out var dcPlan).ShouldBeTrue();
             byte[] expected = XmlSerializer.SerializeToUtf8Bytes(sample, dcGeneral);
             for (int iter = 0; iter < 4; iter++)
             {
-                Assert.Equal(expected, XmlSerializer.SerializeToUtf8Bytes(sample, dcFast));
+                XmlSerializer.SerializeToUtf8Bytes(sample, dcFast).ShouldBe(expected);
             }
             if (RuntimeFeature.IsDynamicCodeSupported)
-                Assert.NotNull(dcPlan!.CompiledBody);
+                dcPlan!.CompiledBody.ShouldNotBeNull();
         }
     }
 
-    [Fact]
+    [Test]
     public void AttributedAndNestedXmlText_BindsDirectTextWritersAndCompilesParentDynamicMethod()
     {
         var fastOpts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
@@ -447,23 +450,19 @@ public sealed class FastWriteIgnoreFieldsTextTests
         byte[] expectedEnv = XmlSerializer.SerializeToUtf8Bytes(envelope, generalOpts);
         foreach (XmlSerializerOptions activeOpts in new[] { fastOpts, metaOpts })
         {
-            Assert.True(ReflectionFastWrite.TryGetEligiblePlan(envelope, typeof(FastWriteTextParentEnvelope), activeOpts, rootInfo: null, out var envPlan));
+            ReflectionFastWrite.TryGetEligiblePlan(envelope, typeof(FastWriteTextParentEnvelope), activeOpts, rootInfo: null, out var envPlan).ShouldBeTrue();
             for (int iter = 0; iter < 4; iter++)
             {
-                Assert.Equal(expectedEnv, XmlSerializer.SerializeToUtf8Bytes(envelope, activeOpts));
-                Assert.Equal(
-                    XmlSerializer.SerializeToUtf8Bytes(envelope.Primary!, generalOpts),
-                    XmlSerializer.SerializeToUtf8Bytes(envelope.Primary!, activeOpts));
-                Assert.Equal(
-                    XmlSerializer.SerializeToUtf8Bytes(envelope.Secondary!, generalOpts),
-                    XmlSerializer.SerializeToUtf8Bytes(envelope.Secondary!, activeOpts));
+                XmlSerializer.SerializeToUtf8Bytes(envelope, activeOpts).ShouldBe(expectedEnv);
+                XmlSerializer.SerializeToUtf8Bytes(envelope.Primary!, activeOpts).ShouldBe(                    XmlSerializer.SerializeToUtf8Bytes(envelope.Primary!, generalOpts));
+                XmlSerializer.SerializeToUtf8Bytes(envelope.Secondary!, activeOpts).ShouldBe(                    XmlSerializer.SerializeToUtf8Bytes(envelope.Secondary!, generalOpts));
             }
             if (RuntimeFeature.IsDynamicCodeSupported)
             {
-                Assert.NotNull(envPlan!.CompiledBody);
-                Assert.True(ReflectionFastWrite.TryGetEligiblePlan(envelope.Primary, typeof(FastWriteAttributedTextChild), activeOpts, rootInfo: null, out var childPlan));
-                Assert.NotNull(childPlan!.TextProp?.WriteTextDirect);
-                Assert.All(childPlan.Attributes, a => Assert.NotNull(a.WriteDirect));
+                envPlan!.CompiledBody.ShouldNotBeNull();
+                ReflectionFastWrite.TryGetEligiblePlan(envelope.Primary, typeof(FastWriteAttributedTextChild), activeOpts, rootInfo: null, out var childPlan).ShouldBeTrue();
+                (childPlan!.TextProp?.WriteTextDirect).ShouldNotBeNull();
+                childPlan.Attributes.ShouldAllMatch(a => a.WriteDirect.ShouldNotBeNull());
             }
         }
 
@@ -474,13 +473,11 @@ public sealed class FastWriteIgnoreFieldsTextTests
         defFast.MakeReadOnly();
         var defGen = new XmlSerializerOptions { IgnoreReferenceCycles = true };
         defGen.MakeReadOnly();
-        Assert.True(ReflectionFastWrite.TryGetEligiblePlan(reqPresent, typeof(FastWriteRequiredNullableTextDto), defFast, rootInfo: null, out _));
+        ReflectionFastWrite.TryGetEligiblePlan(reqPresent, typeof(FastWriteRequiredNullableTextDto), defFast, rootInfo: null, out _).ShouldBeTrue();
         for (int iter = 0; iter < 4; iter++)
         {
-            Assert.Equal(
-                XmlSerializer.SerializeToUtf8Bytes(reqPresent, defGen),
-                XmlSerializer.SerializeToUtf8Bytes(reqPresent, defFast));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.SerializeToUtf8Bytes(reqMissing, defFast));
+            XmlSerializer.SerializeToUtf8Bytes(reqPresent, defFast).ShouldBe(                XmlSerializer.SerializeToUtf8Bytes(reqPresent, defGen));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.SerializeToUtf8Bytes(reqMissing, defFast));
         }
     }
 }

@@ -1,129 +1,126 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Dom;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 public sealed class XmlBaseUriTests
 {
     private const string Rfc3986Base = "http://a/b/c/d;p?q";
-
-    [Theory]
     // RFC 3986 §5.4.1 Normal Examples
-    [InlineData("g:h", "g:h")]
-    [InlineData("g", "http://a/b/c/g")]
-    [InlineData("./g", "http://a/b/c/g")]
-    [InlineData("g/", "http://a/b/c/g/")]
-    [InlineData("/g", "http://a/g")]
-    [InlineData("//g", "http://g")]
-    [InlineData("?y", "http://a/b/c/d;p?y")]
-    [InlineData("g?y", "http://a/b/c/g?y")]
-    [InlineData("#s", "http://a/b/c/d;p?q#s")]
-    [InlineData("g#s", "http://a/b/c/g#s")]
-    [InlineData("g?y#s", "http://a/b/c/g?y#s")]
-    [InlineData(";x", "http://a/b/c/;x")]
-    [InlineData("g;x", "http://a/b/c/g;x")]
-    [InlineData("g;x?y#s", "http://a/b/c/g;x?y#s")]
-    [InlineData("", "http://a/b/c/d;p?q")]
-    [InlineData(".", "http://a/b/c/")]
-    [InlineData("./", "http://a/b/c/")]
-    [InlineData("..", "http://a/b/")]
-    [InlineData("../", "http://a/b/")]
-    [InlineData("../g", "http://a/b/g")]
-    [InlineData("../..", "http://a/")]
-    [InlineData("../../", "http://a/")]
-    [InlineData("../../g", "http://a/g")]
+    [TestCase("g:h","g:h")]
+    [TestCase("g","http://a/b/c/g")]
+    [TestCase("./g","http://a/b/c/g")]
+    [TestCase("g/","http://a/b/c/g/")]
+    [TestCase("/g","http://a/g")]
+    [TestCase("//g","http://g")]
+    [TestCase("?y","http://a/b/c/d;p?y")]
+    [TestCase("g?y","http://a/b/c/g?y")]
+    [TestCase("#s","http://a/b/c/d;p?q#s")]
+    [TestCase("g#s","http://a/b/c/g#s")]
+    [TestCase("g?y#s","http://a/b/c/g?y#s")]
+    [TestCase(";x","http://a/b/c/;x")]
+    [TestCase("g;x","http://a/b/c/g;x")]
+    [TestCase("g;x?y#s","http://a/b/c/g;x?y#s")]
+    [TestCase("","http://a/b/c/d;p?q")]
+    [TestCase(".","http://a/b/c/")]
+    [TestCase("./","http://a/b/c/")]
+    [TestCase("..","http://a/b/")]
+    [TestCase("../","http://a/b/")]
+    [TestCase("../g","http://a/b/g")]
+    [TestCase("../..","http://a/")]
+    [TestCase("../../","http://a/")]
+    [TestCase("../../g","http://a/g")]
     // RFC 3986 §5.4.2 Abnormal Examples
-    [InlineData("../../../g", "http://a/g")]
-    [InlineData("../../../../g", "http://a/g")]
-    [InlineData("/./g", "http://a/g")]
-    [InlineData("/../g", "http://a/g")]
-    [InlineData("g.", "http://a/b/c/g.")]
-    [InlineData(".g", "http://a/b/c/.g")]
-    [InlineData("g..", "http://a/b/c/g..")]
-    [InlineData("..g", "http://a/b/c/..g")]
-    [InlineData("./../g", "http://a/b/g")]
-    [InlineData("./g/.", "http://a/b/c/g/")]
-    [InlineData("g/./h", "http://a/b/c/g/h")]
-    [InlineData("g/../h", "http://a/b/c/h")]
-    [InlineData("g;x=1/./y", "http://a/b/c/g;x=1/y")]
-    [InlineData("g;x=1/../y", "http://a/b/c/y")]
-    [InlineData("g?y/./x", "http://a/b/c/g?y/./x")]
-    [InlineData("g?y/../x", "http://a/b/c/g?y/../x")]
-    [InlineData("g#s/./x", "http://a/b/c/g#s/./x")]
-    [InlineData("g#s/../x", "http://a/b/c/g#s/../x")]
-    [InlineData("http:g", "http:g")]
+    [TestCase("../../../g","http://a/g")]
+    [TestCase("../../../../g","http://a/g")]
+    [TestCase("/./g","http://a/g")]
+    [TestCase("/../g","http://a/g")]
+    [TestCase("g.","http://a/b/c/g.")]
+    [TestCase(".g","http://a/b/c/.g")]
+    [TestCase("g..","http://a/b/c/g..")]
+    [TestCase("..g","http://a/b/c/..g")]
+    [TestCase("./../g","http://a/b/g")]
+    [TestCase("./g/.","http://a/b/c/g/")]
+    [TestCase("g/./h","http://a/b/c/g/h")]
+    [TestCase("g/../h","http://a/b/c/h")]
+    [TestCase("g;x=1/./y","http://a/b/c/g;x=1/y")]
+    [TestCase("g;x=1/../y","http://a/b/c/y")]
+    [TestCase("g?y/./x","http://a/b/c/g?y/./x")]
+    [TestCase("g?y/../x","http://a/b/c/g?y/../x")]
+    [TestCase("g#s/./x","http://a/b/c/g#s/./x")]
+    [TestCase("g#s/../x","http://a/b/c/g#s/../x")]
+    [TestCase("http:g","http:g")]
     public void Resolve_MatchesAllRfc3986Section54Vectors(string relative, string expected)
     {
-        Assert.Equal(expected, XmlBaseUri.Resolve(Rfc3986Base, relative));
+        XmlBaseUri.Resolve(Rfc3986Base, relative).ShouldBe(expected);
 
         byte[] baseUtf8 = Encoding.UTF8.GetBytes(Rfc3986Base);
         byte[] relUtf8 = Encoding.UTF8.GetBytes(relative);
         Span<byte> dest = stackalloc byte[XmlBaseUri.GetMaxResolvedByteCount(baseUtf8.Length, relUtf8.Length)];
-        Assert.True(XmlBaseUri.TryResolve(baseUtf8, relUtf8, dest, out int written));
-        Assert.Equal(expected, Encoding.UTF8.GetString(dest[..written]));
+        XmlBaseUri.TryResolve(baseUtf8, relUtf8, dest, out int written).ShouldBeTrue();
+        Encoding.UTF8.GetString(dest[..written]).ShouldBe(expected);
     }
-
-    [Theory]
     // W3C Canonical XML 1.1 Appendix A modified remove_dot_segments vectors
-    [InlineData("no/change", "no/change")]
-    [InlineData("a/b/c/./../../g", "a/g")]
-    [InlineData("mid/content=5/../6", "mid/6")]
-    [InlineData("../a/b", "../a/b")]
-    [InlineData("a/..", "")]
-    [InlineData("a/../..", "../")]
-    [InlineData("a/../../b", "../b")]
-    [InlineData("..", "../")]
-    [InlineData("/..", "/")]
-    [InlineData("/../a", "/a")]
+    [TestCase("no/change","no/change")]
+    [TestCase("a/b/c/./../../g","a/g")]
+    [TestCase("mid/content=5/../6","mid/6")]
+    [TestCase("../a/b","../a/b")]
+    [TestCase("a/..","")]
+    [TestCase("a/../..","../")]
+    [TestCase("a/../../b","../b")]
+    [TestCase("..","../")]
+    [TestCase("/..","/")]
+    [TestCase("/../a","/a")]
     public void RemoveDotSegments_C14n11Mode_MatchesW3cAppendixA(string input, string expected)
     {
         byte[] src = Encoding.UTF8.GetBytes(input);
         Span<byte> dest = stackalloc byte[src.Length + 2];
         int len = XmlBaseUri.RemoveDotSegments(src, dest, preserveLeadingDotDot: true);
-        Assert.Equal(expected, Encoding.UTF8.GetString(dest[..len]));
+        Encoding.UTF8.GetString(dest[..len]).ShouldBe(expected);
     }
 
-    [Fact]
+    [Test]
     public void JoinC14n11_PreservesRelativeParentAndStripsFragments()
     {
-        Assert.Equal("../sub/file.xml", XmlBaseUri.JoinC14n11("..", "sub/file.xml#frag"));
-        Assert.Equal("http://example.org/a/b/c", XmlBaseUri.JoinC14n11("http://example.org/a/x#old", "b/c#new"));
+        XmlBaseUri.JoinC14n11("..", "sub/file.xml#frag").ShouldBe("../sub/file.xml");
+        XmlBaseUri.JoinC14n11("http://example.org/a/x#old", "b/c#new").ShouldBe("http://example.org/a/b/c");
     }
 
-    [Fact]
+    [Test]
     public void XmlBaseScope_TracksNestedScopes_Resets_AndStreamsWithUtf8XmlReader()
     {
         using var scope = new XmlBaseScope("http://example.org/docs/index.xml#top");
-        Assert.Equal("http://example.org/docs/index.xml", scope.CurrentBaseUri);
-        Assert.Equal(0, scope.CurrentDepth);
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/index.xml");
+        scope.CurrentDepth.ShouldBe(0);
 
         scope.PushScope("sub/");
-        Assert.Equal(1, scope.CurrentDepth);
-        Assert.Equal("http://example.org/docs/sub/", scope.CurrentBaseUri);
-        Assert.Equal("http://example.org/docs/sub/item.xml", scope.ResolveUri("item.xml"));
+        scope.CurrentDepth.ShouldBe(1);
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/sub/");
+        scope.ResolveUri("item.xml").ShouldBe("http://example.org/docs/sub/item.xml");
 
         scope.PushScope(); // inherits without xml:base
-        Assert.Equal(2, scope.CurrentDepth);
-        Assert.Equal("http://example.org/docs/sub/", scope.CurrentBaseUri);
+        scope.CurrentDepth.ShouldBe(2);
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/sub/");
 
         scope.PushScope("../other/page.xml#sec");
-        Assert.Equal("http://example.org/docs/other/page.xml", scope.CurrentBaseUri);
-        Assert.Equal("http://example.org/docs/other/img.png", scope.ResolveUri("img.png"));
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/other/page.xml");
+        scope.ResolveUri("img.png").ShouldBe("http://example.org/docs/other/img.png");
 
         scope.PopScope();
-        Assert.Equal("http://example.org/docs/sub/", scope.CurrentBaseUri);
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/sub/");
         scope.PopScope();
-        Assert.Equal("http://example.org/docs/sub/", scope.CurrentBaseUri);
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/sub/");
         scope.PopScope();
-        Assert.Equal("http://example.org/docs/index.xml", scope.CurrentBaseUri);
+        scope.CurrentBaseUri.ShouldBe("http://example.org/docs/index.xml");
 
         scope.Reset("https://cdn.example.net/v1/");
-        Assert.Equal("https://cdn.example.net/v1/asset.xml", scope.ResolveUri("asset.xml"));
+        scope.ResolveUri("asset.xml").ShouldBe("https://cdn.example.net/v1/asset.xml");
     }
 
-    [Fact]
+    [Test]
     public void XmlDocument_And_XmlElementView_ResolveW3cXmlBaseHierarchy()
     {
         // W3C XML Base Recommendation §3 example
@@ -145,23 +142,23 @@ public sealed class XmlBaseUriTests
             BaseUri = "http://fallback.invalid/root.xml",
         });
 
-        Assert.Equal("http://fallback.invalid/root.xml", doc.BaseUri);
-        Assert.Equal("http://example.org/today/", doc.RootElement.ResolveBaseUri());
+        doc.BaseUri.ShouldBe("http://fallback.invalid/root.xml");
+        doc.RootElement.ResolveBaseUri().ShouldBe("http://example.org/today/");
 
-        Assert.True(doc.RootElement.TryGetElement("body", out var body));
-        Assert.True(body.TryGetElement("paragraph", out var para));
-        Assert.True(para.TryGetElement("link", out var link1));
-        Assert.Equal("http://example.org/today/new.xml", link1.ResolveUri(link1.GetAttribute("href", "http://www.w3.org/1999/xlink")!));
+        doc.RootElement.TryGetElement("body", out var body).ShouldBeTrue();
+        body.TryGetElement("paragraph", out var para).ShouldBeTrue();
+        para.TryGetElement("link", out var link1).ShouldBeTrue();
+        link1.ResolveUri(link1.GetAttribute("href", "http://www.w3.org/1999/xlink")!).ShouldBe("http://example.org/today/new.xml");
 
-        Assert.True(body.TryGetElement("olist", out var olist));
-        Assert.Equal("http://example.org/hotpicks/", olist.ResolveBaseUri());
+        body.TryGetElement("olist", out var olist).ShouldBeTrue();
+        olist.ResolveBaseUri().ShouldBe("http://example.org/hotpicks/");
         var items = olist.EnumerateElements("item").ToArray();
-        Assert.Equal(2, items.Length);
-        Assert.True(items[0].TryGetElement("link", out var pick1));
-        Assert.Equal("http://example.org/hotpicks/pick1.xml", pick1.ResolveUri("pick1.xml"));
+        items.Length.ShouldBe(2);
+        items[0].TryGetElement("link", out var pick1).ShouldBeTrue();
+        pick1.ResolveUri("pick1.xml").ShouldBe("http://example.org/hotpicks/pick1.xml");
 
-        Assert.True(items[1].TryGetElement("link", out var pick2));
-        Assert.Equal("http://example.org/hotpicks/sub/dir/", pick2.ResolveBaseUri());
-        Assert.Equal("http://example.org/hotpicks/sub/pick2.xml", pick2.ResolveUri("../pick2.xml"));
+        items[1].TryGetElement("link", out var pick2).ShouldBeTrue();
+        pick2.ResolveBaseUri().ShouldBe("http://example.org/hotpicks/sub/dir/");
+        pick2.ResolveUri("../pick2.xml").ShouldBe("http://example.org/hotpicks/sub/pick2.xml");
     }
 }

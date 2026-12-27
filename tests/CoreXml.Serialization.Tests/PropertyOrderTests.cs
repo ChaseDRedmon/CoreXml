@@ -3,77 +3,72 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class PropertyOrderTests
 {
-    [Theory]
-    [InlineData(int.MinValue)] [InlineData(-1)] [InlineData(0)] [InlineData(1)] [InlineData(int.MaxValue)]
+    [TestCase(int.MinValue)] [TestCase(-1)] [TestCase(0)] [TestCase(1)] [TestCase(int.MaxValue)]
     public void Attribute_is_property_only_inherited_single_and_preserves_every_signed_value(int value)
     {
-        var type = typeof(XmlPropertyOrderAttribute); Assert.Equal(value, new XmlPropertyOrderAttribute(value).Order);
-        Assert.True(type.IsSealed); Assert.Equal(typeof(Attribute), type.BaseType);
+        var type = typeof(XmlPropertyOrderAttribute); new XmlPropertyOrderAttribute(value).Order.ShouldBe(value);
+        type.IsSealed.ShouldBeTrue(); type.BaseType.ShouldBe(typeof(Attribute));
         var usage = type.GetCustomAttribute<AttributeUsageAttribute>()!;
-        Assert.Equal(AttributeTargets.Property, usage.ValidOn); Assert.True(usage.Inherited); Assert.False(usage.AllowMultiple);
-        Assert.Single(type.GetConstructors()); Assert.Equal(typeof(int), Assert.Single(type.GetConstructors()[0].GetParameters()).ParameterType);
-        Assert.False(type.GetProperty(nameof(XmlPropertyOrderAttribute.Order))!.CanWrite);
+        usage.ValidOn.ShouldBe(AttributeTargets.Property); usage.Inherited.ShouldBeTrue(); usage.AllowMultiple.ShouldBeFalse();
+        type.GetConstructors().ShouldHaveSingleItem(); type.GetConstructors()[0].GetParameters().ShouldHaveSingleItem().ParameterType.ShouldBe(typeof(int));
+        type.GetProperty(nameof(XmlPropertyOrderAttribute.Order))!.CanWrite.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Ordered_metadata_controls_phase_local_wire_and_single_getter_order_but_not_read_sequence(bool explicitInfo)
     {
         var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(OrderedModel))!;
-        Assert.Equal(new[] { "first", "a-first", "n1", "n1", "zero", "explicit-zero", "zero-last", "tail", "a-last" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(info.Properties.Select(p => p.Name), Is.EqualTo(new[] { "first", "a-first", "n1", "n1", "zero", "explicit-zero", "zero-last", "tail", "a-last" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var value = new OrderedModel(); var options = new XmlSerializerOptions();
         string xml = explicitInfo ? S.Serialize((object)value, options, info) : S.Serialize(value, options);
-        Assert.Equal(new[] { "a-first", "a-ns", "a-last", "first", "e-ns", "zero", "explicit-zero", "zero-last", "tail" }, value.Trace, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(value.Trace, Is.EqualTo(new[] { "a-first", "a-ns", "a-last", "first", "e-ns", "zero", "explicit-zero", "zero-last", "tail" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var tree = XElement.Parse(xml);
-        Assert.Equal(new[] { "a-first", "{urn:b}n1", "a-last" }, tree.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Name.ToString()), StringComparer.Ordinal);
-        Assert.Equal(new[] { "first", "{urn:a}n1", "zero", "explicit-zero", "zero-last", "tail" }, tree.Elements().Select(e => e.Name.ToString()), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(tree.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Name.ToString()), Is.EqualTo(new[] { "a-first", "{urn:b}n1", "a-last" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(tree.Elements().Select(e => e.Name.ToString()), Is.EqualTo(new[] { "first", "{urn:a}n1", "zero", "explicit-zero", "zero-last", "tail" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var reversed = new XElement(tree.Name, tree.Attributes().Reverse(), tree.Elements().Reverse()).ToString(SaveOptions.DisableFormatting);
         var copy = explicitInfo ? (OrderedModel)S.Deserialize(reversed, options, info)! : S.Deserialize<OrderedModel>(reversed, options)!;
-        Assert.Equal(9, copy.Seen.Count); Assert.Equal(1, copy.Seen["tail"]); Assert.Equal(3, copy.Seen["first"]); Assert.Equal(7, copy.Seen["e-ns"]);
-        Assert.Empty(copy.Trace); // binding uses setters, not serialization getters
+        copy.Seen.Count.ShouldBe(9); copy.Seen["tail"].ShouldBe(1); copy.Seen["first"].ShouldBe(3); copy.Seen["e-ns"].ShouldBe(7);
+        copy.Trace.ShouldBeEmpty(); // binding uses setters, not serialization getters
     }
 
-    [Fact]
+    [Test]
     public void All_zero_orders_retain_definition_ties_and_contract_creation_runs_no_model_code()
     {
         var expected = typeof(ZeroModel).GetProperties().Select(p => p.Name);
-        Assert.Equal(expected, ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(ZeroModel))!.Properties.Select(p => p.Name), StringComparer.Ordinal);
-        Assert.Equal(0, AdmissionModel.Constructors); Assert.Equal(0, AdmissionModel.Getters);
+        NUnit.Framework.Assert.That(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(ZeroModel))!.Properties.Select(p => p.Name), Is.EqualTo(expected).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        AdmissionModel.Constructors.ShouldBe(0); AdmissionModel.Getters.ShouldBe(0);
         var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AdmissionModel))!;
-        Assert.Equal(0, AdmissionModel.Constructors); Assert.Equal(0, AdmissionModel.Getters);
-        var value = Assert.IsType<AdmissionModel>(info.CreateObject!()); Assert.Equal(1, AdmissionModel.Constructors);
-        Assert.Contains("<Value>1</Value>", S.Serialize((object)value, new XmlSerializerOptions(), info)); Assert.Equal(1, AdmissionModel.Getters);
+        AdmissionModel.Constructors.ShouldBe(0); AdmissionModel.Getters.ShouldBe(0);
+        var value = info.CreateObject!().ShouldBeOfType<AdmissionModel>(); AdmissionModel.Constructors.ShouldBe(1);
+        S.Serialize((object)value, new XmlSerializerOptions(), info).ShouldContain("<Value>1</Value>",Shouldly.Case.Sensitive); AdmissionModel.Getters.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void Attribute_phase_and_required_null_failure_precede_even_minimum_content_order()
     {
         var value = new RequiredFailure(); var options = new XmlSerializerOptions(); using var output = new MemoryStream();
-        var error = Assert.Throws<XmlProcessingException>(() => S.Serialize(output, value, options));
-        Assert.Contains("Required attribute 'required' is null", error.Message); Assert.Equal(new[] { "early", "required" }, value.Trace, StringComparer.Ordinal);
-        Assert.True(options.IsReadOnly); Assert.True(output.CanWrite); // partial output/effects are not rolled back
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Serialize(output, value, options));
+        error.Message.ShouldContain("Required attribute 'required' is null",Shouldly.Case.Sensitive); NUnit.Framework.Assert.That(value.Trace, Is.EqualTo(new[] { "early", "required" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        options.IsReadOnly.ShouldBeTrue(); output.CanWrite.ShouldBeTrue(); // partial output/effects are not rolled back
     }
-
-    [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [TestCase(false)] [TestCase(true)]
     public void Order_does_not_turn_required_nil_into_omission(bool ignoreNulls)
     {
         var options = new XmlSerializerOptions { IgnoreNullValues = ignoreNulls }; var value = new NilModel();
         var tree = XElement.Parse(S.Serialize(value, options));
-        Assert.Equal(ignoreNulls ? new[] { "Required", "Tail" } : new[] { "Required", "Optional", "Tail" }, tree.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
-        Assert.Equal("true", tree.Element("Required")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
-        Assert.Null(S.Deserialize<NilModel>(tree.ToString(SaveOptions.DisableFormatting), options)!.Required);
+        NUnit.Framework.Assert.That(tree.Elements().Select(e => e.Name.LocalName), Is.EqualTo(ignoreNulls ? new[] { "Required", "Tail" } : new[] { "Required", "Optional", "Tail" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        tree.Element("Required")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value.ShouldBe("true");
+        S.Deserialize<NilModel>(tree.ToString(SaveOptions.DisableFormatting), options)!.Required.ShouldBeNull();
     }
-
-    [Theory]
-    [InlineData("duplicate")] [InlineData("unknown")] [InlineData("required")] [InlineData("dtd")]
+    [TestCase("duplicate")] [TestCase("unknown")] [TestCase("required")] [TestCase("dtd")]
     public void Ordering_preserves_duplicate_unknown_required_and_native_DTD_checks(string kind)
     {
         string xml = kind switch {
@@ -82,28 +77,24 @@ public sealed class PropertyOrderTests
             "required" => "<ordered/>",
             _ => "<!DOCTYPE ordered [<!ENTITY n '2'>]><ordered><first>&n;</first></ordered>"
         };
-        var error = Assert.Throws<XmlProcessingException>(() => S.Deserialize<OrderedModel>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        if (string.Equals(kind, "duplicate", StringComparison.Ordinal)) Assert.Contains("Duplicate member", error.Message);
-        else if (string.Equals(kind, "unknown", StringComparison.Ordinal)) Assert.Contains("Unmapped XML member", error.Message);
-        else if (string.Equals(kind, "required", StringComparison.Ordinal)) Assert.Contains("Required member", error.Message);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<OrderedModel>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        if (string.Equals(kind, "duplicate", StringComparison.Ordinal)) error.Message.ShouldContain("Duplicate member",Shouldly.Case.Sensitive);
+        else if (string.Equals(kind, "unknown", StringComparison.Ordinal)) error.Message.ShouldContain("Unmapped XML member",Shouldly.Case.Sensitive);
+        else if (string.Equals(kind, "required", StringComparison.Ordinal)) error.Message.ShouldContain("Required member",Shouldly.Case.Sensitive);
         if (kind is "unknown" or "dtd") {
             var allowed = S.Deserialize<OrderedModel>(xml, new XmlSerializerOptions { AllowDtd = string.Equals(kind, "dtd", StringComparison.Ordinal) })!;
-            Assert.Equal(2, allowed.Seen["first"]);
+            allowed.Seen["first"].ShouldBe(2);
         }
     }
-
-    [Theory]
-    [InlineData("inherited")] [InlineData("zero")] [InlineData("hidden")] [InlineData("interface")]
+    [TestCase("inherited")] [TestCase("zero")] [TestCase("hidden")] [TestCase("interface")]
     public void Existing_property_lookup_inherits_override_order_but_not_hidden_or_interface_markers(string kind)
     {
         Type type = kind switch { "inherited" => typeof(Inherited), "zero" => typeof(OverrideZero), "hidden" => typeof(Hidden), _ => typeof(InterfaceModel) };
         var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!;
-        Assert.Equal(string.Equals(kind, "interface", StringComparison.Ordinal) ? new[] { "Middle", "Late" } : new[] { "Extra", "Late", "Middle" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
-        if (kind is "zero" or "hidden") Assert.Equal(0, type.GetProperty("Late")!.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0);
+        NUnit.Framework.Assert.That(info.Properties.Select(p => p.Name), Is.EqualTo(string.Equals(kind, "interface", StringComparison.Ordinal) ? new[] { "Middle", "Late" } : new[] { "Extra", "Late", "Middle" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        if (kind is "zero" or "hidden") (type.GetProperty("Late")!.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0).ShouldBe(0);
     }
-
-    [Theory]
-    [InlineData("explicit")] [InlineData("replacement")] [InlineData("converter")]
+    [TestCase("explicit")] [TestCase("replacement")] [TestCase("converter")]
     public void Manual_replacement_and_converter_paths_are_not_reinterpreted_from_CLR_order_markers(string kind)
     {
         var value = new OrderedModel(); var manual = new XmlTypeInfo<OrderedModel>("manual", () => new OrderedModel(), [
@@ -113,25 +104,25 @@ public sealed class PropertyOrderTests
         if (string.Equals(kind, "explicit", StringComparison.Ordinal)) xml = S.Serialize(value, options, manual);
         else if (string.Equals(kind, "replacement", StringComparison.Ordinal)) {
             options.TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance.WithAddedModifier(_ => { calls++; return manual; });
-            xml = S.Serialize(value, options); Assert.Equal(1, calls);
+            xml = S.Serialize(value, options); calls.ShouldBe(1);
         }
         else {
             options.TypeInfoResolver = XmlTypeInfoResolver.Combine(); options.Converters.Add(new OpaqueConverter());
-            xml = S.Serialize(value, options); Assert.Empty(value.Trace); Assert.Equal("opaque", XElement.Parse(xml).Value);
-            Assert.NotNull(S.Deserialize<OrderedModel>(xml, options)); return;
+            xml = S.Serialize(value, options); value.Trace.ShouldBeEmpty(); XElement.Parse(xml).Value.ShouldBe("opaque");
+            S.Deserialize<OrderedModel>(xml, options).ShouldNotBeNull(); return;
         }
-        Assert.Equal(new[] { "manual-tail", "manual-first" }, XElement.Parse(xml).Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal); Assert.Equal(new[] { "tail", "first" }, value.Trace, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(XElement.Parse(xml).Elements().Select(e => e.Name.LocalName), Is.EqualTo(new[] { "manual-tail", "manual-first" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); NUnit.Framework.Assert.That(value.Trace, Is.EqualTo(new[] { "tail", "first" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
-    [Fact]
+    [Test]
     public void Shared_frozen_options_publish_ordered_definitions_without_sharing_model_trace_state()
     {
         var resolver = new CountingResolver(); var options = new XmlSerializerOptions { TypeInfoResolver = resolver }; options.MakeReadOnly();
         Parallel.For(0, 32, _ => {
             var value = new OrderedModel(); var tree = XElement.Parse(S.Serialize(value, options));
-            Assert.Equal("first", tree.Elements().First().Name.LocalName); Assert.Equal("tail", tree.Elements().Last().Name.LocalName); Assert.Equal(9, value.Trace.Count);
+            tree.Elements().First().Name.LocalName.ShouldBe("first"); tree.Elements().Last().Name.LocalName.ShouldBe("tail"); value.Trace.Count.ShouldBe(9);
         });
-        Assert.Equal(1, resolver.Calls);
+        resolver.Calls.ShouldBe(1);
     }
 
     [XmlRoot("ordered")]
@@ -183,7 +174,7 @@ public sealed class PropertyOrderTests
     public sealed class InterfaceModel : IOrder { public int Middle { get; set; } public int Late { get; set; } }
     private sealed class OpaqueConverter : XmlConverter<OrderedModel>
     {
-        public override OrderedModel Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return new OrderedModel(); }
+        public override OrderedModel Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString().ShouldBe("opaque"); return new OrderedModel(); }
         public override void Write(global::CoreXml.CoreXmlWriter writer, OrderedModel value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class CountingResolver : IXmlTypeInfoResolver

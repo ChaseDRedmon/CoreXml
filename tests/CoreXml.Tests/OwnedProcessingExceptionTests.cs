@@ -1,29 +1,28 @@
 using System.Globalization;
 using System.Reflection;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
 // Public exception values only; no XML inputs or processing routes.
 public sealed class OwnedProcessingExceptionTests
 {
-    [Fact]
+    [Test]
     public void Null_message_has_stable_default_and_empty_message_stays_empty()
     {
         var error = new XmlProcessingException(null);
-        Assert.Equal("An XML error has occurred.", error.Message);
-        Assert.Equal(0, error.LineNumber);
-        Assert.Equal(0, error.LinePosition);
-        Assert.Null(error.SourceUri);
-        Assert.Null(error.InnerException);
-        Assert.Equal("", new XmlProcessingException("").Message);
+        error.Message.ShouldBe("An XML error has occurred.");
+        error.LineNumber.ShouldBe(0);
+        error.LinePosition.ShouldBe(0);
+        error.SourceUri.ShouldBeNull();
+        error.InnerException.ShouldBeNull();
+        new XmlProcessingException("").Message.ShouldBe("");
     }
-
-    [Theory]
-    [InlineData(0, 9, "ordinary diagnostic")]
-    [InlineData(12, 34, "ordinary diagnostic Line 12, position 34.")]
-    [InlineData(-12, -34, "ordinary diagnostic Line -12, position -34.")]
+    [TestCase(0,9,"ordinary diagnostic")]
+    [TestCase(12,34,"ordinary diagnostic Line 12, position 34.")]
+    [TestCase(-12,-34,"ordinary diagnostic Line -12, position -34.")]
     public void Line_suffix_is_invariant_and_only_depends_on_nonzero_line(int line, int column, string expected)
     {
         var previous = CultureInfo.CurrentCulture;
@@ -33,9 +32,9 @@ public sealed class OwnedProcessingExceptionTests
         {
             CultureInfo.CurrentCulture = culture;
             var error = new XmlProcessingException("ordinary diagnostic", lineNumber: line, linePosition: column);
-            Assert.Equal(expected, error.Message);
-            Assert.Equal(line, error.LineNumber);
-            Assert.Equal(column, error.LinePosition);
+            error.Message.ShouldBe(expected);
+            error.LineNumber.ShouldBe(line);
+            error.LinePosition.ShouldBe(column);
         }
         finally
         {
@@ -43,55 +42,53 @@ public sealed class OwnedProcessingExceptionTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Raw_input_display_inner_identity_and_source_are_separate()
     {
         const string raw = "ordinary diagnostic";
         var inner = new InvalidOperationException("ordinary inner diagnostic");
         var error = new XmlProcessingException(raw, inner, 2, 3, "ordinary-source");
-        Assert.Equal("ordinary diagnostic", raw);
-        Assert.Equal("ordinary diagnostic Line 2, position 3.", error.Message);
-        Assert.Same(inner, error.InnerException);
-        Assert.Same(inner, error.GetBaseException());
-        Assert.Equal("ordinary inner diagnostic", inner.Message);
+        raw.ShouldBe("ordinary diagnostic");
+        error.Message.ShouldBe("ordinary diagnostic Line 2, position 3.");
+        error.InnerException.ShouldBeSameAs(inner);
+        error.GetBaseException().ShouldBeSameAs(inner);
+        inner.Message.ShouldBe("ordinary inner diagnostic");
         error.Source = "ordinary-origin";
-        Assert.Equal("ordinary-origin", error.Source);
-        Assert.Equal("ordinary-source", error.SourceUri);
-        Assert.Equal(2, error.LineNumber);
-        Assert.Equal(3, error.LinePosition);
-        Assert.Equal(unchecked((int)0x80131940), error.HResult);
-        Assert.Contains(error.Message, error.ToString());
-        Assert.Contains(inner.Message, error.ToString());
-        Assert.Equal("An XML error has occurred. Line 2, position 3.",
-            new XmlProcessingException(null, null, 2, 3).Message);
+        error.Source.ShouldBe("ordinary-origin");
+        error.SourceUri.ShouldBe("ordinary-source");
+        error.LineNumber.ShouldBe(2);
+        error.LinePosition.ShouldBe(3);
+        error.HResult.ShouldBe(unchecked((int)0x80131940));
+        error.ToString().ShouldContain(error.Message,Shouldly.Case.Sensitive);
+        error.ToString().ShouldContain(inner.Message,Shouldly.Case.Sensitive);
+        new XmlProcessingException(null, null, 2, 3).Message.ShouldBe("An XML error has occurred. Line 2, position 3.");
     }
 
-    [Fact]
+    [Test]
     public void Public_contract_has_owned_base_and_immutable_coordinates_without_framework_types()
     {
         var type = typeof(XmlProcessingException);
-        Assert.True(type.IsPublic);
-        Assert.Equal(typeof(Exception), type.BaseType);
-        Assert.Equal("CoreXml.XmlProcessingException", type.FullName);
-        Assert.Same(typeof(XmlSerializerOptions).Assembly, type.Assembly);
+        type.IsPublic.ShouldBeTrue();
+        type.BaseType.ShouldBe(typeof(Exception));
+        type.FullName.ShouldBe("CoreXml.XmlProcessingException");
+        type.Assembly.ShouldBeSameAs(typeof(XmlSerializerOptions).Assembly);
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-        Assert.Equal(new[] { "FailureKind", "LineNumber", "LinePosition", "SourceUri" },
-            properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), Is.EqualTo(new[] { "FailureKind", "LineNumber", "LinePosition", "SourceUri" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         foreach (var property in properties)
         {
-            Assert.True(property.GetMethod!.IsPublic);
-            Assert.Null(property.GetSetMethod(nonPublic: true));
-            Assert.Empty(property.GetIndexParameters());
-            Assert.Equal(property.Name switch
+            property.GetMethod!.IsPublic.ShouldBeTrue();
+            property.GetSetMethod(nonPublic: true).ShouldBeNull();
+            property.GetIndexParameters().ShouldBeEmpty();
+            property.PropertyType.ShouldBe(property.Name switch
             {
                 "FailureKind" => typeof(XmlProcessingFailureKind),
                 "SourceUri" => typeof(string),
                 _ => typeof(int)
-            }, property.PropertyType);
+            });
         }
         var constructors = type.GetConstructors();
-        Assert.Equal(2, constructors.Length);
-        Assert.Contains(constructors, c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(string), typeof(Exception), typeof(int), typeof(int), typeof(string)]));
-        Assert.Contains(constructors, c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(string), typeof(XmlProcessingFailureKind), typeof(Exception), typeof(int), typeof(int), typeof(string)]));
+        constructors.Length.ShouldBe(2);
+        constructors.Any(c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(string), typeof(Exception), typeof(int), typeof(int), typeof(string)])).ShouldBeTrue();
+        constructors.Any(c => c.GetParameters().Select(p => p.ParameterType).SequenceEqual([typeof(string), typeof(XmlProcessingFailureKind), typeof(Exception), typeof(int), typeof(int), typeof(string)])).ShouldBeTrue();
     }
 }

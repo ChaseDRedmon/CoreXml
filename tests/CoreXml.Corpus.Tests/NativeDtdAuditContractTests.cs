@@ -1,26 +1,26 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Xunit;
-using Xunit.Abstractions;
-using Xunit.Sdk;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.NativeDtdCorpusAuditTests;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
-public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
+public sealed class NativeDtdAuditContractTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Native_DTD_launcher_refuses_untrusted_archive_and_preserves_existing_report()
     {
         string directory = Path.Combine(CorpusRepository.ReportRoot, $"native-dtd-refusals-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(directory); output.WriteLine($"Native DTD refusal evidence: {directory}");
+        Directory.CreateDirectory(directory); global::NUnit.Framework.TestContext.Out.WriteLine($"Native DTD refusal evidence: {directory}");
         string archive = CorpusRepository.ArchivePath, drift = Path.Combine(directory, "drift.zip");
-        byte[] bytes = ReadBounded(archive, 1574648); Assert.Equal(1574648, bytes.Length);
-        Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb", Hash(bytes));
+        byte[] bytes = ReadBounded(archive, 1574648); bytes.Length.ShouldBe(1574648);
+        Hash(bytes).ShouldBe("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb");
         // Existing authentication-only archive drift control, not a new XML input.
         bytes[^1] ^= 1;
         using (var stream = new FileStream(drift, FileMode.CreateNew)) stream.Write(bytes);
@@ -30,7 +30,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         {
             int actual = DtdValidationComparison.Run(args);
             receipts.Add(new { Label = label, Arguments = args, ExitCode = actual });
-            Assert.Equal(expected, actual);
+            actual.ShouldBe(expected);
         }
         try
         {
@@ -44,12 +44,12 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
             string existing = Path.Combine(directory, "existing-report.json");
             byte[] sentinel = "Existing report sentinel: must not be overwritten.\n"u8.ToArray();
             using (var stream = new FileStream(existing, FileMode.CreateNew)) stream.Write(sentinel);
-            Run("existing-report", ["--validate-dtd", archive, existing], 2); Assert.Equal(sentinel, File.ReadAllBytes(existing));
-            Run("paired-existing-report", ["--validate-dtd", "--paired-originals", archive, existing], 2); Assert.Equal(sentinel, File.ReadAllBytes(existing));
+            Run("existing-report", ["--validate-dtd", archive, existing], 2); File.ReadAllBytes(existing).ShouldBe(sentinel);
+            Run("paired-existing-report", ["--validate-dtd", "--paired-originals", archive, existing], 2); File.ReadAllBytes(existing).ShouldBe(sentinel);
             string refused = Path.Combine(directory, "refused-report.json");
-            Run("paired-missing-report", ["--validate-dtd", "--paired-originals", archive], 2); Assert.False(File.Exists(refused));
-            Run("paired-duplicate-option", ["--validate-dtd", "--paired-originals", "--paired-originals", archive, refused], 2); Assert.False(File.Exists(refused));
-            Run("paired-trailing-option", ["--validate-dtd", archive, refused, "--paired-originals"], 2); Assert.False(File.Exists(refused));
+            Run("paired-missing-report", ["--validate-dtd", "--paired-originals", archive], 2); File.Exists(refused).ShouldBeFalse();
+            Run("paired-duplicate-option", ["--validate-dtd", "--paired-originals", "--paired-originals", archive, refused], 2); File.Exists(refused).ShouldBeFalse();
+            Run("paired-trailing-option", ["--validate-dtd", archive, refused, "--paired-originals"], 2); File.Exists(refused).ShouldBeFalse();
         }
         finally
         {
@@ -79,9 +79,9 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         // Historical first22/30 pins: preserve the independent original tuple
         // fingerprint as well as the current 32/40 authentication fingerprint.
         var historical = pins.Take(22).SelectMany(p => new[] { p.Input }.Concat(p.Dependencies).Select(f => new object[] { p.Id, f.Path, f.Length, f.Sha256 })).ToArray();
-        Assert.Equal(30, historical.Length); Assert.Equal(22, historical.Select(p => (string)p[0]).Distinct(StringComparer.Ordinal).Count());
+        historical.Length.ShouldBe(30); historical.Select(p => (string)p[0]).Distinct(StringComparer.Ordinal).Count().ShouldBe(22);
         byte[] wire = JsonSerializer.SerializeToUtf8Bytes(historical);
-        Assert.Equal(3963, wire.Length); Assert.Equal("5cbadbcaef857adc66039bbb0d23d94a8eaf3895c3259daced44bcd2d3599cc2", Hash(wire));
+        wire.Length.ShouldBe(3963); Hash(wire).ShouldBe("5cbadbcaef857adc66039bbb0d23d94a8eaf3895c3259daced44bcd2d3599cc2");
         var strictPaired = JsonNode.Parse(paired.GetRawText())!;
         for (int i = 0; i < 32; i++)
         {
@@ -98,7 +98,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
                 var row = result["Results"]![i]!; row["Status"] = "fail"; row["ValidityErrors"] = 0; row["Diagnostics"] = new JsonArray();
             }
             Verify(result, true); Reject(() => Verify(result, false));
-            Assert.Equal(ids.Select(i => pins[i].Id), CheckOriginals(Element(result), pins, authentication, true), StringComparer.Ordinal);
+            (CheckOriginals(Element(result), pins, authentication, true)).ToArray().ShouldBe((ids.Select(i => pins[i].Id)).ToArray());
         }
         var missing = strict.DeepClone(); var diagnostics = missing["Results"]![31]!["Diagnostics"]!.AsArray();
         diagnostics[0] = Node(new { Severity = "Error", Message = "The default value of 'bar' attribute is invalid according to its datatype.", Line = 0, Position = 0 });
@@ -131,7 +131,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         return NativeDtdMetadataMutations.Check(strict, pins, authentication);
     }
 
-    [Fact, Trait("Category", "Corpus")]
+    [Test, Category("Corpus")]
     public void Separate_local_DTD_rule_metadata_retains_historical_cohort_boundaries()
     {
         string source = File.ReadAllText(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/DtdValidationComparison.cs"));
@@ -148,26 +148,25 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         foreach (var (name, fields) in shapes)
         {
             var match = Regex.Match(source, "private sealed record " + name + @"\((.*?)\);", RegexOptions.Singleline, TimeSpan.FromSeconds(1));
-            Assert.True(match.Success, name); Assert.Equal(fields.Split(' '), match.Groups[1].Value.Split(',').Select(p => p.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]), StringComparer.Ordinal);
+            match.Success.ShouldBeTrue(name); (match.Groups[1].Value.Split(',').Select(p => p.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1])).ToArray().ShouldBe((fields.Split(' ')).ToArray());
         }
-        foreach (string marker in new[] { "Mode = \"finite-pinned-required-attribute-rule\"", "Mode = \"finite-pinned-children-content-rule\"", "Cases = 2", "Cases = 4", "FileMode.CreateNew" }) Assert.Contains(marker, source, StringComparison.Ordinal);
-        var local = DtdValidationOracle.RequiredAttributeCases; Assert.Equal(2, local.Count);
+        foreach (string marker in new[] { "Mode = \"finite-pinned-required-attribute-rule\"", "Mode = \"finite-pinned-children-content-rule\"", "Cases = 2", "Cases = 4", "FileMode.CreateNew" }) source.ShouldContain(marker,Shouldly.Case.Sensitive);
+        var local = DtdValidationOracle.RequiredAttributeCases; local.Count.ShouldBe(2);
         var expected = new[]
         {
             ("ibm-valid-P60-ibm60v02.xml", "c8f0eaa33995ef9e52d21e71189f11541f39b9689493bdc590488a517b5357e5", 477, "no-local-violation"),
             ("ibm-invalid-P60-ibm60i01.xml", "49ec141156e8cd5dd11374cb044d90412994bd9af3ffd1792045e60121e667fe", 472, "missing:two.chapter")
         };
-        Assert.Equal(expected, local.Select(p => (p.Original.Id, p.Original.Input.Sha256, p.Original.Input.Length, p.ExpectedLocalObservation)));
-        Assert.Equal(32, DtdValidationOracle.Cases.Count);
-        foreach (var pin in local) Assert.DoesNotContain(DtdValidationOracle.Cases, p => string.Equals(p.Id, pin.Original.Id, StringComparison.Ordinal));
+        local.Select(p => (p.Original.Id, p.Original.Input.Sha256, p.Original.Input.Length, p.ExpectedLocalObservation)).ShouldBe(expected);
+        DtdValidationOracle.Cases.Count.ShouldBe(32);
+        foreach (var pin in local) DtdValidationOracle.Cases.Any(p => string.Equals(p.Id, pin.Original.Id, StringComparison.Ordinal)).ShouldBeFalse();
     }
 
     internal static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;
     internal static JsonElement Element(JsonNode node) => JsonSerializer.SerializeToElement(node);
     internal static void Reject(Action action)
     {
-        var failure = Xunit.Record.Exception(action);
-        Assert.True(failure is XunitException or KeyNotFoundException or InvalidOperationException or JsonException or FormatException or ArgumentException,
-            $"Expected report metadata refusal; observed {failure}.");
+        var failure = TestRecord.Exception(action);
+        (failure is ShouldAssertException or KeyNotFoundException or InvalidOperationException or JsonException or FormatException or ArgumentException).ShouldBeTrue(            $"Expected report metadata refusal; observed {failure}.");
     }
 }

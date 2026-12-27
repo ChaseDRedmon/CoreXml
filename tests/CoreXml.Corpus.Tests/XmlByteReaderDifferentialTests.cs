@@ -6,9 +6,11 @@ using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
-using Xunit;
 using static CoreXml.Tests.OwnedReaderFailureAssertions;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -19,10 +21,8 @@ public sealed class XmlByteReaderDifferentialTests
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth)]
-    [InlineData(Xml10Edition.Fifth)]
+    [TestCase(Xml10Edition.Fourth)]
+    [TestCase(Xml10Edition.Fifth)]
     public void Byte_reader_matches_candidate_on_common_constructs(Xml10Edition edition)
     {
         bool fourthEdition = edition == Xml10Edition.Fourth;
@@ -69,16 +69,16 @@ public sealed class XmlByteReaderDifferentialTests
             try { byteEvents = ReadEvents(byteReader); } catch (Exception e) { byteErr = e; }
 
             string repro = $"edition={edition}, xml={xml}";
-            Assert.True(candErr is null, repro + ", candidate threw: " + candErr);
-            Assert.True(byteErr is null, repro + ", byte reader threw: " + byteErr);
-            Assert.True(candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal), repro + "\nexpected=" + string.Join("\n", candEvents!) +
+            (candErr is null).ShouldBeTrue(repro + ", candidate threw: " + candErr);
+            (byteErr is null).ShouldBeTrue(repro + ", byte reader threw: " + byteErr);
+            candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal).ShouldBeTrue(repro + "\nexpected=" + string.Join("\n", candEvents!) +
                 "\nactual=" + string.Join("\n", byteEvents!));
-            Assert.Equal(candidate.EOF, byteReader.EOF);
-            Assert.Equal(candidate.ReadState, byteReader.ReadState);
+            byteReader.EOF.ShouldBe(candidate.EOF);
+            byteReader.ReadState.ShouldBe(candidate.ReadState);
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_edition_differences_match_candidate()
     {
         // Names allowed in Fifth Edition only (U+0370, U+203F, U+10000) and version='1.01'.
@@ -96,38 +96,36 @@ public sealed class XmlByteReaderDifferentialTests
             // Fifth Edition: XmlByteReader succeeds and matches StandardXmlReader.
             using var candFifth = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: false);
             using var byteFifth = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
-            Assert.True(ReadEvents(candFifth).SequenceEqual(ReadEvents(byteFifth), StringComparer.Ordinal), $"Fifth failed on {xml}");
+            ReadEvents(candFifth).SequenceEqual(ReadEvents(byteFifth), StringComparer.Ordinal).ShouldBeTrue($"Fifth failed on {xml}");
 
             // Fourth Edition: XmlByteReader falls back, StandardXmlReader rejects.
             using var candFourth = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: true);
-            Assert.Throws<ParserFailure>(() => ReadEvents(candFourth));
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => ReadEvents(candFourth));
             using var byteFourth = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fourth);
             bool fellBack = false;
             try { while (byteFourth.Read()) { } }
             catch (XmlByteReaderFallbackException) { fellBack = true; }
-            Assert.True(fellBack, $"Expected Fourth Edition fallback for: {xml}");
+            fellBack.ShouldBeTrue($"Expected Fourth Edition fallback for: {xml}");
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_falls_back_on_entity_reference()
     {
         string xml = "<r>&missing;</r>";
         byte[] bytes = Utf8.GetBytes(xml);
         var reader = new XmlByteReader(bytes);
-        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
-        Assert.False(reader.EOF);
-        Assert.True(reader.Read(), "First read should succeed (root element).");
-        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.Throws<XmlByteReaderFallbackException>(() => reader.Read());
-        Assert.True(reader.RequiresFallback, "RequiresFallback must be set after an entity reference.");
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(reader.Read());
+        reader.ReadState.ShouldBe(CoreXmlReadState.Initial);
+        reader.EOF.ShouldBeFalse();
+        reader.Read().ShouldBeTrue("First read should succeed (root element).");
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => reader.Read());
+        reader.RequiresFallback.ShouldBeTrue("RequiresFallback must be set after an entity reference.");
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(Xml10Edition.Fourth)]
-    [InlineData(Xml10Edition.Fifth)]
+    [TestCase(Xml10Edition.Fourth)]
+    [TestCase(Xml10Edition.Fifth)]
     public void Byte_reader_attribute_api_matches_candidate_for_namespaced_attributes(Xml10Edition edition)
     {
         bool fourthEdition = edition == Xml10Edition.Fourth;
@@ -150,11 +148,11 @@ public sealed class XmlByteReaderDifferentialTests
             string repro = $"edition={edition}, xml={xml}";
             var expected = ReadAttributeSignature(candidate);
             var actual = ReadAttributeSignature(byteReader);
-            Assert.True(expected.SequenceEqual(actual, StringComparer.Ordinal), repro + "\nexpected=\n" + string.Join("\n", expected) + "\nactual=\n" + string.Join("\n", actual));
+            expected.SequenceEqual(actual, StringComparer.Ordinal).ShouldBeTrue(repro + "\nexpected=\n" + string.Join("\n", expected) + "\nactual=\n" + string.Join("\n", actual));
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_namespace_and_chunk_api_match_candidate()
     {
         string xml = "<r xmlns='urn:d' xmlns:p='urn:p' xml:lang='fr' xml:space='default'><p:child a='hello'>abcdef</p:child><empty xmlns:q='urn:q'/></r>";
@@ -164,44 +162,42 @@ public sealed class XmlByteReaderDifferentialTests
 
         while (cand.Read())
         {
-            Assert.True(byteReader.Read());
-            Assert.Equal(cand.NodeType, byteReader.NodeType);
-            Assert.Equal(cand.Depth, byteReader.Depth);
-            Assert.Equal(cand.XmlLang, byteReader.XmlLang);
-            Assert.Equal(cand.XmlSpace, byteReader.XmlSpace);
-            Assert.Equal(cand.LookupNamespace(""), byteReader.LookupNamespace(""));
-            Assert.Equal(cand.LookupNamespace("p"), byteReader.LookupNamespace("p"));
-            Assert.Equal(cand.LookupNamespace("q"), byteReader.LookupNamespace("q"));
-            Assert.Equal(cand.LookupPrefix("urn:p"), byteReader.LookupPrefix("urn:p"));
-            Assert.Equal(
-                cand.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml).OrderBy(k => k.Key, StringComparer.Ordinal),
-                byteReader.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml).OrderBy(k => k.Key, StringComparer.Ordinal));
+            byteReader.Read().ShouldBeTrue();
+            byteReader.NodeType.ShouldBe(cand.NodeType);
+            byteReader.Depth.ShouldBe(cand.Depth);
+            byteReader.XmlLang.ShouldBe(cand.XmlLang);
+            byteReader.XmlSpace.ShouldBe(cand.XmlSpace);
+            byteReader.LookupNamespace("").ShouldBe(cand.LookupNamespace(""));
+            byteReader.LookupNamespace("p").ShouldBe(cand.LookupNamespace("p"));
+            byteReader.LookupNamespace("q").ShouldBe(cand.LookupNamespace("q"));
+            byteReader.LookupPrefix("urn:p").ShouldBe(cand.LookupPrefix("urn:p"));
+            byteReader.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml).OrderBy(k => k.Key, StringComparer.Ordinal).ShouldBe(                cand.GetNamespacesInScope(CoreXmlNamespaceScope.ExcludeXml).OrderBy(k => k.Key, StringComparer.Ordinal));
             if (cand.NodeType == CoreXmlNodeType.Text)
             {
                 char[] bufC = new char[2], bufB = new char[2];
-                Assert.Equal(cand.ReadValueChunk(bufC, 0, 2), byteReader.ReadValueChunk(bufB, 0, 2));
-                Assert.Equal(bufC, bufB);
-                Assert.Equal(cand.Value, byteReader.Value);
+                byteReader.ReadValueChunk(bufB, 0, 2).ShouldBe(cand.ReadValueChunk(bufC, 0, 2));
+                bufB.ShouldBe(bufC);
+                byteReader.Value.ShouldBe(cand.Value);
             }
             if (cand.NodeType == CoreXmlNodeType.Element && cand.MoveToAttribute("a"))
             {
-                Assert.True(byteReader.MoveToAttribute("a"));
-                Assert.Equal(cand.Depth, byteReader.Depth);
-                Assert.True(cand.ReadAttributeValue());
-                Assert.True(byteReader.ReadAttributeValue());
-                Assert.Equal(cand.NodeType, byteReader.NodeType);
-                Assert.Equal(cand.Depth, byteReader.Depth);
-                Assert.Equal(cand.Value, byteReader.Value);
-                Assert.True(cand.MoveToElement());
-                Assert.True(byteReader.MoveToElement());
+                byteReader.MoveToAttribute("a").ShouldBeTrue();
+                byteReader.Depth.ShouldBe(cand.Depth);
+                cand.ReadAttributeValue().ShouldBeTrue();
+                byteReader.ReadAttributeValue().ShouldBeTrue();
+                byteReader.NodeType.ShouldBe(cand.NodeType);
+                byteReader.Depth.ShouldBe(cand.Depth);
+                byteReader.Value.ShouldBe(cand.Value);
+                cand.MoveToElement().ShouldBeTrue();
+                byteReader.MoveToElement().ShouldBeTrue();
             }
         }
-        Assert.False(byteReader.Read());
-        Assert.Equal(CoreXmlReadState.EndOfFile, byteReader.ReadState);
-        Assert.True(byteReader.EOF);
+        byteReader.Read().ShouldBeFalse();
+        byteReader.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+        byteReader.EOF.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_falls_back_or_throws_parser_failure_on_malformed_constructs()
     {
         string[] samples =
@@ -234,11 +230,11 @@ public sealed class XmlByteReaderDifferentialTests
             try { while (byteReader.Read()) { } }
             catch (XmlByteReaderFallbackException) { rejected = true; }
             catch (ParserFailure) { rejected = true; }
-            Assert.True(rejected, "Expected the byte reader to reject or fall back for: " + xml);
+            rejected.ShouldBeTrue("Expected the byte reader to reject or fall back for: " + xml);
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_falls_back_on_xml_space_preserve()
     {
         string[] samples =
@@ -254,37 +250,37 @@ public sealed class XmlByteReaderDifferentialTests
             bool fellBack = false;
             try { while (byteReader.Read()) { } }
             catch (XmlByteReaderFallbackException) { fellBack = true; }
-            Assert.True(fellBack, "Expected the byte reader to fall back for: " + xml);
+            fellBack.ShouldBeTrue("Expected the byte reader to fall back for: " + xml);
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_enforces_depth_and_character_limits_and_deserialize_preserves_parser_failure()
     {
         byte[] deep = "<Array><Item><Item>1</Item></Item></Array>"u8.ToArray();
         using (var reader = new XmlByteReader(deep, maxDepth: 2))
         {
-            Assert.True(reader.Read());
-            Assert.True(reader.Read());
-            var failure = Assert.Throws<ParserFailure>(() => reader.Read());
-            Assert.Equal(ParserErrorCode.ElementNestingLimit, failure.Code);
+            reader.Read().ShouldBeTrue();
+            reader.Read().ShouldBeTrue();
+            var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+            failure.Code.ShouldBe(ParserErrorCode.ElementNestingLimit);
         }
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize(deep, typeof(int[][]), new XmlSerializerOptions { MaxDepth = 2 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize(deep, typeof(int[][]), new XmlSerializerOptions { MaxDepth = 2 })),
             ParserErrorCode.ElementNestingLimit,
             "XML element nesting limit exceeded.");
 
         byte[] multiByte = Utf8.GetBytes("<String>Ω😀</String>"); // 19 UTF-8 bytes, 20 UTF-16 chars? Wait: <String> (8) + Ω (1 char, 2 bytes) + 😀 (2 chars, 4 bytes) + </String> (9) = 20 chars, 23 bytes!
-        Assert.Equal(20, "<String>Ω😀</String>".Length);
-        Assert.Equal(23, multiByte.Length);
-        Assert.Equal("Ω😀", S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 20 }));
+        "<String>Ω😀</String>".Length.ShouldBe(20);
+        multiByte.Length.ShouldBe(23);
+        S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 20 }).ShouldBe("Ω😀");
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 19 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 19 })),
             ParserErrorCode.DocumentLimit,
             "XML document character limit exceeded.");
     }
 
-    [Fact]
+    [Test]
     public void Span_deserialization_honors_single_execution_invariant_across_all_overloads_and_fallbacks()
     {
         var trace = new List<string>();
@@ -304,57 +300,57 @@ public sealed class XmlByteReaderDifferentialTests
         {
             trace.Clear();
             var r1 = S.Deserialize<TrackedPayload>(payload.AsSpan(), options)!;
-            Assert.Equal(42, r1.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
+            r1.Value.ShouldBe(42);
+            (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing", "set", "deserialized" }).ToArray());
 
             trace.Clear();
             var r2 = (TrackedPayload)S.Deserialize(payload.AsSpan(), typeof(TrackedPayload), options)!;
-            Assert.Equal(42, r2.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
+            r2.Value.ShouldBe(42);
+            (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing", "set", "deserialized" }).ToArray());
 
             trace.Clear();
             var r3 = S.Deserialize(payload.AsSpan(), options, info)!;
-            Assert.Equal(42, r3.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
+            r3.Value.ShouldBe(42);
+            (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing", "set", "deserialized" }).ToArray());
 
             trace.Clear();
             var r4 = (TrackedPayload)S.Deserialize(payload.AsSpan(), options, (XmlTypeInfo)info)!;
-            Assert.Equal(42, r4.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
+            r4.Value.ShouldBe(42);
+            (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing", "set", "deserialized" }).ToArray());
         }
 
         // Pre-root DTD denial runs zero model callbacks.
         trace.Clear();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TrackedPayload>("<!DOCTYPE TrackedPayload><TrackedPayload/>"u8,
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TrackedPayload>("<!DOCTYPE TrackedPayload><TrackedPayload/>"u8,
             new XmlSerializerOptions { TypeInfoResolver = options.TypeInfoResolver, AllowDtd = false }));
-        Assert.Empty(trace);
+        trace.ShouldBeEmpty();
 
         // Post-root/late errors: ByteReaderEligible runs 0 callbacks; StandardXmlReader fallback runs at most once.
         trace.Clear();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(postRootInvalidBytes.AsSpan(), options));
-        Assert.Equal(new[] { "ctor", "deserializing", "set" }, trace, StringComparer.Ordinal);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(postRootInvalidBytes.AsSpan(), options));
+        (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing", "set" }).ToArray());
 
         trace.Clear();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(preRootInvalidBytes.AsSpan(), options));
-        Assert.Equal(new[] { "ctor", "deserializing" }, trace, StringComparer.Ordinal);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(preRootInvalidBytes.AsSpan(), options));
+        (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing" }).ToArray());
 
         // Converter Read runs exactly once even when fallback happens (e.g. xml:space='preserve').
         var conv = new CountingConverter();
         var convOptions = new XmlSerializerOptions { Converters = { conv } };
-        Assert.Equal(7, S.Deserialize<int>("<Int32 xml:space='preserve'>7</Int32>"u8, convOptions));
-        Assert.Equal(1, conv.Reads);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<!DOCTYPE Int32><Int32>7</Int32>"u8, convOptions));
-        Assert.Equal(1, conv.Reads);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<Int32>7</Int32><bad/>"u8, convOptions));
-        Assert.Equal(2, conv.Reads);
+        S.Deserialize<int>("<Int32 xml:space='preserve'>7</Int32>"u8, convOptions).ShouldBe(7);
+        conv.Reads.ShouldBe(1);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>("<!DOCTYPE Int32><Int32>7</Int32>"u8, convOptions));
+        conv.Reads.ShouldBe(1);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>("<Int32>7</Int32><bad/>"u8, convOptions));
+        conv.Reads.ShouldBe(2);
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Byte_reader_matches_candidate_on_w3c_corpus_subset()
     {
         string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
-        Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
+        File.Exists(manifest).ShouldBeTrue($"Missing corpus manifest: {manifest}");
 
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = new LocalCatalogResolver(root) };
         XDocument catalog;
@@ -398,10 +394,10 @@ public sealed class XmlByteReaderDifferentialTests
                 catch (ParserFailure) { byteRejected = true; }
                 catch (Exception e) { byteErr = e; }
 
-                Assert.True(byteErr is null, $"{label} ({edition}) unexpected exception: {byteErr}");
+                (byteErr is null).ShouldBeTrue($"{label} ({edition}) unexpected exception: {byteErr}");
                 if (candErr is not null)
                 {
-                    Assert.True(byteRejected, $"{label} ({edition}) byte reader accepted input that candidate rejected with: {candErr.Message}");
+                    byteRejected.ShouldBeTrue($"{label} ({edition}) byte reader accepted input that candidate rejected with: {candErr.Message}");
                     fellBackOrRejected++;
                     return;
                 }
@@ -410,8 +406,7 @@ public sealed class XmlByteReaderDifferentialTests
                     fellBackOrRejected++;
                     return;
                 }
-                Assert.True(candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal),
-                    $"{label} ({edition})\nexpected={string.Join("\n", candEvents!)}\nactual={string.Join("\n", byteEvents!)}");
+                candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal).ShouldBeTrue(                    $"{label} ({edition})\nexpected={string.Join("\n", candEvents!)}\nactual={string.Join("\n", byteEvents!)}");
                 compared++;
             }
 
@@ -428,19 +423,19 @@ public sealed class XmlByteReaderDifferentialTests
                 }
             }
         }
-        Assert.True(compared >= 50, $"Expected >= 50 W3C corpus documents to compare cleanly, got {compared}.");
-        Assert.True(fellBackOrRejected > 0, "Expected DTD-bearing or malformed W3C corpus documents to fall back or reject.");
+        (compared >= 50).ShouldBeTrue($"Expected >= 50 W3C corpus documents to compare cleanly, got {compared}.");
+        (fellBackOrRejected > 0).ShouldBeTrue("Expected DTD-bearing or malformed W3C corpus documents to fall back or reject.");
     }
 
-    [Theory, Trait("Category", "Corpus")]
-    [InlineData(Xml10Edition.Fourth)]
-    [InlineData(Xml10Edition.Fifth)]
+    [Category("Corpus")]
+    [TestCase(Xml10Edition.Fourth)]
+    [TestCase(Xml10Edition.Fifth)]
     public void Byte_reader_and_span_deserialize_match_candidate_on_w3c_corpus_fourth_and_fifth_editions(Xml10Edition edition)
     {
         bool fourth = edition == Xml10Edition.Fourth;
         string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
-        Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
+        File.Exists(manifest).ShouldBeTrue($"Missing corpus manifest: {manifest}");
 
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = new LocalCatalogResolver(root) };
         XDocument catalog;
@@ -496,10 +491,10 @@ public sealed class XmlByteReaderDifferentialTests
             catch (ParserFailure) { byteRejected = true; }
             catch (Exception e) { byteErr = e; }
 
-            Assert.True(byteErr is null, $"{id} ({edition}) unexpected exception: {byteErr}");
+            (byteErr is null).ShouldBeTrue($"{id} ({edition}) unexpected exception: {byteErr}");
             if (candErr is not null)
             {
-                Assert.True(byteRejected, $"{id} ({edition}) byte reader accepted input that candidate rejected with: {candErr.Message}");
+                byteRejected.ShouldBeTrue($"{id} ({edition}) byte reader accepted input that candidate rejected with: {candErr.Message}");
                 fellBackOrRejected++;
             }
             else if (byteRejected)
@@ -508,8 +503,7 @@ public sealed class XmlByteReaderDifferentialTests
             }
             else
             {
-                Assert.True(candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal),
-                    $"{id} ({edition})\nexpected={string.Join("\n", candEvents!)}\nactual={string.Join("\n", byteEvents!)}");
+                candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal).ShouldBeTrue(                    $"{id} ({edition})\nexpected={string.Join("\n", candEvents!)}\nactual={string.Join("\n", byteEvents!)}");
                 compared++;
             }
 
@@ -532,91 +526,91 @@ public sealed class XmlByteReaderDifferentialTests
 
             if (streamDeserErr is not null)
             {
-                Assert.NotNull(spanDeserErr);
-                Assert.IsAssignableFrom<XmlProcessingException>(spanDeserErr);
-                Assert.IsType<XmlProcessingException>(spanDeserErr);
+                spanDeserErr.ShouldNotBeNull();
+                spanDeserErr.ShouldBeAssignableTo<XmlProcessingException>();
+                spanDeserErr.ShouldBeOfType<XmlProcessingException>();
             }
             else
             {
-                Assert.Null(spanDeserErr);
-                Assert.Equal(streamVal, spanVal);
+                spanDeserErr.ShouldBeNull();
+                spanVal.ShouldBe(streamVal);
             }
         }
 
-        Assert.Equal(fourth ? 1652 : 1718, selected);
-        Assert.True(compared >= 50, $"Expected >= 50 {edition} corpus docs to compare cleanly, got {compared}.");
-        Assert.True(fellBackOrRejected > 0, $"Expected {edition} fallback/reject docs.");
+        selected.ShouldBe(fourth ? 1652 : 1718);
+        (compared >= 50).ShouldBeTrue($"Expected >= 50 {edition} corpus docs to compare cleanly, got {compared}.");
+        (fellBackOrRejected > 0).ShouldBeTrue($"Expected {edition} fallback/reject docs.");
     }
 
-    [Fact]
+    [Test]
     public void Options_interaction_parity_limits_encodings_and_dtd()
     {
         byte[] multiByte = Utf8.GetBytes("<String>Ω😀</String>");
-        Assert.Equal("Ω😀", S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 20 }));
+        S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 20 }).ShouldBe("Ω😀");
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 19 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(multiByte, new XmlSerializerOptions { MaxCharactersInDocument = 19 })),
             ParserErrorCode.DocumentLimit,
             "XML document character limit exceeded.");
 
         byte[] withBom = [0xEF, 0xBB, 0xBF, .. "<String>ab</String>"u8];
-        Assert.Equal(19, "<String>ab</String>".Length);
-        Assert.Equal("ab", S.Deserialize<string>(withBom, new XmlSerializerOptions { MaxCharactersInDocument = 19 }));
+        "<String>ab</String>".Length.ShouldBe(19);
+        S.Deserialize<string>(withBom, new XmlSerializerOptions { MaxCharactersInDocument = 19 }).ShouldBe("ab");
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(withBom, new XmlSerializerOptions { MaxCharactersInDocument = 18 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(withBom, new XmlSerializerOptions { MaxCharactersInDocument = 18 })),
             ParserErrorCode.DocumentLimit,
             "XML document character limit exceeded.");
 
         byte[] withCrLf = "<String>a\r\nb</String>"u8.ToArray();
-        Assert.Equal(21, "<String>a\r\nb</String>".Length);
-        Assert.Equal("a\nb", S.Deserialize<string>(withCrLf, new XmlSerializerOptions { MaxCharactersInDocument = 21 }));
+        "<String>a\r\nb</String>".Length.ShouldBe(21);
+        S.Deserialize<string>(withCrLf, new XmlSerializerOptions { MaxCharactersInDocument = 21 }).ShouldBe("a\nb");
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(withCrLf, new XmlSerializerOptions { MaxCharactersInDocument = 20 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(withCrLf, new XmlSerializerOptions { MaxCharactersInDocument = 20 })),
             ParserErrorCode.DocumentLimit,
             "XML document character limit exceeded.");
 
-        Assert.Equal(42, S.Deserialize<int>("<Int32>42</Int32>"u8, new XmlSerializerOptions { MaxDepth = 1 }));
-        Assert.Equal(42, S.Deserialize<int>("<!--c--><?pi d?><Int32 a='1'>42</Int32>"u8, new XmlSerializerOptions { MaxDepth = 1 }));
-        Assert.Empty(S.Deserialize<int[]>("<Array/>"u8, new XmlSerializerOptions { MaxDepth = 1 })!);
-        Assert.Equal(new[] { 1 }, S.Deserialize<int[]>("<Array><Item>1</Item></Array>"u8, new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Empty(S.Deserialize<int[][]>("<Array><Item/></Array>"u8, new XmlSerializerOptions { MaxDepth = 2 })![0]);
+        S.Deserialize<int>("<Int32>42</Int32>"u8, new XmlSerializerOptions { MaxDepth = 1 }).ShouldBe(42);
+        S.Deserialize<int>("<!--c--><?pi d?><Int32 a='1'>42</Int32>"u8, new XmlSerializerOptions { MaxDepth = 1 }).ShouldBe(42);
+        (S.Deserialize<int[]>("<Array/>"u8, new XmlSerializerOptions { MaxDepth = 1 })!).ShouldBeEmpty();
+        S.Deserialize<int[]>("<Array><Item>1</Item></Array>"u8, new XmlSerializerOptions { MaxDepth = 2 }).ShouldBe(new[] { 1 });
+        S.Deserialize<int[][]>("<Array><Item/></Array>"u8, new XmlSerializerOptions { MaxDepth = 2 })![0].ShouldBeEmpty();
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<int[]>("<Array><Item>1</Item></Array>"u8, new XmlSerializerOptions { MaxDepth = 1 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int[]>("<Array><Item>1</Item></Array>"u8, new XmlSerializerOptions { MaxDepth = 1 })),
             ParserErrorCode.ElementNestingLimit,
             "XML element nesting limit exceeded.");
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<int[][]>("<Array><Item><Item/></Item></Array>"u8, new XmlSerializerOptions { MaxDepth = 2 })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int[][]>("<Array><Item><Item/></Item></Array>"u8, new XmlSerializerOptions { MaxDepth = 2 })),
             ParserErrorCode.ElementNestingLimit,
             "XML element nesting limit exceeded.");
 
         byte[] dtdXml = "<!DOCTYPE Int32 [<!ENTITY v '42'>]><Int32>&v;</Int32>"u8.ToArray();
-        Assert.Equal(42, S.Deserialize<int>(dtdXml, new XmlSerializerOptions { AllowDtd = true }));
+        S.Deserialize<int>(dtdXml, new XmlSerializerOptions { AllowDtd = true }).ShouldBe(42);
         AssertParserFailure(
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(dtdXml, new XmlSerializerOptions { AllowDtd = false })),
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>(dtdXml, new XmlSerializerOptions { AllowDtd = false })),
             ParserErrorCode.DtdProhibited,
             "DTD processing is prohibited.");
 
-        Assert.Equal(42, S.Deserialize<int>("<Int32>42</Int32>"u8, new XmlSerializerOptions { AllowDtd = true }));
+        S.Deserialize<int>("<Int32>42</Int32>"u8, new XmlSerializerOptions { AllowDtd = true }).ShouldBe(42);
 
         byte[] latin1Ascii = "<?xml version='1.0' encoding='ISO-8859-1'?><String>cafe</String>"u8.ToArray();
         byte[] latin1NonAscii = [.. "<?xml version='1.0' encoding='ISO-8859-1'?><String>caf"u8, 0xE9, .. "</String>"u8];
         byte[] win1252Euro = [.. "<?xml version='1.0' encoding='windows-1252'?><String>"u8, 0x80, .. "</String>"u8];
 
-        Assert.Equal("cafe", S.Deserialize<string>(latin1Ascii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = true }));
-        Assert.Equal("café", S.Deserialize<string>(latin1NonAscii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = true }));
-        Assert.Equal("€", S.Deserialize<string>(win1252Euro, new XmlSerializerOptions { AllowLatin1AndWindows1252 = true }));
+        S.Deserialize<string>(latin1Ascii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = true }).ShouldBe("cafe");
+        S.Deserialize<string>(latin1NonAscii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = true }).ShouldBe("café");
+        S.Deserialize<string>(win1252Euro, new XmlSerializerOptions { AllowLatin1AndWindows1252 = true }).ShouldBe("€");
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(latin1Ascii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = false }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(latin1NonAscii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = false }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(win1252Euro, new XmlSerializerOptions { AllowLatin1AndWindows1252 = false }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(latin1Ascii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = false }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(latin1NonAscii, new XmlSerializerOptions { AllowLatin1AndWindows1252 = false }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(win1252Euro, new XmlSerializerOptions { AllowLatin1AndWindows1252 = false }));
 
         byte[] withTrivia = "  \r\n<!--lead--><?pi a?>  <String xml:space='default'><!--in-->hello<?p?>world</String>  <!--trail--> "u8.ToArray();
-        Assert.Equal("helloworld", S.Deserialize<string>(withTrivia));
+        S.Deserialize<string>(withTrivia).ShouldBe("helloworld");
         byte[] withPreserve = "<String xml:space='preserve'>  a  </String>"u8.ToArray();
-        Assert.Equal("  a  ", S.Deserialize<string>(withPreserve));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>("<String xml:space='invalid'>a</String>"u8));
+        S.Deserialize<string>(withPreserve).ShouldBe("  a  ");
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>("<String xml:space='invalid'>a</String>"u8));
     }
 
-    [Fact]
+    [Test]
     public void Namespace_scope_lookup_unbinding_and_duplicate_expanded_attribute_parity()
     {
         string xml = "<r xmlns='urn:root' xmlns:a='urn:a' xmlns:b='urn:a' k='plain' a:x='1'>" +
@@ -629,78 +623,76 @@ public sealed class XmlByteReaderDifferentialTests
 
         while (cand.Read())
         {
-            Assert.True(br.Read());
-            Assert.Equal(cand.NodeType, br.NodeType);
-            Assert.Equal(cand.LocalName, br.LocalName);
-            Assert.Equal(cand.NamespaceURI, br.NamespaceURI);
-            Assert.Equal(cand.LookupNamespace(""), br.LookupNamespace(""));
-            Assert.Equal(cand.LookupNamespace("a"), br.LookupNamespace("a"));
-            Assert.Equal(cand.LookupNamespace("xml"), br.LookupNamespace("xml"));
-            Assert.Equal(cand.LookupNamespace("xmlns"), br.LookupNamespace("xmlns"));
-            Assert.Equal(cand.LookupPrefix("urn:root"), br.LookupPrefix("urn:root"));
-            Assert.Equal(cand.LookupPrefix("urn:a"), br.LookupPrefix("urn:a"));
-            Assert.Equal(cand.LookupPrefix("urn:a2"), br.LookupPrefix("urn:a2"));
-            Assert.Equal(cand.LookupPrefix(""), br.LookupPrefix(""));
+            br.Read().ShouldBeTrue();
+            br.NodeType.ShouldBe(cand.NodeType);
+            br.LocalName.ShouldBe(cand.LocalName);
+            br.NamespaceURI.ShouldBe(cand.NamespaceURI);
+            br.LookupNamespace("").ShouldBe(cand.LookupNamespace(""));
+            br.LookupNamespace("a").ShouldBe(cand.LookupNamespace("a"));
+            br.LookupNamespace("xml").ShouldBe(cand.LookupNamespace("xml"));
+            br.LookupNamespace("xmlns").ShouldBe(cand.LookupNamespace("xmlns"));
+            br.LookupPrefix("urn:root").ShouldBe(cand.LookupPrefix("urn:root"));
+            br.LookupPrefix("urn:a").ShouldBe(cand.LookupPrefix("urn:a"));
+            br.LookupPrefix("urn:a2").ShouldBe(cand.LookupPrefix("urn:a2"));
+            br.LookupPrefix("").ShouldBe(cand.LookupPrefix(""));
             foreach (var scope in new[] { CoreXmlNamespaceScope.All, CoreXmlNamespaceScope.ExcludeXml, CoreXmlNamespaceScope.Local })
             {
-                Assert.Equal(
-                    cand.GetNamespacesInScope(scope).OrderBy(kv => kv.Key, StringComparer.Ordinal),
-                    br.GetNamespacesInScope(scope).OrderBy(kv => kv.Key, StringComparer.Ordinal));
+                br.GetNamespacesInScope(scope).OrderBy(kv => kv.Key, StringComparer.Ordinal).ShouldBe(                    cand.GetNamespacesInScope(scope).OrderBy(kv => kv.Key, StringComparer.Ordinal));
             }
             if (cand.NodeType == CoreXmlNodeType.Element && cand.MoveToFirstAttribute())
             {
-                Assert.True(br.MoveToFirstAttribute());
+                br.MoveToFirstAttribute().ShouldBeTrue();
                 do
                 {
-                    Assert.Equal(cand.Name, br.Name);
-                    Assert.Equal(cand.LocalName, br.LocalName);
-                    Assert.Equal(cand.Prefix, br.Prefix);
-                    Assert.Equal(cand.NamespaceURI, br.NamespaceURI);
-                    Assert.Equal(cand.Value, br.Value);
+                    br.Name.ShouldBe(cand.Name);
+                    br.LocalName.ShouldBe(cand.LocalName);
+                    br.Prefix.ShouldBe(cand.Prefix);
+                    br.NamespaceURI.ShouldBe(cand.NamespaceURI);
+                    br.Value.ShouldBe(cand.Value);
                 } while (cand.MoveToNextAttribute() && br.MoveToNextAttribute());
-                Assert.False(br.MoveToNextAttribute());
+                br.MoveToNextAttribute().ShouldBeFalse();
                 cand.MoveToElement();
                 br.MoveToElement();
             }
         }
-        Assert.False(br.Read());
+        br.Read().ShouldBeFalse();
 
         byte[] dupExpanded = "<r xmlns:a='urn:x' xmlns:b='urn:x' a:k='1' b:k='2'/>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(dupExpanded));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>(dupExpanded));
         using (var brDup = new XmlByteReader(dupExpanded))
         {
-            var err = Assert.Throws<ParserFailure>(() => brDup.Read());
-            Assert.Equal(ParserErrorCode.MalformedDocument, err.Code);
+            var err = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => brDup.Read());
+            err.Code.ShouldBe(ParserErrorCode.MalformedDocument);
         }
 
         byte[] prefixUnbind = "<r xmlns:a='urn:x'><c xmlns:a=''/></r>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(prefixUnbind));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>(prefixUnbind));
     }
 
-    [Fact]
+    [Test]
     public void ReadValueChunk_and_Value_on_attribute_match_candidate()
     {
         byte[] bytes = "<r a='hello'/>"u8.ToArray();
         using var cand = new StandardXmlReader(new MemoryStream(bytes));
         using var br = new XmlByteReader(bytes);
 
-        Assert.True(cand.Read());
-        Assert.True(br.Read());
-        Assert.True(cand.MoveToFirstAttribute());
-        Assert.True(br.MoveToFirstAttribute());
+        cand.Read().ShouldBeTrue();
+        br.Read().ShouldBeTrue();
+        cand.MoveToFirstAttribute().ShouldBeTrue();
+        br.MoveToFirstAttribute().ShouldBeTrue();
 
         char[] bufC = new char[2], bufB = new char[2];
-        Assert.Equal(cand.ReadValueChunk(bufC, 0, 2), br.ReadValueChunk(bufB, 0, 2));
-        Assert.Equal(bufC, bufB);
-        Assert.Equal(cand.Value, br.Value);
-        Assert.Equal("hello", cand.GetAttribute("a"));
-        Assert.Equal(cand.GetAttribute("a"), br.GetAttribute("a"));
-        Assert.True(cand.ReadAttributeValue());
-        Assert.True(br.ReadAttributeValue());
-        Assert.Equal(cand.Value, br.Value);
+        br.ReadValueChunk(bufB, 0, 2).ShouldBe(cand.ReadValueChunk(bufC, 0, 2));
+        bufB.ShouldBe(bufC);
+        br.Value.ShouldBe(cand.Value);
+        cand.GetAttribute("a").ShouldBe("hello");
+        br.GetAttribute("a").ShouldBe(cand.GetAttribute("a"));
+        cand.ReadAttributeValue().ShouldBeTrue();
+        br.ReadAttributeValue().ShouldBeTrue();
+        br.Value.ShouldBe(cand.Value);
     }
 
-    [Fact]
+    [Test]
     public void RequiresFallback_is_set_for_all_fallback_reasons()
     {
         string[] fallbacks =
@@ -714,13 +706,13 @@ public sealed class XmlByteReaderDifferentialTests
         foreach (string xml in fallbacks)
         {
             using var reader = new XmlByteReader(Utf8.GetBytes(xml));
-            Assert.Throws<XmlByteReaderFallbackException>(() => { while (reader.Read()) { } });
-            Assert.True(reader.RequiresFallback, $"Expected RequiresFallback=true for: {xml}");
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => { while (reader.Read()) { } });
+            reader.RequiresFallback.ShouldBeTrue($"Expected RequiresFallback=true for: {xml}");
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
 
-    [Fact]
+    [Test]
     public void Error_fault_and_security_boundaries_reach_deserialize_as_xml_processing_exception()
     {
         byte[][] invalidUtf8Payloads =
@@ -735,8 +727,8 @@ public sealed class XmlByteReaderDifferentialTests
         };
         foreach (byte[] payload in invalidUtf8Payloads)
         {
-            var err = Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(payload));
-            Assert.IsType<XmlProcessingException>(err);
+            var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(payload));
+            err.ShouldBeOfType<XmlProcessingException>();
         }
 
         string[] badCharRefs =
@@ -762,39 +754,38 @@ public sealed class XmlByteReaderDifferentialTests
         };
         foreach (string xml in badCharRefs)
         {
-            var err = Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(Utf8.GetBytes(xml)));
-            Assert.IsType<XmlProcessingException>(err);
+            var err = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(Utf8.GetBytes(xml)));
+            err.ShouldBeOfType<XmlProcessingException>();
         }
-        Assert.Equal("]]]", S.Deserialize<string>("<String>]]]</String>"u8));
-        Assert.Equal("a]]>b", S.Deserialize<string>("<String>a]]&gt;b</String>"u8));
-        Assert.Equal("a]]>b", S.Deserialize<string>("<String>a]]&#x3E;b</String>"u8));
-        Assert.Equal("A", S.Deserialize<string>("<String>&#000000000000000000065;</String>"u8));
-        Assert.Equal("&lt;", S.Deserialize<string>("<String>&#38;lt;</String>"u8));
-        Assert.Equal("\uD7FF\uE000\uFFFD\U0010FFFF",
-            S.Deserialize<string>("<String>&#xD7FF;&#xE000;&#xFFFD;&#x10FFFF;</String>"u8));
+        S.Deserialize<string>("<String>]]]</String>"u8).ShouldBe("]]]");
+        S.Deserialize<string>("<String>a]]&gt;b</String>"u8).ShouldBe("a]]>b");
+        S.Deserialize<string>("<String>a]]&#x3E;b</String>"u8).ShouldBe("a]]>b");
+        S.Deserialize<string>("<String>&#000000000000000000065;</String>"u8).ShouldBe("A");
+        S.Deserialize<string>("<String>&#38;lt;</String>"u8).ShouldBe("&lt;");
+        S.Deserialize<string>("<String>&#xD7FF;&#xE000;&#xFFFD;&#x10FFFF;</String>"u8).ShouldBe("\uD7FF\uE000\uFFFD\U0010FFFF");
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(ReadOnlySpan<byte>.Empty));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xEF, 0xBB, 0xBF }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xFF, 0xFE }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xFE, 0xFF }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xFF, 0xFE, 0x00, 0x00 }));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0x00, 0x00, 0xFE, 0xFF }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(ReadOnlySpan<byte>.Empty));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xEF, 0xBB, 0xBF }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xFF, 0xFE }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xFE, 0xFF }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0xFF, 0xFE, 0x00, 0x00 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(new byte[] { 0x00, 0x00, 0xFE, 0xFF }));
 
         byte[] utf16LeNoBom = Encoding.Unicode.GetBytes("<?xml version='1.0' encoding='utf-16le'?><String>hi</String>");
         byte[] utf16BeNoBom = Encoding.BigEndianUnicode.GetBytes("<?xml version='1.0' encoding='utf-16be'?><String>hi</String>");
-        Assert.Equal("hi", S.Deserialize<string>(utf16LeNoBom));
-        Assert.Equal("hi", S.Deserialize<string>(utf16BeNoBom));
+        S.Deserialize<string>(utf16LeNoBom).ShouldBe("hi");
+        S.Deserialize<string>(utf16BeNoBom).ShouldBe("hi");
 
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<Int32>1</Int32><x/>"u8));
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<Int32>1</Int32>text"u8));
-        Assert.Equal(1, S.Deserialize<int>("<Int32>1</Int32><!--c--><?pi d?>  \r\n "u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>("<Int32>1</Int32><x/>"u8));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>("<Int32>1</Int32>text"u8));
+        S.Deserialize<int>("<Int32>1</Int32><!--c--><?pi d?>  \r\n "u8).ShouldBe(1);
 
         var chunkOpts = new XmlSerializerOptions { Converters = { new SingleCharChunkConverter() } };
-        var chunkErr = Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(Utf8.GetBytes("<String>😀</String>"), chunkOpts));
-        Assert.IsType<ParserFailure>(chunkErr.InnerException);
+        var chunkErr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(Utf8.GetBytes("<String>😀</String>"), chunkOpts));
+        chunkErr.InnerException.ShouldBeOfType<ParserFailure>();
     }
 
-    [Fact]
+    [Test]
     public void Fourth_vs_fifth_edition_edge_names_pi_targets_and_versions()
     {
         (string xml, bool validFourth, bool validFifth)[] cases =
@@ -831,29 +822,29 @@ public sealed class XmlByteReaderDifferentialTests
                 using var br = new XmlByteReader(bytes, xmlEdition: edition);
                 try
                 {
-                    Assert.True(expectedEvents.SequenceEqual(ReadEvents(br), StringComparer.Ordinal), $"{edition} mismatch on {xml}");
+                    expectedEvents.SequenceEqual(ReadEvents(br), StringComparer.Ordinal).ShouldBeTrue($"{edition} mismatch on {xml}");
                 }
                 catch (XmlByteReaderFallbackException) when (xml.Contains("version='1.1'", StringComparison.Ordinal))
                 {
                     // Fifth Edition accepts version='1.1' via StandardXmlReader fallback; span Deserialize must succeed too.
-                    Assert.Equal("", S.Deserialize<string>(Utf8.GetBytes("<?xml version='1.1'?><String/>"),
-                        new XmlSerializerOptions { XmlEdition = edition }));
+                    S.Deserialize<string>(Utf8.GetBytes("<?xml version='1.1'?><String/>"),
+                        new XmlSerializerOptions { XmlEdition = edition }).ShouldBe("");
                 }
             }
             else
             {
-                Assert.Throws<ParserFailure>(() => ReadEvents(cand));
+                ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => ReadEvents(cand));
                 using var br = new XmlByteReader(bytes, xmlEdition: edition);
                 bool rejected = false;
                 try { while (br.Read()) { } }
                 catch (XmlByteReaderFallbackException) { rejected = true; }
                 catch (ParserFailure) { rejected = true; }
-                Assert.True(rejected, $"{edition} false accept on {xml}");
+                rejected.ShouldBeTrue($"{edition} false accept on {xml}");
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Subtree_inner_outer_xml_and_line_info_match_candidate()
     {
         string xml = "<r a='1'>\n  <c b='2'>hi</c>\n</r>";
@@ -861,35 +852,35 @@ public sealed class XmlByteReaderDifferentialTests
         using var cand = new StandardXmlReader(new MemoryStream(bytes));
         using var br = new XmlByteReader(bytes);
 
-        Assert.Equal(cand.HasLineInfo(), br.HasLineInfo());
-        Assert.Equal(cand.LineNumber, br.LineNumber);
-        Assert.Equal(cand.LinePosition, br.LinePosition);
+        br.HasLineInfo().ShouldBe(cand.HasLineInfo());
+        br.LineNumber.ShouldBe(cand.LineNumber);
+        br.LinePosition.ShouldBe(cand.LinePosition);
 
         while (cand.Read())
         {
-            Assert.True(br.Read());
-            Assert.Equal(cand.HasLineInfo(), br.HasLineInfo());
-            Assert.Equal(cand.LineNumber, br.LineNumber);
-            Assert.Equal(cand.LinePosition, br.LinePosition);
+            br.Read().ShouldBeTrue();
+            br.HasLineInfo().ShouldBe(cand.HasLineInfo());
+            br.LineNumber.ShouldBe(cand.LineNumber);
+            br.LinePosition.ShouldBe(cand.LinePosition);
             if (cand.NodeType == CoreXmlNodeType.Element && string.Equals(cand.LocalName, "c", StringComparison.Ordinal))
             {
-                Assert.Equal(cand.ReadInnerXml(), br.ReadInnerXml());
+                br.ReadInnerXml().ShouldBe(cand.ReadInnerXml());
             }
         }
-        Assert.False(br.Read());
-        Assert.Equal(cand.HasLineInfo(), br.HasLineInfo());
-        Assert.Equal(cand.LineNumber, br.LineNumber);
-        Assert.Equal(cand.LinePosition, br.LinePosition);
+        br.Read().ShouldBeFalse();
+        br.HasLineInfo().ShouldBe(cand.HasLineInfo());
+        br.LineNumber.ShouldBe(cand.LineNumber);
+        br.LinePosition.ShouldBe(cand.LinePosition);
 
         // ReadOuterXml parity on fresh readers
         using var cand2 = new StandardXmlReader(new MemoryStream(bytes));
         using var br2 = new XmlByteReader(bytes);
-        Assert.True(cand2.Read());
-        Assert.True(br2.Read());
-        Assert.Equal(cand2.ReadOuterXml(), br2.ReadOuterXml());
+        cand2.Read().ShouldBeTrue();
+        br2.Read().ShouldBeTrue();
+        br2.ReadOuterXml().ShouldBe(cand2.ReadOuterXml());
     }
 
-    [Fact]
+    [Test]
     public void Concurrent_span_deserialize_is_thread_safe_across_fast_and_fallback_paths()
     {
         var options = new XmlSerializerOptions { AllowDtd = true };
@@ -903,26 +894,26 @@ public sealed class XmlByteReaderDifferentialTests
             switch (i % 3)
             {
                 case 0:
-                    Assert.Equal(123, S.Deserialize<int>(fast.AsSpan(), options));
+                    S.Deserialize<int>(fast.AsSpan(), options).ShouldBe(123);
                     break;
                 case 1:
-                    Assert.Equal(456, S.Deserialize<int>(dtd.AsSpan(), options));
+                    S.Deserialize<int>(dtd.AsSpan(), options).ShouldBe(456);
                     break;
                 default:
-                    Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(bad.AsSpan(), options));
+                    ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>(bad.AsSpan(), options));
                     break;
             }
         });
     }
 
-    [Fact]
+    [Test]
     public void Single_char_chunk_converter_stream_wraps_parser_failure_in_xml_processing_exception()
     {
         var chunkOpts = new XmlSerializerOptions { Converters = { new SingleCharChunkConverter() } };
         using var ms = new MemoryStream(Utf8.GetBytes("<String>😀</String>"));
-        var streamErr = Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(ms, chunkOpts));
-        Assert.IsType<XmlProcessingException>(streamErr);
-        Assert.IsType<ParserFailure>(streamErr.InnerException);
+        var streamErr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<string>(ms, chunkOpts));
+        streamErr.ShouldBeOfType<XmlProcessingException>();
+        streamErr.InnerException.ShouldBeOfType<ParserFailure>();
     }
 
     private sealed class SingleCharChunkConverter : XmlConverter<string>
@@ -1010,7 +1001,7 @@ public sealed class XmlByteReaderDifferentialTests
     private static string Start(int depth, string local, string ns, bool empty, List<string> attrs) =>
         Event("Element", depth, local, ns, empty.ToString()) + string.Concat(attrs.Select(a => $"|{a.Length}:{a}"));
 
-    [Fact]
+    [Test]
     public void Byte_reader_decodes_astral_character_references_and_large_escaped_text_matching_candidate()
     {
         // Regression for astral char refs (previously corrupted by new string(char, char) count overload),
@@ -1022,13 +1013,13 @@ public sealed class XmlByteReaderDifferentialTests
         using var byteReader = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
         var expected = ReadEvents(cand);
         var actual = ReadEvents(byteReader);
-        Assert.Equal(expected, actual);
+        actual.ShouldBe(expected);
 
         string? deserialized = S.Deserialize<string>(Utf8.GetBytes("<String>&#x1F600;&#128512;</String>"), new XmlSerializerOptions());
-        Assert.Equal("\U0001F600\U0001F600", deserialized);
+        deserialized.ShouldBe("\U0001F600\U0001F600");
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_handles_large_attribute_lists_and_duplicate_detection_across_hash_upgrade()
     {
         // >8 attributes triggers pairwise -> HashSet upgrade for both lexical and expanded duplicate detection,
@@ -1044,7 +1035,7 @@ public sealed class XmlByteReaderDifferentialTests
         using (var cand = new StandardXmlReader(new MemoryStream(okBytes), fourthEdition: false))
         using (var byteReader = new XmlByteReader(okBytes, xmlEdition: Xml10Edition.Fifth))
         {
-            Assert.Equal(ReadEvents(cand), ReadEvents(byteReader));
+            ReadEvents(byteReader).ShouldBe(ReadEvents(cand));
         }
 
         // Lexical duplicate after >8 attributes
@@ -1053,8 +1044,8 @@ public sealed class XmlByteReaderDifferentialTests
         dupLex.Append(" k2=\"dup\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupLex.ToString())))
         {
-            var ex = Assert.Throws<ParserFailure>(() => r.Read());
-            Assert.Contains("Duplicate attribute", ex.RawMessage);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
+            ex.RawMessage.ShouldContain("Duplicate attribute",Shouldly.Case.Sensitive);
         }
 
         // Expanded namespace duplicate after >8 attributes
@@ -1063,8 +1054,8 @@ public sealed class XmlByteReaderDifferentialTests
         dupExp.Append(" p:x=\"1\" q:x=\"2\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupExp.ToString())))
         {
-            var ex = Assert.Throws<ParserFailure>(() => r.Read());
-            Assert.Contains("Duplicate expanded attribute", ex.RawMessage);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
+            ex.RawMessage.ShouldContain("Duplicate expanded attribute",Shouldly.Case.Sensitive);
         }
 
         // Exact 8 -> 9 upgrade boundary: duplicate on the exact 9th attribute (rawAttrs.Count == 8)
@@ -1073,8 +1064,8 @@ public sealed class XmlByteReaderDifferentialTests
         dupAt9.Append(" k3=\"dup\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupAt9.ToString())))
         {
-            var ex = Assert.Throws<ParserFailure>(() => r.Read());
-            Assert.Contains("Duplicate attribute", ex.RawMessage);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
+            ex.RawMessage.ShouldContain("Duplicate attribute",Shouldly.Case.Sensitive);
         }
 
         // Exact 8-attribute pairwise boundary (duplicate on 8th attribute)
@@ -1083,8 +1074,8 @@ public sealed class XmlByteReaderDifferentialTests
         dupAt8.Append(" k0=\"dup\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupAt8.ToString())))
         {
-            var ex = Assert.Throws<ParserFailure>(() => r.Read());
-            Assert.Contains("Duplicate attribute", ex.RawMessage);
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
+            ex.RawMessage.ShouldContain("Duplicate attribute",Shouldly.Case.Sensitive);
         }
 
         // Consecutive attributed elements where first declares xmlns:p and second has attributes without xmlns:p
@@ -1092,11 +1083,11 @@ public sealed class XmlByteReaderDifferentialTests
         using (var cand = new StandardXmlReader(new MemoryStream(consecNs), fourthEdition: false))
         using (var byteReader = new XmlByteReader(consecNs, xmlEdition: Xml10Edition.Fifth))
         {
-            Assert.Equal(ReadEvents(cand), ReadEvents(byteReader));
+            ReadEvents(byteReader).ShouldBe(ReadEvents(cand));
         }
     }
 
-    [Fact]
+    [Test]
     public void Byte_reader_long_names_end_element_prefix_atomization_and_no_invalid_name_interning()
     {
         // Exercise pooled AddUtf8 (>128 bytes) for both ASCII and non-ASCII names, plus EndElement Name/Prefix atomization.
@@ -1108,25 +1099,25 @@ public sealed class XmlByteReaderDifferentialTests
         using var br = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
         while (cand.Read())
         {
-            Assert.True(br.Read());
-            Assert.Equal(cand.NodeType, br.NodeType);
-            Assert.Equal(cand.Name, br.Name);
-            Assert.Equal(cand.LocalName, br.LocalName);
-            Assert.Equal(cand.Prefix, br.Prefix);
-            Assert.Equal(cand.NamespaceURI, br.NamespaceURI);
+            br.Read().ShouldBeTrue();
+            br.NodeType.ShouldBe(cand.NodeType);
+            br.Name.ShouldBe(cand.Name);
+            br.LocalName.ShouldBe(cand.LocalName);
+            br.Prefix.ShouldBe(cand.Prefix);
+            br.NamespaceURI.ShouldBe(cand.NamespaceURI);
             if (br.NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.EndElement)
             {
-                Assert.Same(br.Name, br.NameTable.Get(br.Name));
-                Assert.Same(br.LocalName, br.NameTable.Get(br.LocalName));
-                Assert.Same(br.Prefix, br.NameTable.Get(br.Prefix));
+                br.NameTable.Get(br.Name).ShouldBeSameAs(br.Name);
+                br.NameTable.Get(br.LocalName).ShouldBeSameAs(br.LocalName);
+                br.NameTable.Get(br.Prefix).ShouldBeSameAs(br.Prefix);
             }
         }
-        Assert.False(br.Read());
+        br.Read().ShouldBeFalse();
 
         // Invalid names must not be interned into NameTable before validation rejects them.
         using var invalidReader = new XmlByteReader(Utf8.GetBytes("<1bad/>"));
-        Assert.Throws<XmlByteReaderFallbackException>(() => invalidReader.Read());
-        Assert.Null(invalidReader.NameTable.Get("1bad"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => invalidReader.Read());
+        invalidReader.NameTable.Get("1bad").ShouldBeNull();
     }
 
     private sealed class TrackedPayload { public int Value { get; set; } }

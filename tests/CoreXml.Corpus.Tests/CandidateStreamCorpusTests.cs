@@ -4,12 +4,12 @@ using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
-using Xunit;
-using Xunit.Abstractions;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
-public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
+public sealed class CandidateStreamCorpusTests
 {
     private const string ManifestHash = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
     private const int RequiredIds = 2585;
@@ -17,18 +17,18 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     private static readonly int[] Buffers = [1, 7, 64];
     private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Fifth_edition_stream_corpus_discovery_accounts_for_every_case_and_buffer()
     {
         string repository = CorpusRepository.Root;
         string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
-        Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
+        File.Exists(manifest).ShouldBeTrue($"Missing corpus manifest: {manifest}");
         byte[] manifestBytes;
         using (var input = File.OpenRead(manifest))
             manifestBytes = ReadBoundedSnapshot(input, MaxInputBytes) ?? throw new InvalidDataException("Oversized catalog manifest.");
         string manifestHash = Hash(manifestBytes);
-        Assert.Equal(ManifestHash, manifestHash);
+        manifestHash.ShouldBe(ManifestHash);
 
         var settings = new XmlReaderSettings
         {
@@ -43,7 +43,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
         var appliedOverlay = CatalogOverlay.Apply(catalog, manifest,
             Path.Combine(repository, "tools/XmlConformance/overlays/w3c-20130923-paths.json"));
         var byId = all.ToDictionary(x => (string)x.Attribute("ID")!, StringComparer.Ordinal);
-        Assert.Equal(RequiredIds, byId.Count);
+        byId.Count.ShouldBe(RequiredIds);
 
         var records = new List<CaseResult>(RequiredIds * Buffers.Length);
         foreach (var test in byId.Values)
@@ -122,34 +122,32 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                 UniqueIds = byId.Count, Rows = records.Count, Counts = counts, Results = records
             }, s_indentedJson);
 
-        output.WriteLine("Candidate stream discovery report: " + reportPath);
-        Assert.Equal(RequiredIds * Buffers.Length, records.Count);
-        Assert.Equal(RequiredIds, records.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count());
-        Assert.DoesNotContain(records, x => x.Status is "harness-error" or "unexpected-error");
+        global::NUnit.Framework.TestContext.Out.WriteLine("Candidate stream discovery report: " + reportPath);
+        records.Count.ShouldBe(RequiredIds * Buffers.Length);
+        records.Select(x => x.Id).Distinct(StringComparer.Ordinal).Count().ShouldBe(RequiredIds);
+        records.Any(x => x.Status is "harness-error" or "unexpected-error").ShouldBeFalse();
         foreach (var group in records.GroupBy(x => (x.Id, x.Buffer)))
-            Assert.Single(group);
+            group.ShouldHaveSingleItem();
         foreach (var group in records.GroupBy(x => x.Id, StringComparer.Ordinal))
-            Assert.Equal(3, group.Count());
+            group.Count().ShouldBe(3);
         foreach (var group in records.GroupBy(x => x.Id, StringComparer.Ordinal))
-            Assert.Single(group.Select(x => (x.Actual, x.Status)).Distinct());
+            group.Select(x => (x.Actual, x.Status)).Distinct().ShouldHaveSingleItem();
     }
-
-    [Theory]
-    [InlineData(0, 0)]
-    [InlineData(0, 1)]
-    [InlineData(7, 6)]
-    [InlineData(7, 7)]
-    [InlineData(7, 8)]
-    [InlineData(7, 20)]
-    [InlineData(16, 1000)]
+    [TestCase(0,0)]
+    [TestCase(0,1)]
+    [TestCase(7,6)]
+    [TestCase(7,7)]
+    [TestCase(7,8)]
+    [TestCase(7,20)]
+    [TestCase(16,1000)]
     public void Physical_snapshot_stops_at_one_excess_byte(int limit, int length)
     {
         byte[] bytes = Enumerable.Range(0, length).Select(x => (byte)x).ToArray();
         using var source = new MemoryStream(bytes);
         byte[]? snapshot = ReadBoundedSnapshot(source, limit);
-        if (length <= limit) Assert.Equal(bytes, snapshot);
-        else Assert.Null(snapshot);
-        Assert.Equal(Math.Min(length, limit + 1), source.Position);
+        if (length <= limit) snapshot.ShouldBe(bytes);
+        else snapshot.ShouldBeNull();
+        source.Position.ShouldBe(Math.Min(length, limit + 1));
     }
 
     // Discovery is not an XML-alone oracle: optional reports and paired namespace
@@ -179,44 +177,40 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
             _ => ("unexpected-error", "unexpected-error")
         };
     }
-
-    [Theory]
-    [InlineData("InvalidXmlSpace", "unverified", "optional-report")]
-    [InlineData("UnparsedEntityInEntityValue", "unverified", "unverified")]
-    [InlineData("MissingPriorParameterEntityBinding", "unverified", "unverified")]
-    [InlineData("SystemIdentifierFragment", "unverified", "unverified")]
-    [InlineData("ColonInProcessingInstructionTarget", "reject", "namespace-pass")]
-    [InlineData("ColonInDtdDeclarationName", "reject", "namespace-pass")]
-    [InlineData("ColonInNDataNotationName", "reject", "namespace-pass")]
-    [InlineData("ColonInNotationAttributeMember", "reject", "namespace-pass")]
-    [InlineData("ColonInGeneralEntityReference", "reject", "namespace-pass")]
-    [InlineData("ExternalParsedEntityInAttributeValue", "reject", "pass")]
-    [InlineData("UnparsedEntityReference", "reject", "pass")]
-    [InlineData("EntityBoundaryMismatch", "unverified", "unverified")]
-    [InlineData("MalformedSubset", "reject", "pass")]
-    [InlineData("ReentrantOperation", "unexpected-error", "unexpected-error")]
+    [TestCase("InvalidXmlSpace","unverified","optional-report")]
+    [TestCase("UnparsedEntityInEntityValue","unverified","unverified")]
+    [TestCase("MissingPriorParameterEntityBinding","unverified","unverified")]
+    [TestCase("SystemIdentifierFragment","unverified","unverified")]
+    [TestCase("ColonInProcessingInstructionTarget","reject","namespace-pass")]
+    [TestCase("ColonInDtdDeclarationName","reject","namespace-pass")]
+    [TestCase("ColonInNDataNotationName","reject","namespace-pass")]
+    [TestCase("ColonInNotationAttributeMember","reject","namespace-pass")]
+    [TestCase("ColonInGeneralEntityReference","reject","namespace-pass")]
+    [TestCase("ExternalParsedEntityInAttributeValue","reject","pass")]
+    [TestCase("UnparsedEntityReference","reject","pass")]
+    [TestCase("EntityBoundaryMismatch","unverified","unverified")]
+    [TestCase("MalformedSubset","reject","pass")]
+    [TestCase("ReentrantOperation","unexpected-error","unexpected-error")]
     public void Discovery_classifies_exact_codes_without_promoting_optional_reports(string code, string actual, string status)
     {
         var error = new ParserFailure(Enum.Parse<ParserErrorCode>(code), "not a classifier input", new("", 1, 1, 0));
-        Assert.Equal((actual, status), ClassifyFailure(error, "reject"));
+        ClassifyFailure(error, "reject").ShouldBe((actual, status));
         if (string.Equals(actual, "reject", StringComparison.Ordinal))
-            Assert.Equal((actual, status.Replace("pass", "mismatch", StringComparison.Ordinal)), ClassifyFailure(error, "accept"));
+            ClassifyFailure(error, "accept").ShouldBe((actual, status.Replace("pass", "mismatch", StringComparison.Ordinal)));
     }
-
-    [Theory]
-    [InlineData(true, 1L, 1, 1, true)]
-    [InlineData(false, 1L, 1, 1, false)]
-    [InlineData(null, 1L, 1, 1, false)]
-    [InlineData(true, 0L, 1, 1, false)]
-    [InlineData(true, 1L, 0, 1, false)]
-    [InlineData(true, 1L, 1, 0, false)]
+    [TestCase(true,1L,1,1,true)]
+    [TestCase(false,1L,1,1,false)]
+    [TestCase(null,1L,1,1,false)]
+    [TestCase(true,0L,1,1,false)]
+    [TestCase(true,1L,0,1,false)]
+    [TestCase(true,1L,1,0,false)]
     public void Boundary_classification_requires_general_entity_and_valid_location(bool? inGeneralEntity,
         long entityId, int line, int column, bool qualified)
     {
         var error = new ParserFailure(ParserErrorCode.EntityBoundaryMismatch, "not a classifier input",
             new("", line, column, entityId), isInGeneralEntityReplacement: inGeneralEntity);
-        Assert.Equal(qualified ? ("reject", "pass") : ("unverified", "unverified"), ClassifyFailure(error, "reject"));
-        Assert.Equal(qualified ? ("reject", "mismatch") : ("unverified", "unverified"), ClassifyFailure(error, "accept"));
+        ClassifyFailure(error, "reject").ShouldBe(qualified ? ("reject", "pass") : ("unverified", "unverified"));
+        ClassifyFailure(error, "accept").ShouldBe(qualified ? ("reject", "mismatch") : ("unverified", "unverified"));
     }
 
     private static byte[]? ReadBoundedSnapshot(Stream input, int limit)

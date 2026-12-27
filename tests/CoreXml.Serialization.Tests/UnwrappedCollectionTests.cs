@@ -5,12 +5,14 @@ using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
-using Xunit;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
 using BclXmlAttribute = System.Xml.Serialization.XmlAttributeAttribute;
 using BclXmlRoot = System.Xml.Serialization.XmlRootAttribute;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 using StxSerializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -165,10 +167,8 @@ public sealed class UnwrappedCollectionTests
         Tags = ["tefca", "iti-38"],
         Codes = [10, 20, 30],
     };
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Unwrapped_collections_match_native_BCL_across_all_tiers(bool indented)
     {
         var sample = CreateSampleQuery();
@@ -190,16 +190,16 @@ public sealed class UnwrappedCollectionTests
         // 1. Reflection sync string + UTF-8 bytes + Stream
         string reflXml = StxSerializer.Serialize(sample, options);
         byte[] reflBytes = StxSerializer.SerializeToUtf8Bytes(sample, options);
-        Assert.Equal(reflXml, Encoding.UTF8.GetString(reflBytes));
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root), $"Reflection XML mismatch:\n{reflXml}");
+        Encoding.UTF8.GetString(reflBytes).ShouldBe(reflXml);
+        XNode.DeepEquals(bclDoc.Root, XDocument.Parse(reflXml).Root).ShouldBeTrue($"Reflection XML mismatch:\n{reflXml}");
 
         // 2. Source-gen Default (fast path) + Metadata
         string sgXml = StxSerializer.Serialize(sample, defaultCtx);
         byte[] sgBytes = StxSerializer.SerializeToUtf8Bytes(sample, defaultCtx);
         string metaXml = StxSerializer.Serialize(sample, metaCtx);
-        Assert.Equal(sgXml, Encoding.UTF8.GetString(sgBytes));
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(sgXml).Root), $"SourceGen Default XML mismatch:\n{sgXml}");
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(metaXml).Root), $"SourceGen Metadata XML mismatch:\n{metaXml}");
+        Encoding.UTF8.GetString(sgBytes).ShouldBe(sgXml);
+        XNode.DeepEquals(bclDoc.Root, XDocument.Parse(sgXml).Root).ShouldBeTrue($"SourceGen Default XML mismatch:\n{sgXml}");
+        XNode.DeepEquals(bclDoc.Root, XDocument.Parse(metaXml).Root).ShouldBeTrue($"SourceGen Metadata XML mismatch:\n{metaXml}");
 
         // 3. Async PipeWriter / Stream write
         var pipe = new Pipe();
@@ -208,20 +208,20 @@ public sealed class UnwrappedCollectionTests
         using var pipeOut = new MemoryStream();
         await pipe.Reader.CopyToAsync(pipeOut);
         string pipeXml = Encoding.UTF8.GetString(pipeOut.ToArray());
-        Assert.True(XNode.DeepEquals(bclDoc.Root, XDocument.Parse(pipeXml).Root), $"PipeWriter XML mismatch:\n{pipeXml}");
+        XNode.DeepEquals(bclDoc.Root, XDocument.Parse(pipeXml).Root).ShouldBeTrue($"PipeWriter XML mismatch:\n{pipeXml}");
 
         // 4. Deserialize across string, UTF-8 span, Stream, PipeReader (chunked), Reflection, SourceGen Default, SourceGen Metadata, AND native BCL output
         void AssertEqual(UnwrappedEbXmlQuery? actual)
         {
-            Assert.NotNull(actual);
-            Assert.Equal(sample.Id, actual.Id);
-            Assert.Equal(2, actual.Slots.Count);
-            Assert.Equal("$XDSDocumentEntryPatientId", actual.Slots[0].Name);
-            Assert.Equal(sample.Slots[0].Values, actual.Slots[0].Values, StringComparer.Ordinal);
-            Assert.Equal("$XDSDocumentEntryStatus", actual.Slots[1].Name);
-            Assert.Equal(sample.Slots[1].Values, actual.Slots[1].Values, StringComparer.Ordinal);
-            Assert.Equal(sample.Tags, actual.Tags, StringComparer.Ordinal);
-            Assert.Equal(sample.Codes, actual.Codes);
+            actual.ShouldNotBeNull();
+            actual.Id.ShouldBe(sample.Id);
+            actual.Slots.Count.ShouldBe(2);
+            actual.Slots[0].Name.ShouldBe("$XDSDocumentEntryPatientId");
+            NUnit.Framework.Assert.That(actual.Slots[0].Values, Is.EqualTo(sample.Slots[0].Values).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            actual.Slots[1].Name.ShouldBe("$XDSDocumentEntryStatus");
+            NUnit.Framework.Assert.That(actual.Slots[1].Values, Is.EqualTo(sample.Slots[1].Values).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            NUnit.Framework.Assert.That(actual.Tags, Is.EqualTo(sample.Tags).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            actual.Codes.ShouldBe(sample.Codes);
         }
 
         AssertEqual(StxSerializer.Deserialize<UnwrappedEbXmlQuery>(reflXml, options));
@@ -250,7 +250,7 @@ public sealed class UnwrappedCollectionTests
         AssertEqual((UnwrappedEbXmlQuery?)bcl.Deserialize(stxSr));
     }
 
-    [Fact]
+    [Test]
     public async Task Interleaved_unwrapped_siblings_accumulate_into_separate_collections()
     {
         const string xml = """
@@ -266,11 +266,11 @@ public sealed class UnwrappedCollectionTests
 
         void Verify(UnwrappedNoNsModel? m)
         {
-            Assert.NotNull(m);
-            Assert.Equal("mix", m.Code);
-            Assert.NotNull(m.Items);
-            Assert.Equal(["a", "b", "c"], m.Items.Select(x => x.Value).ToArray(), StringComparer.Ordinal);
-            Assert.Equal(["first", "second"], m.Labels, StringComparer.Ordinal);
+            m.ShouldNotBeNull();
+            m.Code.ShouldBe("mix");
+            m.Items.ShouldNotBeNull();
+            NUnit.Framework.Assert.That(m.Items.Select(x => x.Value).ToArray(), Is.EqualTo(["a", "b", "c"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            NUnit.Framework.Assert.That(m.Labels, Is.EqualTo(["first", "second"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         }
 
         Verify(StxSerializer.Deserialize<UnwrappedNoNsModel>(xml));
@@ -281,32 +281,32 @@ public sealed class UnwrappedCollectionTests
         Verify(await StxSerializer.DeserializeAsync<UnwrappedNoNsModel>(ms));
     }
 
-    [Fact]
+    [Test]
     public async Task Empty_and_null_unwrapped_collections_are_omitted_and_parent_self_closes()
     {
         var emptyModel = new UnwrappedNoNsModel { Code = "empty", Items = [], Labels = null };
         const string expected = "<FlatUnwrapped code=\"empty\" />";
 
-        Assert.Equal(expected, StxSerializer.Serialize(emptyModel));
-        Assert.Equal(expected, StxSerializer.Serialize(emptyModel, UnwrappedDefaultContext.Default));
-        Assert.Equal(expected, StxSerializer.Serialize(emptyModel, UnwrappedMetadataContext.Default));
+        StxSerializer.Serialize(emptyModel).ShouldBe(expected);
+        StxSerializer.Serialize(emptyModel, UnwrappedDefaultContext.Default).ShouldBe(expected);
+        StxSerializer.Serialize(emptyModel, UnwrappedMetadataContext.Default).ShouldBe(expected);
 
         var pipe = new Pipe();
         await StxSerializer.SerializeAsync(pipe.Writer, emptyModel);
         await pipe.Writer.CompleteAsync();
         using var ms = new MemoryStream();
         await pipe.Reader.CopyToAsync(ms);
-        Assert.Equal(expected, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expected);
 
         // Omitted elements leave constructor defaults intact on read
         var roundTripped = StxSerializer.Deserialize<UnwrappedNoNsModel>(expected);
-        Assert.NotNull(roundTripped);
-        Assert.Equal("empty", roundTripped.Code);
-        Assert.Null(roundTripped.Items);
-        Assert.Null(roundTripped.Labels);
+        roundTripped.ShouldNotBeNull();
+        roundTripped.Code.ShouldBe("empty");
+        roundTripped.Items.ShouldBeNull();
+        roundTripped.Labels.ShouldBeNull();
     }
 
-    [Fact]
+    [Test]
     public async Task Unwrapped_nullable_and_nil_items_round_trip_cleanly()
     {
         var model = new UnwrappedNullableItemsModel
@@ -318,18 +318,18 @@ public sealed class UnwrappedCollectionTests
 
         string xml = StxSerializer.Serialize(model);
         string sgXml = StxSerializer.Serialize(model, UnwrappedDefaultContext.Default);
-        Assert.Equal(xml, sgXml);
+        sgXml.ShouldBe(xml);
         byte[] utf8 = Encoding.UTF8.GetBytes(xml);
 
         void Verify(UnwrappedNullableItemsModel? actual)
         {
-            Assert.NotNull(actual);
-            Assert.Equal(["one", null, "", "two"], actual.Strings, StringComparer.Ordinal);
-            Assert.Equal([1, null, 3], actual.Numbers);
-            Assert.Equal(3, actual.Leaves.Count);
-            Assert.Equal("x", actual.Leaves[0]!.Value);
-            Assert.Null(actual.Leaves[1]);
-            Assert.Equal("y", actual.Leaves[2]!.Value);
+            actual.ShouldNotBeNull();
+            NUnit.Framework.Assert.That(actual.Strings, Is.EqualTo(["one", null, "", "two"]).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+            actual.Numbers.ShouldBe([1, null, 3]);
+            actual.Leaves.Count.ShouldBe(3);
+            actual.Leaves[0]!.Value.ShouldBe("x");
+            actual.Leaves[1].ShouldBeNull();
+            actual.Leaves[2]!.Value.ShouldBe("y");
         }
 
         Verify(StxSerializer.Deserialize<UnwrappedNullableItemsModel>(xml));
@@ -339,22 +339,22 @@ public sealed class UnwrappedCollectionTests
         Verify(await StxSerializer.DeserializeAsync<UnwrappedNullableItemsModel>(ms));
     }
 
-    [Fact]
+    [Test]
     public async Task Unwrapped_collection_validation_required_whenReading_and_cycle_guards()
     {
         // Conflicting [XmlArrayItem] + IsUnwrapped
-        Assert.Throws<InvalidOperationException>(() => StxSerializer.Serialize(new ConflictingArrayItemUnwrappedModel()));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => StxSerializer.Serialize(new ConflictingArrayItemUnwrappedModel()));
 
         // Non-collection / scalar / byte[] / dictionary
-        Assert.Throws<NotSupportedException>(() => StxSerializer.Serialize(new InvalidScalarUnwrappedModel()));
-        Assert.Throws<NotSupportedException>(() => StxSerializer.Serialize(new InvalidStringUnwrappedModel()));
-        Assert.Throws<NotSupportedException>(() => StxSerializer.Serialize(new InvalidBytesUnwrappedModel()));
-        Assert.Throws<NotSupportedException>(() => StxSerializer.Serialize(new InvalidDictionaryUnwrappedModel()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => StxSerializer.Serialize(new InvalidScalarUnwrappedModel()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => StxSerializer.Serialize(new InvalidStringUnwrappedModel()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => StxSerializer.Serialize(new InvalidBytesUnwrappedModel()));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => StxSerializer.Serialize(new InvalidDictionaryUnwrappedModel()));
 
         // Manual XmlPropertyInfo mutual exclusion & dictionary rejection (sync & async)
         var baseListProp = new XmlPropertyInfo("Item", typeof(List<string>), static _ => null, static (_, _) => { }, XmlMemberKind.Element);
-        Assert.Throws<NotSupportedException>(() => { _ = baseListProp.WithCollectionItem("Entry").WithUnwrappedCollection(); });
-        Assert.Throws<NotSupportedException>(() => { _ = baseListProp.WithUnwrappedCollection().WithCollectionItem("Entry"); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = baseListProp.WithCollectionItem("Entry").WithUnwrappedCollection(); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = baseListProp.WithUnwrappedCollection().WithCollectionItem("Entry"); });
 
         var manualDictProp = new XmlPropertyInfo(
             "Map",
@@ -372,45 +372,45 @@ public sealed class UnwrappedCollectionTests
             TypeInfoResolver = new SingleTypeResolver(manualDictType),
         };
         var dictModel = new InvalidDictionaryUnwrappedModel { Map = new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 } };
-        Assert.Throws<NotSupportedException>(() => { _ = StxSerializer.Serialize(dictModel, manualOptions); });
-        Assert.Throws<NotSupportedException>(() => { _ = StxSerializer.Deserialize<InvalidDictionaryUnwrappedModel>("<DictWrap><Map>1</Map></DictWrap>", manualOptions); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = StxSerializer.Serialize(dictModel, manualOptions); });
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => { _ = StxSerializer.Deserialize<InvalidDictionaryUnwrappedModel>("<DictWrap><Map>1</Map></DictWrap>", manualOptions); });
         using (var ms = new MemoryStream())
-            await Assert.ThrowsAsync<NotSupportedException>(() => StxSerializer.SerializeAsync(ms, dictModel, manualOptions));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => StxSerializer.SerializeAsync(ms, dictModel, manualOptions));
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<DictWrap><Map>1</Map></DictWrap>")))
-            await Assert.ThrowsAsync<NotSupportedException>(() => StxSerializer.DeserializeAsync<InvalidDictionaryUnwrappedModel>(ms, manualOptions).AsTask());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<NotSupportedException>(() => StxSerializer.DeserializeAsync<InvalidDictionaryUnwrappedModel>(ms, manualOptions).AsTask());
 
         // Required unwrapped collection: null on write & missing on read throw across Reflection, SourceGen Default, and SourceGen Metadata
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Serialize(new RequiredUnwrappedModel { Entries = null }));
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Serialize(new RequiredUnwrappedModel { Entries = null }, UnwrappedDefaultContext.Default));
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Serialize(new RequiredUnwrappedModel { Entries = null }, UnwrappedMetadataContext.Default));
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped />"));
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped />", UnwrappedDefaultContext.Default));
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped />", UnwrappedMetadataContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Serialize(new RequiredUnwrappedModel { Entries = null }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Serialize(new RequiredUnwrappedModel { Entries = null }, UnwrappedDefaultContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Serialize(new RequiredUnwrappedModel { Entries = null }, UnwrappedMetadataContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped />"));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped />", UnwrappedDefaultContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped />", UnwrappedMetadataContext.Default));
         var okReq = StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped><Entry>ok</Entry></RequiredUnwrapped>");
-        Assert.Equal(["ok"], okReq!.Entries, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(okReq!.Entries, Is.EqualTo(["ok"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
         var okReqSg = StxSerializer.Deserialize<RequiredUnwrappedModel>("<RequiredUnwrapped><Entry>ok</Entry></RequiredUnwrapped>", UnwrappedDefaultContext.Default);
-        Assert.Equal(["ok"], okReqSg!.Entries, StringComparer.Ordinal);
+        NUnit.Framework.Assert.That(okReqSg!.Entries, Is.EqualTo(["ok"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         // WhenReading skips repeated unwrapped siblings without mutating initial list
         var wr = StxSerializer.Deserialize<WhenReadingUnwrappedModel>("<WhenReadingUnwrapped><Skip>a</Skip><Skip>b</Skip><Keep>yes</Keep></WhenReadingUnwrapped>");
-        Assert.Equal(["initial"], wr!.Skipped, StringComparer.Ordinal);
-        Assert.Equal("yes", wr.Keep);
+        NUnit.Framework.Assert.That(wr!.Skipped, Is.EqualTo(["initial"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        wr.Keep.ShouldBe("yes");
 
         // Reference cycle detection (default throws; IgnoreReferenceCycles = true emits xsi:nil without throwing)
         var root = new CycleUnwrappedModel();
         root.Children.Add(root);
-        Assert.Throws<XmlProcessingException>(() => StxSerializer.Serialize(root));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => StxSerializer.Serialize(root));
         var ignoreCycleOptions = new XmlSerializerOptions { IgnoreReferenceCycles = true };
         string cycleXml = StxSerializer.Serialize(root, ignoreCycleOptions);
-        Assert.Contains("xsi:nil=\"true\"", cycleXml, StringComparison.Ordinal);
+        cycleXml.ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
         using (var cycleMs = new MemoryStream())
         {
             await StxSerializer.SerializeAsync(cycleMs, root, ignoreCycleOptions);
-            Assert.Equal(cycleXml, Encoding.UTF8.GetString(cycleMs.ToArray()));
+            Encoding.UTF8.GetString(cycleMs.ToArray()).ShouldBe(cycleXml);
         }
     }
 
-    [Fact]
+    [Test]
     public void Unwrapped_collections_hit_source_gen_and_reflection_fast_paths_directly()
     {
         var query = CreateSampleQuery();
@@ -422,28 +422,28 @@ public sealed class UnwrappedCollectionTests
         };
 
         // Reflection fast write & fast read
-        Assert.True(CoreXml.Internal.ReflectionFastWrite.TrySerializeToBytes(query, typeof(UnwrappedEbXmlQuery), new XmlSerializerOptions(), null, out byte[]? reflQueryBytes));
-        Assert.NotNull(reflQueryBytes);
-        Assert.True(CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(reflQueryBytes, typeof(UnwrappedEbXmlQuery), new XmlSerializerOptions(), null, out object? reflQueryObj));
-        var reflQuery = Assert.IsType<UnwrappedEbXmlQuery>(reflQueryObj);
-        Assert.Equal(2, reflQuery.Slots.Count);
-        Assert.Equal(query.Tags, reflQuery.Tags, StringComparer.Ordinal);
-        Assert.Equal(query.Codes, reflQuery.Codes);
+        CoreXml.Internal.ReflectionFastWrite.TrySerializeToBytes(query, typeof(UnwrappedEbXmlQuery), new XmlSerializerOptions(), null, out byte[]? reflQueryBytes).ShouldBeTrue();
+        reflQueryBytes.ShouldNotBeNull();
+        CoreXml.Internal.ReflectionFastRead.TryDeserializeSpan(reflQueryBytes, typeof(UnwrappedEbXmlQuery), new XmlSerializerOptions(), null, out object? reflQueryObj).ShouldBeTrue();
+        var reflQuery = reflQueryObj.ShouldBeOfType<UnwrappedEbXmlQuery>();
+        reflQuery.Slots.Count.ShouldBe(2);
+        NUnit.Framework.Assert.That(reflQuery.Tags, Is.EqualTo(query.Tags).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        reflQuery.Codes.ShouldBe(query.Codes);
 
         // Source-gen Default fast write & fast read
-        Assert.True(UnwrappedDefaultContext.Default.TrySerialize(typeof(UnwrappedEbXmlQuery), query, out byte[]? sgQueryBytes));
-        Assert.NotNull(sgQueryBytes);
-        Assert.True(UnwrappedDefaultContext.Default.TryDeserialize(typeof(UnwrappedEbXmlQuery), sgQueryBytes, out object? sgQueryObj));
-        var sgQuery = Assert.IsType<UnwrappedEbXmlQuery>(sgQueryObj);
-        Assert.Equal(2, sgQuery.Slots.Count);
-        Assert.Equal(query.Slots[1].Values, sgQuery.Slots[1].Values, StringComparer.Ordinal);
+        (UnwrappedDefaultContext.Default.TrySerialize(typeof(UnwrappedEbXmlQuery), query, out byte[]? sgQueryBytes)).ShouldBeTrue();
+        sgQueryBytes.ShouldNotBeNull();
+        (UnwrappedDefaultContext.Default.TryDeserialize(typeof(UnwrappedEbXmlQuery), sgQueryBytes, out object? sgQueryObj)).ShouldBeTrue();
+        var sgQuery = sgQueryObj.ShouldBeOfType<UnwrappedEbXmlQuery>();
+        sgQuery.Slots.Count.ShouldBe(2);
+        NUnit.Framework.Assert.That(sgQuery.Slots[1].Values, Is.EqualTo(query.Slots[1].Values).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
-        Assert.True(UnwrappedDefaultContext.Default.TrySerialize(typeof(UnwrappedNoNsModel), noNs, out byte[]? sgNoNsBytes));
-        Assert.NotNull(sgNoNsBytes);
-        Assert.True(UnwrappedDefaultContext.Default.TryDeserialize(typeof(UnwrappedNoNsModel), sgNoNsBytes, out object? sgNoNsObj));
-        var sgNoNs = Assert.IsType<UnwrappedNoNsModel>(sgNoNsObj);
-        Assert.Equal(["v1", "v2"], sgNoNs.Items!.Select(x => x.Value).ToArray(), StringComparer.Ordinal);
-        Assert.Equal(["l1", "l2"], sgNoNs.Labels, StringComparer.Ordinal);
+        (UnwrappedDefaultContext.Default.TrySerialize(typeof(UnwrappedNoNsModel), noNs, out byte[]? sgNoNsBytes)).ShouldBeTrue();
+        sgNoNsBytes.ShouldNotBeNull();
+        (UnwrappedDefaultContext.Default.TryDeserialize(typeof(UnwrappedNoNsModel), sgNoNsBytes, out object? sgNoNsObj)).ShouldBeTrue();
+        var sgNoNs = sgNoNsObj.ShouldBeOfType<UnwrappedNoNsModel>();
+        NUnit.Framework.Assert.That(sgNoNs.Items!.Select(x => x.Value).ToArray(), Is.EqualTo(["v1", "v2"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+        NUnit.Framework.Assert.That(sgNoNs.Labels, Is.EqualTo(["l1", "l2"]).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
     }
 
     private sealed class SingleTypeResolver(XmlTypeInfo info) : IXmlTypeInfoResolver

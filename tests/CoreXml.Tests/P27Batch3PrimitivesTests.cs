@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -19,57 +21,57 @@ public sealed class P27Batch3PrimitivesTests
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlPooledBufferWriter_GrowthResetScratchZeroingAndDispose()
     {
         var writer = new XmlPooledBufferWriter(initialCapacity: 256, zeroBuffersOnDispose: true);
-        Assert.True(writer.ZeroBuffersOnDispose);
-        Assert.Equal(0, writer.WrittenCount);
-        Assert.Empty(writer.ToArray());
+        writer.ZeroBuffersOnDispose.ShouldBeTrue();
+        writer.WrittenCount.ShouldBe(0);
+        writer.ToArray().ShouldBeEmpty();
 
         Span<byte> first = writer.GetSpan(128);
         "hello"u8.CopyTo(first);
         first.Slice(5, 16).Fill(0xAA); // scratch beyond WrittenCount
         writer.RecordScratchExtent(16 + 5);
         writer.Advance(5);
-        Assert.Equal(5, writer.WrittenCount);
-        Assert.Equal("hello"u8.ToArray(), writer.WrittenSpan.ToArray());
+        writer.WrittenCount.ShouldBe(5);
+        writer.WrittenSpan.ToArray().ShouldBe("hello"u8.ToArray());
         ReadOnlyMemory<byte> snapshot = writer.WrittenMemory;
-        Assert.Equal("hello"u8.ToArray(), snapshot.ToArray());
+        snapshot.ToArray().ShouldBe("hello"u8.ToArray());
 
         byte[] backingArray = writer.GetBackingArrayForTests();
-        Assert.Equal((byte)'h', backingArray[0]);
-        Assert.Equal((byte)0xAA, backingArray[10]);
+        backingArray[0].ShouldBe((byte)'h');
+        backingArray[10].ShouldBe((byte)0xAA);
 
         // Reset zeroes both written and scratch extents in-place without mutating the owned WrittenMemory snapshot
         writer.Reset();
-        Assert.Equal(0, writer.WrittenCount);
-        Assert.True(writer.WrittenSpan.IsEmpty);
+        writer.WrittenCount.ShouldBe(0);
+        writer.WrittenSpan.IsEmpty.ShouldBeTrue();
         for (int i = 0; i < 21; i++)
-            Assert.Equal((byte)0, backingArray[i]);
-        Assert.Equal("hello"u8.ToArray(), snapshot.ToArray());
+            backingArray[i].ShouldBe((byte)0);
+        snapshot.ToArray().ShouldBe("hello"u8.ToArray());
 
         // Force growth beyond initial rented buffer
         Span<byte> big = writer.GetSpan(8192);
         big[..4096].Fill((byte)'x');
         writer.Advance(4096);
-        Assert.Equal(4096, writer.WrittenCount);
+        writer.WrittenCount.ShouldBe(4096);
 
         writer.Reset();
         Span<byte> again = writer.GetSpan(16);
         "ok"u8.CopyTo(again);
         writer.Advance(2);
-        Assert.Equal("ok"u8.ToArray(), writer.ToArray());
+        writer.ToArray().ShouldBe("ok"u8.ToArray());
 
         writer.Dispose();
         writer.Dispose(); // idempotent
-        Assert.Throws<ObjectDisposedException>(() => writer.GetSpan(1));
-        Assert.Throws<ObjectDisposedException>(() => writer.Advance(0));
-        Assert.Throws<ObjectDisposedException>(() => writer.Reset());
-        Assert.Throws<ObjectDisposedException>(() => _ = writer.WrittenCount);
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.GetSpan(1));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.Advance(0));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => writer.Reset());
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => _ = writer.WrittenCount);
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_TranscodeUtf16ToUtf8_RewritesDeclAndStraddles512CharChunkBoundary()
     {
         const string astral = "\U0001F600"; // surrogate pair (2 UTF-16 chars, 4 UTF-8 bytes)
@@ -86,9 +88,9 @@ public sealed class P27Batch3PrimitivesTests
                 maxDecodedChars: 4096,
                 maxUtf8Bytes: 4096,
                 out string? original);
-            Assert.Null(original);
-            Assert.Equal(written, dst.WrittenCount);
-            Assert.Equal(noDecl, Encoding.UTF8.GetString(dst.WrittenSpan));
+            original.ShouldBeNull();
+            dst.WrittenCount.ShouldBe(written);
+            Encoding.UTF8.GetString(dst.WrittenSpan).ShouldBe(noDecl);
         }
 
         // Case 2: Rewritten declaration (reuseFirstChunk == false), surrogate pair straddles (declEnd + 2) + 511/512
@@ -112,9 +114,9 @@ public sealed class P27Batch3PrimitivesTests
                 maxDecodedChars: 4096,
                 maxUtf8Bytes: 4096,
                 out string? original);
-            Assert.Equal("utf-16le", original);
-            Assert.Equal(written, dst.WrittenCount);
-            Assert.Equal(expected, Encoding.UTF8.GetString(dst.WrittenSpan));
+            original.ShouldBe("utf-16le");
+            dst.WrittenCount.ShouldBe(written);
+            Encoding.UTF8.GetString(dst.WrittenSpan).ShouldBe(expected);
         }
 
         using (var dstBe = new XmlPooledBufferWriter(256, zeroBuffersOnDispose: true))
@@ -126,9 +128,9 @@ public sealed class P27Batch3PrimitivesTests
                 maxDecodedChars: 4096,
                 maxUtf8Bytes: 4096,
                 out string? original);
-            Assert.Equal("utf-16le", original);
-            Assert.Equal(written, dstBe.WrittenCount);
-            Assert.Equal(expected, Encoding.UTF8.GetString(dstBe.WrittenSpan));
+            original.ShouldBe("utf-16le");
+            dstBe.WrittenCount.ShouldBe(written);
+            Encoding.UTF8.GetString(dstBe.WrittenSpan).ShouldBe(expected);
         }
 
         // Case 3: Lone high surrogate at exact chunk boundary (index 511) followed by ASCII 'x' at 512 -> DecoderFallbackException
@@ -139,7 +141,7 @@ public sealed class P27Batch3PrimitivesTests
         loneHighAt511[512 * 2] = (byte)'x';
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            Assert.Throws<DecoderFallbackException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8(loneHighAt511, XmlDetectedEncoding.Utf16LittleEndian, dst, 4096, 4096, out _));
         }
 
@@ -147,12 +149,12 @@ public sealed class P27Batch3PrimitivesTests
         byte[] loneHighAtEof = loneHighAt511[..(512 * 2)];
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            Assert.Throws<DecoderFallbackException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8(loneHighAtEof, XmlDetectedEncoding.Utf16LittleEndian, dst, 4096, 4096, out _));
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_TranscodeUtf16ToUtf8_ExactBucketBudgetBoundaryDoesNotLoop()
     {
         // Regression test: when dest.Length == budget and budget < 4 (256-byte ArrayPool bucket with maxUtf8Bytes = 256),
@@ -168,13 +170,13 @@ public sealed class P27Batch3PrimitivesTests
         {
             byte[] utf16 = Encoding.Unicode.GetBytes(input);
             using var dst = new XmlPooledBufferWriter(initialCapacity: 256);
-            var ex = Assert.Throws<XmlProcessingException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8(utf16, XmlDetectedEncoding.Utf16LittleEndian, dst, maxDecodedChars: 1024, maxUtf8Bytes: 256, out _));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void XmlEncoding_TranscodeUtf16ToUtf8_DeclarationModesLongDeclBomAndLimits()
     {
         // Mismatched non-UTF-16 declaration is preserved when rewriteOnlyUtf16Declaration is true, rewritten when false
@@ -190,8 +192,8 @@ public sealed class P27Batch3PrimitivesTests
                 maxUtf8Bytes: 1024,
                 out string? orig,
                 rewriteOnlyUtf16Declaration: true);
-            Assert.Null(orig);
-            Assert.Equal(mismatch, Encoding.UTF8.GetString(dst.WrittenSpan));
+            orig.ShouldBeNull();
+            Encoding.UTF8.GetString(dst.WrittenSpan).ShouldBe(mismatch);
         }
 
         using (var dst = new XmlPooledBufferWriter(256))
@@ -205,8 +207,8 @@ public sealed class P27Batch3PrimitivesTests
                 out string? orig,
                 replacementDeclaredEncoding: "UTF-8",
                 rewriteOnlyUtf16Declaration: false);
-            Assert.Equal("iso-8859-1", orig);
-            Assert.Equal("<?xml version=\"1.0\" encoding=\"UTF-8\"?><a/>", Encoding.UTF8.GetString(dst.WrittenSpan));
+            orig.ShouldBe("iso-8859-1");
+            Encoding.UTF8.GetString(dst.WrittenSpan).ShouldBe("<?xml version=\"1.0\" encoding=\"UTF-8\"?><a/>");
         }
 
         // Long whitespace-padded XML declaration (> 512 chars)
@@ -220,8 +222,8 @@ public sealed class P27Batch3PrimitivesTests
                 maxDecodedChars: 2048,
                 maxUtf8Bytes: 2048,
                 out string? orig);
-            Assert.Equal("utf-16", orig);
-            Assert.Contains("encoding=\"utf-8\"?><ok/>", Encoding.UTF8.GetString(dst.WrittenSpan), StringComparison.Ordinal);
+            orig.ShouldBe("utf-16");
+            Encoding.UTF8.GetString(dst.WrittenSpan).ShouldContain("encoding=\"utf-8\"?><ok/>",Shouldly.Case.Sensitive);
         }
 
         // Invalid lone surrogate inside replaced encoding value when rewriteOnlyUtf16Declaration is false
@@ -232,44 +234,44 @@ public sealed class P27Batch3PrimitivesTests
         badDeclUtf16[bIdx * 2 + 1] = 0xD8;
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            Assert.Throws<DecoderFallbackException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8(badDeclUtf16, XmlDetectedEncoding.Utf16LittleEndian, dst, 1024, 1024, out _, rewriteOnlyUtf16Declaration: false));
         }
 
         // BOM-only -> 0 bytes; incomplete BOM -> DecoderFallbackException
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            Assert.Equal(0, XmlEncoding.TranscodeUtf16ToUtf8([0xFF, 0xFE], XmlDetectedEncoding.Utf16LittleEndianWithBom, dst, 64, 64, out string? orig));
-            Assert.Null(orig);
-            Assert.Throws<DecoderFallbackException>(() =>
+            XmlEncoding.TranscodeUtf16ToUtf8([0xFF, 0xFE], XmlDetectedEncoding.Utf16LittleEndianWithBom, dst, 64, 64, out string? orig).ShouldBe(0);
+            orig.ShouldBeNull();
+            ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8([0xFF], XmlDetectedEncoding.Utf16LittleEndianWithBom, dst, 64, 64, out _));
         }
 
         // Odd byte count -> DecoderFallbackException
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            Assert.Throws<DecoderFallbackException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<DecoderFallbackException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8([0x3C, 0x00, 0x61], XmlDetectedEncoding.Utf16LittleEndian, dst, 64, 64, out _));
         }
 
         // MaxDecodedChars exceeded -> XmlProcessingException(MaxSizeExceeded)
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            var ex = Assert.Throws<XmlProcessingException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8(mismatchUtf16, XmlDetectedEncoding.Utf16LittleEndian, dst, maxDecodedChars: 5, maxUtf8Bytes: 1024, out _));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
 
         // MaxUtf8Bytes exceeded -> XmlProcessingException(MaxSizeExceeded)
         using (var dst = new XmlPooledBufferWriter(256))
         {
-            var ex = Assert.Throws<XmlProcessingException>(() =>
+            var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlEncoding.TranscodeUtf16ToUtf8(mismatchUtf16, XmlDetectedEncoding.Utf16LittleEndian, dst, maxDecodedChars: 1024, maxUtf8Bytes: 8, out _));
-            Assert.Equal(XmlProcessingFailureKind.MaxSizeExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Utf8XmlNamespaceResolver_DeclareAttributeValue_MultiSegmentEscapedAndLookupOrEmpty()
     {
         string longSeg = new string('x', 300);
@@ -286,8 +288,8 @@ public sealed class P27Batch3PrimitivesTests
         var reader = new Utf8XmlReader(sequence, isFinalBlock: true);
         using var resolver = new Utf8XmlNamespaceResolver();
 
-        Assert.True(reader.Read());
-        Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
+        reader.Read().ShouldBeTrue();
+        reader.TokenType.ShouldBe(XmlTokenType.StartElement);
         resolver.PushScope();
 
         bool threwOnStartElement = false;
@@ -299,7 +301,7 @@ public sealed class P27Batch3PrimitivesTests
         {
             threwOnStartElement = true;
         }
-        Assert.True(threwOnStartElement);
+        threwOnStartElement.ShouldBeTrue();
 
         string expectedP = $"urn:{longSeg}&two";
         int declaredCount = 0;
@@ -307,33 +309,33 @@ public sealed class P27Batch3PrimitivesTests
         {
             if (Utf8XmlNamespaceResolver.IsNamespaceDeclaration(reader.PrefixSpan, reader.LocalNameSpan, out ReadOnlySpan<byte> declPrefix))
             {
-                Assert.True(reader.HasValueSequence);
+                reader.HasValueSequence.ShouldBeTrue();
                 declaredCount++;
                 ReadOnlySpan<byte> stored = resolver.DeclareAttributeValue(declPrefix, ref reader);
                 if (declPrefix.SequenceEqual("p"u8))
-                    Assert.Equal(expectedP, Encoding.UTF8.GetString(stored));
+                    Encoding.UTF8.GetString(stored).ShouldBe(expectedP);
                 else
-                    Assert.Equal("urn:default", Encoding.UTF8.GetString(stored));
+                    Encoding.UTF8.GetString(stored).ShouldBe("urn:default");
             }
         }
-        Assert.Equal(2, declaredCount);
+        declaredCount.ShouldBe(2);
 
-        Assert.Equal(expectedP, Encoding.UTF8.GetString(resolver.LookupNamespaceOrEmpty("p"u8, isAttribute: false)));
-        Assert.Equal("urn:default", Encoding.UTF8.GetString(resolver.LookupNamespaceOrEmpty(ReadOnlySpan<byte>.Empty, isAttribute: false)));
-        Assert.True(resolver.LookupNamespaceOrEmpty(ReadOnlySpan<byte>.Empty, isAttribute: true).IsEmpty);
-        Assert.True(resolver.LookupNamespaceOrEmpty("missing"u8, isAttribute: false).IsEmpty);
+        Encoding.UTF8.GetString(resolver.LookupNamespaceOrEmpty("p"u8, isAttribute: false)).ShouldBe(expectedP);
+        Encoding.UTF8.GetString(resolver.LookupNamespaceOrEmpty(ReadOnlySpan<byte>.Empty, isAttribute: false)).ShouldBe("urn:default");
+        resolver.LookupNamespaceOrEmpty(ReadOnlySpan<byte>.Empty, isAttribute: true).IsEmpty.ShouldBeTrue();
+        resolver.LookupNamespaceOrEmpty("missing"u8, isAttribute: false).IsEmpty.ShouldBeTrue();
 
-        Assert.Equal(expectedP, resolver.LookupNamespaceOrEmpty("p", isAttribute: false));
-        Assert.Equal("urn:default", resolver.LookupNamespaceOrEmpty(ReadOnlySpan<char>.Empty, isAttribute: false));
-        Assert.Equal(string.Empty, resolver.LookupNamespaceOrEmpty(ReadOnlySpan<char>.Empty, isAttribute: true));
-        Assert.Equal(string.Empty, resolver.LookupNamespaceOrEmpty("missing", isAttribute: false));
+        resolver.LookupNamespaceOrEmpty("p", isAttribute: false).ShouldBe(expectedP);
+        resolver.LookupNamespaceOrEmpty(ReadOnlySpan<char>.Empty, isAttribute: false).ShouldBe("urn:default");
+        resolver.LookupNamespaceOrEmpty(ReadOnlySpan<char>.Empty, isAttribute: true).ShouldBe(string.Empty);
+        resolver.LookupNamespaceOrEmpty("missing", isAttribute: false).ShouldBe(string.Empty);
 
         resolver.Dispose();
-        Assert.Throws<ObjectDisposedException>(() => resolver.LookupNamespaceOrEmpty("p", isAttribute: false));
-        Assert.Throws<ObjectDisposedException>(() => resolver.LookupNamespaceOrEmpty(ReadOnlySpan<char>.Empty, isAttribute: true));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => resolver.LookupNamespaceOrEmpty("p", isAttribute: false));
+        ShouldlyTestExtensions.ShouldThrowExact<ObjectDisposedException>(() => resolver.LookupNamespaceOrEmpty(ReadOnlySpan<char>.Empty, isAttribute: true));
     }
 
-    [Fact]
+    [Test]
     public async Task XmlWriterOptions_MaxNamespaceDeclarations_EnforcesIndependentBudgetsIncludingRawUtf8()
     {
         // Legacy shared mode (MaxNamespaceDeclarations == 0): 2 xmlns + 1 attr exceeds MaxAttributes = 2
@@ -347,7 +349,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.StartElement("a:root");
             writer.Attribute("xmlns:a", "urn:a");
             writer.Attribute("xmlns:b", "urn:b");
-            Assert.Throws<XmlProcessingException>(() => writer.Attribute("id", "1"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Attribute("id", "1"));
         }
 
         // Independent budgets: MaxAttributes = 2, MaxNamespaceDeclarations = 3 allows 3 xmlns + 2 regular attributes
@@ -372,15 +374,15 @@ public sealed class P27Batch3PrimitivesTests
             writer.EndElement();
             writer.Complete();
             string xml = Encoding.UTF8.GetString(sink.WrittenSpan);
-            Assert.Contains("xmlns:c=\"urn:c\"", xml, StringComparison.Ordinal);
-            Assert.Contains("xmlns:f=\"urn:f\"", xml, StringComparison.Ordinal);
+            xml.ShouldContain("xmlns:c=\"urn:c\"",Shouldly.Case.Sensitive);
+            xml.ShouldContain("xmlns:f=\"urn:f\"",Shouldly.Case.Sensitive);
 
             // WriteRawUtf8 rejects 4th namespace declaration on child element
             sink.Reset();
             writer.Reset(sink);
             writer.StartElement("a:root");
             writer.Attribute("xmlns:a", "urn:a");
-            Assert.Throws<XmlProcessingException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 writer.WriteRawUtf8("<a:child xmlns:d=\"urn:d\" xmlns:e=\"urn:e\" xmlns:f=\"urn:f\" xmlns:g=\"urn:g\"/>"u8));
 
             // Reset retains independent budgets and rejects 4th namespace declaration
@@ -390,7 +392,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.Attribute("xmlns:a", "urn:a");
             writer.Attribute("xmlns:b", "urn:b");
             writer.Attribute("xmlns:c", "urn:c");
-            Assert.Throws<XmlProcessingException>(() => writer.Attribute("xmlns:d", "urn:d"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Attribute("xmlns:d", "urn:d"));
 
             // Reset also rejects 3rd regular attribute while namespace budget has room
             sink.Reset();
@@ -399,7 +401,7 @@ public sealed class P27Batch3PrimitivesTests
             writer.Attribute("xmlns:a", "urn:a");
             writer.Attribute("x", "1");
             writer.Attribute("y", "2");
-            Assert.Throws<XmlProcessingException>(() => writer.Attribute("z", "3"));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Attribute("z", "3"));
         }
 
         // Verify Utf8XmlStreamWriter propagates MaxNamespaceDeclarations too
@@ -417,7 +419,7 @@ public sealed class P27Batch3PrimitivesTests
             await streamWriter.AttributeAsync("id", "1");
             await streamWriter.EndElementAsync();
             await streamWriter.CompleteAsync();
-            Assert.Contains("id=\"1\"", Encoding.UTF8.GetString(ms.ToArray()), StringComparison.Ordinal);
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldContain("id=\"1\"",Shouldly.Case.Sensitive);
         }
     }
 }

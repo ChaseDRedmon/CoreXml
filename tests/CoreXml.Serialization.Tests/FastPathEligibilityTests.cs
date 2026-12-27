@@ -1,7 +1,8 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -38,32 +39,28 @@ public sealed class FastPathEligibilityTests
     private static readonly PrivateSetterContext Context = new();
     private static readonly ByteArrayModelContext ByteArrayContext = new();
 
-    [Fact]
+    [Test]
     public void PrivateSetterModel_FastPathRejectsOnRead()
     {
         var xml = Encoding.UTF8.GetBytes("<PrivateSetterModel><Value>x</Value></PrivateSetterModel>");
-        Assert.False(Context.TryDeserialize(typeof(PrivateSetterModel), xml, out _),
-            "a property with a private setter must not be handled by the one-pass fast path on read");
+        Context.TryDeserialize(typeof(PrivateSetterModel), xml, out _).ShouldBeFalse(            "a property with a private setter must not be handled by the one-pass fast path on read");
     }
 
-    [Fact]
+    [Test]
     public void ByteArrayModel_FastPathHandlesBase64Scalar()
     {
         var m = new ByteArrayModel { Data = new byte[] { 1, 2, 3 } };
-        Assert.True(ByteArrayContext.TrySerialize(typeof(ByteArrayModel), m, out var serialized),
-            "byte[] is serialized as base64 on the one-pass fast path");
+        ByteArrayContext.TrySerialize(typeof(ByteArrayModel), m, out var serialized).ShouldBeTrue(            "byte[] is serialized as base64 on the one-pass fast path");
         var expected = Encoding.UTF8.GetBytes("<ByteArrayModel><Data>AQID</Data></ByteArrayModel>");
-        Assert.Equal(expected, serialized);
-        Assert.True(ByteArrayContext.TryDeserialize(typeof(ByteArrayModel), expected, out var deserialized),
-            "byte[] is deserialized from base64 on the one-pass fast path");
-        Assert.Equal(m.Data, Assert.IsType<ByteArrayModel>(deserialized).Data);
+        serialized.ShouldBe(expected);
+        ByteArrayContext.TryDeserialize(typeof(ByteArrayModel), expected, out var deserialized).ShouldBeTrue(            "byte[] is deserialized from base64 on the one-pass fast path");
+        deserialized.ShouldBeOfType<ByteArrayModel>().Data.ShouldBe(m.Data);
     }
 
-    [Fact]
+    [Test]
     public void ProtectedSetterModel_FastPathRejectsOnRead()
     {
         var xml = Encoding.UTF8.GetBytes("<ProtectedSetterModel><Value>x</Value></ProtectedSetterModel>");
-        Assert.False(new ProtectedSetterContext().TryDeserialize(typeof(ProtectedSetterModel), xml, out _),
-            "a property with a protected setter must not be handled by the one-pass fast path on read");
+        new ProtectedSetterContext().TryDeserialize(typeof(ProtectedSetterModel), xml, out _).ShouldBeFalse(            "a property with a protected setter must not be handled by the one-pass fast path on read");
     }
 }

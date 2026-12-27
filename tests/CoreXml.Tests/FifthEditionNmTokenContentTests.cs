@@ -4,30 +4,30 @@ using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
 using System.Xml.Schema;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class FifthEditionNmTokenContentTests
 {
-    [Fact]
+    [Test]
     public void NmToken_switch_follows_binhex_and_is_an_optional_boolean_defaulting_to_false()
     {
-        var option = Assert.Single(typeof(CoreUtf8XmlWriter).GetConstructors()).GetParameters()[13];
-        Assert.Equal("nmTokenContent", option.Name);
-        Assert.Equal(typeof(bool), option.ParameterType);
-        Assert.True(option.IsOptional);
-        Assert.Equal(false, option.DefaultValue);
+        var option = typeof(CoreUtf8XmlWriter).GetConstructors().ShouldHaveSingleItem().GetParameters()[13];
+        option.Name.ShouldBe("nmTokenContent");
+        option.ParameterType.ShouldBe(typeof(bool));
+        option.IsOptional.ShouldBeTrue();
+        option.DefaultValue.ShouldBe(false);
     }
-
-    [Theory]
-    [InlineData("0")]
-    [InlineData("-name")]
-    [InlineData(".name")]
-    [InlineData("\u0300name")]
-    [InlineData("\u00B7name")]
-    [InlineData(":unbound::name:")]
-    [InlineData("é_9")]
+    [TestCase("0")]
+    [TestCase("-name")]
+    [TestCase(".name")]
+    [TestCase("\u0300name")]
+    [TestCase("\u00B7name")]
+    [TestCase(":unbound::name:")]
+    [TestCase("é_9")]
     public void Common_subset_matches_actual_native_lexical_writer_reader_and_schema_datatype(string token)
     {
         var sink = new Sink();
@@ -38,17 +38,17 @@ public sealed class FifthEditionNmTokenContentTests
         {
             native.WriteStartElement("r"); native.WriteNmToken(token); native.WriteEndElement();
         }
-        Assert.Equal("<r>" + token + "</r>", text.ToString());
+        text.ToString().ShouldBe("<r>" + token + "</r>");
         Wire(sink, text.ToString());
         using var reader = XmlReader.Create(new StringReader(Encoding.UTF8.GetString(sink.Buffer.WrittenSpan)),
             new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         reader.MoveToContent();
-        Assert.Equal(token, reader.ReadElementContentAsString());
-        Assert.False(reader.Read());
+        reader.ReadElementContentAsString().ShouldBe(token);
+        reader.Read().ShouldBeFalse();
         // This is a real XSD datatype check, not a DTD-validity inference.
         var names = new NameTable();
         var datatype = XmlSchemaType.GetBuiltInSimpleType(XmlTypeCode.NmToken).Datatype!;
-        Assert.Equal(token, Assert.IsType<string>(datatype.ParseValue(token, names, new XmlNamespaceManager(names))));
+        datatype.ParseValue(token, names, new XmlNamespaceManager(names)).ShouldBeOfType<string>().ShouldBe(token);
     }
 
     public static IEnumerable<object[]> FifthEditionBoundaries()
@@ -60,9 +60,7 @@ public sealed class FifthEditionNmTokenContentTests
             '-', '.', '0', '9', 0xB7, 0x300, 0x36F, 0x203F, 0x2040 };
         foreach (int scalar in scalars) yield return new object[] { char.ConvertFromUtf32(scalar) };
     }
-
-    [Theory]
-    [MemberData(nameof(FifthEditionBoundaries))]
+    [TestCaseSource(nameof(FifthEditionBoundaries))]
     public void Edition_scoped_namechar_boundaries_are_literal_not_native_typed_claims(string token)
     {
         var sink = new Sink();
@@ -70,16 +68,14 @@ public sealed class FifthEditionNmTokenContentTests
         writer.WriteStartElement("r"); writer.WriteNmToken(token); writer.WriteEndElement();
         Wire(sink, "<r>" + token + "</r>");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Colons_are_literal_without_namespace_lookup_and_content_does_not_form_a_fence(bool namespaces)
     {
         var sink = new Sink();
         using var writer = new CoreUtf8XmlWriter(sink, namespaceAware: namespaces, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken(":missing::p:");
-        Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Content);
         writer.WriteString(" "); writer.WriteStartElement("c"); writer.WriteEndElement();
         writer.WriteNmToken("9"); writer.WriteEndElement();
         Wire(sink, "<r>:missing::p: <c/>9</r>");
@@ -95,12 +91,10 @@ public sealed class FifthEditionNmTokenContentTests
             0x2BFF, 0x2FF0, 0x3000, 0xF8FF, 0xFDD0, 0xFDEF, 0xFFFE, 0xFFFF, 0xF0000, 0x10FFFF })
             yield return new object?[] { "a" + char.ConvertFromUtf32(scalar) };
     }
-
-    [Theory]
-    [MemberData(nameof(InvalidTokens))]
+    [TestCaseSource(nameof(InvalidTokens))]
     public void Entire_token_is_validated_before_start_commit_or_sink_access(string? token) => RejectToken(token);
 
-    [Fact]
+    [Test]
     public void Malformed_utf16_is_rejected_before_start_commit()
     {
         // Keep ill-formed strings out of test-case serialization (U+FFFD is a valid NameChar).
@@ -113,27 +107,23 @@ public sealed class FifthEditionNmTokenContentTests
         var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.IsAssignableFrom<ArgumentException>(Xunit.Record.Exception(() => writer.WriteNmToken(token!)));
+        TestRecord.Exception(() => writer.WriteNmToken(token!)).ShouldBeAssignableTo<ArgumentException>();
         Unchanged(sink, before, calls); Faulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Default_and_explicit_false_reject(bool explicitFalse)
     {
         var sink = new Sink();
         var writer = explicitFalse ? new CoreUtf8XmlWriter(sink, nmTokenContent: false) : new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.Throws<NotSupportedException>(() => writer.WriteNmToken("a"));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => writer.WriteNmToken("a"));
         Unchanged(sink, before, calls); Faulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
     public void Requires_active_element_and_no_pending_attribute(int position)
     {
         var sink = new Sink();
@@ -142,37 +132,35 @@ public sealed class FifthEditionNmTokenContentTests
         if (position == 1) writer.WriteStartAttribute("a");
         if (position == 2) writer.WriteEndElement();
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.Throws<InvalidOperationException>(() => writer.WriteNmToken("a"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteNmToken("a"));
         Unchanged(sink, before, calls); Faulted(writer, sink);
     }
 
-    [Fact]
+    [Test]
     public void Successful_token_commits_start_tag_and_seals_attributes()
     {
         var sink = new Sink();
         var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken("0");
-        Assert.Equal(CoreXmlWriteState.Content, writer.WriteState); Wire(sink, "<r>0");
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Content); Wire(sink, "<r>0");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.Throws<InvalidOperationException>(() => writer.WriteStartAttribute("late"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteStartAttribute("late"));
         Unchanged(sink, before, calls); Faulted(writer, sink);
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(3)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(3)]
     public void Even_empty_or_complete_base64_sequences_fence_nmToken(int count)
     {
         var sink = new Sink();
         var writer = new CoreUtf8XmlWriter(sink, base64Content: true, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1, 2, 3 }, 0, count);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.Throws<InvalidOperationException>(() => writer.WriteNmToken("a"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteNmToken("a"));
         Unchanged(sink, before, calls); Faulted(writer, sink);
     }
 
-    [Fact]
+    [Test]
     public void Name_bound_counts_utf16_units_while_document_bound_counts_utf8_bytes()
     {
         const string token = "\U00010000"; // two UTF-16 units, four UTF-8 bytes
@@ -184,37 +172,37 @@ public sealed class FifthEditionNmTokenContentTests
         var rejected = new CoreUtf8XmlWriter(shortName, maxNameLength: 1, nmTokenContent: true);
         rejected.WriteStartElement("r");
         byte[] before = shortName.Buffer.WrittenSpan.ToArray(); int calls = shortName.Calls;
-        Assert.IsAssignableFrom<ArgumentException>(Xunit.Record.Exception(() => rejected.WriteNmToken(token)));
+        TestRecord.Exception(() => rejected.WriteNmToken(token)).ShouldBeAssignableTo<ArgumentException>();
         Unchanged(shortName, before, calls); Faulted(rejected, shortName);
         var shortBytes = new Sink();
         var limited = new CoreUtf8XmlWriter(shortBytes, maxNameLength: 2, maxDocumentBytes: 10, nmTokenContent: true);
         limited.WriteStartElement("r"); limited.WriteNmToken(token);
-        Assert.Throws<XmlProcessingException>(() => limited.WriteEndElement());
-        Assert.InRange(shortBytes.Buffer.WrittenCount, 0, 10); Faulted(limited, shortBytes);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => limited.WriteEndElement());
+        shortBytes.Buffer.WrittenCount.ShouldBeInRange(0,10); Faulted(limited, shortBytes);
         var contentBytes = new Sink();
         var contentLimited = new CoreUtf8XmlWriter(contentBytes, maxNameLength: 2, maxDocumentBytes: 6, nmTokenContent: true);
         contentLimited.WriteStartElement("r");
-        Assert.Throws<XmlProcessingException>(() => contentLimited.WriteNmToken(token));
-        Assert.InRange(contentBytes.Buffer.WrittenCount, 0, 6); Faulted(contentLimited, contentBytes);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => contentLimited.WriteNmToken(token));
+        contentBytes.Buffer.WrittenCount.ShouldBeInRange(0,6); Faulted(contentLimited, contentBytes);
     }
 
     private static void Wire(Sink sink, string expected) =>
-        Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.Buffer.WrittenSpan.ToArray());
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes(expected));
 
     private static void Unchanged(Sink sink, byte[] before, int calls)
     {
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray()); Assert.Equal(calls, sink.Calls);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before); sink.Calls.ShouldBe(calls);
     }
 
     private static void Faulted(CoreUtf8XmlWriter writer, Sink sink)
     {
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
-        Assert.Throws<InvalidOperationException>(() => writer.WriteNmToken("late"));
-        Assert.Throws<InvalidOperationException>(() => writer.Flush());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteNmToken("late"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Flush());
         writer.Close(); writer.Close();
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState); Unchanged(sink, before, calls);
-        Assert.False(sink.Disposed);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed); Unchanged(sink, before, calls);
+        sink.Disposed.ShouldBeFalse();
     }
 
     private sealed class Sink : IBufferWriter<byte>, IDisposable

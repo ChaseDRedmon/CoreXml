@@ -3,7 +3,9 @@ using System.Globalization;
 using System.Text;
 using CoreXml;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -98,44 +100,40 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(string[,]), "one two", new[] { "one", "two" }];
     }
 
-    [Fact]
+    [Test]
     public void String_lists_return_independent_vectors_without_narrowing_object_arrays()
     {
         static string[] ReadStrings(string text) =>
-            Assert.IsType<string[]>(ReaderContentConversion.ChangeType(text, typeof(string[])));
+            ReaderContentConversion.ChangeType(text, typeof(string[])).ShouldBeOfType<string[]>();
 
-        Assert.NotSame(ReadStrings(""), ReadStrings(" \t\r\n"));
+        ReadStrings(" \t\r\n").ShouldNotBeSameAs(ReadStrings(""));
         var words = ReadStrings("one two");
         words[0] = "changed";
-        Assert.Equal("one", ReadStrings("one two")[0]);
-        var objects = Assert.IsType<object[]>(ReaderContentConversion.ChangeType("one two", typeof(object[])));
+        ReadStrings("one two")[0].ShouldBe("one");
+        var objects = ReaderContentConversion.ChangeType("one two", typeof(object[])).ShouldBeOfType<object[]>();
         objects[0] = 42;
-        Assert.Equal(42, objects[0]);
+        objects[0].ShouldBe(42);
     }
-
-    [Theory]
-    [InlineData("Zh==")]
-    [InlineData("Zm9=")]
+    [TestCase("Zh==")]
+    [TestCase("Zm9=")]
     public void Base64_list_items_follow_runtime_pad_bit_rules(string token)
     {
         using var input = new StringReader($"<value>AQ== {token}</value>");
         using var reader = new XmlSerializerOptions().CreateReader(input);
-        Assert.True(reader.Read());
+        reader.Read().ShouldBeTrue();
         if (Environment.Version.Major >= 11)
         {
-            var error = Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(byte[][]), null!));
-            Assert.IsType<FormatException>(error.InnerException);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(byte[][]), null!));
+            error.InnerException.ShouldBeOfType<FormatException>();
         }
         else
         {
             var values = (byte[][])reader.ReadElementContentAs(typeof(byte[][]), null!);
-            Assert.Equal(Convert.FromBase64String(token), values[1]);
+            values[1].ShouldBe(Convert.FromBase64String(token));
         }
     }
-
-    [Theory]
-    [MemberData(nameof(Scalars))]
-    [MemberData(nameof(Lists))]
+    [TestCaseSource(nameof(Scalars))]
+    [TestCaseSource(nameof(Lists))]
     public void Generic_values_have_literal_types_values_and_native_oracles(Type type, string lexical, object expected)
     {
         WithCulture(() =>
@@ -157,18 +155,16 @@ public sealed class OwnedGenericValueReaderTests
                 EqualValue(expectedValue, Read(native, type, route));
                 EqualValue(expectedValue, Read(actual, type, route));
                 EqualCursor(xml, native, actual);
-                Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", actual.LocalName);
+                actual.LocalName.ShouldBe(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after");
                 if (string.Equals(route, "content", StringComparison.Ordinal)) { actual.ReadEndElement(); native.ReadEndElement(); }
                 EqualCursor(xml, native, actual);
-                Assert.True(stream.CanRead);
+                stream.CanRead.ShouldBeTrue();
             }
         });
     }
-
-    [Theory]
-    [InlineData("12:34:56", "time")]
-    [InlineData("--02--", "month")]
-    [InlineData("---15", "day")]
+    [TestCase("12:34:56","time")]
+    [TestCase("--02--","month")]
+    [TestCase("---15","day")]
     public void Omitted_calendar_fields_use_the_current_local_date_not_a_fixture_epoch(string lexical, string form)
     {
         // Both independent literal possibilities are retained if a run straddles midnight/year end.
@@ -195,11 +191,11 @@ public sealed class OwnedGenericValueReaderTests
                     _ => new DateTime(now.Year, 1, 15)
                 };
                 object Expected(DateTime now) => type == typeof(DateTime) ? (object)Literal(now) : new DateTimeOffset(Literal(now));
-                Assert.Equal(Expected(before).GetType(), value.GetType());
-                Assert.True(Equals(Expected(before), value) || Equals(Expected(after), value));
-                if (value is DateTime date) Assert.Equal(DateTimeKind.Unspecified, date.Kind);
+                value.GetType().ShouldBe(Expected(before).GetType());
+                (Equals(Expected(before), value) || Equals(Expected(after), value)).ShouldBeTrue();
+                if (value is DateTime date) date.Kind.ShouldBe(DateTimeKind.Unspecified);
                 if (value is DateTimeOffset offset)
-                    Assert.Equal(TimeZoneInfo.Local.GetUtcOffset(offset.DateTime), offset.Offset);
+                    offset.Offset.ShouldBe(TimeZoneInfo.Local.GetUtcOffset(offset.DateTime));
             }
             EqualCursor(xml, native, actual);
         }
@@ -232,14 +228,10 @@ public sealed class OwnedGenericValueReaderTests
         foreach (Type type in new[] { typeof(char), typeof(Guid), typeof(DateOnly), typeof(TimeOnly), typeof(Half), typeof(Int128), typeof(UInt128), typeof(Version), typeof(Memory<byte>), typeof(ReadOnlyMemory<byte>), typeof(System.Numerics.BigInteger), typeof(int?), typeof(DayOfWeek), typeof(List<int>), typeof(char[]), typeof(int[][]) })
             yield return [type];
     }
-
-    [Theory]
-    [MemberData(nameof(BadLexicals))]
+    [TestCaseSource(nameof(BadLexicals))]
     public void Nonempty_Format_is_owned_after_collection_without_finishing(Type type, string lexical) =>
         ConversionFailure(type, lexical, typeof(FormatException));
-
-    [Theory]
-    [MemberData(nameof(Unsupported))]
+    [TestCaseSource(nameof(Unsupported))]
     public void Unsupported_serializer_types_are_owned_InvalidCast_after_collection(Type type) =>
         ConversionFailure(type, "42", typeof(InvalidCastException));
 
@@ -257,29 +249,29 @@ public sealed class OwnedGenericValueReaderTests
                 using var actual = Open(text, stream, bytes, edition);
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, route); Position(native, route);
-                var expected = Assert.Throws<XmlException>(() => Read(native, type, route));
-                var error = Assert.Throws<XmlProcessingException>(() => Read(actual, type, route));
-                Assert.Equal(cause, expected.InnerException!.GetType());
-                Assert.Equal(cause, error.InnerException!.GetType());
+                var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(native, type, route));
+                var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(actual, type, route));
+                expected.InnerException!.GetType().ShouldBe(cause);
+                error.InnerException!.GetType().ShouldBe(cause);
                 if (cause == typeof(InvalidCastException))
                 {
-                    Assert.Equal(expected.InnerException.Message, error.InnerException.Message);
-                    Assert.Equal($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{type.Name}'.", error.InnerException.Message);
+                    error.InnerException.Message.ShouldBe(expected.InnerException.Message);
+                    error.InnerException.Message.ShouldBe($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{type.Name}'.");
                 }
                 else
                 {
-                    Assert.NotEmpty(error.InnerException.Message);
+                    error.InnerException.Message.ShouldNotBeEmpty();
                     if (lexical.Trim().Length > 0)
-                        Assert.DoesNotContain(lexical.Trim(), error.InnerException.Message, StringComparison.Ordinal);
+                        error.InnerException.Message.ShouldNotContain(lexical.Trim(),Shouldly.Case.Sensitive);
                 }
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
-                Assert.Null(error.SourceUri);
+                error.SourceUri.ShouldBeNull();
                 EqualCursor(xml, native, actual);
-                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
-                Assert.Equal("value", actual.LocalName);
+                actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+                actual.LocalName.ShouldBe("value");
                 actual.ReadEndElement(); native.ReadEndElement();
                 EqualCursor(xml, native, actual);
-                Assert.Equal("after", actual.LocalName);
+                actual.LocalName.ShouldBe("after");
             }
         });
     }
@@ -315,9 +307,7 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(ushort[]), "1 65536"];
         yield return [typeof(ulong[]), "1 -0.1"];
     }
-
-    [Theory]
-    [MemberData(nameof(Overflows))]
+    [TestCaseSource(nameof(Overflows))]
     public void Wider_signed_parse_and_narrowing_overflows_remain_raw_at_the_end_cursor(Type type, string lexical)
     {
         WithCulture(() =>
@@ -332,23 +322,21 @@ public sealed class OwnedGenericValueReaderTests
                 using var actual = Open(text, stream, bytes, edition);
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, route); Position(native, route);
-                var expected = Assert.Throws<OverflowException>(() => Read(native, type, route));
-                var error = Assert.Throws<OverflowException>(() => Read(actual, type, route));
-                Assert.NotEmpty(error.Message);
-                Assert.DoesNotContain(lexical.Trim(), error.Message, StringComparison.Ordinal);
-                Assert.Null(error.InnerException);
+                var expected = ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => Read(native, type, route));
+                var error = ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => Read(actual, type, route));
+                error.Message.ShouldNotBeEmpty();
+                error.Message.ShouldNotContain(lexical.Trim(),Shouldly.Case.Sensitive);
+                error.InnerException.ShouldBeNull();
                 EqualCursor(xml, native, actual);
-                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
-                Assert.Equal("value", actual.LocalName);
+                actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+                actual.LocalName.ShouldBe("value");
                 actual.ReadEndElement(); native.ReadEndElement();
                 EqualCursor(xml, native, actual);
             }
         });
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Empty_elements_advance_before_raw_conversion_or_empty_value(bool explicitClose)
     {
         WithCulture(() =>
@@ -366,45 +354,45 @@ public sealed class OwnedGenericValueReaderTests
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, route); Position(native, route);
                 object? nativeValue = null, actualValue = null;
-                var expected = Xunit.Record.Exception(() => nativeValue = Read(native, type!, route));
-                var error = Xunit.Record.Exception(() => actualValue = Read(actual, type!, route));
+                var expected = TestRecord.Exception(() => nativeValue = Read(native, type!, route));
+                var error = TestRecord.Exception(() => actualValue = Read(actual, type!, route));
                 if (type == typeof(string) || type == typeof(object))
                 {
-                    Assert.Null(expected); Assert.Null(error);
+                    expected.ShouldBeNull(); error.ShouldBeNull();
                     EqualValue(string.Empty, nativeValue!); EqualValue(string.Empty, actualValue!);
                 }
                 else if (type == typeof(Uri))
                 {
-                    Assert.Null(expected); Assert.Null(error);
+                    expected.ShouldBeNull(); error.ShouldBeNull();
                     EqualValue(new Uri("", UriKind.Relative), nativeValue!); EqualValue(new Uri("", UriKind.Relative), actualValue!);
                 }
                 else if (type is not null && (type.IsArray && !Unsupported().Any(r => (Type)r[0] == type)
                     || type == typeof(IEnumerable) || type == typeof(ICollection) || type == typeof(IList)))
                 {
-                    Assert.Null(expected); Assert.Null(error);
+                    expected.ShouldBeNull(); error.ShouldBeNull();
                     object empty = type == typeof(IEnumerable) || type == typeof(ICollection) || type == typeof(IList)
                         ? new List<string>() : Array.CreateInstance(type.GetElementType()!, 0);
                     EqualValue(empty, nativeValue!); EqualValue(empty, actualValue!);
                 }
                 else
                 {
-                    Assert.NotNull(expected); Assert.NotNull(error);
-                    Assert.Equal(type is null ? typeof(ArgumentNullException) : Unsupported().Any(r => (Type)r[0] == type) ? typeof(InvalidCastException) : typeof(FormatException), error.GetType());
-                    Assert.Equal(expected.GetType(), error.GetType());
+                    expected.ShouldNotBeNull(); error.ShouldNotBeNull();
+                    error.GetType().ShouldBe(type is null ? typeof(ArgumentNullException) : Unsupported().Any(r => (Type)r[0] == type) ? typeof(InvalidCastException) : typeof(FormatException));
+                    error.GetType().ShouldBe(expected.GetType());
                     if (error is ArgumentNullException or InvalidCastException)
-                        Assert.Equal(expected.Message, error.Message);
+                        error.Message.ShouldBe(expected.Message);
                     else
-                        Assert.NotEmpty(error.Message);
-                    Assert.Null(error.InnerException);
+                        error.Message.ShouldNotBeEmpty();
+                    error.InnerException.ShouldBeNull();
                 }
                 EqualCursor(xml, native, actual);
-                Assert.Equal(CoreXmlNodeType.Element, actual.NodeType);
-                Assert.Equal("after", actual.LocalName);
+                actual.NodeType.ShouldBe(CoreXmlNodeType.Element);
+                actual.LocalName.ShouldBe("after");
             }
         });
     }
 
-    [Fact]
+    [Test]
     public void Null_target_is_checked_after_nonempty_content_collection()
     {
         foreach (var edition in Editions)
@@ -417,16 +405,16 @@ public sealed class OwnedGenericValueReaderTests
             using var actual = Open(text, stream, bytes, edition);
             using var native = XmlReader.Create(new StringReader(xml));
             Position(actual, route); Position(native, route);
-            var expected = Assert.Throws<ArgumentNullException>(() => Read(native, null!, route));
-            var error = Assert.Throws<ArgumentNullException>(() => Read(actual, null!, route));
-            Assert.Equal("destinationType", error.ParamName); Assert.Equal(expected.Message, error.Message);
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => Read(native, null!, route));
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => Read(actual, null!, route));
+            error.ParamName.ShouldBe("destinationType"); error.Message.ShouldBe(expected.Message);
             EqualCursor(xml, native, actual);
-            Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
+            actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
             actual.ReadEndElement(); native.ReadEndElement(); EqualCursor(xml, native, actual);
         }
     }
 
-    [Fact]
+    [Test]
     public void Generic_attribute_and_empty_end_content_keep_their_cursor_and_wrapper()
     {
         WithCulture(() =>
@@ -443,13 +431,13 @@ public sealed class OwnedGenericValueReaderTests
                 using var actual = Open(text, stream, bytes, edition);
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, "element"); Position(native, "element");
-                if (attribute) { Assert.True(actual.MoveToAttribute("a")); Assert.True(native.MoveToAttribute("a")); }
-                else { Assert.True(actual.Read()); Assert.True(native.Read()); }
+                if (attribute) { actual.MoveToAttribute("a").ShouldBeTrue(); native.MoveToAttribute("a").ShouldBeTrue(); }
+                else { actual.Read().ShouldBeTrue(); native.Read().ShouldBeTrue(); }
                 if (empty)
                 {
-                    var expected = Assert.Throws<XmlException>(() => Read(native, typeof(int), "content"));
-                    var error = Assert.Throws<XmlProcessingException>(() => Read(actual, typeof(int), "content"));
-                    Assert.IsType<FormatException>(expected.InnerException); Assert.IsType<FormatException>(error.InnerException);
+                    var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(native, typeof(int), "content"));
+                    var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(actual, typeof(int), "content"));
+                    expected.InnerException.ShouldBeOfType<FormatException>(); error.InnerException.ShouldBeOfType<FormatException>();
                     Diagnostic(xml, native, expected, error, "Content cannot be converted to the type System.Int32.");
                 }
                 else
@@ -457,12 +445,12 @@ public sealed class OwnedGenericValueReaderTests
                     EqualValue(17, Read(native, typeof(int), "content")); EqualValue(17, Read(actual, typeof(int), "content"));
                 }
                 EqualCursor(xml, native, actual);
-                Assert.Equal(attribute ? CoreXmlNodeType.Attribute : CoreXmlNodeType.EndElement, actual.NodeType);
+                actual.NodeType.ShouldBe(attribute ? CoreXmlNodeType.Attribute : CoreXmlNodeType.EndElement);
             }
         });
     }
 
-    [Fact]
+    [Test]
     public void Subtree_generic_nonempty_dispatch_reaches_the_owned_parent_not_a_native_converter()
     {
         // dotnet/runtime b82454cad0aaaae3db2cf18fbf2cccc36e201ccc XmlSubtreeReader.cs
@@ -484,22 +472,22 @@ public sealed class OwnedGenericValueReaderTests
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, "element"); Position(native, "element");
                 using var subtree = actual.ReadSubtree(); using var nativeSubtree = native.ReadSubtree();
-                Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read());
-                if (string.Equals(route, "content", StringComparison.Ordinal)) { Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read()); }
-                var expected = Assert.Throws<XmlException>(() => Read(nativeSubtree, type, route));
-                var error = Assert.Throws<XmlProcessingException>(() => Read(subtree, type, route));
-                Assert.Equal(type == typeof(int) ? typeof(FormatException) : typeof(InvalidCastException), error.InnerException!.GetType());
-                Assert.Equal(expected.InnerException!.GetType(), error.InnerException.GetType());
+                subtree.Read().ShouldBeTrue(); nativeSubtree.Read().ShouldBeTrue();
+                if (string.Equals(route, "content", StringComparison.Ordinal)) { subtree.Read().ShouldBeTrue(); nativeSubtree.Read().ShouldBeTrue(); }
+                var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(nativeSubtree, type, route));
+                var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(subtree, type, route));
+                error.InnerException!.GetType().ShouldBe(type == typeof(int) ? typeof(FormatException) : typeof(InvalidCastException));
+                error.InnerException.GetType().ShouldBe(expected.InnerException!.GetType());
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
                 EqualCursor(xml, native, actual);
-                Assert.Equal(ReadState.Error, nativeSubtree.ReadState); Assert.Equal(CoreXmlReadState.Error, subtree.ReadState);
-                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
-                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
+                nativeSubtree.ReadState.ShouldBe(ReadState.Error); subtree.ReadState.ShouldBe(CoreXmlReadState.Error);
+                actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
+                actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
             }
         });
     }
 
-    [Fact]
+    [Test]
     public void Legal_mixed_text_collection_concatenates_before_generic_conversion()
     {
         foreach (var edition in Editions)
@@ -517,10 +505,8 @@ public sealed class OwnedGenericValueReaderTests
             EqualCursor(xml, native, actual);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Subtree_empty_elements_keep_the_base_raw_conversion_after_advancing(bool explicitClose)
     {
         // Unlike the nonempty branch above, XmlReader.cs 538-539 converts empty text
@@ -538,16 +524,16 @@ public sealed class OwnedGenericValueReaderTests
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, "element"); Position(native, "element");
                 using var subtree = actual.ReadSubtree(); using var nativeSubtree = native.ReadSubtree();
-                Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read());
-                var expected = Assert.Throws<FormatException>(() => Read(nativeSubtree, typeof(int), route));
-                var error = Assert.Throws<FormatException>(() => Read(subtree, typeof(int), route));
-                Assert.NotEmpty(error.Message); Assert.Null(error.InnerException);
-                Assert.Equal(ReadState.EndOfFile, nativeSubtree.ReadState); Assert.Equal(CoreXmlReadState.EndOfFile, subtree.ReadState);
-                Assert.True(nativeSubtree.EOF); Assert.True(subtree.EOF);
+                subtree.Read().ShouldBeTrue(); nativeSubtree.Read().ShouldBeTrue();
+                var expected = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Read(nativeSubtree, typeof(int), route));
+                var error = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Read(subtree, typeof(int), route));
+                error.Message.ShouldNotBeEmpty(); error.InnerException.ShouldBeNull();
+                nativeSubtree.ReadState.ShouldBe(ReadState.EndOfFile); subtree.ReadState.ShouldBe(CoreXmlReadState.EndOfFile);
+                nativeSubtree.EOF.ShouldBeTrue(); subtree.EOF.ShouldBeTrue();
                 EqualCursor(xml, native, actual);
-                Assert.Equal(explicitClose ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
-                Assert.Equal("value", actual.LocalName);
-                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+                actual.NodeType.ShouldBe(explicitClose ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element);
+                actual.LocalName.ShouldBe("value");
+                actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
             }
         });
     }
@@ -560,8 +546,8 @@ public sealed class OwnedGenericValueReaderTests
 
     private static void Position(XmlReader reader, string route)
     {
-        Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
+        reader.ReadToFollowing("value", "urn:values").ShouldBeTrue();
+        if (string.Equals(route, "content", StringComparison.Ordinal)) reader.Read().ShouldBeTrue();
     }
 
     private static object Read(XmlReader reader, Type type, string route) => route switch
@@ -574,8 +560,8 @@ public sealed class OwnedGenericValueReaderTests
 
     private static void Position(CoreXmlReader reader, string route)
     {
-        Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
+        reader.ReadToFollowing("value", "urn:values").ShouldBeTrue();
+        if (string.Equals(route, "content", StringComparison.Ordinal)) reader.Read().ShouldBeTrue();
     }
 
     private static object Read(CoreXmlReader reader, Type type, string route) => route switch
@@ -588,28 +574,28 @@ public sealed class OwnedGenericValueReaderTests
 
     private static void EqualValue(object expected, object actual)
     {
-        Assert.Equal(expected.GetType(), actual.GetType());
+        actual.GetType().ShouldBe(expected.GetType());
         if (expected is Array values)
         {
-            var array = Assert.IsAssignableFrom<Array>(actual);
-            Assert.Equal(1, array.Rank); Assert.Equal(values.Length, array.Length);
+            var array = actual.ShouldBeAssignableTo<Array>();
+            array.Rank.ShouldBe(1); array.Length.ShouldBe(values.Length);
             for (int i = 0; i < values.Length; i++) EqualValue(values.GetValue(i)!, array.GetValue(i)!);
             return;
         }
         if (expected is List<string> list)
         {
-            Assert.Equal<string>(list, Assert.IsType<List<string>>(actual), StringComparer.Ordinal);
+            NUnit.Framework.Assert.That(actual.ShouldBeOfType<List<string>>(), Is.EqualTo(list).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
             return;
         }
-        Assert.Equal(expected, actual);
-        if (expected is float f) Assert.Equal(BitConverter.SingleToInt32Bits(f), BitConverter.SingleToInt32Bits((float)actual));
-        if (expected is double d) Assert.Equal(BitConverter.DoubleToInt64Bits(d), BitConverter.DoubleToInt64Bits((double)actual));
-        if (expected is DateTime date) Assert.Equal(date.Kind, ((DateTime)actual).Kind);
-        if (expected is DateTimeOffset offset) Assert.Equal(offset.Offset, ((DateTimeOffset)actual).Offset);
+        actual.ShouldBe(expected);
+        if (expected is float f) BitConverter.SingleToInt32Bits((float)actual).ShouldBe(BitConverter.SingleToInt32Bits(f));
+        if (expected is double d) BitConverter.DoubleToInt64Bits((double)actual).ShouldBe(BitConverter.DoubleToInt64Bits(d));
+        if (expected is DateTime date) ((DateTime)actual).Kind.ShouldBe(date.Kind);
+        if (expected is DateTimeOffset offset) ((DateTimeOffset)actual).Offset.ShouldBe(offset.Offset);
         if (expected is Uri uri)
         {
-            Assert.Equal(uri.IsAbsoluteUri, ((Uri)actual).IsAbsoluteUri);
-            Assert.Equal(uri.OriginalString, ((Uri)actual).OriginalString);
+            ((Uri)actual).IsAbsoluteUri.ShouldBe(uri.IsAbsoluteUri);
+            ((Uri)actual).OriginalString.ShouldBe(uri.OriginalString);
         }
     }
 
@@ -626,33 +612,33 @@ public sealed class OwnedGenericValueReaderTests
             _ => throw new InvalidOperationException("No lexical location oracle for " + native.NodeType)
         };
         int index = xml.IndexOf(token, StringComparison.Ordinal);
-        Assert.True(index >= 0); Assert.Equal(index, xml.LastIndexOf(token, StringComparison.Ordinal));
+        (index >= 0).ShouldBeTrue(); xml.LastIndexOf(token, StringComparison.Ordinal).ShouldBe(index);
         int line = 1 + xml[..index].Count(c => c == '\n');
         int position = index - xml.LastIndexOf('\n', index);
-        var location = Assert.IsAssignableFrom<IXmlLineInfo>(native);
-        Assert.True(location.HasLineInfo());
-        Assert.Equal(line, location.LineNumber); Assert.Equal(position + offset, location.LinePosition);
+        var location = native.ShouldBeAssignableTo<IXmlLineInfo>();
+        location.HasLineInfo().ShouldBeTrue();
+        location.LineNumber.ShouldBe(line); location.LinePosition.ShouldBe(position + offset);
         return (line, position);
     }
 
     private static void EqualCursor(string xml, XmlReader native, CoreXmlReader actual)
     {
-        Assert.Equal(native.NodeType.ToString(), actual.NodeType.ToString()); Assert.Equal(native.Name, actual.Name);
-        Assert.Equal(native.NamespaceURI, actual.NamespaceURI); Assert.Equal(native.Depth, actual.Depth);
-        Assert.Equal(native.Value, actual.Value); Assert.Equal(native.ReadState.ToString(), actual.ReadState.ToString());
-        Assert.Equal(native.EOF, actual.EOF); Assert.Equal(native.IsEmptyElement, actual.IsEmptyElement);
+        actual.NodeType.ToString().ShouldBe(native.NodeType.ToString()); actual.Name.ShouldBe(native.Name);
+        actual.NamespaceURI.ShouldBe(native.NamespaceURI); actual.Depth.ShouldBe(native.Depth);
+        actual.Value.ShouldBe(native.Value); actual.ReadState.ToString().ShouldBe(native.ReadState.ToString());
+        actual.EOF.ShouldBe(native.EOF); actual.IsEmptyElement.ShouldBe(native.IsEmptyElement);
         var (line, position) = OwnedLocation(xml, native);
-        Assert.Equal(line, actual.LineNumber); Assert.Equal(position, actual.LinePosition);
+        actual.LineNumber.ShouldBe(line); actual.LinePosition.ShouldBe(position);
     }
 
     private static void Diagnostic(string xml, XmlReader native, XmlException expected, XmlProcessingException actual, string prefix)
     {
         var (line, position) = OwnedLocation(xml, native);
         var location = (IXmlLineInfo)native;
-        Assert.Equal(prefix + FormattableString.Invariant($" Line {location.LineNumber}, position {location.LinePosition}."), expected.Message);
-        Assert.Equal(prefix + FormattableString.Invariant($" Line {line}, position {position}."), actual.Message);
-        Assert.Equal(location.LineNumber, expected.LineNumber); Assert.Equal(location.LinePosition, expected.LinePosition);
-        Assert.Equal(line, actual.LineNumber); Assert.Equal(position, actual.LinePosition);
+        expected.Message.ShouldBe(prefix + FormattableString.Invariant($" Line {location.LineNumber}, position {location.LinePosition}."));
+        actual.Message.ShouldBe(prefix + FormattableString.Invariant($" Line {line}, position {position}."));
+        expected.LineNumber.ShouldBe(location.LineNumber); expected.LinePosition.ShouldBe(location.LinePosition);
+        actual.LineNumber.ShouldBe(line); actual.LinePosition.ShouldBe(position);
     }
 
     private static void WithCulture(Action action)

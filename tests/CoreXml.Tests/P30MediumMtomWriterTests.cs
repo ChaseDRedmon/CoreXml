@@ -3,13 +3,15 @@ using System.IO;
 using System.Text;
 using CoreXml.Mtom;
 using System.Threading.Tasks;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class P30MediumMtomWriterTests
 {
-    [Fact]
+    [Test]
     public void DefaultBoundary_IsUniqueCsprngValue()
     {
         using var ms1 = new MemoryStream();
@@ -17,16 +19,14 @@ public sealed class P30MediumMtomWriterTests
         using var w1 = new XmlMtomPackageWriter(ms1);
         using var w2 = new XmlMtomPackageWriter(ms2);
 
-        Assert.NotEqual(w1.Boundary, w2.Boundary, StringComparer.Ordinal);
-        Assert.StartsWith("stx-mtom-", w1.Boundary, StringComparison.Ordinal);
-        Assert.StartsWith("stx-mtom-", w2.Boundary, StringComparison.Ordinal);
-        Assert.True(w1.Boundary.Length <= 70);
-        Assert.True(w2.Boundary.Length <= 70);
+        string.Equals(w1.Boundary, w2.Boundary, StringComparison.Ordinal).ShouldBeFalse();
+        w1.Boundary.ShouldStartWith("stx-mtom-",Shouldly.Case.Sensitive);
+        w2.Boundary.ShouldStartWith("stx-mtom-",Shouldly.Case.Sensitive);
+        (w1.Boundary.Length <= 70).ShouldBeTrue();
+        (w2.Boundary.Length <= 70).ShouldBeTrue();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task InMemoryPayloadContainingBoundary_Base64EncodesAndRoundTripsWithoutSplitting(bool asyncWrite)
     {
         const string boundary = "p30-fixed-boundary-1234";
@@ -56,25 +56,23 @@ public sealed class P30MediumMtomWriterTests
         }
 
         string wireText = Encoding.UTF8.GetString(wire.ToArray());
-        Assert.Contains("Content-Transfer-Encoding: base64", wireText, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("forged@evil", wireText, StringComparison.Ordinal);
+        wireText.ShouldContain("Content-Transfer-Encoding: base64",Shouldly.Case.Insensitive);
+        wireText.ShouldNotContain("forged@evil",Shouldly.Case.Sensitive);
 
         wire.Position = 0;
         using XmlMtomPackageReader reader = XmlMtomPackageReader.Read(wire, contentType);
-        Assert.Equal(rootXml, reader.RootXmlBytes.ToArray());
-        string readCid = Assert.Single(reader.AttachmentContentIds);
-        Assert.True(reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream));
+        reader.RootXmlBytes.ToArray().ShouldBe(rootXml);
+        string readCid = reader.AttachmentContentIds.ShouldHaveSingleItem();
+        reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream).ShouldBeTrue();
         using (attStream!)
         using (var decoded = new MemoryStream())
         {
             await attStream!.CopyToAsync(decoded);
-            Assert.Equal(payload, decoded.ToArray());
+            decoded.ToArray().ShouldBe(payload);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task SeekableStreamWithBoundarySplitAcross64KiBChunk_Base64EncodesAndRoundTrips(bool asyncWrite)
     {
         const string boundary = "p30-split-boundary-5678";
@@ -108,24 +106,22 @@ public sealed class P30MediumMtomWriterTests
         }
 
         string wireText = Encoding.UTF8.GetString(wire.ToArray());
-        Assert.Contains("Content-Transfer-Encoding: base64", wireText, StringComparison.OrdinalIgnoreCase);
+        wireText.ShouldContain("Content-Transfer-Encoding: base64",Shouldly.Case.Insensitive);
 
         wire.Position = 0;
         using XmlMtomPackageReader reader = XmlMtomPackageReader.Read(wire, contentType);
-        Assert.Equal(rootXml, reader.RootXmlBytes.ToArray());
-        string readCid = Assert.Single(reader.AttachmentContentIds);
-        Assert.True(reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream));
+        reader.RootXmlBytes.ToArray().ShouldBe(rootXml);
+        string readCid = reader.AttachmentContentIds.ShouldHaveSingleItem();
+        reader.Resolver.TryOpenAttachment(readCid, out Stream? attStream).ShouldBeTrue();
         using (attStream!)
         using (var decoded = new MemoryStream())
         {
             await attStream!.CopyToAsync(decoded);
-            Assert.Equal(payload, decoded.ToArray());
+            decoded.ToArray().ShouldBe(payload);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task NonSeekableStreamContainingBoundary_ThrowsXmlProcessingException(bool asyncWrite)
     {
         const string boundary = "p30-nonseek-boundary-9999";
@@ -140,13 +136,13 @@ public sealed class P30MediumMtomWriterTests
         {
             await using Stream root = await writer.OpenRootXmlStreamAsync();
             await root.WriteAsync(rootXml);
-            await Assert.ThrowsAsync<XmlProcessingException>(async () => await writer.CompleteAsync());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await writer.CompleteAsync());
         }
         else
         {
             using (Stream root = writer.OpenRootXmlStream())
                 root.Write(rootXml);
-            Assert.Throws<XmlProcessingException>(() => writer.Complete());
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => writer.Complete());
         }
     }
 

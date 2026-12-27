@@ -6,7 +6,9 @@ using CoreXml.Internal.Writer;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
 using System.Xml.Linq;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -39,64 +41,60 @@ public sealed class OrderedSubtreeTests
           </section></component></structuredBody></component>
         </ClinicalDocument>
         """;
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Ordered_examples_and_siblings_round_trip(bool generated, bool segmented)
     {
         var options = new XmlSerializerOptions { WriteIndented = true };
         var context = generated ? new OrderedContext(options) : null;
         if (context is not null)
-            Assert.IsType<XmlElementNodeConverter>(context.GetTypeInfo(typeof(XmlElementNode))!.Converter);
+            context.GetTypeInfo(typeof(XmlElementNode))!.Converter.ShouldBeOfType<XmlElementNodeConverter>();
 
         string input = $"""<section xmlns="{Cda}">{Paragraph}<entry>1</entry></section>""";
         var section = await ReadAsync<OrderedSection>(input, options, context, segmented);
-        Assert.Equal(1, section.Entry);
+        section.Entry.ShouldBe(1);
         section.Entry = 2;
         XElement copy = await WriteAsync(section, options, context, segmented);
-        Assert.Equal("2", copy.Element(XName.Get("entry", Cda))!.Value);
+        copy.Element(XName.Get("entry", Cda))!.Value.ShouldBe("2");
         Compare(Parse(Paragraph), copy.Element(XName.Get("paragraph", Cda))!);
 
         input = $"""<Patient xmlns="{Fhir}"><id value="test"/>{Narrative}<active value="true"/></Patient>""";
         var patient = await ReadAsync<OrderedPatient>(input, options, context, segmented);
-        Assert.Equal("test", patient.Id!.Value);
-        Assert.True(patient.Active!.Value);
+        patient.Id!.Value.ShouldBe("test");
+        patient.Active!.Value.ShouldBeTrue();
         patient.Active.Value = false;
         copy = await WriteAsync(patient, options, context, segmented);
-        Assert.Equal("false", copy.Element(XName.Get("active", Fhir))!.Attribute("value")!.Value);
+        copy.Element(XName.Get("active", Fhir))!.Attribute("value")!.Value.ShouldBe("false");
         XElement text = copy.Element(XName.Get("text", Fhir))!;
         Compare(Parse(Narrative), text);
-        Assert.Equal("two", text.Descendants(XName.Get("b", Xhtml)).Single().Value);
+        text.Descendants(XName.Get("b", Xhtml)).Single().Value.ShouldBe("two");
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Detached_document_keeps_scoped_qnames_and_order(bool generated, bool segmented)
     {
         var options = new XmlSerializerOptions { WriteIndented = true, UseXsiTypeDiscriminator = true };
         var context = generated ? new OrderedContext(options) : null;
         var document = await ReadAsync<OrderedDocument>(Clinical, options, context, segmented);
-        Assert.Equal("Directions", document.Title);
+        document.Title.ShouldBe("Directions");
         OrderedCdaSection section = document.Component!.Body!.Component!.Section!;
-        Assert.Equal(1, section.Entry);
+        section.Entry.ShouldBe(1);
         section.Entry = 9;
         XmlElementNode captured = section.Text!;
-        Assert.Equal(("c", "text", Cda), (captured.Prefix, captured.LocalName, captured.NamespaceUri));
+        ((captured.Prefix, captured.LocalName, captured.NamespaceUri)).ShouldBe(("c", "text", Cda));
         XElement expected = Parse(Clinical).Descendants(XName.Get("text", Cda)).Single();
         XElement copy = await WriteAsync(document, options, context, segmented);
-        Assert.Equal("9", copy.Descendants(XName.Get("entry", Cda)).Single().Value);
+        copy.Descendants(XName.Get("entry", Cda)).Single().Value.ShouldBe("9");
         XElement text = copy.Descendants(XName.Get("text", Cda)).Single();
         Compare(expected, text);
         XElement note = text.Descendants(XName.Get("note", "urn:vendor")).Single();
-        Assert.Equal("#dose", note.Attribute("ref")!.Value);
-        Assert.Equal("18", note.Attribute(XName.Get("id", "urn:vendor"))!.Value);
-        Assert.Equal("  plain  ", text.Descendants("unknown").Single().Value);
+        note.Attribute("ref")!.Value.ShouldBe("#dose");
+        note.Attribute(XName.Get("id", "urn:vendor"))!.Value.ShouldBe("18");
+        text.Descendants("unknown").Single().Value.ShouldBe("  plain  ");
 
         var sink = new ArrayBufferWriter<byte>();
         using (var writer = CoreUtf8XmlWriter.Create(sink, options))
@@ -111,45 +109,41 @@ public sealed class OrderedSubtreeTests
         }
         XElement wrapped = Parse(Encoding.UTF8.GetString(sink.WrittenSpan));
         Compare(expected, wrapped.Elements().First());
-        Assert.Equal(XName.Get("sibling", "urn:other"), wrapped.Elements().Last().Name);
-        Assert.Equal("urn:other", wrapped.Elements().Last().GetNamespaceOfPrefix("p")!.NamespaceName);
+        wrapped.Elements().Last().Name.ShouldBe(XName.Get("sibling", "urn:other"));
+        wrapped.Elements().Last().GetNamespaceOfPrefix("p")!.NamespaceName.ShouldBe("urn:other");
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Reader_and_writer_quotas_apply_inside_capture(bool generated)
     {
         const string input = "<R><n><b>content</b></n><next>7</next></R>";
         var valid = new XmlSerializerOptions { MaxDepth = 3, MaxCharactersInDocument = input.Length };
         var context = generated ? new OrderedContext(valid) : null;
         OrderedBox data = await ReadAsync<OrderedBox>(input, valid, context, true);
-        Assert.Equal(7, data.Next);
+        data.Next.ShouldBe(7);
         Compare(Parse(input).Element("n")!, (await WriteAsync(data, valid, context, true)).Element("n")!);
         foreach (bool split in new[] { false, true })
         {
             var depth = new XmlSerializerOptions { MaxDepth = 2 };
             var depthContext = generated ? new OrderedContext(depth) : null;
-            await Assert.ThrowsAsync<XmlProcessingException>(() => ReadAsync<OrderedBox>(input, depth, depthContext, split));
-            await Assert.ThrowsAsync<XmlProcessingException>(() => WriteAsync(data, depth, depthContext, split));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => ReadAsync<OrderedBox>(input, depth, depthContext, split));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => WriteAsync(data, depth, depthContext, split));
             var chars = new XmlSerializerOptions { MaxCharactersInDocument = input.Length - 1 };
-            await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
                 ReadAsync<OrderedBox>(input, chars, generated ? new OrderedContext(chars) : null, split));
         }
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Captures_share_one_namespace_budget_per_document(bool generated, bool segmented)
     {
         string uri = "urn:" + new string('x', 80);
         string input = $"""<rows xmlns:p="{uri}"><n/><n/><n/></rows>""";
         var low = new XmlSerializerOptions { MaxCharactersInDocument = input.Length };
         var lowContext = generated ? new OrderedContext(low) : null;
-        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
             ReadAsync<OrderedRows>(input, low, lowContext, segmented));
 
         var exact = new XmlSerializerOptions { MaxCharactersInDocument = 3 * (2 + uri.Length) };
@@ -157,10 +151,10 @@ public sealed class OrderedSubtreeTests
         for (int i = 0; i < 2; i++)
         {
             var rows = await ReadAsync<OrderedRows>(input, exact, context, segmented);
-            Assert.Equal(3, rows.Nodes!.Count);
+            rows.Nodes!.Count.ShouldBe(3);
             var copy = await WriteAsync(rows, exact, context, segmented);
-            Assert.Equal(3, copy.Elements("n").Count());
-            Assert.All(copy.Elements("n"), item => Assert.Equal(uri, item.GetNamespaceOfPrefix("p")!.NamespaceName));
+            copy.Elements("n").Count().ShouldBe(3);
+            copy.Elements("n").ShouldAllMatch(item => item.GetNamespaceOfPrefix("p")!.NamespaceName.ShouldBe(uri));
         }
 
         // Shadowed ancestors and later siblings do not spend the same binding twice.
@@ -169,39 +163,35 @@ public sealed class OrderedSubtreeTests
         context = generated ? new OrderedContext(shadowLimit) : null;
         var pair = await ReadAsync<OrderedRows>(shadowed, shadowLimit, context, segmented);
         XElement result = await WriteAsync(pair, shadowLimit, context, segmented);
-        Assert.Equal(new[] { "urn:inner", uri }, result.Elements("n").Select(e => e.GetNamespaceOfPrefix("p")!.NamespaceName).ToArray());
+        result.Elements("n").Select(e => e.GetNamespaceOfPrefix("p")!.NamespaceName).ToArray().ShouldBe(new[] { "urn:inner", uri });
     }
-
-    [Theory]
-    [InlineData("<R><n><bad:x/></n></R>")]
-    [InlineData("<R><n xmlns:a='urn:test' xmlns:b='urn:test'><x a:v='1' b:v='2'/></n></R>")]
-    [InlineData("<R><n><bad></n></R>")]
-    [InlineData("<!DOCTYPE R [<!ENTITY e 'content'>]><R><n>&e;</n></R>")]
+    [TestCase("<R><n><bad:x/></n></R>")]
+    [TestCase("<R><n xmlns:a='urn:test' xmlns:b='urn:test'><x a:v='1' b:v='2'/></n></R>")]
+    [TestCase("<R><n><bad></n></R>")]
+    [TestCase("<!DOCTYPE R [<!ENTITY e 'content'>]><R><n>&e;</n></R>")]
     public async Task Invalid_input_does_not_escape_reader_policy(string input)
     {
         foreach (bool split in new[] { false, true })
-            await Assert.ThrowsAsync<XmlProcessingException>(() => ReadAsync<OrderedBox>(input, new(), null, split));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => ReadAsync<OrderedBox>(input, new(), null, split));
     }
 
-    [Fact]
+    [Test]
     public async Task Empty_element_and_expanded_names_survive_async_replay()
     {
         const string input = """<R xmlns:p="urn:test"><n/><next>6</next></R>""";
         var options = new XmlSerializerOptions();
         var box = await ReadAsync<OrderedBox>(input, options, null, true);
-        Assert.Equal(6, box.Next);
+        box.Next.ShouldBe(6);
         XElement n = (await WriteAsync(box, options, null, true)).Element("n")!;
-        Assert.Empty(n.Nodes());
-        Assert.Equal("urn:test", n.GetNamespaceOfPrefix("p")!.NamespaceName);
+        n.Nodes().ShouldBeEmpty();
+        n.GetNamespaceOfPrefix("p")!.NamespaceName.ShouldBe("urn:test");
         var wrong = new OrderedPatient { Text = box.Node };
-        await Assert.ThrowsAsync<XmlProcessingException>(() => WriteAsync(wrong, options, null, true));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => WriteAsync(wrong, options, null, true));
     }
-
-    [Theory]
-    [InlineData(1)]
-    [InlineData(15)]
-    [InlineData(63)]
-    [InlineData(256)]
+    [TestCase(1)]
+    [TestCase(15)]
+    [TestCase(63)]
+    [TestCase(256)]
     public async Task Event_blocks_keep_order_across_boundaries_and_repeat_writes(int paragraphs)
     {
         var options = new XmlSerializerOptions { WriteIndented = true, DefaultBufferSize = 128 };
@@ -213,13 +203,13 @@ public sealed class OrderedSubtreeTests
         foreach (bool segmented in new[] { false, true })
         {
             var box = await ReadAsync<OrderedBox>(input, options, context, segmented);
-            Assert.Equal(71, box.Next);
+            box.Next.ShouldBe(71);
             foreach (bool streaming in new[] { true, false })
                 Compare(expected, (await WriteAsync(box, options, context, streaming)).Element("n")!);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Streaming_output_chunks_large_surrogate_pairs()
     {
         string input = "<R><n>" + new string('x', 8191) + "💊" + new string('y', 80000) + "</n><next>7</next></R>";
@@ -234,7 +224,7 @@ public sealed class OrderedSubtreeTests
     private static XElement Parse(string xml) => XElement.Parse(xml, LoadOptions.PreserveWhitespace);
 
     private static void Compare(XElement expected, XElement actual) =>
-        Assert.Equal(Events(expected).ToArray(), Events(actual).ToArray());
+        Events(actual).ToArray().ShouldBe(Events(expected).ToArray());
 
     private static IEnumerable<(string Kind, XName? Name, string Value)> Events(XElement element)
     {

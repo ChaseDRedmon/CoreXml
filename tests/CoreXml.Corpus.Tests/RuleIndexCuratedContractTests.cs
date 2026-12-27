@@ -1,10 +1,10 @@
 using System.Text.Json;
-using Xunit;
-using Xunit.Sdk;
 using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.RuleIndexCoverageAudit;
 using static CoreXml.Tests.RuleIndexCuratedAudit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -22,10 +22,10 @@ internal static class RuleIndexCuratedContractTests
             foreach (bool hashed in new[] { false, true })
             {
                 var test = Case(pin, status, hashed ? pin.Sha256 : null, attrs); string before = CanonicalHash(test);
-                var evidence = Project(pins, test, pin.Profile, rules); Assert.Equal(pin.Links, evidence.Select(e => new Rule(Get(e, "Kind"), Get(e, "Key"))));
-                Equal(JsonSerializer.SerializeToElement(hashed ? baseline : pin.Evidence), JsonSerializer.SerializeToElement(evidence)); Assert.Equal(before, CanonicalHash(test));
+                var evidence = Project(pins, test, pin.Profile, rules); evidence.Select(e => new Rule(Get(e, "Kind"), Get(e, "Key"))).ShouldBe(pin.Links);
+                Equal(JsonSerializer.SerializeToElement(hashed ? baseline : pin.Evidence), JsonSerializer.SerializeToElement(evidence)); CanonicalHash(test).ShouldBe(before);
                 foreach (var e in evidence)
-                { Expect(e, "InputHashMatched", hashed); Assert.False(e.TryGetProperty("Status", out _)); Assert.False(e.TryGetProperty("Diagnostic", out _)); Assert.False(e.TryGetProperty("Adjudication", out _)); }
+                { Expect(e, "InputHashMatched", hashed); e.TryGetProperty("Status", out _).ShouldBeFalse(); e.TryGetProperty("Diagnostic", out _).ShouldBeFalse(); e.TryGetProperty("Adjudication", out _).ShouldBeFalse(); }
             }
             Reject(() => Project(pins, Case(pin, "pass", new string('0', 64), attrs), pin.Profile, rules), "input hash mismatch");
             foreach (var missing in rules)
@@ -40,14 +40,14 @@ internal static class RuleIndexCuratedContractTests
                 // Type remains pinned even with a null input: source relevance
                 // does not authorize altered metadata. Wrong family is ignored.
                 Reject(() => Project(pins, Case(pin, "not-run", null, changed), pin.Profile, rules), "catalog metadata mismatch");
-                Assert.Empty(Project(pins, Case(pin, "not-run", null, changed), string.Equals(pin.Profile, "XML10-ed5", StringComparison.Ordinal) ? "NS10-ed3" : "XML10-ed5", rules));
+                Project(pins, Case(pin, "not-run", null, changed), string.Equals(pin.Profile, "XML10-ed5", StringComparison.Ordinal) ? "NS10-ed3" : "XML10-ed5", rules).ShouldBeEmpty();
             }
             else
             {
                 var otherHash = pins.Values.First(p => p.Attributes is null && !string.Equals(p.Sha256, pin.Sha256, StringComparison.Ordinal)).Sha256;
                 Reject(() => Project(pins, Case(pin, "pass", otherHash, attrs), pin.Profile, rules), "input hash mismatch");
-                Assert.Empty(Project(pins, observed, "NS10-ed3", rules));
-                Assert.Equal("tests/CoreXml.Tests/CorpusTransportAgreementTests.cs", Get(Assert.Single(baseline), "SourceTest"));
+                Project(pins, observed, "NS10-ed3", rules).ShouldBeEmpty();
+                Get(baseline.ShouldHaveSingleItem(), "SourceTest").ShouldBe("tests/CoreXml.Tests/CorpusTransportAgreementTests.cs");
             }
         }
         foreach (var (id, sha, key, expectation) in new[]
@@ -60,12 +60,12 @@ internal static class RuleIndexCuratedContractTests
             ("rmt-e2e-15h", "a6fc844add6b6483a3108fde489e64f1f1475b69764b600a02ae81362cf32003", "elementvalid", "constraint-violated")
         })
         {
-            var pin = pins[id]; Assert.Equal(sha, pin.Sha256); var rules = pin.Links.ToHashSet();
+            var pin = pins[id]; pin.Sha256.ShouldBe(sha); var rules = pin.Links.ToHashSet();
             foreach (string status in new[] { "pass", "fail", "not-run" })
-            { var constraint = Assert.Single(Project(pins, Case(pin, status, string.Equals(status, "not-run", StringComparison.Ordinal) ? null : sha, pin.Attributes), "XML10-ed5", rules), e => string.Equals(Get(e, "Kind"), "VC", StringComparison.Ordinal) && string.Equals(Get(e, "Key"), key, StringComparison.Ordinal)); Expect(constraint, "Expectation", expectation); Expect(constraint, "RequiresValidation", true); }
+            { var constraint = Project(pins, Case(pin, status, string.Equals(status, "not-run", StringComparison.Ordinal) ? null : sha, pin.Attributes), "XML10-ed5", rules).Where(e => string.Equals(Get(e, "Kind"), "VC", StringComparison.Ordinal) && string.Equals(Get(e, "Key"), key, StringComparison.Ordinal)).ShouldHaveSingleItem(); Expect(constraint, "Expectation", expectation); Expect(constraint, "RequiresValidation", true); }
         }
         foreach (string id in new[] { "ibm-not-wf-P68-ibm68n04.xml", "ibm-not-wf-P68-ibm68n05.xml", "ibm-not-wf-P68-ibm68n07.xml", "not-wf-sa-072", "not-wf-sa-073", "not-wf-sa-076", "not-wf-sa-077", "not-wf-sa-078", "not-wf-sa-180" })
-        { Assert.True(pins[id].Named); Assert.Equal(new Rule("WFC", "wf-entdeclared"), pins[id].Links[0]); }
+        { pins[id].Named.ShouldBeTrue(); pins[id].Links[0].ShouldBe(new Rule("WFC", "wf-entdeclared")); }
         foreach (var (id, suffix, category, sections, sha, expectation) in new[]
         {
             ("rmt-ns10-034", "034", "invalid", "NE05", "f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719", "processor-must-not-treat-as-fatal-error"),
@@ -73,10 +73,10 @@ internal static class RuleIndexCuratedContractTests
             ("ht-ns10-048", "048", "valid", "NE03", "6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986", "constraint-satisfied")
         })
         {
-            var pin = pins[id]; Assert.Equal(sha, pin.Sha256);
+            var pin = pins[id]; pin.Sha256.ShouldBe(sha);
             var attrs = new Dictionary<string, string>(StringComparer.Ordinal) { ["RECOMMENDATION"] = "NS1.0", ["SECTIONS"] = sections, ["URI"] = suffix + ".xml", ["ID"] = id, ["TYPE"] = category };
             foreach (string? digest in new[] { null, sha })
-            { var e = Assert.Single(Project(pins, Case(pin, digest is null ? "not-run" : "pass", digest, attrs), "NS10-ed3", new HashSet<Rule> { new("NSC", "xmlReserved") })); Expect(e, "Member", "xmlconf/eduni/namespaces/1.0/" + suffix + ".xml"); Expect(e, "Catalog", "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml"); Expect(e, "CatalogAttributes", attrs); Expect(e, "Expectation", expectation); Expect(e, "RequiresValidation", false); }
+            { var e = Project(pins, Case(pin, digest is null ? "not-run" : "pass", digest, attrs), "NS10-ed3", new HashSet<Rule> { new("NSC", "xmlReserved") }).ShouldHaveSingleItem(); Expect(e, "Member", "xmlconf/eduni/namespaces/1.0/" + suffix + ".xml"); Expect(e, "Catalog", "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml"); Expect(e, "CatalogAttributes", attrs); Expect(e, "Expectation", expectation); Expect(e, "RequiresValidation", false); }
         }
         foreach (var (id, sha, keys) in new[]
         {
@@ -87,11 +87,11 @@ internal static class RuleIndexCuratedContractTests
             ("ibm-invalid-P60-ibm60i02.xml", "b97e39541df86a9492bf34816b889dd597549f630f6d860540f6e0a19adb8cb9", new[] { new Rule("VC", "FixedAttr"), new Rule("production", "60") })
         })
         {
-            var pin = pins[id]; Assert.Equal(sha, pin.Sha256); Assert.Equal(keys, pin.Links); Assert.True(pin.Named); var rules = keys.ToHashSet();
+            var pin = pins[id]; pin.Sha256.ShouldBe(sha); pin.Links.ShouldBe(keys); pin.Named.ShouldBeTrue(); var rules = keys.ToHashSet();
             foreach (var e in Project(pins, Case(pin, "pass", sha, pin.Attributes), pin.Profile, rules))
             {
                 string kind = Get(e, "Kind"), key = Get(e, "Key"); bool validation = string.Equals(kind, "VC", StringComparison.Ordinal) || string.Equals(id, "id09", StringComparison.Ordinal) && string.Equals(key, "6", StringComparison.Ordinal);
-                Assert.Equal(validation, e.TryGetProperty("RequiresValidation", out var v) && v.GetBoolean());
+                (e.TryGetProperty("RequiresValidation", out var v) && v.GetBoolean()).ShouldBe(validation);
                 Expect(e, "Expectation", string.Equals(kind, "VC", StringComparison.Ordinal) ? "constraint-violated" : "production-satisfied"); Nonempty(e, "Rationale");
                 if (string.Equals(kind, "production", StringComparison.Ordinal)) Expect(e, "Claim", validation ? "Reviewed fixture relevance only; nonvalidating observations cannot prove validity." : "Reviewed fixture relevance only; not general rule conformance or an execution verdict.");
             }
@@ -109,5 +109,5 @@ internal static class RuleIndexCuratedContractTests
     }
 
     private static JsonElement Case(Pin pin, string status, string? sha, Dictionary<string, string>? attrs) => JsonSerializer.SerializeToElement(new { pin.Id, Status = status, InputSha256 = sha, Attributes = attrs });
-    private static void Reject(Action action, string reason) => Assert.Contains(reason, Assert.ThrowsAny<XunitException>(action).Message, StringComparison.Ordinal);
+    private static void Reject(Action action, string reason) => Should.Throw<ShouldAssertException>(action).Message.ShouldContain(reason,Shouldly.Case.Sensitive);
 }

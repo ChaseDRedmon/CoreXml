@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -23,25 +25,25 @@ public sealed class FastPathAttributeShapeTests
     /// surfaces reflection's XmlProcessingException with the oracle message family.</summary>
     private static void Declines(string label, string doc, string messagePrefix)
     {
-        Assert.False(Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _), label + ": gate must decline");
-        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<AttrOrder>(Doc(doc), Ctx));
-        Assert.StartsWith(messagePrefix, ex.Message);
+        Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _).ShouldBeFalse(label + ": gate must decline");
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<AttrOrder>(Doc(doc), Ctx));
+        ex.Message.ShouldStartWith(messagePrefix,Shouldly.Case.Sensitive);
     }
 
     /// <summary>The gate must actually accept a legal shape (review P3: otherwise a control could pass
     /// vacuously through the reflection fallback) and the public values must match reflection.</summary>
     private static void AcceptedMatchesReflection(string doc)
     {
-        Assert.True(Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _), "gate must accept: " + doc);
+        Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _).ShouldBeTrue("gate must accept: " + doc);
         var fast = S.Deserialize<AttrOrder>(Doc(doc), Ctx)!;
         var reflection = S.Deserialize<AttrOrder>(new MemoryStream(Doc(doc)), Options)!;
-        Assert.NotNull(fast);
-        Assert.Equal(reflection.Code, fast.Code);
-        Assert.Equal(reflection.OptionalCode, fast.OptionalCode);
-        Assert.Equal(reflection.Items.Count, fast.Items.Count);
-        Assert.Equal(reflection.Item?.Id, fast.Item?.Id);
-        Assert.Equal(reflection.Item?.Count, fast.Item?.Count);
-        Assert.Equal(reflection.Item?.Name, fast.Item?.Name);
+        fast.ShouldNotBeNull();
+        fast.Code.ShouldBe(reflection.Code);
+        fast.OptionalCode.ShouldBe(reflection.OptionalCode);
+        fast.Items.Count.ShouldBe(reflection.Items.Count);
+        (fast.Item?.Id).ShouldBe(reflection.Item?.Id);
+        (fast.Item?.Count).ShouldBe(reflection.Item?.Count);
+        (fast.Item?.Name).ShouldBe(reflection.Item?.Name);
     }
 
     private static bool StructuralAfterRoot(string doc)
@@ -59,7 +61,7 @@ public sealed class FastPathAttributeShapeTests
         return r.StructuralError;
     }
 
-    [Fact]
+    [Test]
     public void WellFormed_SelfClosing_And_Multiline_Controls_MatchReflection()
     {
         AcceptedMatchesReflection("<AttrOrder Code=\"C\" OptionalCode=\"o\"></AttrOrder>");
@@ -75,7 +77,7 @@ public sealed class FastPathAttributeShapeTests
         AcceptedMatchesReflection("<AttrOrder Code=\"C\"><Item><Name>N</Name></Item></AttrOrder>");
     }
 
-    [Fact]
+    [Test]
     public void AdjacentAttributesWithoutWhitespace_DeclineToReflection()
     {
         // Oracle: "Whitespace required between attributes." — root level (was accepted pre-fix).
@@ -85,7 +87,7 @@ public sealed class FastPathAttributeShapeTests
         Declines("nested adjacent", "<AttrOrder Code=\"C\"><Item Id=\"a\"Count=\"7\"><Name>N</Name></Item></AttrOrder>", "Whitespace required between attributes");
     }
 
-    [Fact]
+    [Test]
     public void DuplicateAttributeNames_DeclineToReflection()
     {
         // Oracle: "Duplicate attribute name." — mapped, unmapped and declaration duplicates (were accepted pre-fix).
@@ -100,7 +102,7 @@ public sealed class FastPathAttributeShapeTests
         AcceptedMatchesReflection("<AttrOrder Code=\"C\"><Item><Name>N</Name></Item></AttrOrder>");
     }
 
-    [Fact]
+    [Test]
     public void InvalidQNameAttributeShapes_DeclineToReflection()
     {
         // Oracle: "Invalid XML name character." for the empty-prefix, empty-local and empty-name tokens.
@@ -111,7 +113,7 @@ public sealed class FastPathAttributeShapeTests
         Declines("multiple colons", "<AttrOrder a:b:c=\"1\" Code=\"C\"></AttrOrder>", "Expected '='");
     }
 
-    [Fact]
+    [Test]
     public void NamespaceDeclarationRules_MatchReflection()
     {
         // Prefixed declarations must bind a non-empty URI; the xml/xmlns prefixes are reserved; an empty
@@ -126,14 +128,14 @@ public sealed class FastPathAttributeShapeTests
         AcceptedMatchesReflection("<AttrOrder xmlns:p=\"urn:x\" p:attr=\"1\" Code=\"C\"></AttrOrder>");
     }
 
-    [Fact]
+    [Test]
     public void UnboundAttributePrefix_DeclinesToReflection()
     {
         // Baseline from #357/#358 kept intact by this hardening pass.
         Declines("unbound prefix", "<AttrOrder p:x=\"1\" Code=\"C\"></AttrOrder>", "Undeclared namespace prefix");
     }
 
-    [Fact]
+    [Test]
     public void ReaderLevel_StructuralError_IsSetPerMalformedShape_AndClearedForLegalRegions()
     {
         // Grammar enforcement proven independently of model eligibility (review P3): every malformed
@@ -146,10 +148,10 @@ public sealed class FastPathAttributeShapeTests
                      "<AttrOrder xmlns:xml=\"u\">", "<AttrOrder xmlns:xmlns=\"u\">", "<AttrOrder xmlns:=\"u\">",
                      "<AttrOrder Code=\"C\"Quantity=\"5\">",
                  })
-            Assert.True(StructuralAfterRoot(doc), doc);
+            StructuralAfterRoot(doc).ShouldBeTrue(doc);
         // Nested start tags enforce the same grammar when NextTag reads them.
         foreach (var nested in new[] { "<Item Id=\"a\"Count=\"7\">", "<Item Id=\"a\" Id=\"b\">" })
-            Assert.True(StructuralAfterNested("<AttrOrder Code=\"C\">" + nested + "</Item></AttrOrder>"), nested);
+            StructuralAfterNested("<AttrOrder Code=\"C\">" + nested + "</Item></AttrOrder>").ShouldBeTrue(nested);
         // Truncated openers decline through the flag instead of throwing or indexing past the end.
         foreach (var doc in new[] { "<AttrOrder /", "<AttrOrder", "<AttrOrder/", "<?xml version=\"1.0" })
         {
@@ -157,21 +159,21 @@ public sealed class FastPathAttributeShapeTests
             ReadOnlySpan<byte> name = default;
             bool threw = false;
             try { name = r.SkipRootOpenTag(); } catch { threw = true; }
-            Assert.False(threw, doc);
-            Assert.True(r.StructuralError, doc);
-            Assert.Equal(0, name.Length);
+            threw.ShouldBeFalse(doc);
+            r.StructuralError.ShouldBeTrue(doc);
+            name.Length.ShouldBe(0);
         }
         // Legal controls clear the flag, including a self-closing tag: '/' stays outside the attribute
         // region (ReadOpenTag's self-closing exclusion), so it never tokenizes as a bare-name error.
         foreach (var doc in new[] { "<AttrOrder Code=\"C\">", "<AttrOrder Code=\"C\"/>", "<AttrOrder\n Code=\"C\">\n</AttrOrder>", "<AttrOrder xmlns=\"\" Code=\"C\">", "<AttrOrder xmlns:p=\"urn:x\" p:attr=\"1\">" })
-            Assert.False(StructuralAfterRoot(doc), doc);
+            StructuralAfterRoot(doc).ShouldBeFalse(doc);
         var selfClosing = new CoreXml.Internal.FastXmlReader(Encoding.UTF8.GetBytes("<AttrOrder Code=\"C\"/>"));
         selfClosing.SkipRootOpenTag();
-        Assert.True(selfClosing.IsSelfClosing);
-        Assert.False(selfClosing.StructuralError);
+        selfClosing.IsSelfClosing.ShouldBeTrue();
+        selfClosing.StructuralError.ShouldBeFalse();
     }
 
-    [Fact]
+    [Test]
     public void ReaderLevel_DuplicateDetection_SurvivesTheHashUpgrade()
     {
         // Review coverage gap: exercise the pairwise→hash upgrade (PairwiseDuplicateCap = 32) and
@@ -184,17 +186,17 @@ public sealed class FastPathAttributeShapeTests
             return sb.Append('>').ToString();
         }
         // Legal large regions stay accepted after the upgrade seeds.
-        Assert.False(StructuralAfterRoot(Region(40)));
+        StructuralAfterRoot(Region(40)).ShouldBeFalse();
         // A duplicate of an early attribute inserted past the cap is still fatal (cross-boundary).
-        Assert.True(StructuralAfterRoot(Region(32, "a5=\"dup\"")));
+        StructuralAfterRoot(Region(32, "a5=\"dup\"")).ShouldBeTrue();
         // A duplicate of a pre-upgrade (buffered/seeded) name is fatal on the hash-set path.
-        Assert.True(StructuralAfterRoot(Region(40, "a3=\"dup\"")));
+        StructuralAfterRoot(Region(40, "a3=\"dup\"")).ShouldBeTrue();
         // A name first introduced after the upgrade is retained and fatal when repeated later
         // (review low: pins retention of post-upgrade additions, not just the seed).
-        Assert.True(StructuralAfterRoot(Region(40, "a35=\"dup\"")));
+        StructuralAfterRoot(Region(40, "a35=\"dup\"")).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void TruncatedOpenersAndDeclarations_DeclineGracefully()
     {
         // Oracle: reflection reports truncated tokens as XmlProcessingException. Pre-fix the fast path
@@ -212,14 +214,14 @@ public sealed class FastPathAttributeShapeTests
         };
         foreach (var doc in docs)
         {
-            Assert.False(Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _), "gate must decline: " + doc);
+            Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _).ShouldBeFalse("gate must decline: " + doc);
             Exception? ex = null;
             try { S.Deserialize<AttrOrder>(Doc(doc), Ctx); } catch (Exception e) { ex = e; }
-            Assert.IsType<XmlProcessingException>(ex); // never InvalidOperationException or IndexOutOfRangeException
+            ex.ShouldBeOfType<XmlProcessingException>(); // never InvalidOperationException or IndexOutOfRangeException
         }
     }
 
-    [Fact]
+    [Test]
     public void SlashNotFollowedByGt_DeclinesToReflection()
     {
         // Oracle: "Expected '>'." — unchanged family from #358, pinned here so the truncation fix

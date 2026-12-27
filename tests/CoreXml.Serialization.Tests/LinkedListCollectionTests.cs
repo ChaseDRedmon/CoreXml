@@ -4,8 +4,10 @@ using System.Xml.Linq;
 using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,126 +15,126 @@ public sealed class LinkedListCollectionTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-    [Fact]
+    [Test]
     public void Generic_runtime_and_byte_stream_roots_preserve_forward_order_and_duplicates_without_draining()
     {
         const string xml = "<LinkedList><Item>1</Item><Item>2</Item><Item>1</Item></LinkedList>";
         var generic = Serializer.Deserialize<LinkedList<int>>(xml)!;
-        var runtime = Assert.IsType<LinkedList<int>>(Serializer.Deserialize(xml, typeof(LinkedList<int>)));
-        Assert.IsType<LinkedList<int>>(generic); Assert.NotSame(generic, runtime);
+        var runtime = Serializer.Deserialize(xml, typeof(LinkedList<int>)).ShouldBeOfType<LinkedList<int>>();
+        generic.ShouldBeOfType<LinkedList<int>>(); runtime.ShouldNotBeSameAs(generic);
         foreach (var value in new[] { generic, runtime })
         {
-            Assert.Equal(new[] { 1, 2, 1 }, value.ToList());
-            Assert.Equal(1, value.Last!.Value);
-            Assert.Equal(2, value.Last.Previous!.Value);
-            Assert.Same(value.First, value.Last.Previous.Previous);
-            Assert.Null(value.First!.Previous); Assert.Null(value.Last.Next);
-            Assert.Equal(xml, Serializer.Serialize(value));
-            Assert.Equal(new[] { 1, 2, 1 }, value.ToList());
+            value.ToList().ShouldBe(new[] { 1, 2, 1 });
+            value.Last!.Value.ShouldBe(1);
+            value.Last.Previous!.Value.ShouldBe(2);
+            value.Last.Previous.Previous.ShouldBeSameAs(value.First);
+            value.First!.Previous.ShouldBeNull(); value.Last.Next.ShouldBeNull();
+            Serializer.Serialize(value).ShouldBe(xml);
+            value.ToList().ShouldBe(new[] { 1, 2, 1 });
         }
-        Assert.Equal(1, runtime.First!.Value); runtime.RemoveFirst();
-        Assert.Equal(2, runtime.First!.Value); runtime.RemoveFirst();
-        Assert.Equal(1, runtime.First!.Value); runtime.RemoveFirst(); Assert.Empty(runtime);
+        runtime.First!.Value.ShouldBe(1); runtime.RemoveFirst();
+        runtime.First!.Value.ShouldBe(2); runtime.RemoveFirst();
+        runtime.First!.Value.ShouldBe(1); runtime.RemoveFirst(); runtime.ShouldBeEmpty();
         using var stream = new MemoryStream(Serializer.SerializeToUtf8Bytes(generic));
-        Assert.Equal(new[] { 1, 2, 1 }, Serializer.Deserialize<LinkedList<int>>(stream)!.ToList());
-        Assert.True(stream.CanRead);
+        Serializer.Deserialize<LinkedList<int>>(stream)!.ToList().ShouldBe(new[] { 1, 2, 1 });
+        stream.CanRead.ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Missing_nil_empty_and_repeated_nil_items_keep_distinct_meanings()
     {
-        Assert.Equal(new[] { 42 }, Serializer.Deserialize<LinkedListMemberModel>("<LinkedListMemberModel/>")!.Values!.ToList());
-        Assert.Null(Serializer.Deserialize<LinkedListMemberModel>($"<LinkedListMemberModel><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></LinkedListMemberModel>")!.Values);
-        Assert.Empty(Serializer.Deserialize<LinkedListMemberModel>("<LinkedListMemberModel><Values/></LinkedListMemberModel>")!.Values!);
-        Assert.Null(Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}' xsi:nil='true'/>"));
+        Serializer.Deserialize<LinkedListMemberModel>("<LinkedListMemberModel/>")!.Values!.ToList().ShouldBe(new[] { 42 });
+        Serializer.Deserialize<LinkedListMemberModel>($"<LinkedListMemberModel><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></LinkedListMemberModel>")!.Values.ShouldBeNull();
+        (Serializer.Deserialize<LinkedListMemberModel>("<LinkedListMemberModel><Values/></LinkedListMemberModel>")!.Values!).ShouldBeEmpty();
+        Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}' xsi:nil='true'/>").ShouldBeNull();
         var references = Serializer.Deserialize<LinkedList<string?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item/><Item xsi:nil='true'/><Item>a&lt;&amp;</Item></LinkedList>")!;
-        Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToList(), StringComparer.Ordinal);
-        Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
-        Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<LinkedList<int?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></LinkedList>")!.ToList());
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
+        NUnit.Framework.Assert.That(references.ToList(), Is.EqualTo(new string?[] { null, "", null, "a<&" }).Using((System.Collections.Generic.IEqualityComparer<string?>)StringComparer.Ordinal));
+        Serializer.Serialize(references).ShouldContain("a&lt;&amp;",Shouldly.Case.Sensitive);
+        Serializer.Deserialize<LinkedList<int?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></LinkedList>")!.ToList().ShouldBe(new int?[] { null, 1, null });
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
         var existing = new GetterOnly();
         var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
-        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), info));
-        Assert.Equal(new[] { 42 }, existing.Values.ToList());
-        Assert.Contains("<Item>42</Item>", Serializer.Serialize(existing));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), info));
+        existing.Values.ToList().ShouldBe(new[] { 42 });
+        Serializer.Serialize(existing).ShouldContain("<Item>42</Item>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Items_convert_once_and_later_format_or_document_failure_keeps_earlier_effects()
     {
         var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var value = Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>01</Item><Item>2</Item></LinkedList>", options)!;
-        Assert.Equal(new[] { 1, 1, 2 }, value.ToList()); Assert.Equal(3, converter.Reads);
-        Assert.Equal("<LinkedList><Item>1</Item><Item>1</Item><Item>2</Item></LinkedList>", Serializer.Serialize(value, options));
-        Assert.Equal(3, converter.Writes);
-        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options)).InnerException);
-        Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
-        Assert.Equal(6, converter.Reads);
+        value.ToList().ShouldBe(new[] { 1, 1, 2 }); converter.Reads.ShouldBe(3);
+        Serializer.Serialize(value, options).ShouldBe("<LinkedList><Item>1</Item><Item>1</Item><Item>2</Item></LinkedList>");
+        converter.Writes.ShouldBe(3);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options)).InnerException.ShouldBeOfType<FormatException>();
+        converter.Reads.ShouldBe(5);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
+        converter.Reads.ShouldBe(6);
     }
 
-    [Fact]
+    [Test]
     public void Exact_collection_converter_precedes_shape_and_nil_precedes_converter()
     {
         var converter = new LinkedListConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-        Assert.Equal(new[] { 99 }, Serializer.Deserialize<LinkedList<int>>("<LinkedList>opaque</LinkedList>", options)!.ToList());
-        Assert.Contains(">opaque<", Serializer.Serialize(new LinkedList<int>([1]), options));
-        Assert.Null(Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}' xsi:nil='true'/>", options));
-        Assert.Equal(1, converter.Reads); Assert.Equal(1, converter.Writes);
+        Serializer.Deserialize<LinkedList<int>>("<LinkedList>opaque</LinkedList>", options)!.ToList().ShouldBe(new[] { 99 });
+        Serializer.Serialize(new LinkedList<int>([1]), options).ShouldContain(">opaque<",Shouldly.Case.Sensitive);
+        Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}' xsi:nil='true'/>", options).ShouldBeNull();
+        converter.Reads.ShouldBe(1); converter.Writes.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void LinkedList_population_does_not_call_item_hash_or_equality_and_converter_fault_identity_survives()
     {
         var value = Serializer.Deserialize<LinkedList<NeverCompared>>("<LinkedList><Item><N>1</N></Item><Item><N>1</N></Item></LinkedList>")!;
-        Assert.Equal(new[] { 1, 1 }, value.Select(v => v.N));
+        value.Select(v => v.N).ShouldBe(new[] { 1, 1 });
         var converter = new FaultingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-        Assert.Same(converter.Failure, Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>2</Item></LinkedList>", options)));
-        Assert.Equal(2, converter.Reads);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>2</Item></LinkedList>", options)).ShouldBeSameAs(converter.Failure);
+        converter.Reads.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Concurrent_reads_share_frozen_options_but_have_independent_targets()
     {
         var options = new XmlSerializerOptions(); var results = new LinkedList<int>[32];
         Parallel.For(0, results.Length, i => results[i] = Serializer.Deserialize<LinkedList<int>>($"<LinkedList><Item>{i}</Item><Item>{i + 1}</Item><Item>{i}</Item></LinkedList>", options)!);
-        Assert.True(options.IsReadOnly);
-        for (int i = 0; i < results.Length; i++) Assert.Equal(new[] { i, i + 1, i }, results[i].ToList());
-        Assert.Equal(results.Length, results.Distinct(ReferenceEqualityComparer.Instance).Count());
+        options.IsReadOnly.ShouldBeTrue();
+        for (int i = 0; i < results.Length; i++) results[i].ToList().ShouldBe(new[] { i, i + 1, i });
+        results.Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(results.Length);
     }
 
-    [Fact]
+    [Test]
     public void Reflection_manual_generated_and_context_metadata_share_nested_linked_list_wire()
     {
         const string xml = "<linked><Numbers><Item>1</Item><Item>2</Item><Item>1</Item></Numbers><Leaves xmlns='urn:leaves'><Item xmlns=''><N>17</N></Item></Leaves><Nested><Item><Item>3</Item><Item>4</Item></Item></Nested></linked>";
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(LinkedListParityModel))!;
         var manual = new XmlTypeInfo(typeof(LinkedListParityModel), "linked", static () => new LinkedListParityModel(), reflection.Properties);
-        var context = new LinkedListParityContext(); Assert.NotNull(context.GetTypeInfo(typeof(LinkedListLeaf)));
+        var context = new LinkedListParityContext(); context.GetTypeInfo(typeof(LinkedListLeaf)).ShouldNotBeNull();
         var wires = new List<string>();
         foreach (var info in new[] { reflection, manual, context.LinkedListParityModel })
         {
-            var copy = Assert.IsType<LinkedListParityModel>(Serializer.Deserialize(xml, new XmlSerializerOptions(), info));
-            Assert.Equal(new[] { 1, 2, 1 }, copy.Numbers.ToList()); Assert.Equal(17, Assert.Single(copy.Leaves).N);
-            Assert.Equal(new[] { 3, 4 }, Assert.Single(copy.Nested));
+            var copy = Serializer.Deserialize(xml, new XmlSerializerOptions(), info).ShouldBeOfType<LinkedListParityModel>();
+            copy.Numbers.ToList().ShouldBe(new[] { 1, 2, 1 }); copy.Leaves.ShouldHaveSingleItem().N.ShouldBe(17);
+            copy.Nested.ShouldHaveSingleItem().ShouldBe(new[] { 3, 4 });
             wires.Add(Serializer.Serialize(copy, new XmlSerializerOptions(), info));
         }
-        Assert.All(wires, wire => Assert.Equal(XElement.Parse(xml).ToString(SaveOptions.DisableFormatting), XElement.Parse(wire).ToString(SaveOptions.DisableFormatting)));
-        Assert.Equal(wires[0], Serializer.Serialize(Serializer.Deserialize<LinkedListParityModel>(xml, context), context));
+        wires.ShouldAllMatch(wire => XElement.Parse(wire).ToString(SaveOptions.DisableFormatting).ShouldBe(XElement.Parse(xml).ToString(SaveOptions.DisableFormatting)));
+        Serializer.Serialize(Serializer.Deserialize<LinkedListParityModel>(xml, context), context).ShouldBe(wires[0]);
     }
 
-    [Fact]
+    [Test]
     public void Structural_names_document_limits_and_completion_remain_shared()
     {
         const string xml = "<LinkedList><Item>1</Item><Item>1</Item></LinkedList>";
-        Assert.Equal(2, Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<List<int>>>("<LinkedList><Item><Item>1</Item></Item></LinkedList>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><x:Item xmlns:x='urn:x'>1</x:Item></LinkedList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<!DOCTYPE LinkedList [<!ENTITY x '1'>]><LinkedList><Item>&x;</Item></LinkedList>"));
+        Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count.ShouldBe(2);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<List<int>>>("<LinkedList><Item><Item>1</Item></Item></LinkedList>", new XmlSerializerOptions { MaxDepth = 2 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><x:Item xmlns:x='urn:x'>1</x:Item></LinkedList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<!DOCTYPE LinkedList [<!ENTITY x '1'>]><LinkedList><Item>&x;</Item></LinkedList>"));
     }
 
-    [Fact]
+    [Test]
     public void Node_values_are_appended_and_live_enumeration_mutation_keeps_native_failure()
     {
         var ownerList = new LinkedList<string>(["before", "owned", "after"]);
@@ -140,27 +142,25 @@ public sealed class LinkedListCollectionTests
         var previous = inner.Previous; var next = inner.Next;
         var converter = new ExistingNodeConverter(inner); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var outer = Serializer.Deserialize<LinkedList<LinkedListNode<string>>>("<LinkedList><Item/><Item/></LinkedList>", options)!;
-        Assert.Equal(2, converter.Reads); Assert.Equal(2, outer.Count);
-        Assert.Same(inner, outer.First!.Value); Assert.Same(inner, outer.Last!.Value);
-        Assert.NotSame(outer.First, outer.Last);
-        Assert.Same(outer, outer.First.List); Assert.Same(outer, outer.Last.List);
-        Assert.Same(outer.Last, outer.First.Next); Assert.Same(outer.First, outer.Last.Previous);
-        Assert.Null(outer.First.Previous); Assert.Null(outer.Last.Next);
-        Assert.Same(ownerList, inner.List); Assert.Same(previous, inner.Previous); Assert.Same(next, inner.Next);
-        Assert.Same(previous, ownerList.First); Assert.Same(next, ownerList.Last);
-        Assert.Same(inner, previous!.Next); Assert.Same(inner, next!.Previous);
-        Assert.Equal(new[] { "before", "owned", "after" }, ownerList, StringComparer.Ordinal);
+        converter.Reads.ShouldBe(2); outer.Count.ShouldBe(2);
+        outer.First!.Value.ShouldBeSameAs(inner); outer.Last!.Value.ShouldBeSameAs(inner);
+        outer.Last.ShouldNotBeSameAs(outer.First);
+        outer.First.List.ShouldBeSameAs(outer); outer.Last.List.ShouldBeSameAs(outer);
+        outer.First.Next.ShouldBeSameAs(outer.Last); outer.Last.Previous.ShouldBeSameAs(outer.First);
+        outer.First.Previous.ShouldBeNull(); outer.Last.Next.ShouldBeNull();
+        inner.List.ShouldBeSameAs(ownerList); inner.Previous.ShouldBeSameAs(previous); inner.Next.ShouldBeSameAs(next);
+        ownerList.First.ShouldBeSameAs(previous); ownerList.Last.ShouldBeSameAs(next);
+        previous!.Next.ShouldBeSameAs(inner); next!.Previous.ShouldBeSameAs(inner);
+        NUnit.Framework.Assert.That(ownerList, Is.EqualTo(new[] { "before", "owned", "after" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
 
         var live = new LinkedList<int>([1, 2]); var mutate = new MutatingIntConverter(live); var mutatingOptions = new XmlSerializerOptions(); mutatingOptions.Converters.Add(mutate);
-        Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(live, mutatingOptions));
-        Assert.Equal(1, mutate.Writes);
-        Assert.Equal(new[] { 1, 2, 99 }, live);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => Serializer.Serialize(live, mutatingOptions));
+        mutate.Writes.ShouldBe(1);
+        live.ShouldBe(new[] { 1, 2, 99 });
     }
-
-    [Theory]
-    [InlineData(typeof(DerivedLinkedList))]
-    [InlineData(typeof(ConcurrentBag<int>))]
-    public void Other_declared_linked_list_shapes_are_not_silently_admitted(Type type) => Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+    [TestCase(typeof(DerivedLinkedList))]
+    [TestCase(typeof(ConcurrentBag<int>))]
+    public void Other_declared_linked_list_shapes_are_not_silently_admitted(Type type) => ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
 
     public sealed class DerivedLinkedList : LinkedList<int> { }
     public sealed class GetterOnly { public LinkedList<int> Values { get; } = new([42]); }
@@ -201,7 +201,7 @@ public sealed class LinkedListCollectionTests
     private sealed class LinkedListConverter : XmlConverter<LinkedList<int>>
     {
         internal int Reads, Writes;
-        public override LinkedList<int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new LinkedList<int>([99]); }
+        public override LinkedList<int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadElementContentAsString().ShouldBe("opaque"); return new LinkedList<int>([99]); }
         public override void Write(global::CoreXml.CoreXmlWriter writer, LinkedList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

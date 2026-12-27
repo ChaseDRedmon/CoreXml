@@ -1,7 +1,9 @@
 using System.Text;
 using CoreXml;
-using Xunit;
 using static CoreXml.Tests.DtdVerdictAssertions;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -20,10 +22,8 @@ public sealed class DtdApplicationMetadataTests
         "<!NOTATION unused PUBLIC ''>" +
         "<!ATTLIST r a ENTITY #IMPLIED others ENTITIES 'asset alternate asset' label CDATA 'asset'>";
     private const string Document = "<!DOCTYPE r [" + Subset + "]><r a='asset'/>";
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Public_reader_metadata_is_an_immutable_document_snapshot(bool asynchronous)
     {
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
@@ -37,31 +37,31 @@ public sealed class DtdApplicationMetadataTests
             using var reader = bytes ? (events ? options.CreateEventReader(stream) : options.CreateReader(stream))
                 : (events ? options.CreateEventReader(text) : options.CreateReader(text));
             Task<bool> Read() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
-            Assert.Null(reader.DtdMetadata);
-            Assert.True(await Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+            reader.DtdMetadata.ShouldBeNull();
+            (await Read()).ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
             int reads = stream.Reads + text.Reads;
-            var metadata = Assert.IsType<XmlDtdMetadata>(reader.DtdMetadata);
+            var metadata = reader.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>();
             AssertMetadata(metadata);
-            Assert.Same(metadata, reader.DtdMetadata);
-            Assert.Equal(reads, stream.Reads + text.Reads);
-            Assert.True(await Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
+            reader.DtdMetadata.ShouldBeSameAs(metadata);
+            (stream.Reads + text.Reads).ShouldBe(reads);
+            (await Read()).ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
             if (!events)
             {
                 using var subtree = reader.ReadSubtree();
-                Assert.Same(metadata, subtree.DtdMetadata);
-                Assert.True(subtree.Read()); Assert.Same(metadata, subtree.DtdMetadata);
-                subtree.Close(); Assert.Null(subtree.DtdMetadata);
+                subtree.DtdMetadata.ShouldBeSameAs(metadata);
+                subtree.Read().ShouldBeTrue(); subtree.DtdMetadata.ShouldBeSameAs(metadata);
+                subtree.Close(); subtree.DtdMetadata.ShouldBeNull();
             }
-            Assert.Same(metadata, reader.DtdMetadata);
-            Assert.False(await Read()); Assert.True(reader.EOF);
-            Assert.Same(metadata, reader.DtdMetadata);
-            reader.Close(); Assert.Null(reader.DtdMetadata);
+            reader.DtdMetadata.ShouldBeSameAs(metadata);
+            (await Read()).ShouldBeFalse(); reader.EOF.ShouldBeTrue();
+            reader.DtdMetadata.ShouldBeSameAs(metadata);
+            reader.Close(); reader.DtdMetadata.ShouldBeNull();
             AssertMetadata(metadata);
-            Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
 
-    [Fact]
+    [Test]
     public void Validation_reports_actual_typed_uses_and_not_unused_declarations()
     {
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
@@ -73,21 +73,21 @@ public sealed class DtdApplicationMetadataTests
             var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
             var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
             AssertVerdict(result, null);
-            Assert.True(result.IsEntityUseComplete);
-            AssertMetadata(Assert.IsType<XmlDtdMetadata>(result.DtdMetadata));
-            Assert.Equal(new XmlDtdEntityUse[]
+            result.IsEntityUseComplete.ShouldBeTrue();
+            AssertMetadata(result.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>());
+            result.EntityUses.ShouldBe(new XmlDtdEntityUse[]
             {
                 new("r", "a", "asset", false),
                 new("r", "others", "asset", true),
                 new("r", "others", "alternate", true),
                 new("r", "others", "asset", true)
-            }, result.EntityUses);
-            Assert.Throws<NotSupportedException>(() => ((IList<XmlDtdEntityUse>)result.EntityUses).Clear());
-            Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
+            });
+            ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IList<XmlDtdEntityUse>)result.EntityUses).Clear());
+            stream.Disposals.ShouldBe(0); text.Disposals.ShouldBe(0);
         }
     }
 
-    [Fact]
+    [Test]
     public void Notification_ceiling_does_not_change_complete_validity()
     {
         // Each ordinary use costs 4 units (one token + three single-letter names).
@@ -101,38 +101,36 @@ public sealed class DtdApplicationMetadataTests
             var options = new XmlSerializerOptions { AllowDtd = true };
             var result = options.ValidateInternalDtd(text);
             AssertVerdict(result, null);
-            Assert.Equal(count == 1024, result.IsEntityUseComplete);
-            Assert.Equal(1024, result.EntityUses.Count);
-            Assert.All(result.EntityUses, use => Assert.Equal(new XmlDtdEntityUse("i", "a", "e", true), use));
+            result.IsEntityUseComplete.ShouldBe(count == 1024);
+            result.EntityUses.Count.ShouldBe(1024);
+            result.EntityUses.ShouldAllMatch(use => use.ShouldBe(new XmlDtdEntityUse("i", "a", "e", true)));
         }
     }
 
-    [Fact]
+    [Test]
     public void No_DTD_does_not_invent_metadata_or_complete_notifications()
     {
         using var text = new StringReader("<r/>");
         var result = new XmlSerializerOptions { AllowDtd = true }.ValidateInternalDtd(text);
-        Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
-        Assert.Null(result.DtdMetadata); Assert.Empty(result.EntityUses); Assert.False(result.IsEntityUseComplete);
+        result.Validity.ShouldBe(XmlDtdValidity.Incomplete);
+        result.DtdMetadata.ShouldBeNull(); result.EntityUses.ShouldBeEmpty(); result.IsEntityUseComplete.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Metadata_is_passive_during_QName_context_lookup(bool asynchronous)
     {
         using var text = new StringReader("<!DOCTYPE r [<!NOTATION n PUBLIC 'image'>]><r>p:value</r>");
         using var reader = new XmlSerializerOptions { AllowDtd = true }.CreateReader(text);
-        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
+        reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+        reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
         var context = new MetadataContext(reader);
         object value = asynchronous ? await reader.ReadContentAsAsync(typeof(XmlExpandedName), context)
             : reader.ReadContentAs(typeof(XmlExpandedName), context);
-        Assert.Equal(new XmlExpandedName("value", "urn:example:values"), value);
-        Assert.Equal(1, context.Calls);
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
-        Assert.False(reader.Read()); Assert.True(reader.EOF);
+        value.ShouldBe(new XmlExpandedName("value", "urn:example:values"));
+        context.Calls.ShouldBe(1);
+        reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement);
+        reader.Read().ShouldBeFalse(); reader.EOF.ShouldBeTrue();
     }
 
     private sealed class MetadataContext(CoreXmlReader reader) : ICoreXmlNamespaceResolver
@@ -140,9 +138,9 @@ public sealed class DtdApplicationMetadataTests
         public int Calls;
         public string? LookupNamespace(string prefix)
         {
-            Assert.Equal("p", prefix); Calls++;
-            var snapshot = Assert.IsType<XmlDtdMetadata>(reader.DtdMetadata);
-            Assert.Equal(new XmlDtdNotation("n", "image", null), snapshot.Notations["n"]);
+            prefix.ShouldBe("p"); Calls++;
+            var snapshot = reader.DtdMetadata.ShouldBeOfType<XmlDtdMetadata>();
+            snapshot.Notations["n"].ShouldBe(new XmlDtdNotation("n", "image", null));
             return "urn:example:values";
         }
         public string? LookupPrefix(string namespaceName) => null;
@@ -151,14 +149,14 @@ public sealed class DtdApplicationMetadataTests
 
     private static void AssertMetadata(XmlDtdMetadata metadata)
     {
-        Assert.Equal(3, metadata.Notations.Count); Assert.Equal(3, metadata.UnparsedEntities.Count);
-        Assert.Equal(new XmlDtdNotation("image", "image format", "urn:example:format"), metadata.Notations["image"]);
-        Assert.Equal(new XmlDtdNotation("other", null, ""), metadata.Notations["other"]);
-        Assert.Equal(new XmlDtdNotation("unused", "", null), metadata.Notations["unused"]);
-        Assert.Equal(new XmlDtdUnparsedEntity("asset", "asset id", "urn:example:asset", "image"), metadata.UnparsedEntities["asset"]);
-        Assert.Equal(new XmlDtdUnparsedEntity("alternate", null, "", "other"), metadata.UnparsedEntities["alternate"]);
-        Assert.Equal(new XmlDtdUnparsedEntity("unused", null, "urn:example:unused", "unused"), metadata.UnparsedEntities["unused"]);
-        Assert.False(metadata.UnparsedEntities.ContainsKey("ordinary")); Assert.False(metadata.Notations.ContainsKey("IMAGE"));
-        Assert.Throws<NotSupportedException>(() => ((IDictionary<string, XmlDtdNotation>)metadata.Notations).Clear());
+        metadata.Notations.Count.ShouldBe(3); metadata.UnparsedEntities.Count.ShouldBe(3);
+        metadata.Notations["image"].ShouldBe(new XmlDtdNotation("image", "image format", "urn:example:format"));
+        metadata.Notations["other"].ShouldBe(new XmlDtdNotation("other", null, ""));
+        metadata.Notations["unused"].ShouldBe(new XmlDtdNotation("unused", "", null));
+        metadata.UnparsedEntities["asset"].ShouldBe(new XmlDtdUnparsedEntity("asset", "asset id", "urn:example:asset", "image"));
+        metadata.UnparsedEntities["alternate"].ShouldBe(new XmlDtdUnparsedEntity("alternate", null, "", "other"));
+        metadata.UnparsedEntities["unused"].ShouldBe(new XmlDtdUnparsedEntity("unused", null, "urn:example:unused", "unused"));
+        metadata.UnparsedEntities.ContainsKey("ordinary").ShouldBeFalse(); metadata.Notations.ContainsKey("IMAGE").ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => ((IDictionary<string, XmlDtdNotation>)metadata.Notations).Clear());
     }
 }

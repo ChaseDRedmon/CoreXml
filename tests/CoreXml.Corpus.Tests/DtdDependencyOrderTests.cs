@@ -1,38 +1,38 @@
 using System.Security.Cryptography;
 using XmlConformance;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class DtdDependencyOrderTests
 {
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Derived_dependency_cannot_be_relabelled_or_changed_before_delivery()
     {
         var pin = DtdValidationOracle.Cases.Single(p => string.Equals(p.Id, "ibm-invalid-P49-ibm49i01.xml", StringComparison.Ordinal)) with { Expected = "valid" };
-        var dep = Assert.Single(pin.Dependencies);
+        var dep = pin.Dependencies.ShouldHaveSingleItem();
         string root = CorpusRepository.CorpusRoot;
         var files = new[] { pin.Input, dep }.ToDictionary(p => p.Path,
             p => File.ReadAllBytes(Path.Combine(root, p.Path["xmlconf/".Length..])), StringComparer.Ordinal);
         var fixture = new DtdValidationComparison.Fixture(pin, files, RepairedDependency: true);
-        Assert.Throws<InvalidDataException>(() => new DtdValidationComparison.FixtureResolver(fixture, 16));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidDataException>(() => new DtdValidationComparison.FixtureResolver(fixture, 16));
         var utf8 = System.Text.Encoding.UTF8;
         files[dep.Path] = utf8.GetBytes(utf8.GetString(files[dep.Path]).Replace(
             "choice1 \"(a|b\">\r\n<!ENTITY % choice2 \"|c)\"", "choice1 \"(a|b|c)\">\r\n<!ENTITY % choice2 \"\"", StringComparison.Ordinal));
         var resolver = new DtdValidationComparison.FixtureResolver(fixture, 16);
         files[dep.Path][0] ^= 1;
-        Assert.ThrowsAny<IOException>(() => resolver.GetEntity(resolver.Origin(dep.Path), null, typeof(Stream)));
-        var rejected = Assert.Single(resolver.Requests);
-        Assert.Equal(0, rejected.Bytes);
-        Assert.Null(rejected.Sha256);
-        Assert.False(resolver.Complete(pin.Dependencies));
+        Should.Throw<IOException>(() => resolver.GetEntity(resolver.Origin(dep.Path), null, typeof(Stream)));
+        var rejected = (resolver.Requests).ShouldHaveSingleItem();
+        rejected.Bytes.ShouldBe(0);
+        rejected.Sha256.ShouldBeNull();
+        resolver.Complete(pin.Dependencies).ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(0, "second.ent")]
-    [InlineData(1, "first.ent")]
-    [InlineData(2, "second.ent")]
-    [InlineData(0, "foreign.ent")]
+    [TestCase(0,"second.ent")]
+    [TestCase(1,"first.ent")]
+    [TestCase(2,"second.ent")]
+    [TestCase(0,"foreign.ent")]
     public void Rejected_request_returns_no_payload_and_cannot_resume(int served, string wrong)
     {
         byte[] bytes = [42];
@@ -44,15 +44,15 @@ public sealed class DtdDependencyOrderTests
             dependencies.ToDictionary(p => p.Path, _ => bytes, StringComparer.Ordinal)), 0);
         for (int i = 0; i < served; i++)
         {
-            using var input = Assert.IsType<MemoryStream>(resolver.GetEntity(resolver.Origin(dependencies[i].Path), null, typeof(Stream)));
-            Assert.False(input.CanWrite);
-            Assert.Equal(42, input.ReadByte());
+            using var input = resolver.GetEntity(resolver.Origin(dependencies[i].Path), null, typeof(Stream)).ShouldBeOfType<MemoryStream>();
+            input.CanWrite.ShouldBeFalse();
+            input.ReadByte().ShouldBe(42);
         }
         Uri bad = string.Equals(wrong, "foreign.ent", StringComparison.Ordinal) ? new Uri("https://dtd-fixture-1.invalid/first.ent") : resolver.Origin(wrong);
-        Assert.ThrowsAny<IOException>(() => resolver.GetEntity(bad, null, typeof(Stream)));
-        Assert.ThrowsAny<IOException>(() => resolver.GetEntity(resolver.Origin("first.ent"), null, typeof(Stream)));
-        Assert.True(resolver.Rejected);
-        Assert.False(resolver.Complete(dependencies));
-        Assert.All(resolver.Requests.Skip(served), r => { Assert.Equal(0, r.Bytes); Assert.Null(r.Sha256); });
+        Should.Throw<IOException>(() => resolver.GetEntity(bad, null, typeof(Stream)));
+        Should.Throw<IOException>(() => resolver.GetEntity(resolver.Origin("first.ent"), null, typeof(Stream)));
+        resolver.Rejected.ShouldBeTrue();
+        resolver.Complete(dependencies).ShouldBeFalse();
+        resolver.Requests.Skip(served).ShouldAllMatch(r => { r.Bytes.ShouldBe(0); r.Sha256.ShouldBeNull(); });
     }
 }

@@ -5,7 +5,9 @@ using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -341,7 +343,7 @@ public sealed class High2SerializerAndNamespaceTests
 
     // ---- Issue #1298: Utf8XmlNamespaceResolver O(1) lookup & scale ----
 
-    [Fact]
+    [Test]
     public void Issue1298_Scale16384PrefixedBindings_UnprefixedPrefixedAndReverseLookups_FastAndExact()
     {
         const int count = 16_384;
@@ -369,59 +371,59 @@ public sealed class High2SerializerAndNamespaceTests
         // Thousands of unprefixed lookups (element + attribute)
         for (int i = 0; i < count; i++)
         {
-            Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> elemDefault));
-            Assert.True(elemDefault.SequenceEqual("urn:default:inner"u8));
+            resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> elemDefault).ShouldBeTrue();
+            elemDefault.SequenceEqual("urn:default:inner"u8).ShouldBeTrue();
 
-            Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: true, out ReadOnlySpan<byte> attrDefault));
-            Assert.True(attrDefault.IsEmpty);
+            resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: true, out ReadOnlySpan<byte> attrDefault).ShouldBeTrue();
+            attrDefault.IsEmpty.ShouldBeTrue();
         }
 
         // Thousands of prefixed lookups
         for (int i = 0; i < count; i++)
         {
-            Assert.True(resolver.TryLookupNamespace(prefixes[i], isAttribute: false, out ReadOnlySpan<byte> resolved));
+            resolver.TryLookupNamespace(prefixes[i], isAttribute: false, out ReadOnlySpan<byte> resolved).ShouldBeTrue();
             if (i == 0)
-                Assert.True(resolved.SequenceEqual("urn:ns:shadowed:0"u8));
+                resolved.SequenceEqual("urn:ns:shadowed:0"u8).ShouldBeTrue();
             else if (i == count - 1)
-                Assert.True(resolved.SequenceEqual("urn:ns:shadowed:last"u8));
+                resolved.SequenceEqual("urn:ns:shadowed:last"u8).ShouldBeTrue();
             else
-                Assert.True(resolved.SequenceEqual(uris[i]));
+                resolved.SequenceEqual(uris[i]).ShouldBeTrue();
         }
 
-        Assert.False(resolver.TryLookupNamespace("missing_prefix"u8, isAttribute: false, out _));
+        resolver.TryLookupNamespace("missing_prefix"u8, isAttribute: false, out _).ShouldBeFalse();
 
         // Reverse lookups on shadowed and unshadowed URIs
-        Assert.False(resolver.TryLookupPrefix("urn:default:root"u8, out _));
-        Assert.True(resolver.TryLookupPrefix("urn:default:inner"u8, out ReadOnlySpan<byte> defPrefix));
-        Assert.True(defPrefix.IsEmpty);
+        resolver.TryLookupPrefix("urn:default:root"u8, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:default:inner"u8, out ReadOnlySpan<byte> defPrefix).ShouldBeTrue();
+        defPrefix.IsEmpty.ShouldBeTrue();
 
-        Assert.False(resolver.TryLookupPrefix(uris[0], out _));
-        Assert.False(resolver.TryLookupPrefix(uris[count - 1], out _));
-        Assert.True(resolver.TryLookupPrefix("urn:ns:shadowed:0"u8, out ReadOnlySpan<byte> p0));
-        Assert.True(p0.SequenceEqual(prefixes[0]));
+        resolver.TryLookupPrefix(uris[0], out _).ShouldBeFalse();
+        resolver.TryLookupPrefix(uris[count - 1], out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:ns:shadowed:0"u8, out ReadOnlySpan<byte> p0).ShouldBeTrue();
+        p0.SequenceEqual(prefixes[0]).ShouldBeTrue();
 
         for (int i = 1; i < count - 1; i += 256)
         {
-            Assert.True(resolver.TryLookupPrefix(uris[i], out ReadOnlySpan<byte> rev));
-            Assert.True(rev.SequenceEqual(prefixes[i]));
+            resolver.TryLookupPrefix(uris[i], out ReadOnlySpan<byte> rev).ShouldBeTrue();
+            rev.SequenceEqual(prefixes[i]).ShouldBeTrue();
         }
 
         sw.Stop();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"Scale lookup elapsed {sw.Elapsed} exceeded threshold.");
+        (sw.Elapsed < TimeSpan.FromSeconds(10)).ShouldBeTrue($"Scale lookup elapsed {sw.Elapsed} exceeded threshold.");
 
         // Pop inner scope and verify exact O(1) restoration
         resolver.PopScope();
-        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> restoredDefault));
-        Assert.True(restoredDefault.SequenceEqual("urn:default:root"u8));
-        Assert.True(resolver.TryLookupNamespace(prefixes[0], isAttribute: false, out ReadOnlySpan<byte> restored0));
-        Assert.True(restored0.SequenceEqual(uris[0]));
-        Assert.True(resolver.TryLookupNamespace(prefixes[count - 1], isAttribute: false, out ReadOnlySpan<byte> restoredLast));
-        Assert.True(restoredLast.SequenceEqual(uris[count - 1]));
-        Assert.True(resolver.TryLookupPrefix(uris[0], out ReadOnlySpan<byte> rev0));
-        Assert.True(rev0.SequenceEqual(prefixes[0]));
+        resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> restoredDefault).ShouldBeTrue();
+        restoredDefault.SequenceEqual("urn:default:root"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace(prefixes[0], isAttribute: false, out ReadOnlySpan<byte> restored0).ShouldBeTrue();
+        restored0.SequenceEqual(uris[0]).ShouldBeTrue();
+        resolver.TryLookupNamespace(prefixes[count - 1], isAttribute: false, out ReadOnlySpan<byte> restoredLast).ShouldBeTrue();
+        restoredLast.SequenceEqual(uris[count - 1]).ShouldBeTrue();
+        resolver.TryLookupPrefix(uris[0], out ReadOnlySpan<byte> rev0).ShouldBeTrue();
+        rev0.SequenceEqual(prefixes[0]).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Issue1298_Shadowing_ThresholdTransitions_PopScopeAndReset_RestoreExactBindings()
     {
         using var resolver = new Utf8XmlNamespaceResolver(maxBindings: 1024);
@@ -432,10 +434,10 @@ public sealed class High2SerializerAndNamespaceTests
         for (int i = 0; i < 16; i++)
             resolver.Declare(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"a{i}")), Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"urn:a:{i}")));
 
-        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> d1));
-        Assert.True(d1.SequenceEqual("urn:d1"u8));
-        Assert.True(resolver.TryLookupNamespace("a15"u8, false, out ReadOnlySpan<byte> a15));
-        Assert.True(a15.SequenceEqual("urn:a:15"u8));
+        resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> d1).ShouldBeTrue();
+        d1.SequenceEqual("urn:d1"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace("a15"u8, false, out ReadOnlySpan<byte> a15).ShouldBeTrue();
+        a15.SequenceEqual("urn:a:15"u8).ShouldBeTrue();
 
         // Cross threshold into hash table (> 16) and also rebind same prefix twice in same scope
         resolver.PushScope();
@@ -445,52 +447,52 @@ public sealed class High2SerializerAndNamespaceTests
         for (int i = 16; i < 80; i++)
             resolver.Declare(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"a{i}")), Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"urn:a:{i}")));
 
-        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> unboundDefault));
-        Assert.True(unboundDefault.IsEmpty);
-        Assert.True(resolver.TryLookupPrefix(ReadOnlySpan<byte>.Empty, out ReadOnlySpan<byte> emptyPrefix));
-        Assert.True(emptyPrefix.IsEmpty);
-        Assert.False(resolver.TryLookupPrefix("urn:d1"u8, out _));
+        resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> unboundDefault).ShouldBeTrue();
+        unboundDefault.IsEmpty.ShouldBeTrue();
+        resolver.TryLookupPrefix(ReadOnlySpan<byte>.Empty, out ReadOnlySpan<byte> emptyPrefix).ShouldBeTrue();
+        emptyPrefix.IsEmpty.ShouldBeTrue();
+        resolver.TryLookupPrefix("urn:d1"u8, out _).ShouldBeFalse();
 
-        Assert.True(resolver.TryLookupNamespace("a5"u8, false, out ReadOnlySpan<byte> a5Inner));
-        Assert.True(a5Inner.SequenceEqual("urn:override:2"u8));
-        Assert.False(resolver.TryLookupPrefix("urn:a:5"u8, out _));
-        Assert.False(resolver.TryLookupPrefix("urn:override:1"u8, out _));
-        Assert.True(resolver.TryLookupPrefix("urn:override:2"u8, out ReadOnlySpan<byte> a5Rev));
-        Assert.True(a5Rev.SequenceEqual("a5"u8));
+        resolver.TryLookupNamespace("a5"u8, false, out ReadOnlySpan<byte> a5Inner).ShouldBeTrue();
+        a5Inner.SequenceEqual("urn:override:2"u8).ShouldBeTrue();
+        resolver.TryLookupPrefix("urn:a:5"u8, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:override:1"u8, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:override:2"u8, out ReadOnlySpan<byte> a5Rev).ShouldBeTrue();
+        a5Rev.SequenceEqual("a5"u8).ShouldBeTrue();
 
         // PopScope restores both default and LIFO bucket heads
         resolver.PopScope();
-        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> d1Back));
-        Assert.True(d1Back.SequenceEqual("urn:d1"u8));
-        Assert.True(resolver.TryLookupNamespace("a5"u8, false, out ReadOnlySpan<byte> a5Back));
-        Assert.True(a5Back.SequenceEqual("urn:a:5"u8));
-        Assert.False(resolver.TryLookupNamespace("a79"u8, false, out _));
-        Assert.True(resolver.TryLookupPrefix("urn:a:5"u8, out ReadOnlySpan<byte> a5RevBack));
-        Assert.True(a5RevBack.SequenceEqual("a5"u8));
+        resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> d1Back).ShouldBeTrue();
+        d1Back.SequenceEqual("urn:d1"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace("a5"u8, false, out ReadOnlySpan<byte> a5Back).ShouldBeTrue();
+        a5Back.SequenceEqual("urn:a:5"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace("a79"u8, false, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:a:5"u8, out ReadOnlySpan<byte> a5RevBack).ShouldBeTrue();
+        a5RevBack.SequenceEqual("a5"u8).ShouldBeTrue();
 
         // Reset clears all bindings and allows clean reuse across both linear and hashed regimes
         resolver.Reset();
-        Assert.Equal(0, resolver.CurrentDepth);
-        Assert.Equal(0, resolver.BindingCount);
-        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> afterResetDefault));
-        Assert.True(afterResetDefault.IsEmpty);
-        Assert.False(resolver.TryLookupNamespace("a5"u8, false, out _));
+        resolver.CurrentDepth.ShouldBe(0);
+        resolver.BindingCount.ShouldBe(0);
+        resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, false, out ReadOnlySpan<byte> afterResetDefault).ShouldBeTrue();
+        afterResetDefault.IsEmpty.ShouldBeTrue();
+        resolver.TryLookupNamespace("a5"u8, false, out _).ShouldBeFalse();
 
         resolver.PushScope();
         resolver.Declare("fresh"u8, "urn:fresh"u8);
-        Assert.True(resolver.TryLookupNamespace("fresh"u8, false, out ReadOnlySpan<byte> freshUri));
-        Assert.True(freshUri.SequenceEqual("urn:fresh"u8));
-        Assert.False(resolver.TryLookupNamespace("a0"u8, false, out _));
+        resolver.TryLookupNamespace("fresh"u8, false, out ReadOnlySpan<byte> freshUri).ShouldBeTrue();
+        freshUri.SequenceEqual("urn:fresh"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace("a0"u8, false, out _).ShouldBeFalse();
 
         for (int i = 0; i < 40; i++)
             resolver.Declare(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"b{i}")), Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"urn:b:{i}")));
-        Assert.True(resolver.TryLookupNamespace("b39"u8, false, out ReadOnlySpan<byte> b39));
-        Assert.True(b39.SequenceEqual("urn:b:39"u8));
-        Assert.True(resolver.TryLookupNamespace("fresh"u8, false, out ReadOnlySpan<byte> freshStill));
-        Assert.True(freshStill.SequenceEqual("urn:fresh"u8));
+        resolver.TryLookupNamespace("b39"u8, false, out ReadOnlySpan<byte> b39).ShouldBeTrue();
+        b39.SequenceEqual("urn:b:39"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace("fresh"u8, false, out ReadOnlySpan<byte> freshStill).ShouldBeTrue();
+        freshStill.SequenceEqual("urn:fresh"u8).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Issue1298_Xml11PrefixedUndeclaration_ShadowingAndPopScope()
     {
         using var resolver = new Utf8XmlNamespaceResolver(maxBindings: 1024, XmlVersion.Xml11);
@@ -502,22 +504,22 @@ public sealed class High2SerializerAndNamespaceTests
         resolver.Declare("x5"u8, ReadOnlySpan<byte>.Empty);
         resolver.Declare("x6"u8, "urn:x:rebound"u8);
 
-        Assert.False(resolver.TryLookupNamespace("x5"u8, false, out _));
-        Assert.False(resolver.TryLookupPrefix("urn:x:5"u8, out _));
-        Assert.False(resolver.TryLookupPrefix("urn:x:6"u8, out _));
-        Assert.True(resolver.TryLookupPrefix("urn:x:rebound"u8, out ReadOnlySpan<byte> reboundPrefix));
-        Assert.True(reboundPrefix.SequenceEqual("x6"u8));
+        resolver.TryLookupNamespace("x5"u8, false, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:x:5"u8, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:x:6"u8, out _).ShouldBeFalse();
+        resolver.TryLookupPrefix("urn:x:rebound"u8, out ReadOnlySpan<byte> reboundPrefix).ShouldBeTrue();
+        reboundPrefix.SequenceEqual("x6"u8).ShouldBeTrue();
 
         resolver.PopScope();
-        Assert.True(resolver.TryLookupNamespace("x5"u8, false, out ReadOnlySpan<byte> x5Restored));
-        Assert.True(x5Restored.SequenceEqual("urn:x:5"u8));
-        Assert.True(resolver.TryLookupPrefix("urn:x:5"u8, out ReadOnlySpan<byte> rev5));
-        Assert.True(rev5.SequenceEqual("x5"u8));
-        Assert.True(resolver.TryLookupNamespace("x6"u8, false, out ReadOnlySpan<byte> x6Restored));
-        Assert.True(x6Restored.SequenceEqual("urn:x:6"u8));
+        resolver.TryLookupNamespace("x5"u8, false, out ReadOnlySpan<byte> x5Restored).ShouldBeTrue();
+        x5Restored.SequenceEqual("urn:x:5"u8).ShouldBeTrue();
+        resolver.TryLookupPrefix("urn:x:5"u8, out ReadOnlySpan<byte> rev5).ShouldBeTrue();
+        rev5.SequenceEqual("x5"u8).ShouldBeTrue();
+        resolver.TryLookupNamespace("x6"u8, false, out ReadOnlySpan<byte> x6Restored).ShouldBeTrue();
+        x6Restored.SequenceEqual("urn:x:6"u8).ShouldBeTrue();
     }
 
-    [Fact]
+    [Test]
     public void Issue1298_OnePrefixedAnd16384DefaultBindings_PromotesToBucketsAndStaysFast()
     {
         const int defaultCount = 16_384;
@@ -532,17 +534,17 @@ public sealed class High2SerializerAndNamespaceTests
         var sw = Stopwatch.StartNew();
         for (int i = 0; i < defaultCount; i++)
         {
-            Assert.True(resolver.TryLookupNamespace("p0"u8, isAttribute: false, out ReadOnlySpan<byte> p0Uri));
-            Assert.True(p0Uri.SequenceEqual("urn:prefixed:0"u8));
-            Assert.False(resolver.TryLookupNamespace("missing"u8, isAttribute: false, out _));
+            resolver.TryLookupNamespace("p0"u8, isAttribute: false, out ReadOnlySpan<byte> p0Uri).ShouldBeTrue();
+            p0Uri.SequenceEqual("urn:prefixed:0"u8).ShouldBeTrue();
+            resolver.TryLookupNamespace("missing"u8, isAttribute: false, out _).ShouldBeFalse();
         }
         sw.Stop();
-        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Mixed 1-prefixed + {defaultCount}-default lookup elapsed {sw.Elapsed}.");
+        (sw.Elapsed < TimeSpan.FromSeconds(5)).ShouldBeTrue($"Mixed 1-prefixed + {defaultCount}-default lookup elapsed {sw.Elapsed}.");
 
-        Assert.True(resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> lastDef));
-        Assert.True(lastDef.SequenceEqual(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"urn:def:{defaultCount - 1}"))));
-        Assert.True(resolver.TryLookupPrefix("urn:prefixed:0"u8, out ReadOnlySpan<byte> revP0));
-        Assert.True(revP0.SequenceEqual("p0"u8));
+        resolver.TryLookupNamespace(ReadOnlySpan<byte>.Empty, isAttribute: false, out ReadOnlySpan<byte> lastDef).ShouldBeTrue();
+        lastDef.SequenceEqual(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"urn:def:{defaultCount - 1}"))).ShouldBeTrue();
+        resolver.TryLookupPrefix("urn:prefixed:0"u8, out ReadOnlySpan<byte> revP0).ShouldBeTrue();
+        revP0.SequenceEqual("p0"u8).ShouldBeTrue();
 
         // Case 2: Reset, then 16,384 default bindings followed by 1 prefixed binding
         resolver.Reset();
@@ -553,13 +555,13 @@ public sealed class High2SerializerAndNamespaceTests
 
         for (int i = 0; i < 4_096; i++)
         {
-            Assert.True(resolver.TryLookupNamespace("pLate"u8, isAttribute: false, out ReadOnlySpan<byte> lateUri));
-            Assert.True(lateUri.SequenceEqual("urn:prefixed:late"u8));
+            resolver.TryLookupNamespace("pLate"u8, isAttribute: false, out ReadOnlySpan<byte> lateUri).ShouldBeTrue();
+            lateUri.SequenceEqual("urn:prefixed:late"u8).ShouldBeTrue();
         }
 
         resolver.PopScope();
-        Assert.Equal(0, resolver.BindingCount);
-        Assert.False(resolver.TryLookupNamespace("pLate"u8, isAttribute: false, out _));
+        resolver.BindingCount.ShouldBe(0);
+        resolver.TryLookupNamespace("pLate"u8, isAttribute: false, out _).ShouldBeFalse();
     }
 
     // ---- Issue #1297: Prevent StackOverflowException & premature hash corruption ----
@@ -571,10 +573,8 @@ public sealed class High2SerializerAndNamespaceTests
             opts.TypeInfoResolver = High2StandardRefContext.Default;
         return opts;
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_CyclicRecordInHashedAndOrderedSets_ThrowsCatchableException(bool useContext)
     {
         XmlSerializerOptions opts = CreateStandardRefOptions(useContext);
@@ -583,19 +583,19 @@ public sealed class High2SerializerAndNamespaceTests
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
             "<HashItems><Item z:id=\"1\"><Name>loop</Name><Next z:ref=\"1\" /></Item></HashItems>" +
             "</High2SetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicHashSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicHashSetXml, opts));
 
         string cyclicImmutableHashSetXml =
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
             "<ImmutableHashItems><Item z:id=\"1\"><Name>loop</Name><Next z:ref=\"1\" /></Item></ImmutableHashItems>" +
             "</High2SetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicImmutableHashSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicImmutableHashSetXml, opts));
 
         string cyclicUnwrappedHashSetXml =
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
             "<Unwrapped z:id=\"1\"><Name>loop</Name><Next z:ref=\"1\" /></Unwrapped>" +
             "</High2SetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicUnwrappedHashSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicUnwrappedHashSetXml, opts));
 
         string cyclicSortedSetXml =
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
@@ -604,7 +604,7 @@ public sealed class High2SerializerAndNamespaceTests
             "<Item z:id=\"2\"><Name>a</Name><Next z:ref=\"2\" /></Item>" +
             "</SortedItems>" +
             "</High2SetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicSortedSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicSortedSetXml, opts));
 
         string cyclicImmutableSortedSetXml =
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
@@ -613,12 +613,10 @@ public sealed class High2SerializerAndNamespaceTests
             "<Item z:id=\"2\"><Name>a</Name><Next z:ref=\"2\" /></Item>" +
             "</ImmutableSortedItems>" +
             "</High2SetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicImmutableSortedSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicImmutableSortedSetXml, opts));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_MidConstructionBackReferenceInSet_FailsClosed(bool useContext)
     {
         XmlSerializerOptions opts = CreateStandardRefOptions(useContext);
@@ -629,7 +627,7 @@ public sealed class High2SerializerAndNamespaceTests
             "<Friends><Item z:ref=\"1\" /></Friends>" +
             "<Name>alice</Name>" +
             "</High2CyclicRecordNode>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CyclicRecordNode>(directMidConstructXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CyclicRecordNode>(directMidConstructXml, opts));
 
         // Indirect mid-construction reference: child node points to in-construction parent
         string indirectMidConstructXml =
@@ -637,14 +635,12 @@ public sealed class High2SerializerAndNamespaceTests
             "<Friends><Item z:id=\"2\"><Name>bob</Name><Next z:ref=\"1\" /></Item></Friends>" +
             "<Name>alice</Name>" +
             "</High2CyclicRecordNode>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CyclicRecordNode>(indirectMidConstructXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CyclicRecordNode>(indirectMidConstructXml, opts));
     }
-
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
     public void Issue1297_CyclicAndMidConstructionRecordInDataContractDictionaryAndSet_FailsClosed(bool useSourceGen, bool preserveAll)
     {
         XmlSerializerOptions opts = useSourceGen
@@ -661,14 +657,14 @@ public sealed class High2SerializerAndNamespaceTests
             "</a:KeyValueOfHigh2DcRecordNodestring>" +
             "</Map>" +
             "</High2DcMapHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcMapHost>(cyclicDictXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcMapHost>(cyclicDictXml, opts));
 
         // Cyclic record in DataContract HashSet<High2DcRecordNode>
         string cyclicSetXml =
             $"<High2DcMapHost xmlns=\"urn:high2:dc\" xmlns:z=\"{DcRefNs}\">" +
             "<Set><High2DcRecordNode z:Id=\"i1\"><Name>loop</Name><Next z:Ref=\"i1\" /></High2DcRecordNode></Set>" +
             "</High2DcMapHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcMapHost>(cyclicSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcMapHost>(cyclicSetXml, opts));
 
         // Mid-construction back-reference as DataContract Dictionary key
         string midConstructDictXml =
@@ -681,12 +677,10 @@ public sealed class High2SerializerAndNamespaceTests
             "</Map>" +
             "<Name>alice</Name>" +
             "</High2DcMidConstructHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcMidConstructHost>(midConstructDictXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcMidConstructHost>(midConstructDictXml, opts));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_CyclicRecordInDataContractSortedDictionary_FailsClosed(bool useSourceGen)
     {
         XmlSerializerOptions opts = useSourceGen
@@ -706,12 +700,10 @@ public sealed class High2SerializerAndNamespaceTests
             "</a:KeyValueOfHigh2DcComparableRecordstring>" +
             "</Map>" +
             "</High2DcSortedMapHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcSortedMapHost>(cyclicSortedDictXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcSortedMapHost>(cyclicSortedDictXml, opts));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_ValidAcyclicRecordDag_InSetsAndDataContractDictionary_Succeeds(bool useSourceGen)
     {
         // Standard serializer: shared acyclic diamond DAG in HashSet + SortedSet + ImmutableHashSet
@@ -734,17 +726,17 @@ public sealed class High2SerializerAndNamespaceTests
             "</High2SetHost>";
 
         High2SetHost? stdResult = XmlSerializer.Deserialize<High2SetHost>(dagSetXml, stdOpts);
-        Assert.NotNull(stdResult?.HashItems);
-        Assert.Equal(3, stdResult.HashItems.Count);
-        High2CyclicRecordNode leaf = Assert.Single(stdResult.HashItems, n => string.Equals(n.Name, "leaf", StringComparison.Ordinal));
-        High2CyclicRecordNode left = Assert.Single(stdResult.HashItems, n => string.Equals(n.Name, "left", StringComparison.Ordinal));
-        High2CyclicRecordNode right = Assert.Single(stdResult.HashItems, n => string.Equals(n.Name, "right", StringComparison.Ordinal));
-        Assert.Same(leaf, left.Next);
-        Assert.Same(leaf, right.Next);
-        Assert.NotNull(stdResult.ImmutableHashItems);
-        Assert.Equal(2, stdResult.ImmutableHashItems.Count);
-        Assert.NotNull(stdResult.SortedItems);
-        Assert.Equal(2, stdResult.SortedItems.Count);
+        (stdResult?.HashItems).ShouldNotBeNull();
+        stdResult.HashItems.Count.ShouldBe(3);
+        High2CyclicRecordNode leaf = stdResult.HashItems.Where(n => string.Equals(n.Name, "leaf", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        High2CyclicRecordNode left = stdResult.HashItems.Where(n => string.Equals(n.Name, "left", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        High2CyclicRecordNode right = stdResult.HashItems.Where(n => string.Equals(n.Name, "right", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        left.Next.ShouldBeSameAs(leaf);
+        right.Next.ShouldBeSameAs(leaf);
+        stdResult.ImmutableHashItems.ShouldNotBeNull();
+        stdResult.ImmutableHashItems.Count.ShouldBe(2);
+        stdResult.SortedItems.ShouldNotBeNull();
+        stdResult.SortedItems.Count.ShouldBe(2);
 
         // DataContract serializer: shared acyclic diamond DAG in Dictionary<High2DcRecordNode, string> + HashSet
         XmlSerializerOptions dcOpts = useSourceGen
@@ -773,25 +765,23 @@ public sealed class High2SerializerAndNamespaceTests
             "</High2DcMapHost>";
 
         High2DcMapHost? dcResult = XmlSerializer.Deserialize<High2DcMapHost>(dagDcXml, dcOpts);
-        Assert.NotNull(dcResult?.Map);
-        Assert.Equal(3, dcResult.Map.Count);
-        High2DcRecordNode dcShared = Assert.Single(dcResult.Map.Keys, k => string.Equals(k.Name, "shared", StringComparison.Ordinal));
-        High2DcRecordNode dcA = Assert.Single(dcResult.Map.Keys, k => string.Equals(k.Name, "childA", StringComparison.Ordinal));
-        High2DcRecordNode dcB = Assert.Single(dcResult.Map.Keys, k => string.Equals(k.Name, "childB", StringComparison.Ordinal));
-        Assert.Same(dcShared, dcA.Next);
-        Assert.Same(dcShared, dcB.Next);
-        Assert.Equal("root", dcResult.Map[dcShared]);
-        Assert.Equal("a", dcResult.Map[dcA]);
-        Assert.Equal("b", dcResult.Map[dcB]);
-        Assert.NotNull(dcResult.Set);
-        Assert.Equal(2, dcResult.Set.Count);
-        Assert.Contains(dcShared, dcResult.Set);
-        Assert.Contains(dcA, dcResult.Set);
+        (dcResult?.Map).ShouldNotBeNull();
+        dcResult.Map.Count.ShouldBe(3);
+        High2DcRecordNode dcShared = dcResult.Map.Keys.Where(k => string.Equals(k.Name, "shared", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        High2DcRecordNode dcA = dcResult.Map.Keys.Where(k => string.Equals(k.Name, "childA", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        High2DcRecordNode dcB = dcResult.Map.Keys.Where(k => string.Equals(k.Name, "childB", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        dcA.Next.ShouldBeSameAs(dcShared);
+        dcB.Next.ShouldBeSameAs(dcShared);
+        dcResult.Map[dcShared].ShouldBe("root");
+        dcResult.Map[dcA].ShouldBe("a");
+        dcResult.Map[dcB].ShouldBe("b");
+        dcResult.Set.ShouldNotBeNull();
+        dcResult.Set.Count.ShouldBe(2);
+        dcResult.Set.ShouldContain(dcShared);
+        dcResult.Set.ShouldContain(dcA);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_StandardReferenceEqualityCyclicClass_InHashSet_ContinuesToSucceed(bool useContext)
     {
         XmlSerializerOptions opts = CreateStandardRefOptions(useContext);
@@ -801,15 +791,13 @@ public sealed class High2SerializerAndNamespaceTests
             "</High2PlainSetHost>";
 
         High2PlainSetHost? host = XmlSerializer.Deserialize<High2PlainSetHost>(xml, opts);
-        Assert.NotNull(host?.Items);
-        High2PlainClassNode node = Assert.Single(host.Items);
-        Assert.Equal("plain", node.Name);
-        Assert.Same(node, node.Next);
+        (host?.Items).ShouldNotBeNull();
+        High2PlainClassNode node = host.Items.ShouldHaveSingleItem();
+        node.Name.ShouldBe("plain");
+        node.Next.ShouldBeSameAs(node);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_RecordWithDefaultImmutableArray_AcyclicSucceedsAndCyclicFailsClosed(bool useContext)
     {
         XmlSerializerOptions opts = CreateStandardRefOptions(useContext);
@@ -820,10 +808,10 @@ public sealed class High2SerializerAndNamespaceTests
             "<Items><Item z:id=\"1\"><Name>ok</Name></Item></Items>" +
             "</High2DefaultImmutableArrayHost>";
         High2DefaultImmutableArrayHost? host = XmlSerializer.Deserialize<High2DefaultImmutableArrayHost>(validDefaultImmXml, opts);
-        Assert.NotNull(host?.Items);
-        High2RecordWithImmutableArray rec = Assert.Single(host.Items);
-        Assert.Equal("ok", rec.Name);
-        Assert.True(rec.Nodes.IsDefault);
+        (host?.Items).ShouldNotBeNull();
+        High2RecordWithImmutableArray rec = host.Items.ShouldHaveSingleItem();
+        rec.Name.ShouldBe("ok");
+        rec.Nodes.IsDefault.ShouldBeTrue();
 
         // Populated ImmutableArray containing a cyclic record must still fail closed.
         string cyclicImmXml =
@@ -832,12 +820,10 @@ public sealed class High2SerializerAndNamespaceTests
             "<Nodes><Item z:id=\"2\"><Name>loop</Name><Next z:ref=\"2\" /></Item></Nodes>" +
             "</Item></Items>" +
             "</High2DefaultImmutableArrayHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DefaultImmutableArrayHost>(cyclicImmXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DefaultImmutableArrayHost>(cyclicImmXml, opts));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_RecordStructWrapperWithCyclicRecord_InHashSetAndDataContractDictionary_FailsClosed(bool useSourceGen)
     {
         XmlSerializerOptions dcOpts = useSourceGen
@@ -849,7 +835,7 @@ public sealed class High2SerializerAndNamespaceTests
             $"<High2DcStructDictHost xmlns=\"urn:high2:dc\" xmlns:z=\"{DcRefNs}\">" +
             "<Keys><High2DcCyclicStructKey><Label>k</Label><Node z:Id=\"i1\"><Name>loop</Name><Next z:Ref=\"i1\" /></Node></High2DcCyclicStructKey></Keys>" +
             "</High2DcStructDictHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcStructDictHost>(cyclicDcStructSetXml, dcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcStructDictHost>(cyclicDcStructSetXml, dcOpts));
 
         // Cyclic record inside DataContract record struct key in Dictionary<High2DcCyclicStructKey, string>
         string cyclicDcStructDictXml =
@@ -861,7 +847,7 @@ public sealed class High2SerializerAndNamespaceTests
             "</a:KeyValueOfHigh2DcCyclicStructKeystring>" +
             "</Map>" +
             "</High2DcStructDictHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcStructDictHost>(cyclicDcStructDictXml, dcOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2DcStructDictHost>(cyclicDcStructDictXml, dcOpts));
 
         // Valid acyclic DataContract record struct in both Dictionary and HashSet
         string validDcStructXml =
@@ -882,15 +868,13 @@ public sealed class High2SerializerAndNamespaceTests
             "</Keys>" +
             "</High2DcStructDictHost>";
         High2DcStructDictHost? validDc = XmlSerializer.Deserialize<High2DcStructDictHost>(validDcStructXml, dcOpts);
-        Assert.NotNull(validDc?.Map);
-        Assert.Equal(2, validDc.Map.Count);
-        Assert.NotNull(validDc.Keys);
-        Assert.Equal(2, validDc.Keys.Count);
+        (validDc?.Map).ShouldNotBeNull();
+        validDc.Map.Count.ShouldBe(2);
+        validDc.Keys.ShouldNotBeNull();
+        validDc.Keys.Count.ShouldBe(2);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Issue1297_CustomXmlReferenceHandler_EnforcesCycleAndMidConstructionChecks(bool useContext)
     {
         var customOpts = new XmlSerializerOptions
@@ -903,13 +887,13 @@ public sealed class High2SerializerAndNamespaceTests
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
             "<HashItems><Item z:id=\"c1\"><Name>loop</Name><Next z:ref=\"c1\" /></Item></HashItems>" +
             "</High2SetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicHashSetXml, customOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2SetHost>(cyclicHashSetXml, customOpts));
 
         string midConstructXml =
             $"<High2CyclicRecordNode xmlns:z=\"{RefNs}\" z:id=\"c1\">" +
             "<Friends><Item z:ref=\"c1\" /></Friends><Name>alice</Name>" +
             "</High2CyclicRecordNode>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CyclicRecordNode>(midConstructXml, customOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CyclicRecordNode>(midConstructXml, customOpts));
 
         string validDagXml =
             $"<High2SetHost xmlns:z=\"{RefNs}\">" +
@@ -919,11 +903,11 @@ public sealed class High2SerializerAndNamespaceTests
             "</HashItems>" +
             "</High2SetHost>";
         High2SetHost? validDag = XmlSerializer.Deserialize<High2SetHost>(validDagXml, customOpts);
-        Assert.NotNull(validDag?.HashItems);
-        Assert.Equal(2, validDag.HashItems.Count);
+        (validDag?.HashItems).ShouldNotBeNull();
+        validDag.HashItems.Count.ShouldBe(2);
     }
 
-    [Fact]
+    [Test]
     public void Issue1297_CustomIListAndISetCollection_RejectsCyclicRecord()
     {
         var opts = new XmlSerializerOptions { ReferenceHandler = XmlReferenceHandler.Preserve };
@@ -931,12 +915,12 @@ public sealed class High2SerializerAndNamespaceTests
             $"<High2CustomListSetHost xmlns:z=\"{RefNs}\">" +
             "<Items><Item z:id=\"1\"><Name>loop</Name><Next z:ref=\"1\" /></Item></Items>" +
             "</High2CustomListSetHost>";
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CustomListSetHost>(cyclicCustomSetXml, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2CustomListSetHost>(cyclicCustomSetXml, opts));
     }
 
     // ---- Issue #1303: SkipBounded + compiled nil nullable struct attribute enforcement ----
 
-    [Fact]
+    [Test]
     public void Issue1303_SourceGenCoreReader_CustomReader_EnforcesMaxDepthOnSkippedSubtrees()
     {
         string deepSubtree = BuildNestedElement("junk", 70);
@@ -944,38 +928,38 @@ public sealed class High2SerializerAndNamespaceTests
         // 1. Unmapped element inside object
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader($"<High2CoreReaderModel><Value>7</Value>{deepSubtree}</High2CoreReaderModel>"))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2CoreReaderModel>(r, High2CoreReaderContext.Default));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // 2. Unmapped element inside wrapped collection
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader($"<High2CoreReaderModel><Items><Item>1</Item>{deepSubtree}</Items></High2CoreReaderModel>"))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2CoreReaderModel>(r, High2CoreReaderContext.Default));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // 3. Unmapped element inside [XmlText] string model
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader($"<High2CoreReaderTextModel>hi{deepSubtree}</High2CoreReaderTextModel>"))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2CoreReaderTextModel>(r, High2CoreReaderContext.Default));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // 4. Unmapped element inside [XmlText] byte[] model (both CanReadBinaryContent true and false)
         foreach (bool allowBinary in new[] { true, false })
         {
             using UnboundedCustomCoreXmlReader r = CreateCustomReader($"<High2CoreReaderBase64TextModel>AQID{deepSubtree}</High2CoreReaderBase64TextModel>", allowBinaryContent: allowBinary);
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2CoreReaderBase64TextModel>(r, High2CoreReaderContext.Default));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1303_ReflectionCoreReaderAndCoreXmlFastHelper_EnforceCustomMaxDepthOnXmlText()
     {
         string deep8 = BuildNestedElement("x", 8);
@@ -983,38 +967,38 @@ public sealed class High2SerializerAndNamespaceTests
 
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader($"<High2CoreReaderTextModel>abc{deep8}</High2CoreReaderTextModel>"))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2CoreReaderTextModel>(r, shallowOpts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         foreach (bool allowBinary in new[] { true, false })
         {
             using UnboundedCustomCoreXmlReader r = CreateCustomReader($"<High2CoreReaderBase64TextModel>AQID{deep8}</High2CoreReaderBase64TextModel>", allowBinaryContent: allowBinary);
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2CoreReaderBase64TextModel>(r, shallowOpts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // Direct CoreXmlFastHelper bounded calls
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader($"<Text>abc{deep8}</Text>"))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 CoreXmlFastHelper.ReadTextElementString(r, elementDepth: 0, maxDepth: 5));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader($"<Bin>AQID{deep8}</Bin>"))
         {
-            Assert.Equal(CoreXmlNodeType.Element, r.MoveToContent());
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            r.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 CoreXmlFastHelper.ReadTextElementBase64(r, elementDepth: 0, maxDepth: 5));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1303_DataContractConverters_CustomReader_EnforceMaxDepthOnSkippedSubtrees()
     {
         string deep8 = BuildNestedElement("skip", 8);
@@ -1031,9 +1015,9 @@ public sealed class High2SerializerAndNamespaceTests
             "</Timestamp></High2DcTimestampHost>";
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader(dtoXml))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2DcTimestampHost>(r, dcOpts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // 2. DataContractDictionaryConverter unmapped child inside entry
@@ -1047,9 +1031,9 @@ public sealed class High2SerializerAndNamespaceTests
             "</Entries></High2DcStringDictHost>";
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader(dictInnerSkipXml))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2DcStringDictHost>(r, dcOpts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
         // 3. DataContractDictionaryConverter unmapped sibling inside dictionary
@@ -1058,13 +1042,13 @@ public sealed class High2SerializerAndNamespaceTests
             $"<Entries>{deep8}</Entries></High2DcStringDictHost>";
         using (UnboundedCustomCoreXmlReader r = CreateCustomReader(dictOuterSkipXml))
         {
-            XmlProcessingException ex = Assert.Throws<XmlProcessingException>(() =>
+            XmlProcessingException ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
                 XmlSerializer.Deserialize<High2DcStringDictHost>(r, dcOpts));
-            Assert.Equal(XmlProcessingFailureKind.MaxDepthExceeded, ex.FailureKind);
+            ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
     }
 
-    [Fact]
+    [Test]
     public void Issue1303_CompiledNullableStructCollections_NilWithExtraAttribute_ConsistentlyThrowsAcrossAllCalls()
     {
         var disallowOpts = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
@@ -1083,10 +1067,10 @@ public sealed class High2SerializerAndNamespaceTests
 
         for (int call = 1; call <= 5; call++)
         {
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badArrayPropUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badArrayPropXml, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badListPropUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badListPropXml, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badArrayPropUtf8, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badArrayPropXml, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badListPropUtf8, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelA>(badListPropXml, disallowOpts));
         }
 
         // 2. Warmed-up compiled model (explicitly trigger JIT compilation via valid calls first, then assert compiled fast path rejects bogus attribute).
@@ -1099,9 +1083,9 @@ public sealed class High2SerializerAndNamespaceTests
         for (int warm = 1; warm <= 4; warm++)
         {
             High2NullableCollectionsModelB? ok = XmlSerializer.Deserialize<High2NullableCollectionsModelB>(validPropUtf8, disallowOpts);
-            Assert.NotNull(ok);
-            Assert.Equal([10, null], ok.IntArray);
-            Assert.Equal([20, null], ok.IntList);
+            ok.ShouldNotBeNull();
+            ok.IntArray.ShouldBe([10, null]);
+            ok.IntList.ShouldBe([20, null]);
         }
 
         string badWarmedArrayXml =
@@ -1117,10 +1101,10 @@ public sealed class High2SerializerAndNamespaceTests
 
         for (int call = 1; call <= 4; call++)
         {
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedArrayUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedArrayXml, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedListUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedListXml, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedArrayUtf8, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedArrayXml, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedListUtf8, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<High2NullableCollectionsModelB>(badWarmedListXml, disallowOpts));
         }
 
         // 3. Root int?[] and List<int?> across Call #1..#5 (both valid nil and bogus-attributed nil)
@@ -1136,13 +1120,13 @@ public sealed class High2SerializerAndNamespaceTests
 
         for (int call = 1; call <= 5; call++)
         {
-            Assert.Equal([5, null], XmlSerializer.Deserialize<int?[]>(validRootArrayUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<int?[]>(badRootArrayUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<int?[]>(badRootArrayXml, disallowOpts));
+            XmlSerializer.Deserialize<int?[]>(validRootArrayUtf8, disallowOpts).ShouldBe([5, null]);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<int?[]>(badRootArrayUtf8, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<int?[]>(badRootArrayXml, disallowOpts));
 
-            Assert.Equal([6, null], XmlSerializer.Deserialize<List<int?>>(validRootListUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<List<int?>>(badRootListUtf8, disallowOpts));
-            Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<List<int?>>(badRootListXml, disallowOpts));
+            XmlSerializer.Deserialize<List<int?>>(validRootListUtf8, disallowOpts).ShouldBe([6, null]);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<List<int?>>(badRootListUtf8, disallowOpts));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<List<int?>>(badRootListXml, disallowOpts));
         }
     }
 }

@@ -3,8 +3,10 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -34,10 +36,8 @@ public sealed partial class MemoryBackedStreamsTests
         }
         finally { await reader.CompleteAsync(); }
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Streaming_numbers_keep_signs_bounds_and_scale_at_every_byte_boundary(bool generated)
     {
         const string xml = "<Order><Id>\t-9223372036854775808\n</Id><Qty> +2147483647 </Qty>" +
@@ -53,22 +53,20 @@ public sealed partial class MemoryBackedStreamsTests
             {
                 // BuildSegmentedSequence prefixes two discarded bytes and inserts empty segments.
                 var order = await ReadOrder(xml, generated, split + 2, 65536);
-                Assert.Equal(long.MinValue, order.Id);
-                Assert.Equal(new[] { int.MaxValue, int.MinValue }, order.Quantities);
-                Assert.Equal(decimal.GetBits(new decimal(0, 0, 0, true, 3)), decimal.GetBits(order.Price));
-                Assert.Equal(3, order.Optional);
-                Assert.Equal("004", order.Label);
+                order.Id.ShouldBe(long.MinValue);
+                order.Quantities.ShouldBe(new[] { int.MaxValue, int.MinValue });
+                decimal.GetBits(order.Price).ShouldBe(decimal.GetBits(new decimal(0, 0, 0, true, 3)));
+                order.Optional.ShouldBe(3);
+                order.Label.ShouldBe("004");
             }
         }
         finally { CultureInfo.CurrentCulture = previous; }
     }
-
-    [Theory]
-    [InlineData(".7250")]
-    [InlineData("+1.")]
-    [InlineData(" \t-71.000\n")]
-    [InlineData("79228162514264337593543950335")]
-    [InlineData("0.123456789012345678901234567895")]
+    [TestCase(".7250")]
+    [TestCase("+1.")]
+    [TestCase(" \t-71.000\n")]
+    [TestCase("79228162514264337593543950335")]
+    [TestCase("0.123456789012345678901234567895")]
     public async Task Streaming_decimal_matches_the_invariant_string_parser_bit_for_bit(string text)
     {
         const NumberStyles style = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint |
@@ -77,14 +75,12 @@ public sealed partial class MemoryBackedStreamsTests
         foreach (bool generated in new[] { true, false })
         {
             string xml = $"<Order><Price>{text}</Price></Order>";
-            Assert.Equal(bits, decimal.GetBits((await ReadOrder(xml, generated, 9, 65536)).Price));
-            Assert.Equal(bits, decimal.GetBits((await ReadOrder(xml, generated, 1)).Price));
+            decimal.GetBits((await ReadOrder(xml, generated, 9, 65536)).Price).ShouldBe(bits);
+            decimal.GetBits((await ReadOrder(xml, generated, 1)).Price).ShouldBe(bits);
         }
     }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public async Task Streaming_numbers_handle_escaped_or_interrupted_values_and_reused_frames(bool generated)
     {
         string xml = "<Order xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'>" +
@@ -95,39 +91,37 @@ public sealed partial class MemoryBackedStreamsTests
         foreach (int chunk in new[] { 65536, 17, 1 })
         {
             var order = await ReadOrder(xml, generated, 9, chunk, chunk);
-            Assert.Equal(long.MaxValue, order.Id);
-            Assert.Equal(new[] { 0, 12, 34, 56, 78, 91, -11, 12 }, order.Quantities);
-            Assert.Equal(10.25m, order.Price);
-            Assert.Null(order.Optional);
-            Assert.Equal("001", order.Label);
+            order.Id.ShouldBe(long.MaxValue);
+            order.Quantities.ShouldBe(new[] { 0, 12, 34, 56, 78, 91, -11, 12 });
+            order.Price.ShouldBe(10.25m);
+            order.Optional.ShouldBeNull();
+            order.Label.ShouldBe("001");
         }
     }
-
-    [Theory]
-    [InlineData("<Id>9223372036854775808</Id>", typeof(OverflowException))]
-    [InlineData("<Qty>-2147483649</Qty>", typeof(OverflowException))]
-    [InlineData("<Price>79228162514264337593543950336</Price>", typeof(OverflowException))]
-    [InlineData("<Price>1e2</Price>", typeof(FormatException))]
-    [InlineData("<Price>1,001.75</Price>", typeof(FormatException))]
-    [InlineData("<Qty>1.0</Qty>", typeof(FormatException))]
-    [InlineData("<Qty>\u00A01</Qty>", typeof(FormatException))]
-    [InlineData("<Qty/>", typeof(FormatException))]
-    [InlineData("<Qty>2147483648</Price>", typeof(XmlProcessingException))]
-    [InlineData("<Price>x</Qty>", typeof(XmlProcessingException))]
-    [InlineData("<Price>12.00</Other>", typeof(XmlProcessingException))]
-    [InlineData("<Id>1</Id><Qty>24</Qty><", typeof(XmlProcessingException))]
+    [TestCase("<Id>9223372036854775808</Id>",typeof(OverflowException))]
+    [TestCase("<Qty>-2147483649</Qty>",typeof(OverflowException))]
+    [TestCase("<Price>79228162514264337593543950336</Price>",typeof(OverflowException))]
+    [TestCase("<Price>1e2</Price>",typeof(FormatException))]
+    [TestCase("<Price>1,001.75</Price>",typeof(FormatException))]
+    [TestCase("<Qty>1.0</Qty>",typeof(FormatException))]
+    [TestCase("<Qty>\u00A01</Qty>",typeof(FormatException))]
+    [TestCase("<Qty/>",typeof(FormatException))]
+    [TestCase("<Qty>2147483648</Price>",typeof(XmlProcessingException))]
+    [TestCase("<Price>x</Qty>",typeof(XmlProcessingException))]
+    [TestCase("<Price>12.00</Other>",typeof(XmlProcessingException))]
+    [TestCase("<Id>1</Id><Qty>24</Qty><",typeof(XmlProcessingException))]
     public async Task Streaming_numbers_preserve_exception_class_and_markup_precedence(string body, Type expected)
     {
         foreach (bool generated in new[] { true, false })
         {
             string xml = $"<Order>{body}</Order>";
-            await Assert.ThrowsAsync(expected, () => ReadOrder(xml, generated, 9, 65536));
-            await Assert.ThrowsAsync(expected, () => ReadOrder(xml, generated, 1));
-            Assert.Equal(5m, (await ReadOrder("<Order><Price>5</Price></Order>", generated, 9, 65536)).Price);
+            await ShouldlyTestExtensions.ShouldThrowExactAsync(expected,() => ReadOrder(xml, generated, 9, 65536));
+            await ShouldlyTestExtensions.ShouldThrowExactAsync(expected,() => ReadOrder(xml, generated, 1));
+            (await ReadOrder("<Order><Price>5</Price></Order>", generated, 9, 65536)).Price.ShouldBe(5m);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Streaming_numbers_still_charge_the_entire_document_and_wait_for_the_end_tag()
     {
         const string xml = "<Order><Qty>0000000001</Qty></Order>";
@@ -135,7 +129,7 @@ public sealed partial class MemoryBackedStreamsTests
         try
         {
             var options = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 };
-            await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() =>
                 Serializer.DeserializeAsync<StreamingNumberOrder>(reader, options).AsTask());
         }
         finally { await reader.CompleteAsync(); }
@@ -147,9 +141,9 @@ public sealed partial class MemoryBackedStreamsTests
             await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("<Order><Price>17.25</"));
             var pending = Serializer.DeserializeAsync<StreamingNumberOrder>(
                 pipe.Reader, StreamingNumberContext.Default, cancellation.Token);
-            Assert.False(pending.IsCompleted);
+            pending.IsCompleted.ShouldBeFalse();
             cancellation.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.AsTask());
+            await Should.ThrowAsync<OperationCanceledException>(() => pending.AsTask());
         }
         finally
         {

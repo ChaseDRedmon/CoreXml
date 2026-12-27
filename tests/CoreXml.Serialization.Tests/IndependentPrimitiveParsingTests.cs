@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text;
 using CoreXml;
 using System.Xml;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -13,7 +15,7 @@ public sealed class IndependentPrimitiveParsingTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
 
-    [Fact]
+    [Test]
     public async Task Fixed_width_extrema_parse_across_sync_and_async_routes_under_unusual_culture()
     {
         await UnderUnusualCulture(async () =>
@@ -37,7 +39,7 @@ public sealed class IndependentPrimitiveParsingTests
         });
     }
 
-    [Fact]
+    [Test]
     public async Task Signed_integers_accept_leading_plus_and_surrounding_whitespace()
     {
         await UnderUnusualCulture(async () =>
@@ -48,75 +50,67 @@ public sealed class IndependentPrimitiveParsingTests
             await CheckScalar(9223372036854775807L, "Int64", " \t+9223372036854775807\r\n");
         });
     }
-
-    [Theory]
-    [InlineData("true", true)]
-    [InlineData("1", true)]
-    [InlineData("false", false)]
-    [InlineData("0", false)]
-    [InlineData(" \t\r\ntrue \t\r\n", true)]
-    [InlineData(" \t\r\n1 \t\r\n", true)]
-    [InlineData(" \t\r\nfalse \t\r\n", false)]
-    [InlineData(" \t\r\n0 \t\r\n", false)]
+    [TestCase("true",true)]
+    [TestCase("1",true)]
+    [TestCase("false",false)]
+    [TestCase("0",false)]
+    [TestCase(" \t\r\ntrue \t\r\n",true)]
+    [TestCase(" \t\r\n1 \t\r\n",true)]
+    [TestCase(" \t\r\nfalse \t\r\n",false)]
+    [TestCase(" \t\r\n0 \t\r\n",false)]
     public Task Boolean_accepts_exact_four_values_with_XML_S(string literal, bool expected) =>
         UnderUnusualCulture(() => CheckScalar(expected, "Boolean", literal));
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("True")]
-    [InlineData("FALSE")]
-    [InlineData("yes")]
-    [InlineData("2")]
-    [InlineData("+1")]
-    [InlineData("t rue")]
-    [InlineData("\u00a0true\u00a0")]
+    [TestCase("")]
+    [TestCase("True")]
+    [TestCase("FALSE")]
+    [TestCase("yes")]
+    [TestCase("2")]
+    [TestCase("+1")]
+    [TestCase("t rue")]
+    [TestCase("\u00a0true\u00a0")]
     public async Task Boolean_invalid_ordinary_spellings_preserve_FormatException_and_message(string literal)
     {
         string xml = "<Boolean>" + literal + "</Boolean>";
         const string message = "The XML value is not a valid Boolean.";
-        Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<bool>(xml)).Message);
-        Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<IndependentScalarMembers<bool>>(
-            "<scalar a='" + literal + "'><value>true</value></scalar>")).Message);
-        Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<IndependentScalarText<bool>>(
-            "<text>" + literal + "</text>")).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<bool>(xml)).Message.ShouldBe(message);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<IndependentScalarMembers<bool>>(
+            "<scalar a='" + literal + "'><value>true</value></scalar>")).Message.ShouldBe(message);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<IndependentScalarText<bool>>(
+            "<text>" + literal + "</text>")).Message.ShouldBe(message);
         using var scalar = Input(xml);
-        Assert.Equal(message, (await Assert.ThrowsAsync<FormatException>(() => Serializer.DeserializeAsync<bool>(scalar).AsTask())).Message);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => Serializer.DeserializeAsync<bool>(scalar).AsTask())).Message.ShouldBe(message);
         using var list = Input("<List><Item>" + literal + "</Item></List>");
         await using var items = Serializer.DeserializeAsyncEnumerable<bool>(list).GetAsyncEnumerator();
-        Assert.Equal(message, (await Assert.ThrowsAsync<FormatException>(() => items.MoveNextAsync().AsTask())).Message);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => items.MoveNextAsync().AsTask())).Message.ShouldBe(message);
     }
-
-    [Theory]
-    [InlineData(typeof(sbyte), "SByte", "-129", "128")]
-    [InlineData(typeof(byte), "Byte", "256", "999")]
-    [InlineData(typeof(short), "Int16", "-32769", "32768")]
-    [InlineData(typeof(ushort), "UInt16", "65536", "99999")]
-    [InlineData(typeof(int), "Int32", "-2147483649", "2147483648")]
-    [InlineData(typeof(uint), "UInt32", "4294967296", "9999999999")]
-    [InlineData(typeof(long), "Int64", "-9223372036854775809", "9223372036854775808")]
-    [InlineData(typeof(ulong), "UInt64", "18446744073709551616", "99999999999999999999")]
+    [TestCase(typeof(sbyte),"SByte","-129","128")]
+    [TestCase(typeof(byte),"Byte","256","999")]
+    [TestCase(typeof(short),"Int16","-32769","32768")]
+    [TestCase(typeof(ushort),"UInt16","65536","99999")]
+    [TestCase(typeof(int),"Int32","-2147483649","2147483648")]
+    [TestCase(typeof(uint),"UInt32","4294967296","9999999999")]
+    [TestCase(typeof(long),"Int64","-9223372036854775809","9223372036854775808")]
+    [TestCase(typeof(ulong),"UInt64","18446744073709551616","99999999999999999999")]
     public void Fixed_width_range_errors_remain_OverflowException(Type type, string root, string first, string second)
     {
         foreach (string literal in new[] { first, second })
-            Assert.Throws<OverflowException>(() => Serializer.Deserialize("<" + root + ">" + literal + "</" + root + ">", type));
+            ShouldlyTestExtensions.ShouldThrowExact<OverflowException>(() => Serializer.Deserialize("<" + root + ">" + literal + "</" + root + ">", type));
     }
-
-    [Theory]
-    [InlineData(typeof(sbyte), "SByte")]
-    [InlineData(typeof(byte), "Byte")]
-    [InlineData(typeof(short), "Int16")]
-    [InlineData(typeof(ushort), "UInt16")]
-    [InlineData(typeof(int), "Int32")]
-    [InlineData(typeof(uint), "UInt32")]
-    [InlineData(typeof(long), "Int64")]
-    [InlineData(typeof(ulong), "UInt64")]
+    [TestCase(typeof(sbyte),"SByte")]
+    [TestCase(typeof(byte),"Byte")]
+    [TestCase(typeof(short),"Int16")]
+    [TestCase(typeof(ushort),"UInt16")]
+    [TestCase(typeof(int),"Int32")]
+    [TestCase(typeof(uint),"UInt32")]
+    [TestCase(typeof(long),"Int64")]
+    [TestCase(typeof(ulong),"UInt64")]
     public void Fixed_width_invalid_ordinary_spellings_remain_FormatException(Type type, string root)
     {
         foreach (string literal in new[] { "", "one", "1.0", "1,000", "1 2" })
-            Assert.Throws<FormatException>(() => Serializer.Deserialize("<" + root + ">" + literal + "</" + root + ">", type));
+            ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize("<" + root + ">" + literal + "</" + root + ">", type));
     }
 
-    [Fact]
+    [Test]
     public async Task Unsigned_integers_accept_whitespace_but_reject_either_sign_even_for_zero()
     {
         await CheckScalar((byte)255, "Byte", " \t255\r\n");
@@ -125,30 +119,28 @@ public sealed class IndependentPrimitiveParsingTests
         await CheckScalar(18446744073709551615UL, "UInt64", " \t18446744073709551615\r\n");
         foreach (var (type, root) in new[] { (typeof(byte), "Byte"), (typeof(ushort), "UInt16"), (typeof(uint), "UInt32"), (typeof(ulong), "UInt64") })
             foreach (string literal in new[] { "+0", "-0", "+1", "-1" })
-                Assert.Throws<FormatException>(() => Serializer.Deserialize("<" + root + ">" + literal + "</" + root + ">", type));
+                ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize("<" + root + ">" + literal + "</" + root + ">", type));
     }
 
-    [Fact]
+    [Test]
     public async Task Representative_async_integer_errors_preserve_exception_types()
     {
         using var invalid = Input("<Int32>one</Int32>");
-        await Assert.ThrowsAsync<FormatException>(() => Serializer.DeserializeAsync<int>(invalid).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => Serializer.DeserializeAsync<int>(invalid).AsTask());
         using var overflow = Input("<Int32>2147483648</Int32>");
-        await Assert.ThrowsAsync<OverflowException>(() => Serializer.DeserializeAsync<int>(overflow).AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<OverflowException>(() => Serializer.DeserializeAsync<int>(overflow).AsTask());
         using var signedUnsigned = Input("<List><Item>+0</Item></List>");
         await using var items = Serializer.DeserializeAsyncEnumerable<uint>(signedUnsigned).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<FormatException>(() => items.MoveNextAsync().AsTask());
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => items.MoveNextAsync().AsTask());
     }
-
-    [Theory]
-    [InlineData("true", true)]
-    [InlineData("1", true)]
-    [InlineData("false", false)]
-    [InlineData("0", false)]
-    [InlineData(" \t\r\ntrue \t\r\n", true)]
-    [InlineData(" \t\r\nfalse \t\r\n", false)]
-    [InlineData(" \t\r\n1 \t\r\n", true)]
-    [InlineData(" \t\r\n0 \t\r\n", false)]
+    [TestCase("true",true)]
+    [TestCase("1",true)]
+    [TestCase("false",false)]
+    [TestCase("0",false)]
+    [TestCase(" \t\r\ntrue \t\r\n",true)]
+    [TestCase(" \t\r\nfalse \t\r\n",false)]
+    [TestCase(" \t\r\n1 \t\r\n",true)]
+    [TestCase(" \t\r\n0 \t\r\n",false)]
     public async Task Xsi_nil_values_use_the_same_Boolean_contract_on_scalar_member_and_list_hosts(string literal, bool isNil)
     {
         string attribute = " xmlns:xsi='" + Xsi + "' xsi:nil='" + literal + "'";
@@ -157,61 +149,59 @@ public sealed class IndependentPrimitiveParsingTests
         int? expected = isNil ? null : 42;
         if (isNil)
         {
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<int>(xml));
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<int>(xml));
             using var nonNullable = Input(xml);
-            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<int>(nonNullable).AsTask());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<int>(nonNullable).AsTask());
         }
-        Assert.Equal(expected, Serializer.Deserialize<int?>(xml));
+        Serializer.Deserialize<int?>(xml).ShouldBe(expected);
         using var scalar = Input(xml);
-        Assert.Equal(expected, await Serializer.DeserializeAsync<int?>(scalar));
+        (await Serializer.DeserializeAsync<int?>(scalar)).ShouldBe(expected);
         var member = Serializer.Deserialize<Record>("<record xmlns='urn:root'><Optional xmlns=''" + attribute + ">" + content + "</Optional></record>")!;
-        Assert.Equal(expected, member.Optional);
+        member.Optional.ShouldBe(expected);
         string listXml = "<List><Item" + attribute + ">" + content + "</Item></List>";
-        Assert.Equal(new int?[] { expected }, Serializer.Deserialize<List<int?>>(listXml));
+        Serializer.Deserialize<List<int?>>(listXml).ShouldBe(new int?[] { expected });
         using var list = Input(listXml);
         await using var items = Serializer.DeserializeAsyncEnumerable<int?>(list).GetAsyncEnumerator();
-        Assert.True(await items.MoveNextAsync());
-        Assert.Equal(expected, items.Current);
-        Assert.False(await items.MoveNextAsync());
+        (await items.MoveNextAsync()).ShouldBeTrue();
+        items.Current.ShouldBe(expected);
+        (await items.MoveNextAsync()).ShouldBeFalse();
 
         // route-43's container check is distinct from the Item value-host check.
         using var container = Input("<List" + attribute + "><Item>42</Item></List>");
         await using var containerItems = Serializer.DeserializeAsyncEnumerable<int>(container).GetAsyncEnumerator();
         if (isNil)
-            await Assert.ThrowsAsync<XmlProcessingException>(() => containerItems.MoveNextAsync().AsTask());
+            await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => containerItems.MoveNextAsync().AsTask());
         else
         {
-            Assert.True(await containerItems.MoveNextAsync());
-            Assert.Equal(42, containerItems.Current);
-            Assert.False(await containerItems.MoveNextAsync());
+            (await containerItems.MoveNextAsync()).ShouldBeTrue();
+            containerItems.Current.ShouldBe(42);
+            (await containerItems.MoveNextAsync()).ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("True")]
-    [InlineData("yes")]
-    [InlineData("2")]
+    [TestCase("True")]
+    [TestCase("yes")]
+    [TestCase("2")]
     public async Task Xsi_nil_invalid_ordinary_spellings_preserve_Boolean_error_on_sync_and_async_hosts(string literal)
     {
         string attribute = " xmlns:xsi='" + Xsi + "' xsi:nil='" + literal + "'";
         const string message = "The XML value is not a valid Boolean.";
         string xml = "<Int32" + attribute + ">42</Int32>";
-        Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<int?>(xml)).Message);
-        Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<Record>(
-            "<record xmlns='urn:root'><Optional xmlns=''" + attribute + ">42</Optional></record>")).Message);
-        Assert.Equal(message, Assert.Throws<FormatException>(() => Serializer.Deserialize<List<int?>>(
-            "<List><Item" + attribute + ">42</Item></List>")).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<int?>(xml)).Message.ShouldBe(message);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<Record>(
+            "<record xmlns='urn:root'><Optional xmlns=''" + attribute + ">42</Optional></record>")).Message.ShouldBe(message);
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<List<int?>>(
+            "<List><Item" + attribute + ">42</Item></List>")).Message.ShouldBe(message);
         using var scalar = Input(xml);
-        Assert.Equal(message, (await Assert.ThrowsAsync<FormatException>(() => Serializer.DeserializeAsync<int?>(scalar).AsTask())).Message);
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => Serializer.DeserializeAsync<int?>(scalar).AsTask())).Message.ShouldBe(message);
         foreach (string listXml in new[] { "<List" + attribute + "><Item>42</Item></List>", "<List><Item" + attribute + ">42</Item></List>" })
         {
             using var list = Input(listXml);
             await using var items = Serializer.DeserializeAsyncEnumerable<int?>(list).GetAsyncEnumerator();
-            Assert.Equal(message, (await Assert.ThrowsAsync<FormatException>(() => items.MoveNextAsync().AsTask())).Message);
+            (await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => items.MoveNextAsync().AsTask())).Message.ShouldBe(message);
         }
     }
 
-    [Fact]
+    [Test]
     public async Task Existing_generated_contexts_read_literal_integer_and_Boolean_members()
     {
         await UnderUnusualCulture(() =>
@@ -221,9 +211,9 @@ public sealed class IndependentPrimitiveParsingTests
                 { IndependentFormattingDefaultContext.Default, IndependentFormattingMetadataContext.Default })
             {
                 var value = Serializer.Deserialize<IndependentFormattingModel>(xml, context)!;
-                Assert.Equal(2147483647, value.Number);
-                Assert.True(value.Flag);
-                Assert.Equal("plain", value.Label);
+                value.Number.ShouldBe(2147483647);
+                value.Flag.ShouldBeTrue();
+                value.Label.ShouldBe("plain");
             }
             return Task.CompletedTask;
         });
@@ -232,29 +222,29 @@ public sealed class IndependentPrimitiveParsingTests
     private static async Task CheckScalar<T>(T expected, string root, string literal) where T : struct
     {
         string xml = "<" + root + ">" + literal + "</" + root + ">";
-        Assert.Equal(expected, Serializer.Deserialize<T>(xml));
-        Assert.Equal((object)expected, Serializer.Deserialize(xml, typeof(T)));
-        Assert.Equal((T?)expected, Serializer.Deserialize<T?>(xml));
-        Assert.Equal(expected, Serializer.Deserialize<T>(Encoding.UTF8.GetBytes(xml)));
+        Serializer.Deserialize<T>(xml).ShouldBe(expected);
+        Serializer.Deserialize(xml, typeof(T)).ShouldBe((object)expected);
+        Serializer.Deserialize<T?>(xml).ShouldBe((T?)expected);
+        Serializer.Deserialize<T>(Encoding.UTF8.GetBytes(xml)).ShouldBe(expected);
         using var sync = Input(xml);
-        Assert.Equal(expected, Serializer.Deserialize<T>(sync));
-        Assert.True(sync.CanRead);
+        Serializer.Deserialize<T>(sync).ShouldBe(expected);
+        sync.CanRead.ShouldBeTrue();
         var members = Serializer.Deserialize<IndependentScalarMembers<T>>("<scalar a='" + literal + "'><value>" + literal + "</value></scalar>")!;
-        Assert.Equal(expected, members.Attribute);
-        Assert.Equal(expected, members.Element);
-        Assert.Equal(expected, Serializer.Deserialize<IndependentScalarText<T>>("<text>" + literal + "</text>")!.Value);
+        members.Attribute.ShouldBe(expected);
+        members.Element.ShouldBe(expected);
+        Serializer.Deserialize<IndependentScalarText<T>>("<text>" + literal + "</text>")!.Value.ShouldBe(expected);
         // List<byte> is intentional: byte[] is the Base64 scalar contract.
         string listXml = "<List><Item>" + literal + "</Item></List>";
-        Assert.Equal(new[] { expected }, Serializer.Deserialize<List<T>>(listXml));
+        Serializer.Deserialize<List<T>>(listXml).ShouldBe(new[] { expected });
         using var scalar = Input(xml);
-        Assert.Equal(expected, await Serializer.DeserializeAsync<T>(scalar));
-        Assert.True(scalar.CanRead);
+        (await Serializer.DeserializeAsync<T>(scalar)).ShouldBe(expected);
+        scalar.CanRead.ShouldBeTrue();
         using var list = Input(listXml);
         await using var items = Serializer.DeserializeAsyncEnumerable<T>(list).GetAsyncEnumerator();
-        Assert.True(await items.MoveNextAsync());
-        Assert.Equal(expected, items.Current);
-        Assert.False(await items.MoveNextAsync());
-        Assert.True(list.CanRead);
+        (await items.MoveNextAsync()).ShouldBeTrue();
+        items.Current.ShouldBe(expected);
+        (await items.MoveNextAsync()).ShouldBeFalse();
+        list.CanRead.ShouldBeTrue();
     }
 
     private static MemoryStream Input(string xml) => new(Encoding.UTF8.GetBytes(xml));

@@ -3,34 +3,21 @@ using CoreXml;
 using System.Xml;
 using System.Xml.Schema;
 using System.Xml.XPath;
-using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
 using RawReader = CoreXml.Internal.Reader.StandardXmlReader;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class OwnedGenericQNameReaderTests
 {
     private static readonly Xml10Edition[] Editions = [Xml10Edition.Fourth, Xml10Edition.Fifth];
-
-    // Intentional old-oracle replacements (original inputs/rows/routes retained):
-    // candidate XmlQualifiedName/scalar-vector identity -> XmlExpandedName, with
-    // exact owned type checks and ordinal name/namespace projection; diagnostics
-    // label the actual owned target, while native labels remain framework types.
-    // Candidate node/state/line/resolver observations now use actual Core contracts.
-    // Private/raw helper XmlException -> XmlProcessingException (same Format cause,
-    // cursor and location); native/injected retain native values and exceptions.
-    // Subtree observation is now actual Core delegation (native adapter unchanged).
-    // Five framework-value targets and two navigator targets: native compatibility
-    // retained separately; owned rejects with its exact whitelist cause and ordering.
-    // Rectangular framework QName target: native still returns a vector; owned
-    // rejects that exact target without lookup, not a claim of owned rank parity.
-
-    [Theory]
-    [InlineData(false, "p:café", "café", "urn:child")]
-    [InlineData(true, "p:café", "café", "urn:child")]
-    [InlineData(false, "plain", "plain", "urn:values")]
-    [InlineData(true, "plain", "plain", "urn:values")]
+    [TestCase(false,"p:café","café","urn:child")]
+    [TestCase(true,"p:café","café","urn:child")]
+    [TestCase(false,"plain","plain","urn:values")]
+    [TestCase(true,"plain","plain","urn:values")]
     public void Scalar_and_list_QNames_resolve_before_leaving_scope(bool list, string lexical, string local, string ns)
     {
         foreach (var edition in Editions)
@@ -46,15 +33,13 @@ public sealed class OwnedGenericQNameReaderTests
             EqualOwnedNames(expected, Read(actual, target, route, Resolver(actual)));
             EqualNames(expected, Read(native, target, route, Resolver(native)));
             EqualCursor(xml, native, actual);
-            Assert.Equal(string.Equals(route, "attribute", StringComparison.Ordinal) ? CoreXmlNodeType.Attribute : string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
-            Assert.Equal(string.Equals(route, "attribute", StringComparison.Ordinal) ? "a" : string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", actual.LocalName);
-            Assert.Equal(route is "content" or "attribute" ? "urn:child" : "urn:parent", actual.LookupNamespace("p"));
+            actual.NodeType.ShouldBe(string.Equals(route, "attribute", StringComparison.Ordinal) ? CoreXmlNodeType.Attribute : string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element);
+            actual.LocalName.ShouldBe(string.Equals(route, "attribute", StringComparison.Ordinal) ? "a" : string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after");
+            actual.LookupNamespace("p").ShouldBe(route is "content" or "attribute" ? "urn:child" : "urn:parent");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void QName_list_XML_S_order_and_explicit_context_are_literal(bool bytes)
     {
         foreach (var edition in Editions)
@@ -68,16 +53,14 @@ public sealed class OwnedGenericQNameReaderTests
             XmlQualifiedName[] expected = [new("first", "urn:explicit"), new("plain", ""), new("last", "urn:explicit")];
             EqualOwnedNames(expected, actual.ReadContentAs(typeof(XmlExpandedName[]), resolver));
             EqualNames(expected, native.ReadContentAs(typeof(XmlQualifiedName[]), nativeResolver));
-            Assert.Equal(new[] { "p", "", "p" }, resolver.Calls, StringComparer.Ordinal);
-            Assert.Equal(nativeResolver.Calls, resolver.Calls);
+            NUnit.Framework.Assert.That(resolver.Calls, Is.EqualTo(new[] { "p", "", "p" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+            resolver.Calls.ShouldBe(nativeResolver.Calls);
             EqualCursor(xml, native, actual);
-            Assert.Equal(" p:first\tplain\r\np:last ", actual.Value);
+            actual.Value.ShouldBe(" p:first\tplain\r\np:last ");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Fifth_only_legal_QName_uses_selected_edition_without_native_name_assumptions(bool list)
     {
         foreach (bool bytes in new[] { false, true })
@@ -88,15 +71,13 @@ public sealed class OwnedGenericQNameReaderTests
             Position(reader, route);
             object expected = list ? new[] { new XmlQualifiedName("\u037F", "urn:values") } : new XmlQualifiedName("\u037F", "urn:values");
             EqualOwnedNames(expected, Read(reader, list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName), route));
-            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", reader.LocalName);
-            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, reader.NodeType);
-            Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
+            reader.LocalName.ShouldBe(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after");
+            reader.NodeType.ShouldBe(string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Interactive);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Fourth_rejects_Fifth_only_QName_text_before_resolver_lookup(bool list)
     {
         foreach (bool bytes in new[] { false, true })
@@ -107,24 +88,21 @@ public sealed class OwnedGenericQNameReaderTests
             Position(reader, route);
             Type target = list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName);
             var context = new Context(_ => "urn:unused");
-            var error = Assert.Throws<XmlProcessingException>(() => Read(reader, target, route, context));
-            var cause = Assert.IsType<FormatException>(error.InnerException);
-            Assert.Equal("The content is not a valid XML qualified name.", cause.Message);
-            Assert.Null(cause.InnerException); Assert.Empty(context.Calls);
-            Assert.Equal(1, error.LineNumber); Assert.Equal(31, error.LinePosition); Assert.Null(error.SourceUri);
-            Assert.Equal($"Content cannot be converted to the type {OwnedTarget(target)}. Line 1, position 31.", error.Message);
-            Assert.Equal(31, xml.IndexOf("</value>", StringComparison.Ordinal) + 1);
-            Assert.Equal((CoreXmlNodeType.EndElement, "value", "urn:values", "", 1, CoreXmlReadState.Interactive, false),
-                (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Value, reader.Depth, reader.ReadState, reader.EOF));
-            var location = Assert.IsAssignableFrom<CoreXmlReader>(reader);
-            Assert.True(location.HasLineInfo()); Assert.Equal(1, location.LineNumber); Assert.Equal(31, location.LinePosition);
-            reader.ReadEndElement(); Assert.Equal("after", reader.Name);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(reader, target, route, context));
+            var cause = error.InnerException.ShouldBeOfType<FormatException>();
+            cause.Message.ShouldBe("The content is not a valid XML qualified name.");
+            cause.InnerException.ShouldBeNull(); context.Calls.ShouldBeEmpty();
+            error.LineNumber.ShouldBe(1); error.LinePosition.ShouldBe(31); error.SourceUri.ShouldBeNull();
+            error.Message.ShouldBe($"Content cannot be converted to the type {OwnedTarget(target)}. Line 1, position 31.");
+            (xml.IndexOf("</value>", StringComparison.Ordinal) + 1).ShouldBe(31);
+            ((reader.NodeType, reader.Name, reader.NamespaceURI, reader.Value, reader.Depth, reader.ReadState, reader.EOF)).ShouldBe((CoreXmlNodeType.EndElement, "value", "urn:values", "", 1, CoreXmlReadState.Interactive, false));
+            var location = reader.ShouldBeAssignableTo<CoreXmlReader>();
+            location.HasLineInfo().ShouldBeTrue(); location.LineNumber.ShouldBe(1); location.LinePosition.ShouldBe(31);
+            reader.ReadEndElement(); reader.Name.ShouldBe("after");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Empty_QName_scalar_is_raw_after_advance_and_empty_list_is_a_vector(bool explicitClose)
     {
         foreach (var edition in Editions)
@@ -140,25 +118,23 @@ public sealed class OwnedGenericQNameReaderTests
             Type target = list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName);
             if (list)
             {
-                Assert.Empty(Assert.IsType<XmlExpandedName[]>(Read(actual, target, route, resolver)));
-                Assert.Empty(Assert.IsType<XmlQualifiedName[]>(Read(native, target, route, Resolver(native))));
+                Read(actual, target, route, resolver).ShouldBeOfType<XmlExpandedName[]>().ShouldBeEmpty();
+                Read(native, target, route, Resolver(native)).ShouldBeOfType<XmlQualifiedName[]>().ShouldBeEmpty();
             }
             else
             {
-                var error = Assert.Throws<FormatException>(() => Read(actual, target, route, resolver));
-                var expected = Assert.Throws<FormatException>(() => Read(native, target, route, Resolver(native)));
-                Assert.Equal("The empty string '' is not a valid name.", error.Message);
-                Assert.Equal(expected.Message, error.Message); Assert.Null(error.InnerException);
+                var error = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Read(actual, target, route, resolver));
+                var expected = ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Read(native, target, route, Resolver(native)));
+                error.Message.ShouldBe("The empty string '' is not a valid name.");
+                error.Message.ShouldBe(expected.Message); error.InnerException.ShouldBeNull();
             }
-            Assert.Empty(resolver.Calls);
+            resolver.Calls.ShouldBeEmpty();
             EqualCursor(xml, native, actual);
-            Assert.Equal("after", actual.Name); Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+            actual.Name.ShouldBe("after"); actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void QName_context_failure_has_owned_diagnostic_and_stops_callback_order(bool list)
     {
         foreach (var edition in Editions)
@@ -171,27 +147,25 @@ public sealed class OwnedGenericQNameReaderTests
             Position(actual, route); Position(native, route);
             Type target = list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName);
             var context = new Context(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : null);
-            var error = Assert.Throws<XmlProcessingException>(() => Read(actual, target, route, context));
-            var expected = Assert.Throws<XmlException>(() => Read(native, target, route, new NativeContext(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : null)));
-            Assert.IsType<InvalidCastException>(error.InnerException);
-            Assert.IsType<InvalidCastException>(expected.InnerException);
-            Assert.Equal("The QName has no namespace binding in the supplied context.", error.InnerException!.Message);
-            Assert.Equal(list ? new[] { "p", "q" } : new[] { "q" }, context.Calls, StringComparer.Ordinal);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(actual, target, route, context));
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(native, target, route, new NativeContext(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : null)));
+            error.InnerException.ShouldBeOfType<InvalidCastException>();
+            expected.InnerException.ShouldBeOfType<InvalidCastException>();
+            error.InnerException!.Message.ShouldBe("The QName has no namespace binding in the supplied context.");
+            NUnit.Framework.Assert.That(context.Calls, Is.EqualTo(list ? new[] { "p", "q" } : new[] { "q" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
             var (line, position) = OwnedLocation(xml, native);
-            Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition); Assert.Null(error.SourceUri);
-            Assert.Equal($"Content cannot be converted to the type {OwnedTarget(target)}. Line {line}, position {position}.", error.Message);
+            error.LineNumber.ShouldBe(line); error.LinePosition.ShouldBe(position); error.SourceUri.ShouldBeNull();
+            error.Message.ShouldBe($"Content cannot be converted to the type {OwnedTarget(target)}. Line {line}, position {position}.");
             var nativeLocation = (IXmlLineInfo)native;
-            Assert.Equal($"Content cannot be converted to the type {target}. Line {nativeLocation.LineNumber}, position {nativeLocation.LinePosition}.", expected.Message);
+            expected.Message.ShouldBe($"Content cannot be converted to the type {target}. Line {nativeLocation.LineNumber}, position {nativeLocation.LinePosition}.");
             EqualCursor(xml, native, actual);
-            Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
+            actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement); actual.LocalName.ShouldBe("value");
             actual.ReadEndElement(); native.ReadEndElement(); EqualCursor(xml, native, actual);
-            Assert.Equal("after", actual.Name);
+            actual.Name.ShouldBe("after");
         }
     }
-
-    [Theory]
-    [InlineData(false, "two names")]
-    [InlineData(true, "p:first plain\u00a0name p:last")]
+    [TestCase(false,"two names")]
+    [TestCase(true,"p:first plain\u00a0name p:last")]
     public void QName_lexical_failure_is_owned_and_non_XML_S_does_not_split_a_list(bool list, string lexical)
     {
         foreach (var edition in Editions)
@@ -203,21 +177,21 @@ public sealed class OwnedGenericQNameReaderTests
             Position(actual, "element"); Position(native, "element");
             Type target = list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName);
             var context = new Context(_ => "urn:explicit");
-            var error = Assert.Throws<XmlProcessingException>(() => Read(actual, target, "element", context));
-            var expected = Assert.Throws<XmlException>(() => Read(native, target, "element", new NativeContext(_ => "urn:explicit")));
-            Assert.IsType<FormatException>(error.InnerException); Assert.IsType<FormatException>(expected.InnerException);
-            Assert.Equal("The content is not a valid XML qualified name.", error.InnerException!.Message);
-            Assert.Equal(list ? new[] { "p" } : Array.Empty<string>(), context.Calls, StringComparer.Ordinal);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(actual, target, "element", context));
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(native, target, "element", new NativeContext(_ => "urn:explicit")));
+            error.InnerException.ShouldBeOfType<FormatException>(); expected.InnerException.ShouldBeOfType<FormatException>();
+            error.InnerException!.Message.ShouldBe("The content is not a valid XML qualified name.");
+            NUnit.Framework.Assert.That(context.Calls, Is.EqualTo(list ? new[] { "p" } : Array.Empty<string>()).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
             var (line, position) = OwnedLocation(xml, native);
-            Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition); Assert.Null(error.SourceUri);
-            Assert.Equal($"Content cannot be converted to the type {OwnedTarget(target)}. Line {line}, position {position}.", error.Message);
+            error.LineNumber.ShouldBe(line); error.LinePosition.ShouldBe(position); error.SourceUri.ShouldBeNull();
+            error.Message.ShouldBe($"Content cannot be converted to the type {OwnedTarget(target)}. Line {line}, position {position}.");
             EqualCursor(xml, native, actual);
-            Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
-            Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+            actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement); actual.LocalName.ShouldBe("value");
+            actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
         }
     }
 
-    [Fact]
+    [Test]
     public void Resolver_observes_end_scope_and_caller_exception_identity_is_not_translated()
     {
         foreach (var edition in Editions)
@@ -227,19 +201,17 @@ public sealed class OwnedGenericQNameReaderTests
             var primary = new IOException("ordinary resolver callback failure");
             var context = new Context(_ =>
             {
-                Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("value", reader.LocalName);
-                Assert.Equal("urn:child", reader.LookupNamespace("p"));
+                reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement); reader.LocalName.ShouldBe("value");
+                reader.LookupNamespace("p").ShouldBe("urn:child");
                 throw primary;
             });
-            Assert.Same(primary, Xunit.Record.Exception(() => Read(reader, typeof(XmlQualifiedName[]), "named", context)));
-            Assert.Equal(new[] { "p" }, context.Calls, StringComparer.Ordinal); Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
-            reader.ReadEndElement(); Assert.Equal("after", reader.Name); Assert.Equal("urn:parent", reader.LookupNamespace("p"));
+            TestRecord.Exception(() => Read(reader, typeof(XmlQualifiedName[]), "named", context)).ShouldBeSameAs(primary);
+            NUnit.Framework.Assert.That(context.Calls, Is.EqualTo(new[] { "p" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); reader.ReadState.ShouldBe(CoreXmlReadState.Interactive);
+            reader.ReadEndElement(); reader.Name.ShouldBe("after"); reader.LookupNamespace("p").ShouldBe("urn:parent");
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Resolver_navigation_fence_preserves_first_owned_failure_even_if_callback_swallows_it(bool replace)
     {
         const string xml = "<r a='p:first p:last'/>";
@@ -248,24 +220,24 @@ public sealed class OwnedGenericQNameReaderTests
         XmlProcessingException? observed = null;
         var context = new Context(_ =>
         {
-            observed = Assert.Throws<XmlProcessingException>(() => reader.Read());
+            observed = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.Read());
             if (replace) throw new IOException("callback replacement");
             return "urn:ignored";
         });
-        var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), context));
-        Assert.Same(observed, error);
-        var cause = Assert.IsType<CoreXml.Internal.Reader.ParserFailure>(error.InnerException);
-        Assert.Equal(CoreXml.Internal.Reader.ParserErrorCode.ReentrantOperation, cause.Code);
-        Assert.Equal("Reentrant QName namespace-resolver operation.", cause.RawMessage);
-        Assert.Equal(error.LineNumber, cause.LineNumber); Assert.Equal(error.LinePosition, cause.LinePosition);
-        Assert.Equal($"Reentrant QName namespace-resolver operation. Line {error.LineNumber}, position {error.LinePosition}.", error.Message);
-        Assert.Null(error.SourceUri);
-        Assert.Equal(1, error.LineNumber); Assert.Equal(xml.IndexOf("a=", StringComparison.Ordinal) + 1, error.LinePosition);
-        Assert.Equal(new[] { "p" }, context.Calls, StringComparer.Ordinal); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-        Assert.False(reader.Read()); Assert.Same(error, Xunit.Record.Exception(() => reader.ReadContentAs(typeof(XmlExpandedName), null)));
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), context));
+        error.ShouldBeSameAs(observed);
+        var cause = error.InnerException.ShouldBeOfType<CoreXml.Internal.Reader.ParserFailure>();
+        cause.Code.ShouldBe(CoreXml.Internal.Reader.ParserErrorCode.ReentrantOperation);
+        cause.RawMessage.ShouldBe("Reentrant QName namespace-resolver operation.");
+        cause.LineNumber.ShouldBe(error.LineNumber); cause.LinePosition.ShouldBe(error.LinePosition);
+        error.Message.ShouldBe($"Reentrant QName namespace-resolver operation. Line {error.LineNumber}, position {error.LinePosition}.");
+        error.SourceUri.ShouldBeNull();
+        error.LineNumber.ShouldBe(1); error.LinePosition.ShouldBe(xml.IndexOf("a=", StringComparison.Ordinal) + 1);
+        NUnit.Framework.Assert.That(context.Calls, Is.EqualTo(new[] { "p" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal)); reader.ReadState.ShouldBe(CoreXmlReadState.Error);
+        reader.Read().ShouldBeFalse(); TestRecord.Exception(() => reader.ReadContentAs(typeof(XmlExpandedName), null)).ShouldBeSameAs(error);
     }
 
-    [Fact]
+    [Test]
     public void Named_generic_validation_precedes_target_conversion_without_consuming_content()
     {
         const string xml = "<r>\n<value xmlns='urn:values'>plain</value><after/></r>";
@@ -276,26 +248,24 @@ public sealed class OwnedGenericQNameReaderTests
             Position(reader, "named"); Position(native, "named");
             var context = new Context(_ => throw new InvalidOperationException("must not resolve"));
             var nativeContext = new NativeContext(_ => throw new InvalidOperationException("must not resolve"));
-            var error = Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(null!, context, "other", "urn:values"));
-            var expected = Assert.Throws<XmlException>(() => native.ReadElementContentAs(null!, nativeContext, "other", "urn:values"));
+            var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadElementContentAs(null!, context, "other", "urn:values"));
+            var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => native.ReadElementContentAs(null!, nativeContext, "other", "urn:values"));
             var (line, position) = OwnedLocation(xml, native);
-            Assert.Equal($"Element 'other' with namespace name 'urn:values' was not found. Line {line}, position {position}.", error.Message);
-            Assert.Equal(((IXmlLineInfo)native).LinePosition, expected.LinePosition);
-            Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition); Assert.Null(error.InnerException);
-            Assert.Equal("localName", Assert.Throws<ArgumentNullException>(() => reader.ReadElementContentAs(null!, context, null!, null!)).ParamName);
-            Assert.Equal("localName", Assert.Throws<ArgumentException>(() => reader.ReadElementContentAs(null!, context, "", null!)).ParamName);
-            Assert.Equal("namespaceURI", Assert.Throws<ArgumentNullException>(() => reader.ReadElementContentAs(null!, context, "value", null!)).ParamName);
-            Assert.Empty(context.Calls); Assert.Empty(nativeContext.Calls); EqualCursor(xml, native, reader);
+            error.Message.ShouldBe($"Element 'other' with namespace name 'urn:values' was not found. Line {line}, position {position}.");
+            expected.LinePosition.ShouldBe(((IXmlLineInfo)native).LinePosition);
+            error.LineNumber.ShouldBe(line); error.LinePosition.ShouldBe(position); error.InnerException.ShouldBeNull();
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => reader.ReadElementContentAs(null!, context, null!, null!)).ParamName.ShouldBe("localName");
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => reader.ReadElementContentAs(null!, context, "", null!)).ParamName.ShouldBe("localName");
+            ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => reader.ReadElementContentAs(null!, context, "value", null!)).ParamName.ShouldBe("namespaceURI");
+            context.Calls.ShouldBeEmpty(); nativeContext.Calls.ShouldBeEmpty(); EqualCursor(xml, native, reader);
             EqualOwnedNames(new XmlQualifiedName("plain", "urn:values"), reader.ReadElementContentAs(typeof(XmlExpandedName), null!, "value", "urn:values"));
-            Assert.Equal("after", reader.Name);
+            reader.Name.ShouldBe("after");
         }
     }
-
-    [Theory]
-    [InlineData("native")]
-    [InlineData("private")]
-    [InlineData("raw")]
-    [InlineData("injected")]
+    [TestCase("native")]
+    [TestCase("private")]
+    [TestCase("raw")]
+    [TestCase("injected")]
     public void Generic_BCL_compatibility_controls_retain_framework_errors(string route)
     {
         const string xml = "<r><value xmlns='urn:values' a='plain'>ordinary</value><after/></r>";
@@ -307,7 +277,7 @@ public sealed class OwnedGenericQNameReaderTests
             _ => new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(XmlReader.Create(new StringReader(xml)), 64))
         };
         Position(reader, "element");
-        Assert.True(reader.MoveToAttribute("a"));
+        reader.MoveToAttribute("a").ShouldBeTrue();
         // Retire framework value/error identity only on private/raw owned helpers;
         // native factory and actual injected native guard retain their old contracts.
         bool nativeRoute = route is "native" or "injected";
@@ -321,31 +291,29 @@ public sealed class OwnedGenericQNameReaderTests
             EqualOwnedNames(new XmlQualifiedName("plain", "urn:values"), reader.ReadContentAs(typeof(XmlExpandedName), Resolver(reader)));
             EqualOwnedNames(new[] { new XmlQualifiedName("plain", "urn:values") }, reader.ReadContentAs(typeof(XmlExpandedName[]), Resolver(reader)));
         }
-        Assert.Equal(CoreXmlNodeType.Attribute, reader.NodeType); Assert.Equal("plain", reader.Value);
-        Assert.True(reader.MoveToElement());
+        reader.NodeType.ShouldBe(CoreXmlNodeType.Attribute); reader.Value.ShouldBe("plain");
+        reader.MoveToElement().ShouldBeTrue();
         Exception error;
         if (nativeRoute)
         {
-            var nativeError = Assert.Throws<XmlException>(() => reader.ReadElementContentAs(typeof(int), null!));
-            Assert.Equal(reader.LineNumber, nativeError.LineNumber); Assert.Equal(reader.LinePosition, nativeError.LinePosition);
+            var nativeError = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => reader.ReadElementContentAs(typeof(int), null!));
+            nativeError.LineNumber.ShouldBe(reader.LineNumber); nativeError.LinePosition.ShouldBe(reader.LinePosition);
             error = nativeError;
         }
         else
         {
-            var ownedError = Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(int), null!));
-            Assert.Equal(reader.LineNumber, ownedError.LineNumber); Assert.Equal(reader.LinePosition, ownedError.LinePosition);
-            Assert.Null(ownedError.SourceUri);
+            var ownedError = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(int), null!));
+            ownedError.LineNumber.ShouldBe(reader.LineNumber); ownedError.LinePosition.ShouldBe(reader.LinePosition);
+            ownedError.SourceUri.ShouldBeNull();
             error = ownedError;
         }
-        Assert.IsType<FormatException>(error.InnerException);
-        Assert.Equal($"Content cannot be converted to the type System.Int32. Line {reader.LineNumber}, position {reader.LinePosition}.", error.Message);
-        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("value", reader.LocalName);
-        Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
+        error.InnerException.ShouldBeOfType<FormatException>();
+        error.Message.ShouldBe($"Content cannot be converted to the type System.Int32. Line {reader.LineNumber}, position {reader.LinePosition}.");
+        reader.NodeType.ShouldBe(CoreXmlNodeType.EndElement); reader.LocalName.ShouldBe("value");
+        reader.ReadState.ShouldBe(CoreXmlReadState.Interactive);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Framework_subtree_generic_content_dispatches_to_actual_underlying_reader(bool nativeRoute)
     {
         const string xml = "<r><value xmlns='urn:values'>ordinary</value><after/></r>";
@@ -355,24 +323,22 @@ public sealed class OwnedGenericQNameReaderTests
             : options.CreateReader(new StringReader(xml));
         Position(parent, "element");
         using var subtree = parent.ReadSubtree();
-        Assert.True(subtree.Read());
+        subtree.Read().ShouldBeTrue();
         // Native adapter delegates to the framework subtree; owned subtree delegates
         // to its actual Core parent. Each wrapper records Error, not parent failure.
         Exception error = nativeRoute
-            ? Assert.Throws<XmlException>(() => subtree.ReadElementContentAs(typeof(int), null!))
-            : Assert.Throws<XmlProcessingException>(() => subtree.ReadElementContentAs(typeof(int), null!));
-        Assert.IsType<FormatException>(error.InnerException);
-        Assert.Equal(CoreXmlReadState.Error, subtree.ReadState); Assert.Equal(CoreXmlReadState.Interactive, parent.ReadState);
-        Assert.Equal(CoreXmlNodeType.EndElement, parent.NodeType); Assert.Equal("value", parent.LocalName);
-        Assert.False(subtree.Read());
+            ? ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => subtree.ReadElementContentAs(typeof(int), null!))
+            : ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => subtree.ReadElementContentAs(typeof(int), null!));
+        error.InnerException.ShouldBeOfType<FormatException>();
+        subtree.ReadState.ShouldBe(CoreXmlReadState.Error); parent.ReadState.ShouldBe(CoreXmlReadState.Interactive);
+        parent.NodeType.ShouldBe(CoreXmlNodeType.EndElement); parent.LocalName.ShouldBe("value");
+        subtree.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(typeof(XmlAtomicValue), false)]
-    [InlineData(typeof(XPathItem), false)]
-    [InlineData(typeof(XmlAtomicValue[]), false)]
-    [InlineData(typeof(XPathItem[]), false)]
-    [InlineData(typeof(XPathNavigator[]), true)]
+    [TestCase(typeof(XmlAtomicValue),false)]
+    [TestCase(typeof(XPathItem),false)]
+    [TestCase(typeof(XmlAtomicValue[]),false)]
+    [TestCase(typeof(XPathItem[]),false)]
+    [TestCase(typeof(XPathNavigator[]),true)]
     public void Explicit_framework_value_targets_keep_native_values_and_cursors(Type target, bool empty)
     {
         foreach (var edition in Editions)
@@ -387,53 +353,50 @@ public sealed class OwnedGenericQNameReaderTests
             using var nativeControl = XmlReader.Create(new StringReader(xml));
             Position(nativeControl, route);
             object value = Read(nativeControl, target, route); object expected = Read(native, target, route);
-            Assert.Equal(expected.GetType(), value.GetType());
-            if (empty) Assert.Empty(Assert.IsType<XPathNavigator[]>(value));
+            value.GetType().ShouldBe(expected.GetType());
+            if (empty) value.ShouldBeOfType<XPathNavigator[]>().ShouldBeEmpty();
             else if (value is Array array)
             {
-                Assert.Equal(new[] { "one", "two" }, array.Cast<XPathItem>().Select(x => x.Value), StringComparer.Ordinal);
-                Assert.Equal(((Array)expected).Cast<XPathItem>().Select(x => (x.GetType(), x.Value, x.ValueType)), array.Cast<XPathItem>().Select(x => (x.GetType(), x.Value, x.ValueType)));
+                NUnit.Framework.Assert.That(array.Cast<XPathItem>().Select(x => x.Value), Is.EqualTo(new[] { "one", "two" }).Using((System.Collections.Generic.IEqualityComparer<string>)StringComparer.Ordinal));
+                array.Cast<XPathItem>().Select(x => (x.GetType(), x.Value, x.ValueType)).ShouldBe(((Array)expected).Cast<XPathItem>().Select(x => (x.GetType(), x.Value, x.ValueType)));
             }
             else
             {
-                var item = Assert.IsType<XmlAtomicValue>(value); var nativeItem = Assert.IsType<XmlAtomicValue>(expected);
-                Assert.Equal("one two", item.Value); Assert.Equal(nativeItem.Value, item.Value);
-                Assert.Equal(typeof(string), item.ValueType); Assert.False(item.IsNode);
+                var item = value.ShouldBeOfType<XmlAtomicValue>(); var nativeItem = expected.ShouldBeOfType<XmlAtomicValue>();
+                item.Value.ShouldBe("one two"); item.Value.ShouldBe(nativeItem.Value);
+                item.ValueType.ShouldBe(typeof(string)); item.IsNode.ShouldBeFalse();
             }
-            Assert.Equal((native.NodeType, native.Name, native.NamespaceURI, native.Value, native.Depth, native.ReadState, native.EOF),
-                (nativeControl.NodeType, nativeControl.Name, nativeControl.NamespaceURI, nativeControl.Value, nativeControl.Depth, nativeControl.ReadState, nativeControl.EOF));
-            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", native.LocalName);
-            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? XmlNodeType.EndElement : XmlNodeType.Element, native.NodeType);
-            Assert.Equal(ReadState.Interactive, native.ReadState);
-            var nativeLocation = Assert.IsAssignableFrom<IXmlLineInfo>(native);
-            var controlLocation = Assert.IsAssignableFrom<IXmlLineInfo>(nativeControl);
-            Assert.Equal((nativeLocation.LineNumber, nativeLocation.LinePosition), (controlLocation.LineNumber, controlLocation.LinePosition));
+            ((nativeControl.NodeType, nativeControl.Name, nativeControl.NamespaceURI, nativeControl.Value, nativeControl.Depth, nativeControl.ReadState, nativeControl.EOF)).ShouldBe((native.NodeType, native.Name, native.NamespaceURI, native.Value, native.Depth, native.ReadState, native.EOF));
+            native.LocalName.ShouldBe(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after");
+            native.NodeType.ShouldBe(string.Equals(route, "content", StringComparison.Ordinal) ? XmlNodeType.EndElement : XmlNodeType.Element);
+            native.ReadState.ShouldBe(ReadState.Interactive);
+            var nativeLocation = native.ShouldBeAssignableTo<IXmlLineInfo>();
+            var controlLocation = nativeControl.ShouldBeAssignableTo<IXmlLineInfo>();
+            ((controlLocation.LineNumber, controlLocation.LinePosition)).ShouldBe((nativeLocation.LineNumber, nativeLocation.LinePosition));
             if (empty && !string.Equals(route, "content", StringComparison.Ordinal))
             {
-                var error = Assert.Throws<InvalidCastException>(() => Read(actual, target, route));
+                var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidCastException>(() => Read(actual, target, route));
                 AssertUnsupportedCause(target, error);
                 EqualCursor(xml, native, actual); // Empty element advances before raw conversion.
             }
             else
             {
-                var error = Assert.Throws<XmlProcessingException>(() => Read(actual, target, route));
+                var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(actual, target, route));
                 AssertUnsupported(target, actual, error);
-                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
-                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+                actual.NodeType.ShouldBe(CoreXmlNodeType.EndElement); actual.LocalName.ShouldBe("value");
+                actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
                 if (string.Equals(route, "content", StringComparison.Ordinal)) EqualCursor(xml, native, actual);
                 else
                 {
-                    Assert.Equal(1, actual.LineNumber);
-                    Assert.Equal(xml.IndexOf("</value>", StringComparison.Ordinal) + 1, actual.LinePosition);
+                    actual.LineNumber.ShouldBe(1);
+                    actual.LinePosition.ShouldBe(xml.IndexOf("</value>", StringComparison.Ordinal) + 1);
                     actual.ReadEndElement(); EqualCursor(xml, native, actual);
                 }
             }
         }
     }
-
-    [Theory]
-    [InlineData(typeof(XPathNavigator))]
-    [InlineData(typeof(XPathNavigator[]))]
+    [TestCase(typeof(XPathNavigator))]
+    [TestCase(typeof(XPathNavigator[]))]
     public void Nonempty_framework_navigator_targets_keep_native_conversion_errors(Type target)
     {
         const string xml = "<r><value xmlns='urn:values'>ordinary</value><after/></r>";
@@ -442,29 +405,28 @@ public sealed class OwnedGenericQNameReaderTests
         Position(actual, "element"); Position(native, "element");
         // Native conversion failure remains an independent control; owned rejection
         // now has its own finite-whitelist cause, not the framework converter's cause.
-        var error = Assert.Throws<XmlProcessingException>(() => Read(actual, target, "element"));
-        var expected = Assert.Throws<XmlException>(() => Read(native, target, "element"));
-        Assert.IsType<InvalidCastException>(expected.InnerException);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Read(actual, target, "element"));
+        var expected = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(native, target, "element"));
+        expected.InnerException.ShouldBeOfType<InvalidCastException>();
         using var nativeControl = XmlReader.Create(new StringReader(xml));
         Position(nativeControl, "element");
-        var nativeError = Assert.Throws<XmlException>(() => Read(nativeControl, target, "element"));
-        Assert.IsType<InvalidCastException>(nativeError.InnerException);
-        Assert.Equal(expected.InnerException!.Message, nativeError.InnerException!.Message);
-        Assert.Equal(expected.Message, nativeError.Message);
-        Assert.Equal((native.NodeType, native.Name, native.NamespaceURI, native.Value, native.Depth, native.ReadState, native.EOF),
-            (nativeControl.NodeType, nativeControl.Name, nativeControl.NamespaceURI, nativeControl.Value, nativeControl.Depth, nativeControl.ReadState, nativeControl.EOF));
-        Assert.Equal((expected.LineNumber, expected.LinePosition), (nativeError.LineNumber, nativeError.LinePosition));
+        var nativeError = ShouldlyTestExtensions.ShouldThrowExact<XmlException>(() => Read(nativeControl, target, "element"));
+        nativeError.InnerException.ShouldBeOfType<InvalidCastException>();
+        nativeError.InnerException!.Message.ShouldBe(expected.InnerException!.Message);
+        nativeError.Message.ShouldBe(expected.Message);
+        ((nativeControl.NodeType, nativeControl.Name, nativeControl.NamespaceURI, nativeControl.Value, nativeControl.Depth, nativeControl.ReadState, nativeControl.EOF)).ShouldBe((native.NodeType, native.Name, native.NamespaceURI, native.Value, native.Depth, native.ReadState, native.EOF));
+        ((nativeError.LineNumber, nativeError.LinePosition)).ShouldBe((expected.LineNumber, expected.LinePosition));
         AssertUnsupported(target, actual, error);
         var nativeLocation = (IXmlLineInfo)native;
-        Assert.Equal($"Content cannot be converted to the type {target}. Line {nativeLocation.LineNumber}, position {nativeLocation.LinePosition}.", expected.Message);
+        expected.Message.ShouldBe($"Content cannot be converted to the type {target}. Line {nativeLocation.LineNumber}, position {nativeLocation.LinePosition}.");
         var (line, position) = OwnedLocation(xml, native);
-        Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition);
-        Assert.Equal($"Content cannot be converted to the type {target}. Line {line}, position {position}.", error.Message);
-        EqualCursor(xml, native, actual); Assert.Equal("value", actual.LocalName);
-        Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+        error.LineNumber.ShouldBe(line); error.LinePosition.ShouldBe(position);
+        error.Message.ShouldBe($"Content cannot be converted to the type {target}. Line {line}, position {position}.");
+        EqualCursor(xml, native, actual); actual.LocalName.ShouldBe("value");
+        actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
     }
 
-    [Fact]
+    [Test]
     public void Unusual_QName_array_rank_keeps_native_vector_compatibility()
     {
         const string xml = "<r a='p:first p:last'/>";
@@ -475,26 +437,26 @@ public sealed class OwnedGenericQNameReaderTests
         // Original rectangular framework request remains a native vector positive.
         // Owned rejects that exact target; no supported-vector substitution/rank claim.
         var context = new Context(_ => "urn:explicit");
-        var error = Assert.Throws<XmlProcessingException>(() => actual.ReadContentAs(typeof(XmlQualifiedName[,]), context));
+        var error = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => actual.ReadContentAs(typeof(XmlQualifiedName[,]), context));
         AssertUnsupported(typeof(XmlQualifiedName[,]), actual, error);
-        Assert.Empty(context.Calls);
+        context.Calls.ShouldBeEmpty();
         EqualNames(expected, native.ReadContentAs(typeof(XmlQualifiedName[,]), new NativeContext(_ => "urn:explicit")));
-        Assert.Equal(CoreXmlNodeType.Attribute, actual.NodeType); Assert.Equal("a", actual.LocalName);
-        Assert.Equal("p:first p:last", actual.Value); Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+        actual.NodeType.ShouldBe(CoreXmlNodeType.Attribute); actual.LocalName.ShouldBe("a");
+        actual.Value.ShouldBe("p:first p:last"); actual.ReadState.ShouldBe(CoreXmlReadState.Interactive);
         EqualCursor(xml, native, actual);
     }
 
     private static void AssertUnsupportedCause(Type target, InvalidCastException cause)
     {
-        Assert.Equal($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{target.Name}'.", cause.Message);
-        Assert.Null(cause.InnerException);
+        cause.Message.ShouldBe($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{target.Name}'.");
+        cause.InnerException.ShouldBeNull();
     }
     private static void AssertUnsupported(Type target, CoreXmlReader reader, XmlProcessingException error)
     {
-        AssertUnsupportedCause(target, Assert.IsType<InvalidCastException>(error.InnerException));
-        Assert.Equal($"Content cannot be converted to the type {target}. Line {reader.LineNumber}, position {reader.LinePosition}.", error.Message);
-        Assert.Equal(reader.LineNumber, error.LineNumber); Assert.Equal(reader.LinePosition, error.LinePosition);
-        Assert.Null(error.SourceUri);
+        AssertUnsupportedCause(target, error.InnerException.ShouldBeOfType<InvalidCastException>());
+        error.Message.ShouldBe($"Content cannot be converted to the type {target}. Line {reader.LineNumber}, position {reader.LinePosition}.");
+        error.LineNumber.ShouldBe(reader.LineNumber); error.LinePosition.ShouldBe(reader.LinePosition);
+        error.SourceUri.ShouldBeNull();
     }
 
     private static CoreXmlReader Open(string xml, bool bytes, Xml10Edition edition)
@@ -508,12 +470,12 @@ public sealed class OwnedGenericQNameReaderTests
     private static Type OwnedTarget(Type target) => target == typeof(XmlQualifiedName) ? typeof(XmlExpandedName)
         : target == typeof(XmlQualifiedName[]) ? typeof(XmlExpandedName[]) : target;
     private static ICoreXmlNamespaceResolver Resolver(CoreXmlReader reader) => reader;
-    private static IXmlNamespaceResolver Resolver(XmlReader reader) => Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
+    private static IXmlNamespaceResolver Resolver(XmlReader reader) => reader.ShouldBeAssignableTo<IXmlNamespaceResolver>();
     private static void Position(CoreXmlReader reader, string route)
     {
-        Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
-        if (string.Equals(route, "attribute", StringComparison.Ordinal)) Assert.True(reader.MoveToAttribute("a"));
+        reader.ReadToFollowing("value", "urn:values").ShouldBeTrue();
+        if (string.Equals(route, "content", StringComparison.Ordinal)) reader.Read().ShouldBeTrue();
+        if (string.Equals(route, "attribute", StringComparison.Ordinal)) reader.MoveToAttribute("a").ShouldBeTrue();
     }
     private static object Read(CoreXmlReader reader, Type target, string route, ICoreXmlNamespaceResolver? context = null) => route switch
     {
@@ -523,9 +485,9 @@ public sealed class OwnedGenericQNameReaderTests
     };
     private static void Position(XmlReader reader, string route)
     {
-        Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
-        if (string.Equals(route, "attribute", StringComparison.Ordinal)) Assert.True(reader.MoveToAttribute("a"));
+        reader.ReadToFollowing("value", "urn:values").ShouldBeTrue();
+        if (string.Equals(route, "content", StringComparison.Ordinal)) reader.Read().ShouldBeTrue();
+        if (string.Equals(route, "attribute", StringComparison.Ordinal)) reader.MoveToAttribute("a").ShouldBeTrue();
     }
     private static object Read(XmlReader reader, Type target, string route, IXmlNamespaceResolver? context = null) => route switch
     {
@@ -535,21 +497,21 @@ public sealed class OwnedGenericQNameReaderTests
     };
     private static void EqualNames(object expected, object actual)
     {
-        if (expected is XmlQualifiedName[] names) Assert.Equal(names, Assert.IsType<XmlQualifiedName[]>(actual));
-        else Assert.Equal(Assert.IsType<XmlQualifiedName>(expected), Assert.IsType<XmlQualifiedName>(actual));
+        if (expected is XmlQualifiedName[] names) actual.ShouldBeOfType<XmlQualifiedName[]>().ShouldBe(names);
+        else actual.ShouldBeOfType<XmlQualifiedName>().ShouldBe(expected.ShouldBeOfType<XmlQualifiedName>());
     }
     private static void EqualOwnedNames(object expected, object actual)
     {
         if (expected is XmlQualifiedName[] names)
         {
-            var owned = Assert.IsType<XmlExpandedName[]>(actual);
-            Assert.Equal(names.Select(n => (n.Name, n.Namespace)), owned.Select(n => (n.Name, n.Namespace)));
+            var owned = actual.ShouldBeOfType<XmlExpandedName[]>();
+            owned.Select(n => (n.Name, n.Namespace)).ShouldBe(names.Select(n => (n.Name, n.Namespace)));
         }
         else
         {
-            var name = Assert.IsType<XmlQualifiedName>(expected);
-            var owned = Assert.IsType<XmlExpandedName>(actual);
-            Assert.Equal((name.Name, name.Namespace), (owned.Name, owned.Namespace));
+            var name = expected.ShouldBeOfType<XmlQualifiedName>();
+            var owned = actual.ShouldBeOfType<XmlExpandedName>();
+            ((owned.Name, owned.Namespace)).ShouldBe((name.Name, name.Namespace));
         }
     }
 
@@ -565,19 +527,18 @@ public sealed class OwnedGenericQNameReaderTests
             _ => throw new InvalidOperationException("No lexical location oracle for " + native.NodeType)
         };
         int index = xml.IndexOf(token, StringComparison.Ordinal);
-        Assert.True(index >= 0); Assert.Equal(index, xml.LastIndexOf(token, StringComparison.Ordinal));
+        (index >= 0).ShouldBeTrue(); xml.LastIndexOf(token, StringComparison.Ordinal).ShouldBe(index);
         int line = 1 + xml[..index].Count(c => c == '\n');
         int position = index - xml.LastIndexOf('\n', index);
-        var location = Assert.IsAssignableFrom<IXmlLineInfo>(native);
-        Assert.True(location.HasLineInfo()); Assert.Equal(line, location.LineNumber); Assert.Equal(position + offset, location.LinePosition);
+        var location = native.ShouldBeAssignableTo<IXmlLineInfo>();
+        location.HasLineInfo().ShouldBeTrue(); location.LineNumber.ShouldBe(line); location.LinePosition.ShouldBe(position + offset);
         return (line, position);
     }
     private static void EqualCursor(string xml, XmlReader expected, CoreXmlReader actual)
     {
-        Assert.Equal(((CoreXmlNodeType)expected.NodeType, expected.Name, expected.NamespaceURI, expected.Value, expected.Depth, (CoreXmlReadState)expected.ReadState, expected.EOF),
-            (actual.NodeType, actual.Name, actual.NamespaceURI, actual.Value, actual.Depth, actual.ReadState, actual.EOF));
+        ((actual.NodeType, actual.Name, actual.NamespaceURI, actual.Value, actual.Depth, actual.ReadState, actual.EOF)).ShouldBe(((CoreXmlNodeType)expected.NodeType, expected.Name, expected.NamespaceURI, expected.Value, expected.Depth, (CoreXmlReadState)expected.ReadState, expected.EOF));
         var (line, position) = OwnedLocation(xml, expected);
-        Assert.Equal(line, actual.LineNumber); Assert.Equal(position, actual.LinePosition);
+        actual.LineNumber.ShouldBe(line); actual.LinePosition.ShouldBe(position);
     }
     private sealed class Context(Func<string, string?> lookup) : ICoreXmlNamespaceResolver
     {

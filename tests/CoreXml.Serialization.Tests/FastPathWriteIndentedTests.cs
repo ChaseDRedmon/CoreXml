@@ -1,8 +1,9 @@
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -42,63 +43,61 @@ public sealed class FastPathWriteIndentedTests
         Arr = new[] { "a", "b" },
         Items = new() { new FastPathIndentedItem { Code = "A", Amount = 1.5 } },
     };
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
+    [TestCase(true)]
+    [TestCase(false)]
     public void Serialize_IsByteIdenticalToReflection(bool writeIndented)
     {
         var options = new XmlSerializerOptions { WriteIndented = writeIndented };
         var order = CreateOrder();
         byte[] fast = S.SerializeToUtf8Bytes(order, new FastPathIndentedContext(options));
         byte[] reflection = S.SerializeToUtf8Bytes(order, new XmlSerializerOptions { WriteIndented = writeIndented });
-        Assert.Equal(Encoding.UTF8.GetString(reflection), Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldBe(Encoding.UTF8.GetString(reflection));
     }
 
-    [Fact]
+    [Test]
     public void Serialize_Indented_MatchesReflection()
     {
         var options = new XmlSerializerOptions { WriteIndented = true };
         var order = CreateOrder();
         byte[] fast = S.SerializeToUtf8Bytes(order, new FastPathIndentedContext(options));
         byte[] reflection = S.SerializeToUtf8Bytes(order, new XmlSerializerOptions { WriteIndented = true });
-        Assert.Equal(reflection, fast);
+        fast.ShouldBe(reflection);
         // The indented form must actually contain indentation.
-        Assert.Contains("\n", Encoding.UTF8.GetString(fast));
+        Encoding.UTF8.GetString(fast).ShouldContain("\n",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Serialize_DefaultContext_Indented()
     {
         // Default options are compact (WriteIndented = false); both paths must still match.
         var order = CreateOrder();
         byte[] fast = S.SerializeToUtf8Bytes(order, new FastPathIndentedContext());
         byte[] reflection = S.SerializeToUtf8Bytes(order, new XmlSerializerOptions());
-        Assert.Equal(reflection, fast);
+        fast.ShouldBe(reflection);
     }
 
-    [Fact]
+    [Test]
     public void FastPath_RemainsActive_WhenWriteIndented()
     {
         var options = new XmlSerializerOptions { WriteIndented = true };
         var context = new FastPathIndentedContext(options);
         var order = CreateOrder();
         // If the fast path is active, TrySerialize returns true (no reflection fallback).
-        Assert.True(context.TrySerialize(typeof(FastPathIndentedOrder), order, out byte[]? bytes));
-        Assert.NotNull(bytes);
+        context.TrySerialize(typeof(FastPathIndentedOrder), order, out byte[]? bytes).ShouldBeTrue();
+        bytes.ShouldNotBeNull();
     }
 
-    [Fact]
+    [Test]
     public void RoundTrip_IndentedPreservesValues()
     {
         var options = new XmlSerializerOptions { WriteIndented = true };
         var order = CreateOrder();
         var back = S.Deserialize<FastPathIndentedOrder>(S.SerializeToUtf8Bytes(order, new FastPathIndentedContext(options)), new FastPathIndentedContext(new XmlSerializerOptions { WriteIndented = true }))!;
-        Assert.Equal(order.Name, back.Name);
-        Assert.Equal(order.Id, back.Id);
-        Assert.Equal(order.Address.City, back.Address.City);
-        Assert.True(back.Arr.SequenceEqual(order.Arr));
-        Assert.Equal(order.Items.Count, back.Items.Count);
-        Assert.Equal(order.Items[0].Amount, back.Items[0].Amount);
+        back.Name.ShouldBe(order.Name);
+        back.Id.ShouldBe(order.Id);
+        back.Address.City.ShouldBe(order.Address.City);
+        back.Arr.SequenceEqual(order.Arr).ShouldBeTrue();
+        back.Items.Count.ShouldBe(order.Items.Count);
+        back.Items[0].Amount.ShouldBe(order.Items[0].Amount);
     }
 }

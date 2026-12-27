@@ -12,7 +12,9 @@ using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -34,7 +36,7 @@ public sealed class FastPathCliffsAndAotReadTests
     {
         var buf = new ArrayBufferWriter<byte>();
         using var writer = CoreUtf8XmlWriter.Create(buf, options);
-        Assert.True(ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null));
+        ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, type, options, rootInfo: null).ShouldBeTrue();
         writer.Flush();
         return Encoding.UTF8.GetString(buf.WrittenSpan);
     }
@@ -43,7 +45,7 @@ public sealed class FastPathCliffsAndAotReadTests
     {
         using var sr = new StringReader(xml);
         using var reader = options.CreateSerializerReader(sr);
-        Assert.True(ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? parsed));
+        ReflectionFastRead.TryDeserializeFromCoreReader(reader, typeof(T), options, rootInfo: null, out object? parsed).ShouldBeTrue();
         return (T)parsed!;
     }
 
@@ -243,7 +245,7 @@ public sealed class FastPathCliffsAndAotReadTests
         public int Code { get; set; }
     }
 
-    [Fact]
+    [Test]
     public async Task LeafMemberConverter_22PropertyModel_EngagesAllFastPaths_AndMatchesGeneral()
     {
         var model = new WideInvoiceWithMemberConverter
@@ -268,41 +270,41 @@ public sealed class FastPathCliffsAndAotReadTests
         // Multiple hits exercise both interpreted (hit 1) and JIT compiled (hits 2-4) fast paths.
         for (int hit = 0; hit < 4; hit++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithMemberConverter), opts, null, out byte[]? fastBytes));
-            Assert.Equal(expectedBytes, fastBytes);
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithMemberConverter), opts, null, out byte[]? fastBytes).ShouldBeTrue();
+            fastBytes.ShouldBe(expectedBytes);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToString(model, typeof(WideInvoiceWithMemberConverter), opts, null, out string? fastStr));
-            Assert.Equal(expectedXml, fastStr);
+            ReflectionFastWrite.TrySerializeToString(model, typeof(WideInvoiceWithMemberConverter), opts, null, out string? fastStr).ShouldBeTrue();
+            fastStr.ShouldBe(expectedXml);
 
-            Assert.Equal(expectedXml, SerializeViaCoreWriter(model, typeof(WideInvoiceWithMemberConverter), opts));
+            SerializeViaCoreWriter(model, typeof(WideInvoiceWithMemberConverter), opts).ShouldBe(expectedXml);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes, typeof(WideInvoiceWithMemberConverter), opts, null, out object? readObj));
-            var parsed = Assert.IsType<WideInvoiceWithMemberConverter>(readObj);
-            Assert.Equal("INV-1", parsed.Id);
-            Assert.Equal("secret-xyz", parsed.Token);
-            Assert.Equal("tail", parsed.P21);
-            Assert.Equal([1, 2, 3], parsed.P19);
+            ReflectionFastRead.TryDeserializeSpan(fastBytes, typeof(WideInvoiceWithMemberConverter), opts, null, out object? readObj).ShouldBeTrue();
+            var parsed = readObj.ShouldBeOfType<WideInvoiceWithMemberConverter>();
+            parsed.Id.ShouldBe("INV-1");
+            parsed.Token.ShouldBe("secret-xyz");
+            parsed.P21.ShouldBe("tail");
+            parsed.P19.ShouldBe([1, 2, 3]);
         }
 
         // CoreReader fast path
         var coreParsed = DeserializeViaCoreReader<WideInvoiceWithMemberConverter>(expectedXml, opts);
-        Assert.Equal("secret-xyz", coreParsed.Token);
-        Assert.Equal("tail", coreParsed.P21);
+        coreParsed.Token.ShouldBe("secret-xyz");
+        coreParsed.P21.ShouldBe("tail");
 
         // Streaming fast path
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(model, typeof(WideInvoiceWithMemberConverter), opts, null, out _));
+        ReflectionFastWrite.TryGetStreamingPlan(model, typeof(WideInvoiceWithMemberConverter), opts, null, out _).ShouldBeTrue();
         using var ms = new MemoryStream();
         await XmlSerializer.SerializeAsync(ms, model, opts);
-        Assert.Equal(expectedXml, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedXml);
 
         // Deferred interpreted (AOT-equivalent) path
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(expectedBytes, typeof(WideInvoiceWithMemberConverter), opts, null, out object? deferredObj));
-        var deferredParsed = Assert.IsType<WideInvoiceWithMemberConverter>(deferredObj);
-        Assert.Equal("secret-xyz", deferredParsed.Token);
-        Assert.Equal("tail", deferredParsed.P21);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(expectedBytes, typeof(WideInvoiceWithMemberConverter), opts, null, out object? deferredObj).ShouldBeTrue();
+        var deferredParsed = deferredObj.ShouldBeOfType<WideInvoiceWithMemberConverter>();
+        deferredParsed.Token.ShouldBe("secret-xyz");
+        deferredParsed.P21.ShouldBe("tail");
     }
 
-    [Fact]
+    [Test]
     public void LeafOptionsConverter_EngagesFastPath_SupportsCustomAttributesAndNil_AndIsolatesCache()
     {
         var conv = new MoneyAmountConverter();
@@ -320,37 +322,37 @@ public sealed class FastPathCliffsAndAotReadTests
 
         for (int hit = 0; hit < 4; hit++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithOptionsConverter), opts, null, out byte[]? bytes));
-            Assert.Equal(expected, Encoding.UTF8.GetString(bytes!));
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithOptionsConverter), opts, null, out byte[]? bytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(bytes!).ShouldBe(expected);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(bytes, typeof(WideInvoiceWithOptionsConverter), opts, null, out object? obj));
-            var back = Assert.IsType<WideInvoiceWithOptionsConverter>(obj);
-            Assert.Equal(new MoneyAmount(99.50m, "JPY"), back.Total);
-            Assert.Equal("seven", back.P07);
+            ReflectionFastRead.TryDeserializeSpan(bytes, typeof(WideInvoiceWithOptionsConverter), opts, null, out object? obj).ShouldBeTrue();
+            var back = obj.ShouldBeOfType<WideInvoiceWithOptionsConverter>();
+            back.Total.ShouldBe(new MoneyAmount(99.50m, "JPY"));
+            back.P07.ShouldBe("seven");
         }
 
         // Nil leaf converter property: converter Read/Write must NOT be invoked on null.
         int writesBefore = conv.WriteCalls;
         int readsBefore = conv.ReadCalls;
         var nilModel = new WideInvoiceWithOptionsConverter { P01 = "nil", Total = null };
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(nilModel, typeof(WideInvoiceWithOptionsConverter), opts, null, out byte[]? nilBytes));
-        Assert.Equal(writesBefore, conv.WriteCalls);
-        Assert.Contains("xsi:nil=\"true\"", Encoding.UTF8.GetString(nilBytes!));
+        ReflectionFastWrite.TrySerializeToBytes(nilModel, typeof(WideInvoiceWithOptionsConverter), opts, null, out byte[]? nilBytes).ShouldBeTrue();
+        conv.WriteCalls.ShouldBe(writesBefore);
+        Encoding.UTF8.GetString(nilBytes!).ShouldContain("xsi:nil=\"true\"",Shouldly.Case.Sensitive);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(nilBytes, typeof(WideInvoiceWithOptionsConverter), opts, null, out object? nilObj));
-        Assert.Equal(readsBefore, conv.ReadCalls);
-        Assert.Null(((WideInvoiceWithOptionsConverter)nilObj!).Total);
+        ReflectionFastRead.TryDeserializeSpan(nilBytes, typeof(WideInvoiceWithOptionsConverter), opts, null, out object? nilObj).ShouldBeTrue();
+        conv.ReadCalls.ShouldBe(readsBefore);
+        ((WideInvoiceWithOptionsConverter)nilObj!).Total.ShouldBeNull();
 
         // Cache isolation: default options without MoneyAmountConverter must NOT reuse the converter plan.
         var defaultOpts = new XmlSerializerOptions();
         defaultOpts.MakeReadOnly();
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithOptionsConverter), defaultOpts, null, out byte[]? defaultBytes));
+        ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithOptionsConverter), defaultOpts, null, out byte[]? defaultBytes).ShouldBeTrue();
         string defaultXml = Encoding.UTF8.GetString(defaultBytes!);
-        Assert.DoesNotContain("currency=", defaultXml, StringComparison.Ordinal);
-        Assert.Contains("<Amount>99.50</Amount>", defaultXml, StringComparison.Ordinal);
+        defaultXml.ShouldNotContain("currency=",Shouldly.Case.Sensitive);
+        defaultXml.ShouldContain("<Amount>99.50</Amount>",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_SingleExecutionPurity_DoesNotInvokeConverterWhenLaterSiblingFails()
     {
         var opts = new XmlSerializerOptions();
@@ -359,31 +361,31 @@ public sealed class FastPathCliffsAndAotReadTests
         // Missing required <Second> after valid <First>: fast-read must decline WITHOUT invoking CountingTokenConverter.Read!
         byte[] badXml = "<PurityLeafConverterModel><First>cnt:alpha</First></PurityLeafConverterModel>"u8.ToArray();
         CountingTokenConverter.StaticReads = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(badXml, typeof(PurityLeafConverterModel), opts, null, out _));
-        Assert.Equal(0, CountingTokenConverter.StaticReads);
+        ReflectionFastRead.TryDeserializeSpan(badXml, typeof(PurityLeafConverterModel), opts, null, out _).ShouldBeFalse();
+        CountingTokenConverter.StaticReads.ShouldBe(0);
 
         // Through full XmlSerializer.Deserialize, general fallback executes the converter at most once before failing on missing required member.
         CountingTokenConverter.StaticReads = 0;
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<PurityLeafConverterModel>(badXml, opts));
-        Assert.Equal(1, CountingTokenConverter.StaticReads);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<PurityLeafConverterModel>(badXml, opts));
+        CountingTokenConverter.StaticReads.ShouldBe(1);
 
         // Duplicate element after converter element: 0 invocations on fast-read decline.
         byte[] dupXml = "<PurityLeafConverterModel><First>cnt:alpha</First><Second>1</Second><Second>2</Second></PurityLeafConverterModel>"u8.ToArray();
         CountingTokenConverter.StaticReads = 0;
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(dupXml, typeof(PurityLeafConverterModel), opts, null, out _));
-        Assert.Equal(0, CountingTokenConverter.StaticReads);
+        ReflectionFastRead.TryDeserializeSpan(dupXml, typeof(PurityLeafConverterModel), opts, null, out _).ShouldBeFalse();
+        CountingTokenConverter.StaticReads.ShouldBe(0);
 
         // Valid XML: fast-read succeeds and invokes converter EXACTLY once!
         byte[] goodXml = "<PurityLeafConverterModel><First>cnt:beta</First><Second>5</Second></PurityLeafConverterModel>"u8.ToArray();
         CountingTokenConverter.StaticReads = 0;
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(goodXml, typeof(PurityLeafConverterModel), opts, null, out object? okObj));
-        Assert.Equal(1, CountingTokenConverter.StaticReads);
-        var ok = Assert.IsType<PurityLeafConverterModel>(okObj);
-        Assert.Equal("beta", ok.First);
-        Assert.Equal(5, ok.Second);
+        ReflectionFastRead.TryDeserializeSpan(goodXml, typeof(PurityLeafConverterModel), opts, null, out object? okObj).ShouldBeTrue();
+        CountingTokenConverter.StaticReads.ShouldBe(1);
+        var ok = okObj.ShouldBeOfType<PurityLeafConverterModel>();
+        ok.First.ShouldBe("beta");
+        ok.Second.ShouldBe(5);
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_NamespacesAndHoistedPrefixes_MatchGeneralByteForByte()
     {
         var ns = new XmlSerializerNamespaces();
@@ -407,19 +409,19 @@ public sealed class FastPathCliffsAndAotReadTests
             };
 
             string expected = XmlSerializer.Serialize(doc, GeneralWriteOptions(opts));
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(doc, typeof(NamespacedLeafConverterDoc), opts, null, out byte[]? fastBytes));
-            Assert.Equal(expected, Encoding.UTF8.GetString(fastBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(doc, typeof(NamespacedLeafConverterDoc), opts, null, out byte[]? fastBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastBytes!).ShouldBe(expected);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastBytes, typeof(NamespacedLeafConverterDoc), opts, null, out object? readObj));
-            var parsed = Assert.IsType<NamespacedLeafConverterDoc>(readObj);
-            Assert.Equal("Hello", parsed.Title);
-            Assert.Equal(new TypeLevelMoney(42.5m, "CHF"), parsed.Price);
-            Assert.Equal(new TypeLevelMoney(10m, "GBP"), parsed.UnboundPrice);
-            Assert.Equal(3, parsed.Count);
+            ReflectionFastRead.TryDeserializeSpan(fastBytes, typeof(NamespacedLeafConverterDoc), opts, null, out object? readObj).ShouldBeTrue();
+            var parsed = readObj.ShouldBeOfType<NamespacedLeafConverterDoc>();
+            parsed.Title.ShouldBe("Hello");
+            parsed.Price.ShouldBe(new TypeLevelMoney(42.5m, "CHF"));
+            parsed.UnboundPrice.ShouldBe(new TypeLevelMoney(10m, "GBP"));
+            parsed.Count.ShouldBe(3);
         }
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_MaxDepthEnforcedOnWriteAndRead()
     {
         var nestedConv = new MoneyAmountConverter { WriteNestedChild = true };
@@ -428,23 +430,23 @@ public sealed class FastPathCliffsAndAotReadTests
         // Depth 2 allows <Root><Total>12</Total></Root>, NOT <Root><Total><Amount>12</Amount></Total></Root> (depth 3).
         var depth2 = new XmlSerializerOptions { MaxDepth = 2, Converters = { nestedConv } };
         depth2.MakeReadOnly();
-        Assert.ThrowsAny<Exception>(() => XmlSerializer.Serialize(model, depth2));
+        Should.Throw<Exception>(() => XmlSerializer.Serialize(model, depth2));
 
         var depth3 = new XmlSerializerOptions { MaxDepth = 3, Converters = { nestedConv } };
         depth3.MakeReadOnly();
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithOptionsConverter), depth3, null, out byte[]? bytes));
-        Assert.Contains("<Amount>12</Amount>", Encoding.UTF8.GetString(bytes!));
+        ReflectionFastWrite.TrySerializeToBytes(model, typeof(WideInvoiceWithOptionsConverter), depth3, null, out byte[]? bytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(bytes!).ShouldContain("<Amount>12</Amount>",Shouldly.Case.Sensitive);
 
         // Reading depth-3 converter XML with MaxDepth=2 must fail.
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(bytes, typeof(WideInvoiceWithOptionsConverter), depth2, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<WideInvoiceWithOptionsConverter>(bytes, depth2));
+        ReflectionFastRead.TryDeserializeSpan(bytes, typeof(WideInvoiceWithOptionsConverter), depth2, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<WideInvoiceWithOptionsConverter>(bytes, depth2));
 
         // Reading with MaxDepth=3 engages fast path and succeeds.
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(bytes, typeof(WideInvoiceWithOptionsConverter), depth3, null, out object? backObj));
-        Assert.Equal(new MoneyAmount(12m, "USD"), ((WideInvoiceWithOptionsConverter)backObj!).Total);
+        ReflectionFastRead.TryDeserializeSpan(bytes, typeof(WideInvoiceWithOptionsConverter), depth3, null, out object? backObj).ShouldBeTrue();
+        ((WideInvoiceWithOptionsConverter)backObj!).Total.ShouldBe(new MoneyAmount(12m, "USD"));
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_RespectNullableAnnotations_NullResultThrowsWithoutDoubleExecution()
     {
         var conv = new MoneyAmountConverter { ReturnNullOnRead = true };
@@ -456,11 +458,11 @@ public sealed class FastPathCliffsAndAotReadTests
         opts.MakeReadOnly();
 
         byte[] xml = "<NullableConverterModel><RequiredPrice currency=\"USD\">5</RequiredPrice></NullableConverterModel>"u8.ToArray();
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<NullableConverterModel>(xml, opts));
-        Assert.Equal(1, conv.ReadCalls);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<NullableConverterModel>(xml, opts));
+        conv.ReadCalls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_ParameterizedConstructor_RoundTripsViaDeferredFastRead()
     {
         var conv = new MoneyAmountConverter();
@@ -468,15 +470,15 @@ public sealed class FastPathCliffsAndAotReadTests
         opts.MakeReadOnly();
 
         byte[] xml = "<ParameterizedLeafConverterModel><Label>item</Label><Price currency=\"CAD\">19.99</Price><Trailing>end</Trailing></ParameterizedLeafConverterModel>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(xml, typeof(ParameterizedLeafConverterModel), opts, null, out object? obj));
-        var back = Assert.IsType<ParameterizedLeafConverterModel>(obj);
-        Assert.Equal("item", back.Label);
-        Assert.Equal(new MoneyAmount(19.99m, "CAD"), back.Price);
-        Assert.Equal("end", back.Trailing);
-        Assert.Equal(1, conv.ReadCalls);
+        ReflectionFastRead.TryDeserializeSpan(xml, typeof(ParameterizedLeafConverterModel), opts, null, out object? obj).ShouldBeTrue();
+        var back = obj.ShouldBeOfType<ParameterizedLeafConverterModel>();
+        back.Label.ShouldBe("item");
+        back.Price.ShouldBe(new MoneyAmount(19.99m, "CAD"));
+        back.Trailing.ShouldBe("end");
+        conv.ReadCalls.ShouldBe(1);
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_WhenWritingDefaultWithDefaultValue_AndFastConverterBridgeDirectApis()
     {
         var opts = new XmlSerializerOptions
@@ -488,9 +490,9 @@ public sealed class FastPathCliffsAndAotReadTests
 
         var defModel = new DefaultValueConverterModel { Token = "init", Code = 0 };
         string expectedDef = XmlSerializer.Serialize(defModel, GeneralWriteOptions(opts));
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(defModel, typeof(DefaultValueConverterModel), opts, null, out byte[]? fastDefBytes));
-        Assert.Equal(expectedDef, Encoding.UTF8.GetString(fastDefBytes!));
-        Assert.DoesNotContain("Token", expectedDef);
+        ReflectionFastWrite.TrySerializeToBytes(defModel, typeof(DefaultValueConverterModel), opts, null, out byte[]? fastDefBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(fastDefBytes!).ShouldBe(expectedDef);
+        expectedDef.ShouldNotContain("Token",Shouldly.Case.Sensitive);
 
         // Direct FastConverterBridge + FastXmlReader.TryCaptureCurrentElementSlice test
         var bridgeBuf = new FastUtf8Buffer(new byte[256]);
@@ -499,19 +501,19 @@ public sealed class FastPathCliffsAndAotReadTests
             var tagConv = new TagTokenConverter();
             bool wrote = FastConverterBridge.TryWriteLeafWithConverter(
                 ref bridgeBuf, tagConv, "hello", typeof(string), "Token", "urn:t", "urn:t", depth: 1, opts);
-            Assert.True(wrote);
+            wrote.ShouldBeTrue();
             string leafXml = Encoding.UTF8.GetString(bridgeBuf.WrittenSpan);
-            Assert.Equal("<Token>tok:hello</Token>", leafXml);
+            leafXml.ShouldBe("<Token>tok:hello</Token>");
 
             byte[] docBytes = Encoding.UTF8.GetBytes("<Root xmlns=\"urn:t\">" + leafXml + "</Root>");
             var reader = new FastXmlReader(docBytes);
             _ = reader.SkipRootOpenTag();
-            Assert.True(reader.NextTag(out _));
-            Assert.True(reader.TryCaptureCurrentElementSlice(out int start, out int len, out var ancestorNs, out int elemDepth));
-            Assert.Equal(1, elemDepth);
-            Assert.NotNull(ancestorNs);
+            reader.NextTag(out _).ShouldBeTrue();
+            reader.TryCaptureCurrentElementSlice(out int start, out int len, out var ancestorNs, out int elemDepth).ShouldBeTrue();
+            elemDepth.ShouldBe(1);
+            ancestorNs.ShouldNotBeNull();
             object? readVal = FastConverterBridge.ReadLeafWithConverter(tagConv, typeof(string), reader.GetSlice(start, len), ancestorNs, opts.MaxDepth - elemDepth, opts);
-            Assert.Equal("hello", readVal);
+            readVal.ShouldBe("hello");
         }
         finally
         {
@@ -581,7 +583,7 @@ public sealed class FastPathCliffsAndAotReadTests
         [XmlText] public int? Number { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void InterpretedDeferredRead_PreservesSingleExecutionPurityAndExactEncounterOrder()
     {
         var opts = new XmlSerializerOptions();
@@ -590,12 +592,12 @@ public sealed class FastPathCliffsAndAotReadTests
         // Valid XML: ctor and setters execute once in exact attribute-then-XML-element order.
         SideEffectModel.Trace.Clear();
         byte[] good = "<SideEffectModel tag=\"t1\"><Count>7</Count><Name>alpha</Name></SideEffectModel>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(good, typeof(SideEffectModel), opts, null, out object? obj));
-        var parsed = Assert.IsType<SideEffectModel>(obj);
-        Assert.Equal("t1", parsed.Tag);
-        Assert.Equal("alpha", parsed.Name);
-        Assert.Equal(7, parsed.Count);
-        Assert.Equal(["ctor", "set:Tag=t1", "set:Count=7", "set:Name=alpha"], SideEffectModel.Trace);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(good, typeof(SideEffectModel), opts, null, out object? obj).ShouldBeTrue();
+        var parsed = obj.ShouldBeOfType<SideEffectModel>();
+        parsed.Tag.ShouldBe("t1");
+        parsed.Name.ShouldBe("alpha");
+        parsed.Count.ShouldBe(7);
+        SideEffectModel.Trace.ShouldBe(["ctor", "set:Tag=t1", "set:Count=7", "set:Name=alpha"]);
 
         // Failing XML (missing required Count after Name, or trailing garbage): ZERO ctor / setter executions!
         foreach (byte[] bad in new[]
@@ -607,12 +609,12 @@ public sealed class FastPathCliffsAndAotReadTests
         })
         {
             SideEffectModel.Trace.Clear();
-            Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bad, typeof(SideEffectModel), opts, null, out _));
-            Assert.Empty(SideEffectModel.Trace);
+            ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bad, typeof(SideEffectModel), opts, null, out _).ShouldBeFalse();
+            SideEffectModel.Trace.ShouldBeEmpty();
         }
     }
 
-    [Fact]
+    [Test]
     public void InterpretedDeferredRead_SupportsAllCollectionShapesNestedAndText()
     {
         var opts = new XmlSerializerOptions();
@@ -632,31 +634,31 @@ public sealed class FastPathCliffsAndAotReadTests
         };
         byte[] bytes = XmlSerializer.SerializeToUtf8Bytes(sample, opts);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bytes, typeof(DeferredRichCollectionsModel), opts, null, out object? obj));
-        var back = Assert.IsType<DeferredRichCollectionsModel>(obj);
-        Assert.Equal([1, 2, 3], back.IntArray!);
-        Assert.Equal(["a", null, "c"], back.StringList);
-        Assert.Equal(new HashSet<string>(StringComparer.Ordinal) { "x", "y" }, back.TagSet);
-        Assert.Equal([10, 20], back.NumCollection);
-        Assert.Equal([7, 8, 9], back.ImmNums.AsSpan().ToArray());
-        Assert.Equal("s", back.SingleChild?.Key);
-        Assert.Equal(42, back.SingleChild?.Val);
-        Assert.Equal(3, back.NestedList?.Count);
-        Assert.Null(back.NestedList![1]);
-        Assert.Equal("n2", back.NestedList[2]?.Key);
-        Assert.Equal(2, back.UnwrappedChildren?.Count);
-        Assert.Equal([100, 200], back.UnwrappedNums!);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bytes, typeof(DeferredRichCollectionsModel), opts, null, out object? obj).ShouldBeTrue();
+        var back = obj.ShouldBeOfType<DeferredRichCollectionsModel>();
+        (back.IntArray!).ShouldBe([1, 2, 3]);
+        back.StringList.ShouldBe(["a", null, "c"]);
+        back.TagSet.ShouldBe(new HashSet<string>(StringComparer.Ordinal) { "x", "y" });
+        back.NumCollection.ShouldBe([10, 20]);
+        back.ImmNums.AsSpan().ToArray().ShouldBe([7, 8, 9]);
+        (back.SingleChild?.Key).ShouldBe("s");
+        (back.SingleChild?.Val).ShouldBe(42);
+        (back.NestedList?.Count).ShouldBe(3);
+        back.NestedList![1].ShouldBeNull();
+        (back.NestedList[2]?.Key).ShouldBe("n2");
+        (back.UnwrappedChildren?.Count).ShouldBe(2);
+        (back.UnwrappedNums!).ShouldBe([100, 200]);
 
         // [XmlText] nullable value type (non-empty and empty)
         byte[] txtXml = "<DeferredTextModel lang=\"en\">123</DeferredTextModel>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(txtXml, typeof(DeferredTextModel), opts, null, out object? txtObj));
-        var txt = Assert.IsType<DeferredTextModel>(txtObj);
-        Assert.Equal("en", txt.Lang);
-        Assert.Equal(123, txt.Number);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(txtXml, typeof(DeferredTextModel), opts, null, out object? txtObj).ShouldBeTrue();
+        var txt = txtObj.ShouldBeOfType<DeferredTextModel>();
+        txt.Lang.ShouldBe("en");
+        txt.Number.ShouldBe(123);
 
         byte[] emptyTxtXml = "<DeferredTextModel lang=\"en\" />"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(emptyTxtXml, typeof(DeferredTextModel), opts, null, out object? emptyObj));
-        Assert.Null(((DeferredTextModel)emptyObj!).Number);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(emptyTxtXml, typeof(DeferredTextModel), opts, null, out object? emptyObj).ShouldBeTrue();
+        ((DeferredTextModel)emptyObj!).Number.ShouldBeNull();
     }
 
     // =========================================================================
@@ -693,7 +695,7 @@ public sealed class FastPathCliffsAndAotReadTests
         [XmlAttribute("ID")] public string? Id2 { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void PropertyNameCaseInsensitive_EngagesFastRead_AsciiUnicodeAndStrictNamespaces()
     {
         var opts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
@@ -715,61 +717,61 @@ public sealed class FastPathCliffsAndAotReadTests
         var oracle = XmlSerializer.Deserialize<CaseInsensitiveWideModel>(bytes, GeneralReadOptions(opts))!;
         for (int hit = 0; hit < 4; hit++)
         {
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(bytes, typeof(CaseInsensitiveWideModel), opts, null, out object? obj));
-            var parsed = Assert.IsType<CaseInsensitiveWideModel>(obj);
-            Assert.Equal(oracle.AttrOne, parsed.AttrOne);
-            Assert.Equal(oracle.AttrTwo, parsed.AttrTwo);
-            Assert.Equal(oracle.AttrThree, parsed.AttrThree);
-            Assert.Equal(oracle.AttrFour, parsed.AttrFour);
-            Assert.Equal(oracle.AttrFive, parsed.AttrFive);
-            Assert.Equal(oracle.Alpha, parsed.Alpha);
-            Assert.Equal(oracle.Beta, parsed.Beta);
-            Assert.Equal(oracle.Gamma, parsed.Gamma);
-            Assert.Equal(oracle.Delta, parsed.Delta);
-            Assert.Equal("apple", parsed.Aepfel);
-            Assert.Equal("right-ns", parsed.Qualified);
-            Assert.Equal([10, 20], parsed.Numbers); // <item>999</item> ignored because collection item name is strictly case-sensitive!
-            Assert.Equal(["t1", "t2"], parsed.Tags);
+            ReflectionFastRead.TryDeserializeSpan(bytes, typeof(CaseInsensitiveWideModel), opts, null, out object? obj).ShouldBeTrue();
+            var parsed = obj.ShouldBeOfType<CaseInsensitiveWideModel>();
+            parsed.AttrOne.ShouldBe(oracle.AttrOne);
+            parsed.AttrTwo.ShouldBe(oracle.AttrTwo);
+            parsed.AttrThree.ShouldBe(oracle.AttrThree);
+            parsed.AttrFour.ShouldBe(oracle.AttrFour);
+            parsed.AttrFive.ShouldBe(oracle.AttrFive);
+            parsed.Alpha.ShouldBe(oracle.Alpha);
+            parsed.Beta.ShouldBe(oracle.Beta);
+            parsed.Gamma.ShouldBe(oracle.Gamma);
+            parsed.Delta.ShouldBe(oracle.Delta);
+            parsed.Aepfel.ShouldBe("apple");
+            parsed.Qualified.ShouldBe("right-ns");
+            parsed.Numbers.ShouldBe([10, 20]); // <item>999</item> ignored because collection item name is strictly case-sensitive!
+            parsed.Tags.ShouldBe(["t1", "t2"]);
         }
 
         var coreParsed = DeserializeViaCoreReader<CaseInsensitiveWideModel>(xml, opts);
-        Assert.Equal("apple", coreParsed.Aepfel);
-        Assert.Equal("right-ns", coreParsed.Qualified);
-        Assert.Equal([10, 20], coreParsed.Numbers);
+        coreParsed.Aepfel.ShouldBe("apple");
+        coreParsed.Qualified.ShouldBe("right-ns");
+        coreParsed.Numbers.ShouldBe([10, 20]);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bytes, typeof(CaseInsensitiveWideModel), opts, null, out object? defObj));
-        Assert.Equal("apple", ((CaseInsensitiveWideModel)defObj!).Aepfel);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(bytes, typeof(CaseInsensitiveWideModel), opts, null, out object? defObj).ShouldBeTrue();
+        ((CaseInsensitiveWideModel)defObj!).Aepfel.ShouldBe("apple");
 
         // Root tag remains strictly case-sensitive!
         byte[] wrongCaseRoot = "<caseinsensitivewidemodel><ALPHA>one</ALPHA></caseinsensitivewidemodel>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(wrongCaseRoot, typeof(CaseInsensitiveWideModel), opts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<CaseInsensitiveWideModel>(wrongCaseRoot, opts));
+        ReflectionFastRead.TryDeserializeSpan(wrongCaseRoot, typeof(CaseInsensitiveWideModel), opts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<CaseInsensitiveWideModel>(wrongCaseRoot, opts));
     }
 
-    [Fact]
+    [Test]
     public void PropertyNameCaseInsensitive_AmbiguousMemberCollision_DeclinesFastReadAndThrows()
     {
         var opts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         opts.MakeReadOnly();
 
         byte[] elemXml = "<CaseCollisionModel><Code>x</Code></CaseCollisionModel>"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(elemXml, typeof(CaseCollisionModel), opts, null, out _));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<CaseCollisionModel>(elemXml, opts));
+        ReflectionFastRead.TryDeserializeSpan(elemXml, typeof(CaseCollisionModel), opts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<CaseCollisionModel>(elemXml, opts));
 
         byte[] attrXml = "<CaseCollisionAttrModel id=\"1\" />"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(attrXml, typeof(CaseCollisionAttrModel), opts, null, out _));
-        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Deserialize<CaseCollisionAttrModel>(attrXml, opts));
+        ReflectionFastRead.TryDeserializeSpan(attrXml, typeof(CaseCollisionAttrModel), opts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => XmlSerializer.Deserialize<CaseCollisionAttrModel>(attrXml, opts));
 
         // Direct FastXmlReader case-insensitive helper tests
-        Assert.True(FastXmlReader.IsNameIgnoreCase("aLpHa"u8, "Alpha"));
-        Assert.True(FastXmlReader.IsNameIgnoreCase("äpfel"u8, "Äpfel"u8));
-        Assert.False(FastXmlReader.IsNameIgnoreCase("Alpha"u8, "Beta"));
+        FastXmlReader.IsNameIgnoreCase("aLpHa"u8, "Alpha").ShouldBeTrue();
+        FastXmlReader.IsNameIgnoreCase("äpfel"u8, "Äpfel"u8).ShouldBeTrue();
+        FastXmlReader.IsNameIgnoreCase("Alpha"u8, "Beta").ShouldBeFalse();
 
         byte[] attrBytes = "<Root xmlns=\"urn:ns\" MYATTR=\"val&amp;1\" />"u8.ToArray();
         var reader = new FastXmlReader(attrBytes);
         _ = reader.SkipRootOpenTag();
-        Assert.Equal("val&1", reader.ReadAttributeIgnoreCase("myattr"));
-        Assert.Null(reader.ReadAttributeIgnoreCase("XMLNS")); // xmlns declaration must never match attribute lookup!
+        reader.ReadAttributeIgnoreCase("myattr").ShouldBe("val&1");
+        reader.ReadAttributeIgnoreCase("XMLNS").ShouldBeNull(); // xmlns declaration must never match attribute lookup!
     }
 
     // =========================================================================
@@ -793,7 +795,7 @@ public sealed class FastPathCliffsAndAotReadTests
         public ImmutableArray<int> ImmCodes { get; set; } = ImmutableArray<int>.Empty;
     }
 
-    [Fact]
+    [Test]
     public async Task UseCollectionPropertyNameAsItemName_EngagesAllFastPaths_RespectsExplicitArrayItemAndIsolatesCache()
     {
         var model = new CollectionItemNameModel
@@ -811,39 +813,39 @@ public sealed class FastPathCliffsAndAotReadTests
 
         string expectedPropItem = XmlSerializer.Serialize(model, GeneralWriteOptions(propItemOpts));
         string expectedDefault = XmlSerializer.Serialize(model, GeneralWriteOptions(defaultOpts));
-        Assert.NotEqual(expectedDefault, expectedPropItem, StringComparer.Ordinal);
-        Assert.Contains("<Scores><Scores>10</Scores><Scores>20</Scores></Scores>", expectedPropItem);
-        Assert.Contains("<ExplicitTag xmlns=\"\">alpha</ExplicitTag>", expectedPropItem);
+        string.Equals(expectedDefault, expectedPropItem, StringComparison.Ordinal).ShouldBeFalse();
+        expectedPropItem.ShouldContain("<Scores><Scores>10</Scores><Scores>20</Scores></Scores>",Shouldly.Case.Sensitive);
+        expectedPropItem.ShouldContain("<ExplicitTag xmlns=\"\">alpha</ExplicitTag>",Shouldly.Case.Sensitive);
 
         for (int hit = 0; hit < 4; hit++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(CollectionItemNameModel), propItemOpts, null, out byte[]? fastPropBytes));
-            Assert.Equal(expectedPropItem, Encoding.UTF8.GetString(fastPropBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(CollectionItemNameModel), propItemOpts, null, out byte[]? fastPropBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastPropBytes!).ShouldBe(expectedPropItem);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(model, typeof(CollectionItemNameModel), defaultOpts, null, out byte[]? fastDefBytes));
-            Assert.Equal(expectedDefault, Encoding.UTF8.GetString(fastDefBytes!));
+            ReflectionFastWrite.TrySerializeToBytes(model, typeof(CollectionItemNameModel), defaultOpts, null, out byte[]? fastDefBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(fastDefBytes!).ShouldBe(expectedDefault);
 
-            Assert.Equal(expectedPropItem, SerializeViaCoreWriter(model, typeof(CollectionItemNameModel), propItemOpts));
+            SerializeViaCoreWriter(model, typeof(CollectionItemNameModel), propItemOpts).ShouldBe(expectedPropItem);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(fastPropBytes, typeof(CollectionItemNameModel), propItemOpts, null, out object? backObj));
-            var back = Assert.IsType<CollectionItemNameModel>(backObj);
-            Assert.Equal([10, 20], back.Scores!);
-            Assert.Equal(2, back.Lines?.Count);
-            Assert.Equal("k2", back.Lines![1].Key);
-            Assert.Contains("alpha", back.CustomTags!, StringComparer.Ordinal);
-            Assert.Equal([5, 6], back.ImmCodes.AsSpan().ToArray());
+            ReflectionFastRead.TryDeserializeSpan(fastPropBytes, typeof(CollectionItemNameModel), propItemOpts, null, out object? backObj).ShouldBeTrue();
+            var back = backObj.ShouldBeOfType<CollectionItemNameModel>();
+            (back.Scores!).ShouldBe([10, 20]);
+            (back.Lines?.Count).ShouldBe(2);
+            back.Lines![1].Key.ShouldBe("k2");
+            (back.CustomTags!).Contains("alpha", StringComparer.Ordinal).ShouldBeTrue();
+            back.ImmCodes.AsSpan().ToArray().ShouldBe([5, 6]);
         }
 
         // CoreReader + Streaming + Deferred
         var coreBack = DeserializeViaCoreReader<CollectionItemNameModel>(expectedPropItem, propItemOpts);
-        Assert.Equal([10, 20], coreBack.Scores!);
+        (coreBack.Scores!).ShouldBe([10, 20]);
 
         using var ms = new MemoryStream();
         await XmlSerializer.SerializeAsync(ms, model, propItemOpts);
-        Assert.Equal(expectedPropItem, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedPropItem);
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(Encoding.UTF8.GetBytes(expectedPropItem), typeof(CollectionItemNameModel), propItemOpts, null, out object? defBack));
-        Assert.Equal([10, 20], ((CollectionItemNameModel)defBack!).Scores!);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(Encoding.UTF8.GetBytes(expectedPropItem), typeof(CollectionItemNameModel), propItemOpts, null, out object? defBack).ShouldBeTrue();
+        (((CollectionItemNameModel)defBack!).Scores!).ShouldBe([10, 20]);
     }
 
     // =========================================================================
@@ -874,7 +876,7 @@ public sealed class FastPathCliffsAndAotReadTests
         public string ReqAttr { get; set; } = "";
     }
 
-    [Fact]
+    [Test]
     public async Task RespectNullableAnnotations_WriteAndReadParityAcrossAllFastPaths()
     {
         var opts = new XmlSerializerOptions { RespectNullableAnnotations = true };
@@ -893,28 +895,28 @@ public sealed class FastPathCliffsAndAotReadTests
         string expectedValid = XmlSerializer.Serialize(valid, GeneralWriteOptions(opts));
         for (int hit = 0; hit < 4; hit++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(valid, typeof(NullableAnnotationsModel), opts, null, out byte[]? bytes));
-            Assert.Equal(expectedValid, Encoding.UTF8.GetString(bytes!));
-            Assert.Equal(expectedValid, SerializeViaCoreWriter(valid, typeof(NullableAnnotationsModel), opts));
+            ReflectionFastWrite.TrySerializeToBytes(valid, typeof(NullableAnnotationsModel), opts, null, out byte[]? bytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(bytes!).ShouldBe(expectedValid);
+            SerializeViaCoreWriter(valid, typeof(NullableAnnotationsModel), opts).ShouldBe(expectedValid);
 
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(bytes, typeof(NullableAnnotationsModel), opts, null, out object? backObj));
-            var back = Assert.IsType<NullableAnnotationsModel>(backObj);
-            Assert.Equal("ok", back.NonNullElem);
-            Assert.Null(back.NullableElem);
+            ReflectionFastRead.TryDeserializeSpan(bytes, typeof(NullableAnnotationsModel), opts, null, out object? backObj).ShouldBeTrue();
+            var back = backObj.ShouldBeOfType<NullableAnnotationsModel>();
+            back.NonNullElem.ShouldBe("ok");
+            back.NullableElem.ShouldBeNull();
         }
 
         // Streaming valid
         using (var ms = new MemoryStream())
         {
             await XmlSerializer.SerializeAsync(ms, valid, opts);
-            Assert.Equal(expectedValid, Encoding.UTF8.GetString(ms.ToArray()));
+            Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedValid);
         }
 
         // Non-null element == null -> throws on fast write (interpreted, compiled, CoreWriter, streaming).
         var badElem = new NullableAnnotationsModel { NonNullElem = null!, NonNullList = [], NonNullUnwrapped = [], NeverIgnoreNonNull = "v" };
-        Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badElem, typeof(NullableAnnotationsModel), opts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => SerializeViaCoreWriter(badElem, typeof(NullableAnnotationsModel), opts));
-        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badElem, typeof(NullableAnnotationsModel), opts, null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeViaCoreWriter(badElem, typeof(NullableAnnotationsModel), opts));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () =>
         {
             using var ms = new MemoryStream();
             await XmlSerializer.SerializeAsync(ms, badElem, opts);
@@ -922,7 +924,7 @@ public sealed class FastPathCliffsAndAotReadTests
 
         // Non-null unwrapped collection == null -> throws under RespectNullableAnnotations.
         var badUnwrapped = new NullableAnnotationsModel { NonNullElem = "ok", NonNullList = [], NonNullUnwrapped = null!, NeverIgnoreNonNull = "v" };
-        Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badUnwrapped, typeof(NullableAnnotationsModel), opts, null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badUnwrapped, typeof(NullableAnnotationsModel), opts, null, out _));
 
         // WhenWritingNull omits BEFORE nullable check!
         var omitNullOpts = new XmlSerializerOptions
@@ -932,38 +934,38 @@ public sealed class FastPathCliffsAndAotReadTests
         };
         omitNullOpts.MakeReadOnly();
         string expectedOmit = XmlSerializer.Serialize(badElem, GeneralWriteOptions(omitNullOpts));
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(badElem, typeof(NullableAnnotationsModel), omitNullOpts, null, out byte[]? omitBytes));
-        Assert.Equal(expectedOmit, Encoding.UTF8.GetString(omitBytes!));
+        ReflectionFastWrite.TrySerializeToBytes(badElem, typeof(NullableAnnotationsModel), omitNullOpts, null, out byte[]? omitBytes).ShouldBeTrue();
+        Encoding.UTF8.GetString(omitBytes!).ShouldBe(expectedOmit);
 
         // Legacy IgnoreNullValues=true omits InheritOptions null, but [XmlIgnore(Condition=Never)] STILL throws!
         var legacyOpts = new XmlSerializerOptions { RespectNullableAnnotations = true, IgnoreNullValues = true };
         legacyOpts.MakeReadOnly();
-        Assert.True(ReflectionFastWrite.TrySerializeToBytes(badElem, typeof(NullableAnnotationsModel), legacyOpts, null, out _));
+        ReflectionFastWrite.TrySerializeToBytes(badElem, typeof(NullableAnnotationsModel), legacyOpts, null, out _).ShouldBeTrue();
         var badNever = new NullableAnnotationsModel { NonNullElem = "ok", NonNullList = [], NonNullUnwrapped = [], NeverIgnoreNonNull = null! };
-        Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badNever, typeof(NullableAnnotationsModel), legacyOpts, null, out _));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badNever, typeof(NullableAnnotationsModel), legacyOpts, null, out _));
 
         // Required non-nullable attribute null -> throws nullable message.
         var badReqAttr = new RequiredNonNullAttrModel { ReqAttr = null! };
-        var attrEx = Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badReqAttr, typeof(RequiredNonNullAttrModel), opts, null, out _));
-        Assert.Contains("does not allow a null getter result", attrEx.Message);
+        var attrEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badReqAttr, typeof(RequiredNonNullAttrModel), opts, null, out _));
+        attrEx.Message.ShouldContain("does not allow a null getter result",Shouldly.Case.Sensitive);
 
         // Non-nullable [XmlText] null -> throws nullable message.
         var badText = new NullableTextModel { NonNullText = null! };
-        var textEx = Assert.Throws<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badText, typeof(NullableTextModel), opts, null, out _));
-        Assert.Contains("does not allow a null getter result", textEx.Message);
+        var textEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReflectionFastWrite.TrySerializeToBytes(badText, typeof(NullableTextModel), opts, null, out _));
+        textEx.Message.ShouldContain("does not allow a null getter result",Shouldly.Case.Sensitive);
 
         // Read: xsi:nil="true" on non-nullable element declines fast-read span -> general throws; CoreReader throws directly.
         string nilNonNullXml = "<NullableAnnotationsModel><NonNullElem xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></NullableAnnotationsModel>";
         byte[] nilNonNullBytes = Encoding.UTF8.GetBytes(nilNonNullXml);
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(nilNonNullBytes, typeof(NullableAnnotationsModel), opts, null, out _));
-        Assert.False(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(nilNonNullBytes, typeof(NullableAnnotationsModel), opts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<NullableAnnotationsModel>(nilNonNullBytes, opts));
-        Assert.Throws<XmlProcessingException>(() => DeserializeViaCoreReader<NullableAnnotationsModel>(nilNonNullXml, opts));
+        ReflectionFastRead.TryDeserializeSpan(nilNonNullBytes, typeof(NullableAnnotationsModel), opts, null, out _).ShouldBeFalse();
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(nilNonNullBytes, typeof(NullableAnnotationsModel), opts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<NullableAnnotationsModel>(nilNonNullBytes, opts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => DeserializeViaCoreReader<NullableAnnotationsModel>(nilNonNullXml, opts));
 
         // Read: missing non-nullable element succeeds (RespectNullableAnnotations only checks present nil input!).
         byte[] missingXml = "<NullableAnnotationsModel />"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(missingXml, typeof(NullableAnnotationsModel), opts, null, out object? missingObj));
-        Assert.NotNull(missingObj);
+        ReflectionFastRead.TryDeserializeSpan(missingXml, typeof(NullableAnnotationsModel), opts, null, out object? missingObj).ShouldBeTrue();
+        missingObj.ShouldNotBeNull();
     }
 
     // =========================================================================
@@ -1011,7 +1013,7 @@ public sealed class FastPathCliffsAndAotReadTests
         public string? Unbound { get; set; } = "initial";
     }
 
-    [Fact]
+    [Test]
     public async Task DefaultValue_WhenWritingDefault_HonorsExplicitDefaultAndWritesClrZero()
     {
         var opts = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault };
@@ -1020,38 +1022,38 @@ public sealed class FastPathCliffsAndAotReadTests
         // Values matching [DefaultValue]: omitted.
         var atDefault = new DefaultValuesModel { Tier = "gold", Retries = 3, Count = 42, Label = "standard", Enabled = true, Plain = "p" };
         string expectedAtDef = XmlSerializer.Serialize(atDefault, GeneralWriteOptions(opts));
-        Assert.DoesNotContain("tier=", expectedAtDef);
-        Assert.DoesNotContain("retries=", expectedAtDef);
-        Assert.DoesNotContain("Count", expectedAtDef);
-        Assert.DoesNotContain("Label", expectedAtDef);
-        Assert.DoesNotContain("Enabled", expectedAtDef);
+        expectedAtDef.ShouldNotContain("tier=",Shouldly.Case.Sensitive);
+        expectedAtDef.ShouldNotContain("retries=",Shouldly.Case.Sensitive);
+        expectedAtDef.ShouldNotContain("Count",Shouldly.Case.Sensitive);
+        expectedAtDef.ShouldNotContain("Label",Shouldly.Case.Sensitive);
+        expectedAtDef.ShouldNotContain("Enabled",Shouldly.Case.Sensitive);
 
         // CLR zero/false/null when [DefaultValue] is non-zero/true/non-null: MUST BE WRITTEN!
         var atClrZero = new DefaultValuesModel { Tier = null, Retries = 0, Count = 0, Label = null, Enabled = false, Plain = "p" };
         string expectedClrZero = XmlSerializer.Serialize(atClrZero, GeneralWriteOptions(opts));
-        Assert.Contains("retries=\"0\"", expectedClrZero);
-        Assert.Contains("<Count>0</Count>", expectedClrZero);
-        Assert.Contains("<Label xsi:nil=\"true\"", expectedClrZero);
-        Assert.Contains("<Enabled>false</Enabled>", expectedClrZero);
+        expectedClrZero.ShouldContain("retries=\"0\"",Shouldly.Case.Sensitive);
+        expectedClrZero.ShouldContain("<Count>0</Count>",Shouldly.Case.Sensitive);
+        expectedClrZero.ShouldContain("<Label xsi:nil=\"true\"",Shouldly.Case.Sensitive);
+        expectedClrZero.ShouldContain("<Enabled>false</Enabled>",Shouldly.Case.Sensitive);
 
         for (int hit = 0; hit < 4; hit++)
         {
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(atDefault, typeof(DefaultValuesModel), opts, null, out byte[]? defBytes));
-            Assert.Equal(expectedAtDef, Encoding.UTF8.GetString(defBytes!));
-            Assert.Equal(expectedAtDef, SerializeViaCoreWriter(atDefault, typeof(DefaultValuesModel), opts));
+            ReflectionFastWrite.TrySerializeToBytes(atDefault, typeof(DefaultValuesModel), opts, null, out byte[]? defBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(defBytes!).ShouldBe(expectedAtDef);
+            SerializeViaCoreWriter(atDefault, typeof(DefaultValuesModel), opts).ShouldBe(expectedAtDef);
 
-            Assert.True(ReflectionFastWrite.TrySerializeToBytes(atClrZero, typeof(DefaultValuesModel), opts, null, out byte[]? zeroBytes));
-            Assert.Equal(expectedClrZero, Encoding.UTF8.GetString(zeroBytes!));
-            Assert.Equal(expectedClrZero, SerializeViaCoreWriter(atClrZero, typeof(DefaultValuesModel), opts));
+            ReflectionFastWrite.TrySerializeToBytes(atClrZero, typeof(DefaultValuesModel), opts, null, out byte[]? zeroBytes).ShouldBeTrue();
+            Encoding.UTF8.GetString(zeroBytes!).ShouldBe(expectedClrZero);
+            SerializeViaCoreWriter(atClrZero, typeof(DefaultValuesModel), opts).ShouldBe(expectedClrZero);
         }
 
         // Streaming parity
         using var ms = new MemoryStream();
         await XmlSerializer.SerializeAsync(ms, atClrZero, opts);
-        Assert.Equal(expectedClrZero, Encoding.UTF8.GetString(ms.ToArray()));
+        Encoding.UTF8.GetString(ms.ToArray()).ShouldBe(expectedClrZero);
     }
 
-    [Fact]
+    [Test]
     public void ApplyDefaultValuesOnRead_AppliesDefaultsToUnseenMembers_RespectsRequiredAndParameterized()
     {
         var applyOpts = new XmlSerializerOptions { ApplyDefaultValuesOnRead = true };
@@ -1065,68 +1067,68 @@ public sealed class FastPathCliffsAndAotReadTests
         for (int hit = 0; hit < 4; hit++)
         {
             // ApplyDefaultValuesOnRead = true
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(partialBytes, typeof(DefaultValuesModel), applyOpts, null, out object? onObj));
-            var on = Assert.IsType<DefaultValuesModel>(onObj);
-            Assert.Equal("gold", on.Tier);
-            Assert.Equal(3, on.Retries);
-            Assert.Equal(42, on.Count);
-            Assert.Equal("standard", on.Label);
-            Assert.True(on.Enabled);
-            Assert.Equal("supplied", on.Plain);
+            ReflectionFastRead.TryDeserializeSpan(partialBytes, typeof(DefaultValuesModel), applyOpts, null, out object? onObj).ShouldBeTrue();
+            var on = onObj.ShouldBeOfType<DefaultValuesModel>();
+            on.Tier.ShouldBe("gold");
+            on.Retries.ShouldBe(3);
+            on.Count.ShouldBe(42);
+            on.Label.ShouldBe("standard");
+            on.Enabled.ShouldBeTrue();
+            on.Plain.ShouldBe("supplied");
 
             // ApplyDefaultValuesOnRead = false -> constructor initializers stay untouched
-            Assert.True(ReflectionFastRead.TryDeserializeSpan(partialBytes, typeof(DefaultValuesModel), offOpts, null, out object? offObj));
-            var off = Assert.IsType<DefaultValuesModel>(offObj);
-            Assert.Equal("ctor-tier", off.Tier);
-            Assert.Equal(1, off.Retries);
-            Assert.Equal(99, off.Count);
-            Assert.Equal("ctor-label", off.Label);
-            Assert.False(off.Enabled);
+            ReflectionFastRead.TryDeserializeSpan(partialBytes, typeof(DefaultValuesModel), offOpts, null, out object? offObj).ShouldBeTrue();
+            var off = offObj.ShouldBeOfType<DefaultValuesModel>();
+            off.Tier.ShouldBe("ctor-tier");
+            off.Retries.ShouldBe(1);
+            off.Count.ShouldBe(99);
+            off.Label.ShouldBe("ctor-label");
+            off.Enabled.ShouldBeFalse();
         }
 
         // CoreReader + Deferred interpreted paths
         var coreOn = DeserializeViaCoreReader<DefaultValuesModel>(partialXml, applyOpts);
-        Assert.Equal(42, coreOn.Count);
-        Assert.Equal("gold", coreOn.Tier);
+        coreOn.Count.ShouldBe(42);
+        coreOn.Tier.ShouldBe("gold");
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(partialBytes, typeof(DefaultValuesModel), applyOpts, null, out object? defOnObj));
-        var defOn = Assert.IsType<DefaultValuesModel>(defOnObj);
-        Assert.Equal(42, defOn.Count);
-        Assert.Equal("standard", defOn.Label);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(partialBytes, typeof(DefaultValuesModel), applyOpts, null, out object? defOnObj).ShouldBeTrue();
+        var defOn = defOnObj.ShouldBeOfType<DefaultValuesModel>();
+        defOn.Count.ShouldBe(42);
+        defOn.Label.ShouldBe("standard");
 
         // Present values override [DefaultValue]
         byte[] presentBytes = "<DefaultValuesModel tier=\"silver\" retries=\"0\"><Count>0</Count><Label>custom</Label><Enabled>false</Enabled></DefaultValuesModel>"u8.ToArray();
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(presentBytes, typeof(DefaultValuesModel), applyOpts, null, out object? presObj));
-        var pres = Assert.IsType<DefaultValuesModel>(presObj);
-        Assert.Equal("silver", pres.Tier);
-        Assert.Equal(0, pres.Retries);
-        Assert.Equal(0, pres.Count);
-        Assert.Equal("custom", pres.Label);
-        Assert.False(pres.Enabled);
+        ReflectionFastRead.TryDeserializeSpan(presentBytes, typeof(DefaultValuesModel), applyOpts, null, out object? presObj).ShouldBeTrue();
+        var pres = presObj.ShouldBeOfType<DefaultValuesModel>();
+        pres.Tier.ShouldBe("silver");
+        pres.Retries.ShouldBe(0);
+        pres.Count.ShouldBe(0);
+        pres.Label.ShouldBe("custom");
+        pres.Enabled.ShouldBeFalse();
 
         // [XmlRequired] is NOT bypassed by [DefaultValue]
         byte[] missingReq = "<RequiredDefaultValueModel />"u8.ToArray();
-        Assert.False(ReflectionFastRead.TryDeserializeSpan(missingReq, typeof(RequiredDefaultValueModel), applyOpts, null, out _));
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredDefaultValueModel>(missingReq, applyOpts));
+        ReflectionFastRead.TryDeserializeSpan(missingReq, typeof(RequiredDefaultValueModel), applyOpts, null, out _).ShouldBeFalse();
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<RequiredDefaultValueModel>(missingReq, applyOpts));
 
         // Parameterized constructor + [DefaultValue] on ctor params and unbound property
         string paramXml = "<ParameterizedDefaultValueModel />";
         byte[] paramBytes = Encoding.UTF8.GetBytes(paramXml);
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(paramBytes, typeof(ParameterizedDefaultValueModel), applyOpts, null, out object? pObj));
-        var pBack = Assert.IsType<ParameterizedDefaultValueModel>(pObj);
-        Assert.Equal(55, pBack.Code);
-        Assert.Equal("ctor-default-override", pBack.Note);
-        Assert.Equal("unbound-default", pBack.Unbound);
+        ReflectionFastRead.TryDeserializeSpan(paramBytes, typeof(ParameterizedDefaultValueModel), applyOpts, null, out object? pObj).ShouldBeTrue();
+        var pBack = pObj.ShouldBeOfType<ParameterizedDefaultValueModel>();
+        pBack.Code.ShouldBe(55);
+        pBack.Note.ShouldBe("ctor-default-override");
+        pBack.Unbound.ShouldBe("unbound-default");
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(paramBytes, typeof(ParameterizedDefaultValueModel), applyOpts, null, out object? pDefObj));
-        var pDef = Assert.IsType<ParameterizedDefaultValueModel>(pDefObj);
-        Assert.Equal(55, pDef.Code);
-        Assert.Equal("ctor-default-override", pDef.Note);
-        Assert.Equal("unbound-default", pDef.Unbound);
+        ReflectionFastRead.TryDeserializeSpanInterpretedDeferred(paramBytes, typeof(ParameterizedDefaultValueModel), applyOpts, null, out object? pDefObj).ShouldBeTrue();
+        var pDef = pDefObj.ShouldBeOfType<ParameterizedDefaultValueModel>();
+        pDef.Code.ShouldBe(55);
+        pDef.Note.ShouldBe("ctor-default-override");
+        pDef.Unbound.ShouldBe("unbound-default");
 
         var pCore = DeserializeViaCoreReader<ParameterizedDefaultValueModel>(paramXml, applyOpts);
-        Assert.Equal(55, pCore.Code);
-        Assert.Equal("unbound-default", pCore.Unbound);
+        pCore.Code.ShouldBe(55);
+        pCore.Unbound.ShouldBe("unbound-default");
     }
 
     // =========================================================================
@@ -1219,36 +1221,36 @@ public sealed class FastPathCliffsAndAotReadTests
         public string? Leaf { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_UnbalancedWriterOperations_ThrowAndDoNotLeakMarkup()
     {
         var opts = new XmlSerializerOptions();
         opts.MakeReadOnly();
 
         // (a) Extra WriteEndElement() & WriteFullEndElement()
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             ReflectionFastWrite.TrySerializeToString(new ExtraEndModel { Leaf = "x" }, typeof(ExtraEndModel), opts, null, out _));
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new ExtraEndModel { Leaf = "x" }, opts));
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             ReflectionFastWrite.TrySerializeToString(new ExtraFullEndModel { Leaf = "x" }, typeof(ExtraFullEndModel), opts, null, out _));
 
         // (b) Extra WriteEndElement() + injected sibling WriteStartElement("Evil")
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             ReflectionFastWrite.TrySerializeToString(new InjectSiblingModel { Leaf = "x" }, typeof(InjectSiblingModel), opts, null, out _));
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new InjectSiblingModel { Leaf = "x" }, opts));
 
         // (c) Unclosed WriteStartElement("Child")
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             ReflectionFastWrite.TrySerializeToString(new UnclosedChildModel { Leaf = "x" }, typeof(UnclosedChildModel), opts, null, out _));
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new UnclosedChildModel { Leaf = "x" }, opts));
 
         // (d) Unclosed WriteStartAttribute("a")
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             ReflectionFastWrite.TrySerializeToString(new UnclosedAttrModel { Leaf = "x" }, typeof(UnclosedAttrModel), opts, null, out _));
-        Assert.Throws<InvalidOperationException>(() =>
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             XmlSerializer.Serialize(new UnclosedAttrModel { Leaf = "x" }, opts));
 
         // Direct FastConverterBridge buffer-isolation check: nothing written to FastUtf8Buffer on any unbalanced failure.
@@ -1276,8 +1278,8 @@ public sealed class FastPathCliffsAndAotReadTests
                 {
                     threw = true;
                 }
-                Assert.True(threw);
-                Assert.Equal(0, sb.Length);
+                threw.ShouldBeTrue();
+                sb.Length.ShouldBe(0);
             }
             finally
             {
@@ -1307,7 +1309,7 @@ public sealed class FastPathCliffsAndAotReadTests
         public string? Leaf { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_TightDocumentLimitWithQuotedAncestorNamespace_Succeeds()
     {
         // Single-quoted xmlns='urn:a"b' (32 chars total) re-encodes as <_ xmlns="urn:a&quot;b"><L>ok</L></_> (37 chars).
@@ -1318,11 +1320,11 @@ public sealed class FastPathCliffsAndAotReadTests
         opts.MakeReadOnly();
 
         var oracle = XmlSerializer.Deserialize<QuotedNamespaceLeafModel>(bytes, GeneralReadOptions(opts))!;
-        Assert.Equal("urn:a\"b|ok", oracle.Leaf);
+        oracle.Leaf.ShouldBe("urn:a\"b|ok");
 
-        Assert.True(ReflectionFastRead.TryDeserializeSpan(bytes, typeof(QuotedNamespaceLeafModel), opts, null, out object? obj));
-        var parsed = Assert.IsType<QuotedNamespaceLeafModel>(obj);
-        Assert.Equal(oracle.Leaf, parsed.Leaf);
+        ReflectionFastRead.TryDeserializeSpan(bytes, typeof(QuotedNamespaceLeafModel), opts, null, out object? obj).ShouldBeTrue();
+        var parsed = obj.ShouldBeOfType<QuotedNamespaceLeafModel>();
+        parsed.Leaf.ShouldBe(oracle.Leaf);
     }
 
     private sealed class NestedWriteLeafConverter : XmlConverter<string>
@@ -1338,7 +1340,7 @@ public sealed class FastPathCliffsAndAotReadTests
         public string? Leaf { get; set; }
     }
 
-    [Fact]
+    [Test]
     public void LeafConverter_CoreWriterAndDirectUtf8_PropagateConverterWriteContextDepth()
     {
         var model = new NestedWriteLeafModel { Leaf = "hello" };
@@ -1347,13 +1349,13 @@ public sealed class FastPathCliffsAndAotReadTests
         var okOpts = new XmlSerializerOptions { MaxDepth = 3 };
         okOpts.MakeReadOnly();
         string directOk = XmlSerializer.Serialize(model, okOpts);
-        Assert.Equal("<NestedWriteLeafModel><Leaf><Inner>hello</Inner></Leaf></NestedWriteLeafModel>", directOk);
-        Assert.Equal(directOk, SerializeViaCoreWriter(model, typeof(NestedWriteLeafModel), okOpts));
+        directOk.ShouldBe("<NestedWriteLeafModel><Leaf><Inner>hello</Inner></Leaf></NestedWriteLeafModel>");
+        SerializeViaCoreWriter(model, typeof(NestedWriteLeafModel), okOpts).ShouldBe(directOk);
 
         // MaxDepth = 2 rejects Inner (depth 2 >= MaxDepth 2) on BOTH direct UTF-8 and CoreWriter paths!
         var tightOpts = new XmlSerializerOptions { MaxDepth = 2 };
         tightOpts.MakeReadOnly();
-        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Serialize(model, tightOpts));
-        Assert.Throws<XmlProcessingException>(() => SerializeViaCoreWriter(model, typeof(NestedWriteLeafModel), tightOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Serialize(model, tightOpts));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => SerializeViaCoreWriter(model, typeof(NestedWriteLeafModel), tightOpts));
     }
 }

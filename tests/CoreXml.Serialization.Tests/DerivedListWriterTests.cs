@@ -6,7 +6,9 @@ using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -67,12 +69,10 @@ public sealed class DerivedListWriterTests
     {
         public List<string> Names { get; set; } = [];
     }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(true,false)]
+    [TestCase(false,true)]
+    [TestCase(true,true)]
     public async Task Uses_derived_enumerator_when_parent_or_child_has_required_members(bool unwrapped, bool indent)
     {
         var strings = new Source<string>("a<&", null, "", new string('b', 20_000));
@@ -86,7 +86,7 @@ public sealed class DerivedListWriterTests
         await Check(unwrapped ? new Packet { Names = empty } : new Packet { Wrapped = empty }, empty, indent);
     }
 
-    [Fact]
+    [Test]
     public async Task Speculative_pipe_sizing_and_compiled_writers_do_not_replay_or_bypass_a_derived_list()
     {
         var source = new Source<string>("wire");
@@ -101,14 +101,14 @@ public sealed class DerivedListWriterTests
         };
         var general = new XmlSerializerOptions(options) { UseXsiTypeDiscriminator = true };
         byte[] expected = XmlSerializer.SerializeToUtf8Bytes(model, general);
-        Assert.Equal(1, source.Started);
-        Assert.Equal(1, source.Disposed);
+        source.Started.ShouldBe(1);
+        source.Disposed.ShouldBe(1);
         int calls = 1;
         void Verify(byte[] actual)
         {
-            Assert.Equal(expected, actual);
-            Assert.Equal(++calls, source.Started);
-            Assert.Equal(calls, source.Disposed);
+            actual.ShouldBe(expected);
+            source.Started.ShouldBe(++calls);
+            source.Disposed.ShouldBe(calls);
         }
 
         for (int i = 0; i < 3; i++)
@@ -121,7 +121,7 @@ public sealed class DerivedListWriterTests
                 XmlSerializer.Serialize(writer, model, options);
             Verify(sink.WrittenSpan.ToArray());
         }
-        Assert.True(ReflectionFastWrite.TryGetStreamingPlan(model, typeof(T), options, null, out _));
+        ReflectionFastWrite.TryGetStreamingPlan(model, typeof(T), options, null, out _).ShouldBeTrue();
         using var memory = new MemoryStream();
         XmlSerializer.Serialize(memory, model, options);
         Verify(memory.ToArray());
@@ -139,14 +139,12 @@ public sealed class DerivedListWriterTests
         byte[] rootXml = XmlSerializer.SerializeToUtf8Bytes(root, general);
         calls++;
         await XmlSerializer.SerializeAsync(memory, root, options);
-        Assert.Equal(rootXml, memory.ToArray());
-        Assert.Equal(calls + 1, source.Started);
-        Assert.Equal(source.Started, source.Disposed);
+        memory.ToArray().ShouldBe(rootXml);
+        source.Started.ShouldBe(calls + 1);
+        source.Disposed.ShouldBe(source.Started);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public async Task Optional_list_cancellation_bypasses_synchronous_memory_and_size_shortcuts(bool usePipe)
     {
         using var cts = new CancellationTokenSource();
@@ -156,27 +154,27 @@ public sealed class DerivedListWriterTests
         if (usePipe)
         {
             var pipe = PipeWriter.Create(memory, new StreamPipeWriterOptions(leaveOpen: true));
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            await Should.ThrowAsync<OperationCanceledException>(() =>
                 XmlSerializer.SerializeAsync(pipe, value, cancellationToken: cts.Token));
             await pipe.CompleteAsync();
         }
         else
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            await Should.ThrowAsync<OperationCanceledException>(() =>
                 XmlSerializer.SerializeAsync(memory, value, cancellationToken: cts.Token));
         }
-        Assert.Equal((1, 1, 1), (source.Started, source.Yielded, source.Disposed));
+        ((source.Started, source.Yielded, source.Disposed)).ShouldBe((1, 1, 1));
     }
 
-    [Fact]
+    [Test]
     public async Task Enumeration_stops_on_cancellation_and_completed_reader()
     {
         using var cts = new CancellationTokenSource();
         var canceling = new Source<string>("first", "second") { BeforeItem = cts.Cancel };
         using var memory = new MemoryStream();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+        await Should.ThrowAsync<OperationCanceledException>(() =>
             XmlSerializer.SerializeAsync(memory, new Packet { Names = canceling }, cancellationToken: cts.Token));
-        Assert.Equal((1, 1, 1), (canceling.Started, canceling.Yielded, canceling.Disposed));
+        ((canceling.Started, canceling.Yielded, canceling.Disposed)).ShouldBe((1, 1, 1));
 
         var stopping = new Source<string>(new string('a', 100_000), "second");
         var pipe = new Pipe();
@@ -184,25 +182,25 @@ public sealed class DerivedListWriterTests
         await XmlSerializer.SerializeAsync(pipe.Writer, new Packet { Names = stopping },
             new XmlSerializerOptions { DefaultBufferSize = 256 });
         await pipe.Writer.CompleteAsync();
-        Assert.Equal((1, 1, 1), (stopping.Started, stopping.Yielded, stopping.Disposed));
+        ((stopping.Started, stopping.Yielded, stopping.Disposed)).ShouldBe((1, 1, 1));
     }
 
-    [Fact]
+    [Test]
     public async Task Invalid_element_type_and_missing_required_attribute_dispose_the_enumerator()
     {
         var invalid = new Source<string>(123);
         var packet = new Packet { Wrapped = invalid };
-        var expected = Assert.Throws<ArgumentException>(() =>
+        var expected = ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() =>
             XmlSerializer.Serialize(packet, new XmlSerializerOptions { UseXsiTypeDiscriminator = true }));
-        Assert.Equal(expected.Message, Assert.Throws<ArgumentException>(() => XmlSerializer.Serialize(packet)).Message);
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => XmlSerializer.Serialize(packet)).Message.ShouldBe(expected.Message);
         using var memory = new MemoryStream();
-        Assert.Equal(expected.Message, (await Assert.ThrowsAsync<ArgumentException>(() =>
-            XmlSerializer.SerializeAsync(memory, packet))).Message);
-        Assert.Equal((3, 3), (invalid.Started, invalid.Disposed));
+        (await ShouldlyTestExtensions.ShouldThrowExactAsync<ArgumentException>(() =>
+            XmlSerializer.SerializeAsync(memory, packet))).Message.ShouldBe(expected.Message);
+        ((invalid.Started, invalid.Disposed)).ShouldBe((3, 3));
 
         var entries = new Source<Entry>(new Entry { Url = null! }, new Entry());
         var directory = new Directory { Entries = entries };
-        await Assert.ThrowsAsync<XmlProcessingException>(() => XmlSerializer.SerializeAsync(memory, directory));
-        Assert.Equal((1, 1, 1), (entries.Started, entries.Yielded, entries.Disposed));
+        await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => XmlSerializer.SerializeAsync(memory, directory));
+        ((entries.Started, entries.Yielded, entries.Disposed)).ShouldBe((1, 1, 1));
     }
 }

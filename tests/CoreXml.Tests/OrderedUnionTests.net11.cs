@@ -1,27 +1,29 @@
 using CoreXml;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class OrderedUnionTests
 {
-    [Fact]
+    [Test]
     public void Classifier_replay_rejects_capture_before_losing_inherited_prefixes()
     {
         const string input = """<Outer xmlns:p="urn:codes"><choice><n code="p:Code"/></choice></Outer>""";
-        var error = Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<OrderedOuter>(input));
-        Assert.Contains("replay", error.Message, StringComparison.Ordinal);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<OrderedOuter>(input));
+        error.Message.ShouldContain("replay",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Direct_case_cannot_own_the_discriminator_twice()
     {
         const string input = """<OrderedDirect case="XmlElementNode"><b/></OrderedDirect>""";
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Deserialize<OrderedDirect>(input));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Deserialize<OrderedDirect>(input));
         OrderedDirect value = XmlSerializer.Deserialize<OrderedBox>("<R><n><b/></n></R>")!.Node!;
-        Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(value));
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => XmlSerializer.Serialize(value));
     }
 }
 

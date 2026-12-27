@@ -2,8 +2,10 @@ using System.IO.Pipelines;
 using System.Text;
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -26,7 +28,7 @@ public sealed partial class CalendarPacketContext : XmlSerializerContext;
 
 public sealed partial class MemoryBackedStreamsTests
 {
-    [Fact]
+    [Test]
     public async Task Scalar_profiles_agree_on_literal_input_and_preserve_byte_array_defaults()
     {
         const string wire = "<CalendarPacket digest=' 00aA '><Hex>\t00aaff \r\n</Hex><Binary>AKr/</Binary>" +
@@ -55,56 +57,54 @@ public sealed partial class MemoryBackedStreamsTests
         }
 
         string xml = Serializer.Serialize(packet, context);
-        Assert.Equal(xml, Serializer.Serialize(packet));
-        Assert.Equal(xml, Encoding.UTF8.GetString(Serializer.SerializeToUtf8Bytes(packet, context)));
-        Assert.Contains("digest=\"00AA\"", xml, StringComparison.Ordinal);
-        Assert.Contains("<Hex>00AAFF</Hex>", xml, StringComparison.Ordinal);
-        Assert.Contains("<Binary>AKr/</Binary>", xml, StringComparison.Ordinal);
+        Serializer.Serialize(packet).ShouldBe(xml);
+        Encoding.UTF8.GetString(Serializer.SerializeToUtf8Bytes(packet, context)).ShouldBe(xml);
+        xml.ShouldContain("digest=\"00AA\"",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Hex>00AAFF</Hex>",Shouldly.Case.Sensitive);
+        xml.ShouldContain("<Binary>AKr/</Binary>",Shouldly.Case.Sensitive);
         Check(Serializer.Deserialize<CalendarPacket>(xml, context));
 
         static void Check(CalendarPacket? value)
         {
-            Assert.NotNull(value);
-            Assert.Equal("00AA", value.Digest.ToString());
-            Assert.Equal(new byte[] { 0, 170, 255 }, value.Hex.Bytes.ToArray());
-            Assert.Equal(new byte[] { 0, 170, 255 }, value.Binary);
-            Assert.True(new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.FromMinutes(330)).EqualsExact(value.Stamp));
-            Assert.Equal(new DateOnly(2024, 2, 29), value.Day);
-            Assert.Equal(TimeOnly.MinValue, value.Time);
-            Assert.Equal(" a  b ", value.Address?.OriginalString);
-            Assert.Equal(uint.MaxValue, value.Total);
-            Assert.Equal(double.PositiveInfinity, value.Amount);
+            value.ShouldNotBeNull();
+            value.Digest.ToString().ShouldBe("00AA");
+            value.Hex.Bytes.ToArray().ShouldBe(new byte[] { 0, 170, 255 });
+            value.Binary.ShouldBe(new byte[] { 0, 170, 255 });
+            new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.FromMinutes(330)).EqualsExact(value.Stamp).ShouldBeTrue();
+            value.Day.ShouldBe(new DateOnly(2024, 2, 29));
+            value.Time.ShouldBe(TimeOnly.MinValue);
+            (value.Address?.OriginalString).ShouldBe(" a  b ");
+            value.Total.ShouldBe(uint.MaxValue);
+            value.Amount.ShouldBe(double.PositiveInfinity);
         }
     }
-
-    [Theory]
-    [InlineData("Hex", "f")]
-    [InlineData("Hex", "12 34")]
-    [InlineData("Hex", "gg")]
-    [InlineData("Hex", "\u00A0AB\u00A0")]
-    [InlineData("Day", "2000-03-01Z")]
-    [InlineData("Day", "\u00A02000-03-01\u00A0")]
-    [InlineData("Time", "12:34:56-01:00")]
-    [InlineData("Time", "24:00:00.")]
-    [InlineData("Time", "24:00:00.000000001")]
-    [InlineData("Time", "24:00:01")]
-    [InlineData("Total", "+1")]
-    [InlineData("Amount", "+INF")]
+    [TestCase("Hex","f")]
+    [TestCase("Hex","12 34")]
+    [TestCase("Hex","gg")]
+    [TestCase("Hex","\u00A0AB\u00A0")]
+    [TestCase("Day","2000-03-01Z")]
+    [TestCase("Day","\u00A02000-03-01\u00A0")]
+    [TestCase("Time","12:34:56-01:00")]
+    [TestCase("Time","24:00:00.")]
+    [TestCase("Time","24:00:00.000000001")]
+    [TestCase("Time","24:00:01")]
+    [TestCase("Total","+1")]
+    [TestCase("Amount","+INF")]
     public async Task Invalid_scalar_lexemes_fail_in_all_routes(string name, string text)
     {
         string xml = $"<CalendarPacket><{name}>{text}</{name}></CalendarPacket>";
         byte[] data = Encoding.UTF8.GetBytes(xml);
         var context = CalendarPacketContext.Default;
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<CalendarPacket>(xml));
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<CalendarPacket>(xml, context));
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<CalendarPacket>(data));
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<CalendarPacket>(data, context));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<CalendarPacket>(xml));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<CalendarPacket>(xml, context));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<CalendarPacket>(data));
+        ShouldlyTestExtensions.ShouldThrowExact<FormatException>(() => Serializer.Deserialize<CalendarPacket>(data, context));
         foreach (bool generated in new[] { false, true })
         {
             var reader = PipeReader.Create(BuildSegmentedSequence(data, [1, 2], includeEmptySegments: true));
             try
             {
-                await Assert.ThrowsAsync<FormatException>(() => generated
+                await ShouldlyTestExtensions.ShouldThrowExactAsync<FormatException>(() => generated
                     ? Serializer.DeserializeAsync<CalendarPacket>(reader, context).AsTask()
                     : Serializer.DeserializeAsync<CalendarPacket>(reader).AsTask());
             }
@@ -112,35 +112,33 @@ public sealed partial class MemoryBackedStreamsTests
         }
     }
 
-    [Fact]
+    [Test]
     public void Hex_root_borrows_on_creation_and_decodes_into_independent_memory()
     {
         byte[] backing = [0, 255, 32, 0];
         XmlHexBinary value = new(backing.AsMemory(1, 2));
-        Assert.True(value.Bytes.Equals(backing.AsMemory(1, 2)));
+        value.Bytes.Equals(backing.AsMemory(1, 2)).ShouldBeTrue();
         var context = CalendarPacketContext.Default;
         var expected = new XmlHexBinary(new byte[] { 255, 32 });
-        Assert.Equal(expected, value);
-        Assert.True(expected == value);
-        Assert.True(expected != default);
-        Assert.Equal(value.GetHashCode(), expected.GetHashCode());
-        Assert.Equal(default, Serializer.Deserialize<XmlHexBinary>("<XmlHexBinary/>", context));
-        Assert.Equal(default, Serializer.Deserialize<XmlHexBinary>("<XmlHexBinary>  </XmlHexBinary>"));
+        value.ShouldBe(expected);
+        (expected == value).ShouldBeTrue();
+        (expected != default).ShouldBeTrue();
+        expected.GetHashCode().ShouldBe(value.GetHashCode());
+        Serializer.Deserialize<XmlHexBinary>("<XmlHexBinary/>", context).ShouldBe(default);
+        Serializer.Deserialize<XmlHexBinary>("<XmlHexBinary>  </XmlHexBinary>").ShouldBe(default);
         var data = Serializer.SerializeToUtf8Bytes(value, context);
-        Assert.Contains("<XmlHexBinary>FF20</XmlHexBinary>", Encoding.UTF8.GetString(data), StringComparison.Ordinal);
+        Encoding.UTF8.GetString(data).ShouldContain("<XmlHexBinary>FF20</XmlHexBinary>",Shouldly.Case.Sensitive);
         var result = Serializer.Deserialize<XmlHexBinary>(data, context);
         Array.Clear(data);
-        Assert.Equal(expected, result);
-        Assert.False(result.Bytes.Equals(value.Bytes));
-        Assert.Equal(new TimeOnly(3, 4, 5, 600), Serializer.Deserialize<TimeOnly>("<TimeOnly>\t03:04:05.6 \r</TimeOnly>"));
+        result.ShouldBe(expected);
+        result.Bytes.Equals(value.Bytes).ShouldBeFalse();
+        Serializer.Deserialize<TimeOnly>("<TimeOnly>\t03:04:05.6 \r</TimeOnly>").ShouldBe(new TimeOnly(3, 4, 5, 600));
     }
-
-    [Theory]
-    [InlineData("2024-02-29T24:00:00Z", true, 0)]
-    [InlineData("2024-02-29T24:00:00.000-03:30", true, -210)]
-    [InlineData("2024-02-29T24:00:01Z", false, 0)]
-    [InlineData("2024-02-29T24:00:00.000000001Z", false, 0)]
-    [InlineData("9999-12-31T24:00:00Z", false, 0)]
+    [TestCase("2024-02-29T24:00:00Z",true,0)]
+    [TestCase("2024-02-29T24:00:00.000-03:30",true,-210)]
+    [TestCase("2024-02-29T24:00:01Z",false,0)]
+    [TestCase("2024-02-29T24:00:00.000000001Z",false,0)]
+    [TestCase("9999-12-31T24:00:00Z",false,0)]
     public void Calendar_tokens_apply_rollover_before_offset_projection(string literal, bool valid, int minutes)
     {
         Check(literal);
@@ -159,31 +157,29 @@ public sealed partial class MemoryBackedStreamsTests
                 var reader = split
                     ? new Utf8XmlReader(BuildSegmentedSequence(data, [1], includeEmptySegments: true))
                     : new Utf8XmlReader(data);
-                Assert.True(reader.Read());
-                Assert.True(reader.Read());
-                Assert.Equal(valid, reader.TryGetDateTime(out var date));
-                Assert.Equal(valid, reader.TryGetDateTimeOffset(out var offset));
+                reader.Read().ShouldBeTrue();
+                reader.Read().ShouldBeTrue();
+                reader.TryGetDateTime(out var date).ShouldBe(valid);
+                reader.TryGetDateTimeOffset(out var offset).ShouldBe(valid);
                 if (!valid) continue;
                 var expected = new DateTimeOffset(2024, 3, 1, 0, 0, 0, TimeSpan.FromMinutes(minutes));
-                Assert.True(expected.EqualsExact(offset));
-                Assert.Equal(minutes == 0 ? expected.UtcDateTime : expected.LocalDateTime, date);
-                Assert.Equal(minutes == 0 ? DateTimeKind.Utc : DateTimeKind.Local, date.Kind);
+                expected.EqualsExact(offset).ShouldBeTrue();
+                date.ShouldBe(minutes == 0 ? expected.UtcDateTime : expected.LocalDateTime);
+                date.Kind.ShouldBe(minutes == 0 ? DateTimeKind.Utc : DateTimeKind.Local);
             }
         }
     }
-
-    [Theory]
-    [InlineData("+INF", false, 0d)]
-    [InlineData("INF", true, double.PositiveInfinity)]
-    [InlineData("-INF", true, double.NegativeInfinity)]
-    [InlineData("+1.25", true, 1.25d)]
+    [TestCase("+INF",false,0d)]
+    [TestCase("INF",true,double.PositiveInfinity)]
+    [TestCase("-INF",true,double.NegativeInfinity)]
+    [TestCase("+1.25",true,1.25d)]
     public void Token_double_uses_the_serializer_infinity_profile(string literal, bool valid, double expected)
     {
         byte[] data = Encoding.UTF8.GetBytes($"<n> {literal} </n>");
         var reader = new Utf8XmlReader(BuildSegmentedSequence(data, [1], includeEmptySegments: true));
-        Assert.True(reader.Read());
-        Assert.True(reader.Read());
-        Assert.Equal(valid, reader.TryGetDouble(out var number));
-        if (valid) Assert.Equal(expected, number);
+        reader.Read().ShouldBeTrue();
+        reader.Read().ShouldBeTrue();
+        reader.TryGetDouble(out var number).ShouldBe(valid);
+        if (valid) number.ShouldBe(expected);
     }
 }

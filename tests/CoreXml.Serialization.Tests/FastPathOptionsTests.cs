@@ -1,7 +1,8 @@
 using CoreXml;
 using CoreXml.Serialization;
-using Xunit;
 using S = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -29,59 +30,52 @@ public sealed class FastPathOptionsTests
     private static byte[] Reflection<T>(T value, XmlSerializerOptions options) => S.SerializeToUtf8Bytes(value, options);
     private static byte[] Fast<T>(T value, XmlSerializerOptions options) => S.SerializeToUtf8Bytes(value, new OptionsContext(options));
 
-    [Fact]
+    [Test]
     public void IgnoreNullValues_SkipsNullElements()
     {
         var m = new OptionsModel { Name = null, Count = 5, Active = true, Price = 1.5 };
-        Assert.Equal(Reflection<OptionsModel>(m, new XmlSerializerOptions { IgnoreNullValues = true }),
-            Fast<OptionsModel>(m, new XmlSerializerOptions { IgnoreNullValues = true }));
+        Fast<OptionsModel>(m, new XmlSerializerOptions { IgnoreNullValues = true }).ShouldBe(Reflection<OptionsModel>(m, new XmlSerializerOptions { IgnoreNullValues = true }));
     }
 
-    [Fact]
+    [Test]
     public void IgnoreNullValues_DefaultOptions_WritesNil()
     {
         var m = new OptionsModel { Name = null, Count = 5, Active = true, Price = 1.5 };
-        Assert.Equal(Reflection<OptionsModel>(m, new XmlSerializerOptions()),
-            Fast<OptionsModel>(m, new XmlSerializerOptions()));
+        Fast<OptionsModel>(m, new XmlSerializerOptions()).ShouldBe(Reflection<OptionsModel>(m, new XmlSerializerOptions()));
     }
 
-    [Fact]
+    [Test]
     public void WhenWritingNull_SkipsNullElements()
     {
         var m = new OptionsNullModel { Name = null, Count = 7 };
-        Assert.Equal(Reflection<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }),
-            Fast<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }));
+        Fast<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }).ShouldBe(Reflection<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }));
     }
 
-    [Fact]
+    [Test]
     public void WhenWritingDefault_SkipsDefaultValue()
     {
         var m = new OptionsModel { Name = "x", Count = 0, Active = false, Price = 0.0 };
-        Assert.Equal(Reflection<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }),
-            Fast<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }));
+        Fast<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }).ShouldBe(Reflection<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }));
     }
 
-    [Fact]
+    [Test]
     public void WhenWritingDefault_WritesNonDefault()
     {
         var m = new OptionsModel { Name = "x", Count = 3, Active = true, Price = 2.5 };
-        Assert.Equal(Reflection<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }),
-            Fast<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }));
+        Fast<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }).ShouldBe(Reflection<OptionsModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }));
     }
 
-    [Fact]
+    [Test]
     public void WhenWritingNull_WritesNonNull()
     {
         var m = new OptionsNullModel { Name = "x", Count = 7 };
-        Assert.Equal(Reflection<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }),
-            Fast<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }));
+        Fast<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }).ShouldBe(Reflection<OptionsNullModel>(m, new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull }));
     }
 
-    [Fact]
+    [Test]
     public void DefaultOptions_unchanged()
     {
         var m = new OptionsModel { Name = "x", Count = 3, Active = true, Price = 2.5 };
-        Assert.Equal(Reflection<OptionsModel>(m, new XmlSerializerOptions()),
-            Fast<OptionsModel>(m, new XmlSerializerOptions()));
+        Fast<OptionsModel>(m, new XmlSerializerOptions()).ShouldBe(Reflection<OptionsModel>(m, new XmlSerializerOptions()));
     }
 }

@@ -6,18 +6,19 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed partial class MemoryBackedStreamsTests
 {
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public async Task Split_utf16_captures_retain_namespace_scope_and_share_a_document_quota(bool bigEndian, bool generated)
     {
         string uri = "urn:" + new string('x', 80) + "😀";
@@ -42,7 +43,7 @@ public sealed partial class MemoryBackedStreamsTests
                     : Serializer.DeserializeAsync<OrderedRows>(pipe, context);
                 if (limit < exact)
                 {
-                    await Assert.ThrowsAsync<XmlProcessingException>(() => read.AsTask());
+                    await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(() => read.AsTask());
                     continue;
                 }
 
@@ -50,12 +51,12 @@ public sealed partial class MemoryBackedStreamsTests
             }
             finally { await pipe.CompleteAsync(); }
 
-            Assert.Equal(3, rows.Nodes!.Count);
+            rows.Nodes!.Count.ShouldBe(3);
             Array.Fill(bytes, (byte)'!');
             string copy = context is null ? Serializer.Serialize(rows, options) : Serializer.Serialize(rows, context);
             var nodes = XElement.Parse(copy).Elements("n").ToList();
-            Assert.Equal(3, nodes.Count);
-            Assert.All(nodes, n => Assert.Equal(uri, n.GetNamespaceOfPrefix("p")!.NamespaceName));
+            nodes.Count.ShouldBe(3);
+            nodes.ShouldAllMatch(n => n.GetNamespaceOfPrefix("p")!.NamespaceName.ShouldBe(uri));
         }
     }
 }
@@ -72,9 +73,8 @@ public sealed partial class RequiredBinaryContext : XmlSerializerContext;
 
 public sealed partial class WcfBclInteropContractsTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Required_member_tracking_survives_fragmented_binary_reads(bool generated)
     {
         byte[] expected = Payload(65537);
@@ -88,22 +88,22 @@ public sealed partial class WcfBclInteropContractsTests
             using var reader = new SegmentedReader(raw, 13);
             var result = generated
                 ? Serializer.Deserialize<RequiredBinaryRecord>(reader, RequiredBinaryContext.Default)!
-                : Assert.IsType<RequiredBinaryRecord>(Serializer.Deserialize(reader, new XmlSerializerOptions(),
-                    ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(RequiredBinaryRecord))!));
-            Assert.Equal(1, reader.ReadElementBase64Calls);
+                : Serializer.Deserialize(reader, new XmlSerializerOptions(),
+                    ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(RequiredBinaryRecord))!).ShouldBeOfType<RequiredBinaryRecord>();
+            reader.ReadElementBase64Calls.ShouldBe(1);
             return result;
         }
 
         var first = ReadPayload(field + tail);
-        Assert.Equal(0, first.Tail);
-        Assert.Equal(expected, first.Data);
-        Assert.Throws<XmlProcessingException>(() => ReadPayload(field + field + tail));
-        Assert.Throws<XmlProcessingException>(() => ReadPayload(field + tail + tail));
-        Assert.Throws<XmlProcessingException>(() => ReadPayload(tail));
-        Assert.Throws<XmlProcessingException>(() => ReadPayload(field));
+        first.Tail.ShouldBe(0);
+        first.Data.ShouldBe(expected);
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadPayload(field + field + tail));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadPayload(field + tail + tail));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadPayload(tail));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => ReadPayload(field));
         var last = ReadPayload(tail + field);
-        Assert.NotSame(first.Data, last.Data);
-        Assert.Equal(expected, last.Data);
-        Assert.Equal(expected, first.Data);
+        last.Data.ShouldNotBeSameAs(first.Data);
+        last.Data.ShouldBe(expected);
+        first.Data.ShouldBe(expected);
     }
 }

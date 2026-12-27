@@ -3,7 +3,8 @@ using System.Text;
 using CoreXml;
 using CoreXml.Internal.Conformance;
 using CoreXml.Internal.Reader;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
 
 namespace CoreXml.Tests;
 
@@ -19,7 +20,7 @@ public sealed class ConformanceAdaptersTests
         public void EndElement(string name) => Events.Add($"End:{name}");
     }
 
-    [Fact]
+    [Test]
     public void CandidateEventReader_projects_exact_attribute_names_and_values()
     {
         const string xml = "<root xmlns:p=\"urn:test\" id=\"42\" p:kind=\"alpha\" empty=\"\"><child flag=\"yes\">hello</child></root>";
@@ -29,8 +30,7 @@ public sealed class ConformanceAdaptersTests
 
         IXmlReader.AdvanceToEnd(reader);
 
-        Assert.Equal(
-            [
+        writer.Events.ShouldBe(            [
                 "Start:root",
                 "Attr:xmlns:p=urn:test",
                 "Attr:id=42",
@@ -41,15 +41,12 @@ public sealed class ConformanceAdaptersTests
                 "Text:hello",
                 "End:child",
                 "End:root",
-            ],
-            writer.Events);
+            ]);
     }
-
-    [Theory]
-    [InlineData("not-wf")]
-    [InlineData("error")]
-    [InlineData("valid")]
-    [InlineData("invalid")]
+    [TestCase("not-wf")]
+    [TestCase("error")]
+    [TestCase("valid")]
+    [TestCase("invalid")]
     public void ClassifyWalkFailure_unwraps_XmlProcessingException_wrapping_ParserFailure(string kind)
     {
         var inner = new ParserFailure(ParserErrorCode.MalformedDocument, "bad syntax", new("", 1, 5, 0));
@@ -60,15 +57,13 @@ public sealed class ConformanceAdaptersTests
             ? W3cCorpusReaderConformanceTests.WalkFailureDisposition.Rejected
             : W3cCorpusReaderConformanceTests.WalkFailureDisposition.Divergence;
 
-        Assert.Equal(("reject", expectedStatus), W3cCorpusReaderConformanceTests.ClassifyWalkFailure(wrapped, kind, "options"));
-        Assert.Equal((expectedDisposition, expectedStatus), W3cCorpusReaderConformanceTests.EvaluateWalkFailure(wrapped, kind, "options"));
+        W3cCorpusReaderConformanceTests.ClassifyWalkFailure(wrapped, kind, "options").ShouldBe(("reject", expectedStatus));
+        W3cCorpusReaderConformanceTests.EvaluateWalkFailure(wrapped, kind, "options").ShouldBe((expectedDisposition, expectedStatus));
     }
-
-    [Theory]
-    [InlineData("not-wf")]
-    [InlineData("error")]
-    [InlineData("valid")]
-    [InlineData("invalid")]
+    [TestCase("not-wf")]
+    [TestCase("error")]
+    [TestCase("valid")]
+    [TestCase("invalid")]
     public void EvaluateWalkFailure_never_counts_unexpected_exceptions_as_rejected(string kind)
     {
         Exception[] unexpected =
@@ -82,20 +77,20 @@ public sealed class ConformanceAdaptersTests
 
         foreach (var ex in unexpected)
         {
-            Assert.Equal(("unexpected-error", "unexpected-error"), W3cCorpusReaderConformanceTests.ClassifyWalkFailure(ex, kind));
+            W3cCorpusReaderConformanceTests.ClassifyWalkFailure(ex, kind).ShouldBe(("unexpected-error", "unexpected-error"));
             var (disposition, status) = W3cCorpusReaderConformanceTests.EvaluateWalkFailure(ex, kind);
-            Assert.Equal(W3cCorpusReaderConformanceTests.WalkFailureDisposition.Divergence, disposition);
-            Assert.Equal("unexpected-error", status);
+            disposition.ShouldBe(W3cCorpusReaderConformanceTests.WalkFailureDisposition.Divergence);
+            status.ShouldBe("unexpected-error");
         }
     }
 
-    [Fact]
+    [Test]
     public void EvaluateWalkFailure_does_not_count_optional_report_as_rejected()
     {
         var optionalReport = new ParserFailure(ParserErrorCode.InvalidXmlSpace, "invalid xml:space", new("", 1, 1, 0));
         var (disposition, status) = W3cCorpusReaderConformanceTests.EvaluateWalkFailure(optionalReport, "not-wf");
-        Assert.Equal(W3cCorpusReaderConformanceTests.WalkFailureDisposition.Unverified, disposition);
-        Assert.Equal("optional-report", status);
+        disposition.ShouldBe(W3cCorpusReaderConformanceTests.WalkFailureDisposition.Unverified);
+        status.ShouldBe("optional-report");
     }
 }
 #endif

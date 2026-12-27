@@ -7,8 +7,10 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
-using Xunit;
 using Serializer = CoreXml.XmlSerializer;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
@@ -17,7 +19,7 @@ public sealed class ObservableCollectionTests
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Literal = "<ObservableEnvelope><Values><Item>3</Item><Item>4</Item><Item>3</Item></Values></ObservableEnvelope>";
 
-    [Fact]
+    [Test]
     public void Exact_collections_keep_literal_wire_presence_and_fresh_backing_across_metadata_routes()
     {
         const string xml = "<ObservableEnvelope xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><Values><Item>3</Item><Item>4</Item><Item>3</Item></Values><Nullable><Item xsi:nil='true'/><Item>4</Item><Item xsi:nil='true'/></Nullable><Names><Item xsi:nil='true'/><Item/><Item xsi:nil='true'/><Item>a&lt;&amp;</Item></Names><Leaves xmlns='urn:leaves'><Item xmlns=''><N>17</N></Item></Leaves><Nested><Item><Item>3</Item><Item>4</Item></Item></Nested></ObservableEnvelope>";
@@ -27,7 +29,7 @@ public sealed class ObservableCollectionTests
         var infos = new[] { reflection, manual }.Concat(contexts.Select(c => c.GetTypeInfo(typeof(ObservableEnvelope))!));
         foreach (var info in infos)
         {
-            var copy = Assert.IsType<ObservableEnvelope>(Serializer.Deserialize(xml, new XmlSerializerOptions(), info));
+            var copy = Serializer.Deserialize(xml, new XmlSerializerOptions(), info).ShouldBeOfType<ObservableEnvelope>();
             Check(copy);
             string wire = Serializer.Serialize(copy, new XmlSerializerOptions(), info);
             Expanded(XElement.Parse(xml), XElement.Parse(wire));
@@ -36,63 +38,63 @@ public sealed class ObservableCollectionTests
             ((INotifyPropertyChanged)copy.Values!).PropertyChanged += (_, e) => notifications.Add(e.PropertyName!);
             copy.Values.CollectionChanged += (_, e) =>
             {
-                Assert.Equal(NotifyCollectionChangedAction.Add, e.Action);
-                Assert.Equal(3, e.NewStartingIndex); Assert.Equal(-1, e.OldStartingIndex);
-                Assert.Equal(9, Assert.IsType<int>(Assert.Single(e.NewItems!.Cast<object>())));
-                Assert.Null(e.OldItems); notifications.Add("Add");
+                e.Action.ShouldBe(NotifyCollectionChangedAction.Add);
+                e.NewStartingIndex.ShouldBe(3); e.OldStartingIndex.ShouldBe(-1);
+                e.NewItems!.Cast<object>().ShouldHaveSingleItem().ShouldBeOfType<int>().ShouldBe(9);
+                e.OldItems.ShouldBeNull(); notifications.Add("Add");
             };
             copy.Values.Add(9);
-            Assert.Equal(new[] { "Count", "Item[]", "Add" }, notifications.ToArray());
-            Assert.Equal(new[] { 3, 4, 3, 9 }, copy.Values.ToArray());
-            var again = Assert.IsType<ObservableEnvelope>(Serializer.Deserialize(xml, new XmlSerializerOptions(), info));
-            Assert.NotSame(copy.Values, again.Values); Assert.NotSame(copy.Names, again.Names);
-            Assert.NotSame(copy.Leaves, again.Leaves); Assert.NotSame(copy.Nested, again.Nested);
-            Assert.NotSame(copy.Nested[0], again.Nested[0]);
-            Assert.Equal(new[] { 3, 4, 3 }, Assert.IsType<ObservableCollection<int>>(Assert.IsType<ObservableEnvelope>(Serializer.Deserialize(Literal, new XmlSerializerOptions(), info)).Values).ToArray());
-            Assert.Equal(new[] { 42 }, Assert.IsType<ObservableEnvelope>(Serializer.Deserialize("<ObservableEnvelope/>", new XmlSerializerOptions(), info)).Values!.ToArray());
-            Assert.Null(Assert.IsType<ObservableEnvelope>(Serializer.Deserialize($"<ObservableEnvelope><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></ObservableEnvelope>", new XmlSerializerOptions(), info)).Values);
-            var empty = Assert.IsType<ObservableCollection<int>>(Assert.IsType<ObservableEnvelope>(Serializer.Deserialize("<ObservableEnvelope><Values/></ObservableEnvelope>", new XmlSerializerOptions(), info)).Values);
-            Assert.Empty(empty); Assert.NotSame(copy.Values, empty); empty.Add(9);
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize($"<ObservableEnvelope><Values><Item xmlns:xsi='{Xsi}' xsi:nil='true'/></Values></ObservableEnvelope>", new XmlSerializerOptions(), info));
+            notifications.ToArray().ShouldBe(new[] { "Count", "Item[]", "Add" });
+            copy.Values.ToArray().ShouldBe(new[] { 3, 4, 3, 9 });
+            var again = Serializer.Deserialize(xml, new XmlSerializerOptions(), info).ShouldBeOfType<ObservableEnvelope>();
+            again.Values.ShouldNotBeSameAs(copy.Values); again.Names.ShouldNotBeSameAs(copy.Names);
+            again.Leaves.ShouldNotBeSameAs(copy.Leaves); again.Nested.ShouldNotBeSameAs(copy.Nested);
+            again.Nested[0].ShouldNotBeSameAs(copy.Nested[0]);
+            Serializer.Deserialize(Literal, new XmlSerializerOptions(), info).ShouldBeOfType<ObservableEnvelope>().Values.ShouldBeOfType<ObservableCollection<int>>().ToArray().ShouldBe(new[] { 3, 4, 3 });
+            Serializer.Deserialize("<ObservableEnvelope/>", new XmlSerializerOptions(), info).ShouldBeOfType<ObservableEnvelope>().Values!.ToArray().ShouldBe(new[] { 42 });
+            Serializer.Deserialize($"<ObservableEnvelope><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></ObservableEnvelope>", new XmlSerializerOptions(), info).ShouldBeOfType<ObservableEnvelope>().Values.ShouldBeNull();
+            var empty = Serializer.Deserialize("<ObservableEnvelope><Values/></ObservableEnvelope>", new XmlSerializerOptions(), info).ShouldBeOfType<ObservableEnvelope>().Values.ShouldBeOfType<ObservableCollection<int>>();
+            empty.ShouldBeEmpty(); empty.ShouldNotBeSameAs(copy.Values); empty.Add(9);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize($"<ObservableEnvelope><Values><Item xmlns:xsi='{Xsi}' xsi:nil='true'/></Values></ObservableEnvelope>", new XmlSerializerOptions(), info));
         }
         foreach (var context in contexts)
         {
-            Assert.NotNull(context.GetTypeInfo(typeof(ObservableLeaf)));
+            context.GetTypeInfo(typeof(ObservableLeaf)).ShouldNotBeNull();
             Check(Serializer.Deserialize<ObservableEnvelope>(xml, context)!);
             Check(Serializer.Deserialize<ObservableEnvelope>(xml.AsSpan(), context)!);
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             var copy = Serializer.Deserialize<ObservableEnvelope>(input, context)!;
-            Check(copy); Assert.True(input.CanRead);
+            Check(copy); input.CanRead.ShouldBeTrue();
             Expanded(XElement.Parse(xml), XElement.Parse(Serializer.Serialize(copy, context)));
         }
-        Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<ObservableCollection<int?>>($"<ObservableCollection xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></ObservableCollection>")!.ToArray());
+        Serializer.Deserialize<ObservableCollection<int?>>($"<ObservableCollection xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></ObservableCollection>")!.ToArray().ShouldBe(new int?[] { null, 1, null });
         var existing = new GetterOnly();
         var getterReflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var getterInfo = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, getterReflection.Properties);
-        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
-        Assert.Equal(new[] { 42 }, existing.Values.ToArray());
-        Assert.Equal("42", XElement.Parse(Serializer.Serialize(existing, new XmlSerializerOptions(), getterInfo)).Element("Values")!.Element("Item")!.Value);
+        ShouldlyTestExtensions.ShouldThrowExact<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
+        existing.Values.ToArray().ShouldBe(new[] { 42 });
+        XElement.Parse(Serializer.Serialize(existing, new XmlSerializerOptions(), getterInfo)).Element("Values")!.Element("Item")!.Value.ShouldBe("42");
         var backing = Array.AsReadOnly(new[] { 3, 4, 3 });
         var fromReadOnly = new ObservableCollection<int>(backing);
-        Assert.True(((ICollection<int>)backing).IsReadOnly);
-        Assert.False(((ICollection<int>)fromReadOnly).IsReadOnly);
+        ((ICollection<int>)backing).IsReadOnly.ShouldBeTrue();
+        ((ICollection<int>)fromReadOnly).IsReadOnly.ShouldBeFalse();
         var host = new ObservableEnvelope { Values = fromReadOnly };
         var mutable = Serializer.Deserialize<ObservableEnvelope>(Serializer.Serialize(host, ObservableEnvelopeContext.Default), ObservableEnvelopeContext.Default)!;
-        var values = Assert.IsType<ObservableCollection<int>>(mutable.Values);
-        Assert.NotSame(fromReadOnly, values); Assert.False(((ICollection<int>)values).IsReadOnly);
-        values.Add(9); Assert.Equal(new[] { 3, 4, 3, 9 }, values.ToArray()); Assert.Equal(new[] { 3, 4, 3 }, backing.ToArray());
+        var values = mutable.Values.ShouldBeOfType<ObservableCollection<int>>();
+        values.ShouldNotBeSameAs(fromReadOnly); ((ICollection<int>)values).IsReadOnly.ShouldBeFalse();
+        values.Add(9); values.ToArray().ShouldBe(new[] { 3, 4, 3, 9 }); backing.ToArray().ShouldBe(new[] { 3, 4, 3 });
 
         static void Check(ObservableEnvelope copy)
         {
-            Assert.Equal(new[] { 3, 4, 3 }, Assert.IsType<ObservableCollection<int>>(copy.Values).ToArray());
-            Assert.Equal(new int?[] { null, 4, null }, Assert.IsType<ObservableCollection<int?>>(copy.Nullable).ToArray());
-            Assert.Equal(new string?[] { null, "", null, "a<&" }, Assert.IsType<ObservableCollection<string?>>(copy.Names).ToArray());
-            Assert.Equal(17, Assert.Single(Assert.IsType<ObservableCollection<ObservableLeaf>>(copy.Leaves)).N);
-            Assert.Equal(new[] { 3, 4 }, Assert.IsType<ObservableCollection<int>>(Assert.Single(Assert.IsType<ObservableCollection<ObservableCollection<int>>>(copy.Nested))).ToArray());
+            copy.Values.ShouldBeOfType<ObservableCollection<int>>().ToArray().ShouldBe(new[] { 3, 4, 3 });
+            copy.Nullable.ShouldBeOfType<ObservableCollection<int?>>().ToArray().ShouldBe(new int?[] { null, 4, null });
+            copy.Names.ShouldBeOfType<ObservableCollection<string?>>().ToArray().ShouldBe(new string?[] { null, "", null, "a<&" });
+            copy.Leaves.ShouldBeOfType<ObservableCollection<ObservableLeaf>>().ShouldHaveSingleItem().N.ShouldBe(17);
+            copy.Nested.ShouldBeOfType<ObservableCollection<ObservableCollection<int>>>().ShouldHaveSingleItem().ShouldBeOfType<ObservableCollection<int>>().ToArray().ShouldBe(new[] { 3, 4 });
         }
     }
 
-    [Fact]
+    [Test]
     public void Generated_members_retain_converter_failure_mutation_and_shared_reader_semantics()
     {
         foreach (bool metadata in new[] { false, true })
@@ -100,21 +102,21 @@ public sealed class ObservableCollectionTests
             var whole = new CollectionConverter();
             var options = new XmlSerializerOptions(); options.Converters.Add(whole);
             XmlSerializerContext context = metadata ? new ObservableEnvelopeMetadataContext(options) : new ObservableEnvelopeContext(options);
-            Assert.Equal(new[] { 99 }, Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values>opaque</Values></ObservableEnvelope>", context)!.Values!.ToArray());
-            Assert.Contains("<Values>opaque</Values>", Serializer.Serialize(new ObservableEnvelope(), context));
-            Assert.Null(Serializer.Deserialize<ObservableEnvelope>($"<ObservableEnvelope><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></ObservableEnvelope>", context)!.Values);
+            Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values>opaque</Values></ObservableEnvelope>", context)!.Values!.ToArray().ShouldBe(new[] { 99 });
+            Serializer.Serialize(new ObservableEnvelope(), context).ShouldContain("<Values>opaque</Values>",Shouldly.Case.Sensitive);
+            Serializer.Deserialize<ObservableEnvelope>($"<ObservableEnvelope><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></ObservableEnvelope>", context)!.Values.ShouldBeNull();
             Serializer.Serialize(new ObservableEnvelope { Values = null }, context);
-            Assert.Equal(1, whole.Reads); Assert.Equal(1, whole.Writes);
+            whole.Reads.ShouldBe(1); whole.Writes.ShouldBe(1);
             var ints = new CountingIntConverter();
             var itemOptions = new XmlSerializerOptions(); itemOptions.Converters.Add(ints);
             context = metadata ? new ObservableEnvelopeMetadataContext(itemOptions) : new ObservableEnvelopeContext(itemOptions);
             var copy = Serializer.Deserialize<ObservableEnvelope>(Literal, context)!;
-            Assert.Equal(new[] { 3, 4, 3 }, copy.Values!.ToArray()); Assert.Equal(3, ints.Reads);
-            Serializer.Serialize(copy, context); Assert.Equal(3, ints.Writes);
-            Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values><Item>1</Item><Item>bad</Item></Values></ObservableEnvelope>", context)).InnerException);
-            Assert.Equal(5, ints.Reads);
-            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal + "<extra/>", context));
-            Assert.Equal(8, ints.Reads);
+            copy.Values!.ToArray().ShouldBe(new[] { 3, 4, 3 }); ints.Reads.ShouldBe(3);
+            Serializer.Serialize(copy, context); ints.Writes.ShouldBe(3);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values><Item>1</Item><Item>bad</Item></Values></ObservableEnvelope>", context)).InnerException.ShouldBeOfType<FormatException>();
+            ints.Reads.ShouldBe(5);
+            ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal + "<extra/>", context));
+            ints.Reads.ShouldBe(8);
         }
         const string tracedXml = "<TraceObservable><Item>3</Item><Item>4</Item><Item>3</Item></TraceObservable>";
         foreach (bool eventFailure in new[] { false, true })
@@ -124,44 +126,43 @@ public sealed class ObservableCollectionTests
             TraceObservable.ThrowOnSecond = eventFailure;
             try
             {
-                var error = Xunit.Record.Exception(() => Serializer.Deserialize<TraceObservable>(tracedXml, options));
-                Assert.Same(eventFailure ? TraceObservable.Failure : converter.Failure, error);
-                var partial = Assert.IsType<TraceObservable>(TraceObservable.Last);
-                Assert.Equal(eventFailure ? new[] { 3, 4 } : new[] { 3 }, partial.ToArray());
-                Assert.Equal(eventFailure
+                var error = TestRecord.Exception(() => Serializer.Deserialize<TraceObservable>(tracedXml, options));
+                error.ShouldBeSameAs(eventFailure ? TraceObservable.Failure : converter.Failure);
+                var partial = TraceObservable.Last.ShouldBeOfType<TraceObservable>();
+                partial.ToArray().ShouldBe(eventFailure ? new[] { 3, 4 } : new[] { 3 });
+                partial.Trace.ToArray().ShouldBe(eventFailure
                     ? new[] { "convert:3", "insert:0:3", "Count", "Item[]", "Add:0:3", "convert:4", "insert:1:4", "Count", "Item[]", "Add:1:4" }
-                    : new[] { "convert:3", "insert:0:3", "Count", "Item[]", "Add:0:3", "convert:4" }, partial.Trace.ToArray());
+                    : new[] { "convert:3", "insert:0:3", "Count", "Item[]", "Add:0:3", "convert:4" });
             }
             finally { TraceObservable.ThrowOnSecond = false; }
         }
         var successOptions = new XmlSerializerOptions(); successOptions.Converters.Add(new TraceIntConverter());
         var success = Serializer.Deserialize<TraceObservable>(tracedXml, successOptions)!;
-        Assert.Same(success, TraceObservable.Last); Assert.Equal(new[] { 3, 4, 3 }, success.ToArray());
-        Assert.Equal(new[] { "convert:3", "insert:0:3", "Count", "Item[]", "Add:0:3", "convert:4", "insert:1:4", "Count", "Item[]", "Add:1:4", "convert:3", "insert:2:3", "Count", "Item[]", "Add:2:3" }, success.Trace.ToArray());
-        Assert.Equal(new[] { 3, 4, 3 }, Serializer.Deserialize<CustomList>("<CustomList><Item>3</Item><Item>4</Item><Item>3</Item></CustomList>")!.ToArray());
-        Assert.Equal(new[] { 3, 4, 3 }, Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length })!.Values!.ToArray());
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length - 1 }));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxDepth = 2 }));
+        TraceObservable.Last.ShouldBeSameAs(success); success.ToArray().ShouldBe(new[] { 3, 4, 3 });
+        success.Trace.ToArray().ShouldBe(new[] { "convert:3", "insert:0:3", "Count", "Item[]", "Add:0:3", "convert:4", "insert:1:4", "Count", "Item[]", "Add:1:4", "convert:3", "insert:2:3", "Count", "Item[]", "Add:2:3" });
+        Serializer.Deserialize<CustomList>("<CustomList><Item>3</Item><Item>4</Item><Item>3</Item></CustomList>")!.ToArray().ShouldBe(new[] { 3, 4, 3 });
+        Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length })!.Values!.ToArray().ShouldBe(new[] { 3, 4, 3 });
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length - 1 }));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxDepth = 2 }));
         const string unknown = "<ObservableEnvelope><Values><x:Item xmlns:x='urn:x'>1</x:Item></Values></ObservableEnvelope>";
-        Assert.Empty(Serializer.Deserialize<ObservableEnvelope>(unknown, ObservableEnvelopeContext.Default)!.Values!);
+        (Serializer.Deserialize<ObservableEnvelope>(unknown, ObservableEnvelopeContext.Default)!.Values!).ShouldBeEmpty();
         var strict = new ObservableEnvelopeContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(unknown, strict));
-        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>("<!DOCTYPE ObservableEnvelope [<!ENTITY x '1'>]><ObservableEnvelope><Values><Item>&x;</Item></Values></ObservableEnvelope>", ObservableEnvelopeContext.Default));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(unknown, strict));
+        ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>("<!DOCTYPE ObservableEnvelope [<!ENTITY x '1'>]><ObservableEnvelope><Values><Item>&x;</Item></Values></ObservableEnvelope>", ObservableEnvelopeContext.Default));
         var shared = new ObservableEnvelopeContext(new XmlSerializerOptions());
         var results = new ObservableEnvelope[16];
         Parallel.For(0, results.Length, i => results[i] = Serializer.Deserialize<ObservableEnvelope>(Literal, shared)!);
-        Assert.True(shared.Options.IsReadOnly);
-        Assert.Equal(results.Length, results.Select(r => r.Values).Distinct(ReferenceEqualityComparer.Instance).Count());
-        Assert.All(results, r => Assert.Equal(new[] { 3, 4, 3 }, r.Values!.ToArray()));
+        shared.Options.IsReadOnly.ShouldBeTrue();
+        results.Select(r => r.Values).Distinct(ReferenceEqualityComparer.Instance).Count().ShouldBe(results.Length);
+        results.ShouldAllMatch(r => r.Values!.ToArray().ShouldBe(new[] { 3, 4, 3 }));
     }
 
     private static void Expanded(XElement expected, XElement actual)
     {
-        Assert.Equal(expected.Name, actual.Name);
-        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal),
-            actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal));
-        Assert.Equal(expected.Elements().Count(), actual.Elements().Count());
-        if (!expected.HasElements) Assert.Equal(expected.Value, actual.Value);
+        actual.Name.ShouldBe(expected.Name);
+        actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).ShouldBe(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal));
+        actual.Elements().Count().ShouldBe(expected.Elements().Count());
+        if (!expected.HasElements) actual.Value.ShouldBe(expected.Value);
         foreach (var pair in expected.Elements().Zip(actual.Elements())) Expanded(pair.First, pair.Second);
     }
 
@@ -179,8 +180,8 @@ public sealed class ObservableCollectionTests
             ((INotifyPropertyChanged)this).PropertyChanged += (_, e) => Trace.Add(e.PropertyName!);
             CollectionChanged += (_, e) =>
             {
-                Assert.Equal(NotifyCollectionChangedAction.Add, e.Action);
-                Trace.Add($"Add:{e.NewStartingIndex}:{Assert.IsType<int>(Assert.Single(e.NewItems!.Cast<object>()))}");
+                e.Action.ShouldBe(NotifyCollectionChangedAction.Add);
+                Trace.Add($"Add:{e.NewStartingIndex}:{e.NewItems!.Cast<object>().ShouldHaveSingleItem().ShouldBeOfType<int>()}");
                 if (ThrowOnSecond && Count == 2) throw Failure;
             };
         }
@@ -212,7 +213,7 @@ public sealed class ObservableCollectionTests
     private sealed class CollectionConverter : XmlConverter<ObservableCollection<int>>
     {
         internal int Reads, Writes;
-        public override ObservableCollection<int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override ObservableCollection<int> Read(global::CoreXml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadElementContentAsString().ShouldBe("opaque"); return [99]; }
         public override void Write(global::CoreXml.CoreXmlWriter writer, ObservableCollection<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

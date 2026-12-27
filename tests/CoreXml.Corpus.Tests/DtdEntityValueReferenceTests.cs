@@ -1,25 +1,24 @@
 using System.Text;
 using CoreXml.Internal.Reader;
 using CoreXml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class DtdEntityValueReferenceTests
 {
-    // Historical method names retain case IDs; assertions follow A3-P deferral/profile policy.
-    // XML §4.4.9 calls this an error (E55 is TYPE=error), not a new mandatory WFC/validity check.
-    [Theory]
-    [InlineData("<!ENTITY u SYSTEM 'unused' NDATA n><!ENTITY owner '&u;'>")]
-    [InlineData("<!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
-    [InlineData("<!ENTITY % owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
-    [InlineData("<!ENTITY owner 'first'><!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
-    [InlineData("<!ENTITY % owner 'first'><!ENTITY % owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
-    [InlineData("<!ENTITY owner '&u;'><!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
-    [InlineData("<!ENTITY a '&b;'><!ENTITY b '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
-    [InlineData("<!ENTITY % u 'separate'><!ENTITY owner '&u;'><!ENTITY u SYSTEM '' NDATA missing>")]
-    [InlineData("<!ENTITY owner '&u;'><!ENTITY u PUBLIC '' '' NDATA n>")]
-    [InlineData("<!ENTITY % p \"<!ENTITY owner '&#38;u;'>\">%p;<!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY u SYSTEM 'unused' NDATA n><!ENTITY owner '&u;'>")]
+    [TestCase("<!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY % owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY owner 'first'><!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY % owner 'first'><!ENTITY % owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY owner '&u;'><!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY a '&b;'><!ENTITY b '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>")]
+    [TestCase("<!ENTITY % u 'separate'><!ENTITY owner '&u;'><!ENTITY u SYSTEM '' NDATA missing>")]
+    [TestCase("<!ENTITY owner '&u;'><!ENTITY u PUBLIC '' '' NDATA n>")]
+    [TestCase("<!ENTITY % p \"<!ENTITY owner '&#38;u;'>\">%p;<!ENTITY u SYSTEM 'unused' NDATA n>")]
     public void Recognized_tokens_in_all_source_declarations_are_checked_before_publication(string subset)
     {
         foreach (int buffer in new[] { 1, 7, 64 })
@@ -29,25 +28,23 @@ public sealed class DtdEntityValueReferenceTests
             using var input = new ParserInput(source, bufferSize: buffer);
             object? result = null;
             var lexer = new InternalSubsetReader(input);
-            var failure = Assert.Throws<ParserFailure>(() => result = projection ? lexer.ReadAll() : lexer.ReadModel());
-            Assert.Null(result);
-            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, failure.Code);
-            Assert.Contains("EntityValue cannot reference unparsed entity 'u'", failure.Message);
+            var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => result = projection ? lexer.ReadAll() : lexer.ReadModel());
+            result.ShouldBeNull();
+            failure.Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue);
+            failure.Message.ShouldContain("EntityValue cannot reference unparsed entity 'u'",Shouldly.Case.Sensitive);
             AssertTerminal(input, source);
         }
     }
-
-    [Theory]
-    [InlineData("<!ENTITY owner '&#38;u;'>", "&u;")]
-    [InlineData("<!ENTITY owner '&#x26;u;'>", "&u;")]
-    [InlineData("<!ENTITY owner '&#38;#38;u;'>", "&#38;u;")]
-    [InlineData("<!ENTITY % p \"<!ENTITY owner '&#38;#38;u;'>\">%p;", "&u;")]
-    [InlineData("<!ENTITY owner '&b;'><!ENTITY b '&#38;u;'>", "&b;")]
-    [InlineData("<!ENTITY owner '&missing;'>", "&missing;")]
-    [InlineData("<!ENTITY owner '&external;'><!ENTITY external SYSTEM 'https://never-request.invalid/'>", "&external;")]
-    [InlineData("<!ENTITY owner '&owner;'>", "&owner;")]
-    [InlineData("<!ENTITY owner '&b;'><!ENTITY b '&owner;'>", "&b;")]
-    [InlineData("<!ENTITY owner '&amp;&lt;&gt;&apos;&quot;'>", "&amp;&lt;&gt;&apos;&quot;")]
+    [TestCase("<!ENTITY owner '&#38;u;'>","&u;")]
+    [TestCase("<!ENTITY owner '&#x26;u;'>","&u;")]
+    [TestCase("<!ENTITY owner '&#38;#38;u;'>","&#38;u;")]
+    [TestCase("<!ENTITY % p \"<!ENTITY owner '&#38;#38;u;'>\">%p;","&u;")]
+    [TestCase("<!ENTITY owner '&b;'><!ENTITY b '&#38;u;'>","&b;")]
+    [TestCase("<!ENTITY owner '&missing;'>","&missing;")]
+    [TestCase("<!ENTITY owner '&external;'><!ENTITY external SYSTEM 'https://never-request.invalid/'>","&external;")]
+    [TestCase("<!ENTITY owner '&owner;'>","&owner;")]
+    [TestCase("<!ENTITY owner '&b;'><!ENTITY b '&owner;'>","&b;")]
+    [TestCase("<!ENTITY owner '&amp;&lt;&gt;&apos;&quot;'>","&amp;&lt;&gt;&apos;&quot;")]
     public void Non_targets_and_CharRef_output_remain_deferred_without_text_rescanning(string declarations, string expected)
     {
         foreach (int buffer in new[] { 1, 7, 64 })
@@ -57,16 +54,14 @@ public sealed class DtdEntityValueReferenceTests
             int expanded = declarations.StartsWith("<!ENTITY % p", StringComparison.Ordinal) ? "<!ENTITY owner '&#38;u;'>".Length : 0;
             using var input = new ParserInput(source, documentLimit: subset.Length + expanded, entityLimit: 1_000, bufferSize: buffer);
             var model = new InternalSubsetReader(input).ReadModel();
-            Assert.Equal(expected, model.Entities[("owner", false)].Text);
-            Assert.Equal(ParserInputState.EndOfInput, input.State);
-            Assert.Equal(0, input.EntityDepth);
+            model.Entities[("owner", false)].Text.ShouldBe(expected);
+            input.State.ShouldBe(ParserInputState.EndOfInput);
+            input.EntityDepth.ShouldBe(0);
         }
     }
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(2)]
     public void First_general_target_binding_wins_across_all_three_kinds(int first)
     {
         string[] definitions = ["<!ENTITY u 'parsed'>", "<!ENTITY u SYSTEM 'external'>", "<!ENTITY u SYSTEM 'unparsed' NDATA n>"];
@@ -77,29 +72,29 @@ public sealed class DtdEntityValueReferenceTests
             using var input = new ParserInput(new StringReader(subset), bufferSize: buffer);
             var lexer = new InternalSubsetReader(input);
             if (first == 2)
-                Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
+                ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => lexer.ReadModel()).Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue);
             else
             {
                 var model = lexer.ReadModel();
-                Assert.False(model.Entities[("u", false)].IsUnparsed);
-                Assert.Equal(first == 1, model.Entities[("u", false)].IsExternal);
-                Assert.True(model.Entities[("u", true)].IsExternal);
+                model.Entities[("u", false)].IsUnparsed.ShouldBeFalse();
+                model.Entities[("u", false)].IsExternal.ShouldBe(first == 1);
+                model.Entities[("u", true)].IsExternal.ShouldBeTrue();
             }
         }
     }
 
-    [Fact]
+    [Test]
     public void Parameter_only_target_is_not_a_general_binding()
     {
         using var input = new ParserInput(new StringReader("<!ENTITY owner '&u;'><!ENTITY % u SYSTEM 'separate'>"));
         var model = new InternalSubsetReader(input).ReadModel();
-        Assert.Equal("&u;", model.Entities[("owner", false)].Text);
-        Assert.True(model.Entities[("u", true)].IsExternal);
-        Assert.Equal(ParserInputState.EndOfInput, input.State);
-        Assert.Equal(0, input.Budget.EntityCharacters);
+        model.Entities[("owner", false)].Text.ShouldBe("&u;");
+        model.Entities[("u", true)].IsExternal.ShouldBeTrue();
+        input.State.ShouldBe(ParserInputState.EndOfInput);
+        input.Budget.EntityCharacters.ShouldBe(0);
     }
 
-    [Fact]
+    [Test]
     public void Unused_PE_text_and_non_EntityValue_contexts_are_not_rescanned()
     {
         const string subset = "<!ENTITY u SYSTEM 'unused' NDATA n>" +
@@ -109,23 +104,23 @@ public sealed class DtdEntityValueReferenceTests
         int comments = 0, instructions = 0;
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input, (_, _) => comments++, (_, _, _) => instructions++).ReadModel();
-        Assert.False(model.Entities.ContainsKey(("owner", false)));
-        Assert.Equal("<!ENTITY owner '&u;'>", model.Entities[("unused", true)].Text);
-        Assert.Equal(2, comments); Assert.Equal(2, instructions);
-        Assert.Equal("&u;", model.Entities[("external", false)].SystemId);
-        Assert.Equal("&u;", model.Notations["n"].SystemId);
+        model.Entities.ContainsKey(("owner", false)).ShouldBeFalse();
+        model.Entities[("unused", true)].Text.ShouldBe("<!ENTITY owner '&u;'>");
+        comments.ShouldBe(2); instructions.ShouldBe(2);
+        model.Entities[("external", false)].SystemId.ShouldBe("&u;");
+        model.Notations["n"].SystemId.ShouldBe("&u;");
     }
 
-    [Fact]
+    [Test]
     public void Legal_predefined_declarations_do_not_change_bypass_semantics()
     {
         const string subset = "<!ENTITY amp '&#38;#38;'><!ENTITY lt '&#38;#60;'><!ENTITY gt '&#62;'>" +
             "<!ENTITY apos '&#39;'><!ENTITY quot '&#34;'><!ENTITY owner '&amp;&lt;&gt;&apos;&quot;'>";
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
-        Assert.Equal("&amp;&lt;&gt;&apos;&quot;", new InternalSubsetReader(input).ReadModel().Entities[("owner", false)].Text);
+        new InternalSubsetReader(input).ReadModel().Entities[("owner", false)].Text.ShouldBe("&amp;&lt;&gt;&apos;&quot;");
     }
 
-    [Fact]
+    [Test]
     public void Deferred_diagnostic_reports_first_offending_recognized_token_at_its_opening()
     {
         const string subset = "<!ENTITY owner '&missing;\r\n &v;&u;'><!ENTITY u SYSTEM 'u' NDATA n><!ENTITY v SYSTEM 'v' NDATA n>";
@@ -133,17 +128,17 @@ public sealed class DtdEntityValueReferenceTests
         {
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
-            var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
-            Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
-            Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
-            Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
-            Assert.Equal(subset.Length, source.Supplied); Assert.Equal(subset.Length, input.Budget.DocumentCharacters);
-            Assert.Equal(0, input.Budget.EntityCharacters); AssertTerminal(input, source);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
+            error.Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue); error.UnresolvedReference.ShouldBeNull();
+            error.Message.ShouldContain("EntityValue cannot reference unparsed entity 'v'.",Shouldly.Case.Sensitive);
+            error.Location.ShouldBe(new SourceLocation("not a URI []", 2, 2, 0));
+            error.LineNumber.ShouldBe(2); error.LinePosition.ShouldBe(2);
+            source.Supplied.ShouldBe(subset.Length); input.Budget.DocumentCharacters.ShouldBe(subset.Length);
+            input.Budget.EntityCharacters.ShouldBe(0); AssertTerminal(input, source);
         }
     }
 
-    [Fact]
+    [Test]
     public void Forward_bound_counterpart_preserves_unparsed_token_order_and_CRLF_location()
     {
         const string subset = "<!ENTITY owner '&missing;\r\n &v;&u;'><!ENTITY u SYSTEM 'u' NDATA n><!ENTITY v SYSTEM 'v' NDATA n><!ENTITY missing 'bound'>";
@@ -151,17 +146,17 @@ public sealed class DtdEntityValueReferenceTests
         {
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
-            var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
-            Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
-            Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
-            Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
-            Assert.Equal(subset.Length, source.Supplied); Assert.Equal(subset.Length, input.Budget.DocumentCharacters);
-            Assert.Equal(0, input.Budget.EntityCharacters); AssertTerminal(input, source);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
+            error.Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue); error.UnresolvedReference.ShouldBeNull();
+            error.Message.ShouldContain("EntityValue cannot reference unparsed entity 'v'.",Shouldly.Case.Sensitive);
+            error.Location.ShouldBe(new SourceLocation("not a URI []", 2, 2, 0));
+            error.LineNumber.ShouldBe(2); error.LinePosition.ShouldBe(2);
+            source.Supplied.ShouldBe(subset.Length); input.Budget.DocumentCharacters.ShouldBe(subset.Length);
+            input.Budget.EntityCharacters.ShouldBe(0); AssertTerminal(input, source);
         }
     }
 
-    [Fact]
+    [Test]
     public void Reused_PE_keeps_the_first_reference_invocation_location_after_frames_are_popped()
     {
         const string subset = "<!ENTITY % p \"<!ENTITY owner '&#38;u;'>\">%p;%p;<!ENTITY u SYSTEM 'u' NDATA n>";
@@ -170,18 +165,16 @@ public sealed class DtdEntityValueReferenceTests
         {
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "declared-here");
-            var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(new SourceLocation("declared-here", 1, subset.IndexOf("&#38;", StringComparison.Ordinal) + 1, 1), error.Location);
-            Assert.Equal(0, input.Location.EntityId); // The saved reference belongs to an already popped frame.
-            Assert.Equal(subset.Length + 2 * replacement.Length, input.Budget.DocumentCharacters);
-            Assert.Equal(2 * replacement.Length, input.Budget.EntityCharacters);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
+            error.Location.ShouldBe(new SourceLocation("declared-here", 1, subset.IndexOf("&#38;", StringComparison.Ordinal) + 1, 1));
+            input.Location.EntityId.ShouldBe(0); // The saved reference belongs to an already popped frame.
+            input.Budget.DocumentCharacters.ShouldBe(subset.Length + 2 * replacement.Length);
+            input.Budget.EntityCharacters.ShouldBe(2 * replacement.Length);
             AssertTerminal(input, source);
         }
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Candidate_DTD_failure_is_terminal_before_document_type_publication(bool bytes)
     {
         const string document = "<!DOCTYPE r [<!ENTITY owner '&u;'><!ENTITY u SYSTEM 'unused' NDATA n>]><r/>";
@@ -191,49 +184,45 @@ public sealed class DtdEntityValueReferenceTests
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
             using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, baseUri: "document", historicalExperimentalSemantics: true)
                 : new StandardXmlReader(text, true, bufferSize: buffer, baseUri: "document", historicalExperimentalSemantics: true);
-            var error = Assert.Throws<ParserFailure>(() => reader.Read());
-            Assert.Equal(new SourceLocation("document", 1, document.IndexOf("&u;", StringComparison.Ordinal) + 1, 0), error.Location);
-            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
-            Assert.Null(reader.Dtd); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+            error.Location.ShouldBe(new SourceLocation("document", 1, document.IndexOf("&u;", StringComparison.Ordinal) + 1, 0));
+            error.Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue);
+            reader.Dtd.ShouldBeNull(); reader.NodeType.ShouldBe(CoreXmlNodeType.None);
+            reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Input.EntityDepth.ShouldBe(0);
             int calls = bytes ? stream.ReadCalls : text.Requests.Count;
-            Assert.False(reader.Read()); Assert.False(reader.Read());
+            reader.Read().ShouldBeFalse(); reader.Read().ShouldBeFalse();
             reader.Close(); reader.Close();
-            Assert.Equal(calls, bytes ? stream.ReadCalls : text.Requests.Count);
-            Assert.False(stream.IsDisposed); Assert.False(text.IsDisposed);
+            (bytes ? stream.ReadCalls : text.Requests.Count).ShouldBe(calls);
+            stream.IsDisposed.ShouldBeFalse(); text.IsDisposed.ShouldBeFalse();
         }
     }
-
-    [Theory]
-    [InlineData("<!ENTITY a '&#38;u;'><!ENTITY u SYSTEM 'unused' NDATA n>", "UnparsedEntityReference")]
-    [InlineData("<!ENTITY a '&u;'><!ENTITY u SYSTEM 'unused'>", "ExternalResource")]
-    [InlineData("<!ENTITY a '&a;'>", "RecursiveEntity")]
-    [InlineData("<!ENTITY a '&missing;'>", "MalformedSubset")]
+    [TestCase("<!ENTITY a '&#38;u;'><!ENTITY u SYSTEM 'unused' NDATA n>","UnparsedEntityReference")]
+    [TestCase("<!ENTITY a '&u;'><!ENTITY u SYSTEM 'unused'>","ExternalResource")]
+    [TestCase("<!ENTITY a '&a;'>","RecursiveEntity")]
+    [TestCase("<!ENTITY a '&missing;'>","MalformedSubset")]
     public void Publication_does_not_replace_later_expansion_guards(string subset, string code)
     {
         using var reader = new StandardXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
         if (string.Equals(subset, "<!ENTITY a '&missing;'>", StringComparison.Ordinal))
         {
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-            var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-            Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
-            var reference = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
-            Assert.Equal("missing", reference.Name); Assert.Equal(EntityReferenceContext.Content, reference.Context);
-            Assert.Equal(new SourceLocation("", 1, "<!DOCTYPE r [<!ENTITY a '".Length + 1, 1), error.Location);
-            Assert.Equal(error.Location, reference.Location); Assert.False(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
-            Assert.Contains("Undefined content entity 'missing'.", error.Message);
-            Assert.NotNull(reader.Dtd); Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read()); return;
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+            reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
+            error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
+            var reference = error.UnresolvedReference.ShouldBeOfType<UnresolvedEntityReference>();
+            reference.Name.ShouldBe("missing"); reference.Context.ShouldBe(EntityReferenceContext.Content);
+            error.Location.ShouldBe(new SourceLocation("", 1, "<!DOCTYPE r [<!ENTITY a '".Length + 1, 1));
+            reference.Location.ShouldBe(error.Location); reference.HasParameterEntityReferences.ShouldBeFalse(); reference.IsInParameterEntity.ShouldBeFalse();
+            error.Message.ShouldContain("Undefined content entity 'missing'.",Shouldly.Case.Sensitive);
+            reader.Dtd.ShouldNotBeNull(); reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse(); return;
         }
-        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
-        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
-        Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
-        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
+        reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
+        ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } }).Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
+        reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Publication_does_not_expand_or_double_charge_recognized_tokens(bool recognized)
     {
         string sourceValue = recognized ? "&#38;u;" : "&#38;#38;u;";
@@ -244,53 +233,51 @@ public sealed class DtdEntityValueReferenceTests
             using var exact = new ParserInput(new StringReader(subset), documentLimit: subset.Length + replacement.Length,
                 entityLimit: replacement.Length, bufferSize: buffer);
             var lexer = new InternalSubsetReader(exact);
-            if (recognized) Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
-            else Assert.Equal("&u;", lexer.ReadModel().Entities[("owner", false)].Text);
-            Assert.Equal(subset.Length + replacement.Length, exact.Budget.DocumentCharacters);
-            Assert.Equal(replacement.Length, exact.Budget.EntityCharacters);
+            if (recognized) ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => lexer.ReadModel()).Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue);
+            else lexer.ReadModel().Entities[("owner", false)].Text.ShouldBe("&u;");
+            exact.Budget.DocumentCharacters.ShouldBe(subset.Length + replacement.Length);
+            exact.Budget.EntityCharacters.ShouldBe(replacement.Length);
             using var shortDocument = new ParserInput(new StringReader(subset), documentLimit: subset.Length + replacement.Length - 1, bufferSize: buffer);
-            Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(shortDocument).ReadModel()).Code);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(shortDocument).ReadModel()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
             using var shortEntity = new ParserInput(new StringReader(subset), entityLimit: replacement.Length - 1, bufferSize: buffer);
-            Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() => new InternalSubsetReader(shortEntity).ReadModel()).Code);
+            ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(shortEntity).ReadModel()).Code.ShouldBe(ParserErrorCode.EntityLimit);
         }
     }
 
-    [Fact]
+    [Test]
     public void Source_failure_before_EOF_takes_precedence_and_preserves_exception_identity()
     {
         var failure = new IOException("end of subset");
         using var source = new FailingEofReader("<!ENTITY a '&u;'><!ENTITY u SYSTEM 'u' NDATA n>", failure);
         using var input = new ParserInput(source, bufferSize: 1);
         DtdModel? model = null;
-        Assert.Same(failure, Assert.Throws<IOException>(() => model = new InternalSubsetReader(input).ReadModel()));
-        Assert.Null(model); Assert.Equal(ParserInputState.Error, input.State);
+        ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => model = new InternalSubsetReader(input).ReadModel()).ShouldBeSameAs(failure);
+        model.ShouldBeNull(); input.State.ShouldBe(ParserInputState.Error);
         int calls = source.Calls;
-        Assert.Equal(-1, input.Read()); input.Dispose();
-        Assert.Equal(calls, source.Calls); Assert.False(source.IsDisposed);
+        input.Read().ShouldBe(-1); input.Dispose();
+        source.Calls.ShouldBe(calls); source.IsDisposed.ShouldBeFalse();
     }
-
-    [Theory]
-    [InlineData("<!ENTITY u SYSTEM 'u' NDATA n><!ENTITY a '&u;'><!ENTITY b '&'>", "MalformedSubset")]
-    [InlineData("<!ENTITY u SYSTEM 'u' NDATA n><!ENTITY a '&u;'><!ENTITY b '&missing", "TruncatedToken")]
+    [TestCase("<!ENTITY u SYSTEM 'u' NDATA n><!ENTITY a '&u;'><!ENTITY b '&'>","MalformedSubset")]
+    [TestCase("<!ENTITY u SYSTEM 'u' NDATA n><!ENTITY a '&u;'><!ENTITY b '&missing","TruncatedToken")]
     public void Syntax_errors_precede_deferred_publication_checks(string subset, string code)
     {
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
-        var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-        Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
-        Assert.DoesNotContain("EntityValue cannot reference", error.Message);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
+        error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
+        error.Message.ShouldNotContain("EntityValue cannot reference",Shouldly.Case.Sensitive);
     }
 
-    [Fact]
+    [Test]
     public void Wide_repeated_references_do_not_require_graph_recursion_or_expansion()
     {
         string references = string.Concat(Enumerable.Repeat("&u;", 10_000));
         string subset = "<!ENTITY owner '" + references + "'><!ENTITY u SYSTEM 'u'>";
         using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length, entityLimit: 1, bufferSize: 7);
-        Assert.Equal(references, new InternalSubsetReader(input).ReadModel().Entities[("owner", false)].Text);
-        Assert.Equal(subset.Length, input.Budget.DocumentCharacters); Assert.Equal(0, input.Budget.EntityCharacters);
+        new InternalSubsetReader(input).ReadModel().Entities[("owner", false)].Text.ShouldBe(references);
+        input.Budget.DocumentCharacters.ShouldBe(subset.Length); input.Budget.EntityCharacters.ShouldBe(0);
     }
 
-    [CorpusFact, Trait("Category", "Corpus")]
+    [CorpusFact, Category("Corpus")]
     public void Original_E55_error_fixture_reports_the_deferred_reference_without_a_corpus_expectation_change()
     {
         string root = CorpusRepository.CorpusRoot;
@@ -300,29 +287,28 @@ public sealed class DtdEntityValueReferenceTests
         using (var source = File.OpenRead(path))
         {
             source.ReadExactly(bytes);
-            Assert.Equal(-1, source.ReadByte()); // At most the pinned size plus one probe, not unbounded loading.
+            source.ReadByte().ShouldBe(-1); // At most the pinned size plus one probe, not unbounded loading.
         }
-        Assert.Equal("39d1a22f07a8cb4557b9687edcc71347f6aa1ad482bc2e11be2cd0c1d9ceed29",
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant());
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant().ShouldBe("39d1a22f07a8cb4557b9687edcc71347f6aa1ad482bc2e11be2cd0c1d9ceed29");
         foreach (int buffer in new[] { 1, 7, 64 })
         {
             using var source = new MemoryStream(bytes);
             using var reader = new StandardXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
-            var error = Assert.Throws<ParserFailure>(() => reader.Read());
-            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
-            Assert.Contains("EntityValue cannot reference unparsed entity 'unparsed'", error.Message);
-            Assert.Equal(3, error.Location.Line); Assert.Equal(16, error.Location.Column);
-            Assert.Null(reader.Dtd); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
+            error.Code.ShouldBe(ParserErrorCode.UnparsedEntityInEntityValue);
+            error.Message.ShouldContain("EntityValue cannot reference unparsed entity 'unparsed'",Shouldly.Case.Sensitive);
+            error.Location.Line.ShouldBe(3); error.Location.Column.ShouldBe(16);
+            reader.Dtd.ShouldBeNull(); reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
     }
 
     private static void AssertTerminal(ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;
-        Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(0, input.EntityDepth);
-        Assert.Equal(-1, input.Read()); Assert.Equal(-1, input.Peek());
+        input.State.ShouldBe(ParserInputState.Error); input.EntityDepth.ShouldBe(0);
+        input.Read().ShouldBe(-1); input.Peek().ShouldBe(-1);
         input.Dispose(); input.Dispose();
-        Assert.Equal(calls, source.Requests.Count); Assert.False(source.IsDisposed);
+        source.Requests.Count.ShouldBe(calls); source.IsDisposed.ShouldBeFalse();
     }
 
     private sealed class OneByteStream(byte[] bytes) : MemoryStream(bytes)

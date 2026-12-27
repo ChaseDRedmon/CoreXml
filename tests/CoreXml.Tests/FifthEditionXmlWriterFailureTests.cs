@@ -2,17 +2,18 @@ using System.Buffers;
 using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
-using Xunit;
+using NUnit.Framework;
+using Shouldly;
+using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
 public sealed class FifthEditionXmlWriterFailureTests
 {
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
+    [TestCase(false,false)]
+    [TestCase(false,true)]
+    [TestCase(true,false)]
+    [TestCase(true,true)]
     public void Caught_callback_reentry_stops_all_later_sink_calls(bool onAdvance, bool close)
     {
         var sink = new Sink();
@@ -24,22 +25,20 @@ public sealed class FifthEditionXmlWriterFailureTests
         sink.Callback = advance =>
         {
             if (advance != onAdvance) return;
-            Assert.Throws<InvalidOperationException>(() =>
+            ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() =>
             {
                 if (close) writer.Close(); else writer.Flush();
             });
         };
 
-        Assert.Throws<InvalidOperationException>(() => writer.WriteString(new string('x', 3000)));
-        Assert.Equal(onAdvance ? 2 : 1, sink.Calls);
-        Assert.Equal(onAdvance ? bytes + 1024 : bytes, sink.Buffer.WrittenCount);
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteString(new string('x', 3000)));
+        sink.Calls.ShouldBe(onAdvance ? 2 : 1);
+        sink.Buffer.WrittenCount.ShouldBe(onAdvance ? bytes + 1024 : bytes);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
         AssertTerminal(writer, sink);
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [TestCase(false)]
+    [TestCase(true)]
     public void Sink_primary_exception_is_preserved(bool onAdvance)
     {
         var sink = new Sink();
@@ -47,12 +46,12 @@ public sealed class FifthEditionXmlWriterFailureTests
         writer.WriteStartElement("r");
         var primary = new IOException("primary sink failure");
         sink.Callback = advance => { if (advance == onAdvance) throw primary; };
-        Assert.Same(primary, Xunit.Record.Exception(() => writer.WriteString("v")));
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        TestRecord.Exception(() => writer.WriteString("v")).ShouldBeSameAs(primary);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
         AssertTerminal(writer, sink);
     }
 
-    [Fact]
+    [Test]
     public void Explicit_short_buffer_faults_without_advancement()
     {
         var sink = new Sink();
@@ -61,22 +60,22 @@ public sealed class FifthEditionXmlWriterFailureTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         sink.Short = true;
         sink.Calls = 0;
-        var error = Assert.Throws<InvalidOperationException>(() => writer.WriteString("v"));
-        Assert.Contains("undersized", error.Message);
-        Assert.Equal(1, sink.Calls);
-        Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
-        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
+        var error = ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteString("v"));
+        error.Message.ShouldContain("undersized",Shouldly.Case.Sensitive);
+        sink.Calls.ShouldBe(1);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(before);
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Error);
         AssertTerminal(writer, sink);
     }
 
-    [Fact]
+    [Test]
     public void Failed_close_is_closed_and_does_not_retry_output()
     {
         var sink = new Sink();
         var writer = new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("unfinished");
-        Assert.Throws<InvalidOperationException>(() => writer.Close());
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Close());
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
         AssertTerminal(writer, sink);
     }
 
@@ -84,13 +83,13 @@ public sealed class FifthEditionXmlWriterFailureTests
     {
         int calls = sink.Calls;
         byte[] bytes = sink.Buffer.WrittenSpan.ToArray();
-        Assert.Throws<InvalidOperationException>(() => writer.WriteString("late"));
-        Assert.Throws<InvalidOperationException>(() => writer.Flush());
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.WriteString("late"));
+        ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => writer.Flush());
         writer.Close();
         writer.Close();
-        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
-        Assert.Equal(calls, sink.Calls);
-        Assert.Equal(bytes, sink.Buffer.WrittenSpan.ToArray());
+        writer.WriteState.ShouldBe(CoreXmlWriteState.Closed);
+        sink.Calls.ShouldBe(calls);
+        sink.Buffer.WrittenSpan.ToArray().ShouldBe(bytes);
     }
 
     private sealed class Sink : IBufferWriter<byte>
