@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace CoreXml.SourceGeneration;
 
@@ -83,7 +82,7 @@ public sealed partial class XmlSerializerGenerator
     private static bool IsByRefParameter(IParameterSymbol p) => p.RefKind != RefKind.None;
 
     private static IParameterSymbol[] GetInputParameters(IMethodSymbol ctor) =>
-        ctor.Parameters.Where(p => !IsOutParameter(p)).ToArray();
+        [.. ctor.Parameters.Where(p => !IsOutParameter(p))];
 
     private static IMethodSymbol? GetDirectZeroOrOutConstructor(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
     {
@@ -717,7 +716,7 @@ public sealed partial class XmlSerializerGenerator
         bool hasByRef = constructor.Parameters.Any(IsByRefParameter);
         bool hasUnsafeInit = initializers.Any(NeedsUnsafeInitializerSetter);
         IParameterSymbol[] inputParams = GetInputParameters(constructor);
-        IParameterSymbol[] origParams = constructor.OriginalDefinition.Parameters.ToArray();
+        IParameterSymbol[] origParams = [.. constructor.OriginalDefinition.Parameters];
         IParameterSymbol[] origInputParams = GetInputParameters(constructor.OriginalDefinition);
 
         if (!hasByRef && !useUnsafeCtor && !hasUnsafeInit)

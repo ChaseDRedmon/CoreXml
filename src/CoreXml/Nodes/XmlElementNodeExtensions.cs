@@ -177,7 +177,7 @@ public static class XmlElementNodeExtensions
         var unique = cap > 0 ? new List<XmlElementNode>(cap) : new List<XmlElementNode>();
         var seen = cap > 0
             ? new HashSet<XmlElementNode>(cap, ReferenceEqualityComparer.Instance)
-            : new HashSet<XmlElementNode>(ReferenceEqualityComparer.Instance);
+            : [with(ReferenceEqualityComparer.Instance)];
         foreach (XmlElementNode? elem in source)
         {
             if (elem is not null && seen.Add(elem))

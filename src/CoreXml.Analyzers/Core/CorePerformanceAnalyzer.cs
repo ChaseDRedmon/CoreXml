@@ -1,6 +1,5 @@
 using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
@@ -644,7 +643,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                             && string.Equals(parseCall.TargetMethod.Name, "Parse", StringComparison.Ordinal)
                             && SymbolEqualityComparer.Default.Equals(parseCall.TargetMethod.ContainingType, localType))
                         {
-                            parsedNodeLocals ??= new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation Decl, INamedTypeSymbol Type)>(SymbolEqualityComparer.Default);
+                            parsedNodeLocals ??= [with(SymbolEqualityComparer.Default)];
                             parsedNodeLocals[decl.Symbol] = (decl, localType);
                         }
                         else if (parsedNodeLocals is not null
@@ -652,7 +651,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                             && TryFindRootLocal(decl.Initializer.Value, aliasToRoot, out ILocalSymbol? rootLocal)
                             && parsedNodeLocals.ContainsKey(rootLocal!))
                         {
-                            aliasToRoot ??= new Dictionary<ILocalSymbol, ILocalSymbol>(SymbolEqualityComparer.Default);
+                            aliasToRoot ??= [with(SymbolEqualityComparer.Default)];
                             aliasToRoot[decl.Symbol] = rootLocal!;
                         }
                         break;
@@ -662,7 +661,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                             && TryFindRootLocal(inv.Instance, aliasToRoot, out ILocalSymbol? mutLocal)
                             && parsedNodeLocals.ContainsKey(mutLocal!))
                         {
-                            (mutatedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(mutLocal!);
+                            (mutatedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(mutLocal!);
                         }
 
                         foreach (IArgumentOperation arg in inv.Arguments)
@@ -679,7 +678,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                             && TryFindRootLocal(targetProp.Instance, aliasToRoot, out ILocalSymbol? propLocal)
                             && parsedNodeLocals.ContainsKey(propLocal!))
                         {
-                            (mutatedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(propLocal!);
+                            (mutatedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(propLocal!);
                         }
 
                         if (assign.Target is IFieldReferenceOperation or IPropertyReferenceOperation or IParameterReferenceOperation
@@ -743,7 +742,7 @@ public sealed class CorePerformanceAnalyzer : DiagnosticAnalyzer
                     : localRef.Local;
                 if (parsedNodeLocals.ContainsKey(root))
                 {
-                    (mutatedOrEscaped ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(root);
+                    (mutatedOrEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(root);
                 }
             }
         }

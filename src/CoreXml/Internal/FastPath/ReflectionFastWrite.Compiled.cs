@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
@@ -1039,7 +1038,7 @@ internal static partial class ReflectionFastWrite
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteHalfElementHelper(ref FastUtf8Buffer sb, Half value, byte[] openTag, byte[] closeTag, bool ignoreDefault)
     {
-        if (ignoreDefault && value == default(Half)) return;
+        if (ignoreDefault && value == default) return;
         sb.WriteBytes(openTag);
         sb.WriteFormat(value);
         sb.WriteBytes(closeTag);
@@ -2936,7 +2935,7 @@ internal static partial class ReflectionFastWrite
     {
         if (attrWriter is null && textWriter is null && bodyWriter is null)
         {
-            return static (FastWritePlan p, in TStruct _, XmlSerializerOptions _, ref FastUtf8Buffer sb) =>
+            return static (p, in _, _, ref sb) =>
             {
                 sb.WriteBytes(p.RootSelfCloseTag);
                 return true;
@@ -2945,7 +2944,7 @@ internal static partial class ReflectionFastWrite
 
         if (attrWriter is null && textWriter is null)
         {
-            return (FastWritePlan p, in TStruct value, XmlSerializerOptions options, ref FastUtf8Buffer sb) =>
+            return (p, in value, options, ref sb) =>
             {
                 bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
                 bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
@@ -2959,7 +2958,7 @@ internal static partial class ReflectionFastWrite
             };
         }
 
-        return (FastWritePlan p, in TStruct value, XmlSerializerOptions options, ref FastUtf8Buffer sb) =>
+        return (p, in value, options, ref sb) =>
         {
             bool ignoreNull = options.IgnoreNullValues || options.DefaultIgnoreCondition != XmlIgnoreCondition.Never;
             bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;

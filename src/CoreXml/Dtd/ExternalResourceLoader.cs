@@ -1,5 +1,4 @@
 using System.Buffers;
-using CoreXml.Internal;
 using System.Text;
 
 namespace CoreXml.Internal.Reader;
@@ -127,7 +126,7 @@ internal sealed class ExternalResourceLoader
             long total = 0;
             while (true)
             {
-                long remainingWithProbe = (long)cappedMax - total + 1;
+                long remainingWithProbe = cappedMax - total + 1;
                 int toRead = (int)Math.Min(chunk.Length, remainingWithProbe);
                 int read = asynchronous
                     ? await input.InvokeCallbackAsync(() => stream.ReadAsync(chunk.AsMemory(0, toRead), cancellationToken)).ConfigureAwait(false)

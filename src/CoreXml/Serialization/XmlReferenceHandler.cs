@@ -141,7 +141,7 @@ public abstract class XmlReferenceResolver
     internal virtual void BeginReferenceConstruction(object value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        (_defaultInConstruction ??= new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(value);
+        (_defaultInConstruction ??= [with(ReferenceEqualityComparer.Instance)]).Add(value);
     }
 
     internal virtual void EndReferenceConstruction(object value)
@@ -185,7 +185,7 @@ internal sealed class PreserveReferenceResolver : XmlReferenceResolver
             throw new XmlProcessingException("XML reference table exceeds maximum document character budget.");
         _remainingBudget -= cost;
 
-        _idToObject ??= new Dictionary<string, object>(StringComparer.Ordinal);
+        _idToObject ??= [with(StringComparer.Ordinal)];
         if (!_idToObject.TryAdd(referenceId, value))
             throw new XmlProcessingException("Duplicate XML reference id.");
     }
@@ -193,7 +193,7 @@ internal sealed class PreserveReferenceResolver : XmlReferenceResolver
     public override string GetReference(object value, out bool alreadyExists)
     {
         ArgumentNullException.ThrowIfNull(value);
-        _objectToId ??= new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
+        _objectToId ??= [with(ReferenceEqualityComparer.Instance)];
         if (_objectToId.TryGetValue(value, out string? existing))
         {
             alreadyExists = true;
@@ -218,7 +218,7 @@ internal sealed class PreserveReferenceResolver : XmlReferenceResolver
     internal override void BeginReferenceConstruction(object value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        (_inConstruction ??= new HashSet<object>(ReferenceEqualityComparer.Instance)).Add(value);
+        (_inConstruction ??= [with(ReferenceEqualityComparer.Instance)]).Add(value);
     }
 
     internal override void EndReferenceConstruction(object value)
@@ -285,7 +285,7 @@ internal static class ReferenceGraphValidator
         if (!candidateType.IsValueType && verifiedAcyclic is not null && verifiedAcyclic.Contains(candidate))
             return;
 
-        HashSet<object> verified = verifiedAcyclic ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+        HashSet<object> verified = verifiedAcyclic ??= [with(ReferenceEqualityComparer.Instance)];
         var onPath = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var stack = new Stack<(object Node, bool Exiting)>();
         stack.Push((candidate, false));
@@ -547,10 +547,10 @@ internal static class ReferenceGraphValidator
                 FieldInfo field = declared[i];
                 if (IsFieldTypeKnownAcyclic(field.FieldType))
                     continue;
-                (result ??= new List<FieldInfo>(declared.Length)).Add(field);
+                (result ??= [with(declared.Length)]).Add(field);
             }
         }
-        return result is null ? [] : result.ToArray();
+        return result is null ? [] : [.. result];
     }
 
     private static bool IsFieldTypeKnownAcyclic(Type fieldType)

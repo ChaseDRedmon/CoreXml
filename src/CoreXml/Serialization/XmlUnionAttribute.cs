@@ -235,7 +235,7 @@ public sealed class XmlUnionStructuralClassifier : XmlUnionTypeClassifierFactory
             _nameComparison = context.Options.PropertyNameCaseInsensitive
                 ? StringComparison.OrdinalIgnoreCase
                 : StringComparison.Ordinal;
-            _shapes = new List<CaseShape>(context.Cases.Count);
+            _shapes = [with(context.Cases.Count)];
 
             int scalarCount = 0;
             foreach (XmlUnionCaseInfo unionCase in context.Cases)

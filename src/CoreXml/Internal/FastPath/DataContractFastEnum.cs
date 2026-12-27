@@ -191,8 +191,8 @@ internal static class DataContractFastEnum
             var wireUtf8 = new List<byte[]>(16);
             var safeAscii = new List<byte[]?>(16);
             var boxedValues = new List<object>(16);
-            _bitsToIndex = new Dictionary<ulong, int>();
-            _nameToBits = new Dictionary<string, ulong>(StringComparer.Ordinal);
+            _bitsToIndex = [];
+            _nameToBits = [with(StringComparer.Ordinal)];
 
             foreach (FieldInfo field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
             {
@@ -219,11 +219,11 @@ internal static class DataContractFastEnum
                 _nameToBits.TryAdd(wireName, bits);
             }
 
-            RawBits = rawBits.ToArray();
-            WireNames = wireNames.ToArray();
-            WireUtf8 = wireUtf8.ToArray();
-            SafeAsciiUtf8 = safeAscii.ToArray();
-            BoxedValues = boxedValues.ToArray();
+            RawBits = [.. rawBits];
+            WireNames = [.. wireNames];
+            WireUtf8 = [.. wireUtf8];
+            SafeAsciiUtf8 = [.. safeAscii];
+            BoxedValues = [.. boxedValues];
             ZeroBox = BoxBitsCore(enumType, UnderlyingCode, 0);
             _spanLookup = _nameToBits.GetAlternateLookup<ReadOnlySpan<char>>();
 
@@ -381,7 +381,7 @@ internal static class DataContractFastEnum
                 if (pos >= trimmed.Length) break;
                 int start = pos;
                 while (pos < trimmed.Length && !Utf8XmlPrimitives.IsXmlSpace(trimmed[pos])) pos++;
-                ReadOnlySpan<byte> token = trimmed.Slice(start, pos - start);
+                ReadOnlySpan<byte> token = trimmed[start..pos];
                 bool found = false;
                 for (int i = 0; i < WireUtf8.Length; i++)
                 {
@@ -422,7 +422,7 @@ internal static class DataContractFastEnum
                 if (pos >= trimmed.Length) break;
                 int start = pos;
                 while (pos < trimmed.Length && !char.IsWhiteSpace(trimmed[pos])) pos++;
-                if (!_spanLookup.TryGetValue(trimmed.Slice(start, pos - start), out ulong tokenBits))
+                if (!_spanLookup.TryGetValue(trimmed[start..pos], out ulong tokenBits))
                 {
                     bits = 0;
                     return false;

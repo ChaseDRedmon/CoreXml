@@ -13,7 +13,7 @@ namespace CoreXml.SourceGeneration;
 /// </summary>
 internal sealed class ModelSymbolCache
 {
-    private static readonly ConditionalWeakTable<INamedTypeSymbol, ModelSymbolCache> s_byType = new();
+    private static readonly ConditionalWeakTable<INamedTypeSymbol, ModelSymbolCache> s_byType = [];
 
     private readonly INamedTypeSymbol _type;
     private readonly Lazy<IPropertySymbol[]> _allProperties;
@@ -21,7 +21,7 @@ internal sealed class ModelSymbolCache
     private readonly Lazy<string> _fullyQualifiedName;
     private readonly Lazy<string> _fastMethodName;
     private readonly Lazy<string> _safeHint;
-    private readonly ConditionalWeakTable<IAssemblySymbol, ModelCoreFacts> _coreFacts = new();
+    private readonly ConditionalWeakTable<IAssemblySymbol, ModelCoreFacts> _coreFacts = [];
 
     private ModelSymbolCache(INamedTypeSymbol type)
     {
@@ -61,7 +61,7 @@ internal sealed class ModelSymbolCache
                     list.Add(p);
             }
         }
-        return list.ToArray();
+        return [.. list];
     }
 
     private IPropertySymbol[] ComputePublicReadableProperties()
@@ -77,7 +77,7 @@ internal sealed class ModelSymbolCache
                 list.Add(p);
             }
         }
-        return list.ToArray();
+        return [.. list];
     }
 
     private string ComputeFastMethodName()
@@ -131,7 +131,7 @@ internal sealed class ModelSymbolCache
 #pragma warning disable MA0102
         [UnscopedRef]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Span<byte> AsSpan(int length) => ((Span<byte>)_storage).Slice(0, length);
+        public Span<byte> AsSpan(int length) => ((Span<byte>)_storage)[..length];
 #pragma warning restore MA0102
     }
 }
@@ -337,7 +337,7 @@ internal sealed class ModelCoreFacts
             if (TryExtractChoiceIdentifierName(p, choiceIdContract, out string? targetName) &&
                 !string.Equals(targetName, p.Name, StringComparison.Ordinal))
             {
-                (choiceIdentifierTargetNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(targetName!);
+                (choiceIdentifierTargetNames ??= [with(StringComparer.Ordinal)]).Add(targetName!);
                 hasChoiceProperties = true;
             }
             if (!hasChoiceProperties && MemberHasChoiceElements(p, elementContract))
@@ -349,7 +349,7 @@ internal sealed class ModelCoreFacts
             if (TryExtractChoiceIdentifierName(f, choiceIdContract, out string? targetName) &&
                 !string.Equals(targetName, f.Name, StringComparison.Ordinal))
             {
-                (choiceIdentifierTargetNames ??= new HashSet<string>(StringComparer.Ordinal)).Add(targetName!);
+                (choiceIdentifierTargetNames ??= [with(StringComparer.Ordinal)]).Add(targetName!);
                 hasChoiceProperties = true;
             }
             if (!hasChoiceProperties && MemberHasChoiceElements(f, elementContract))
@@ -447,7 +447,7 @@ internal sealed class ModelCoreFacts
                 }
             }
         }
-        IPropertySymbol[] readableProps = readableList.Count == publicProps.Length && !hasIncludedMembers && extensionDataPropSet.Count == 0 ? publicProps : readableList.ToArray();
+        IPropertySymbol[] readableProps = readableList.Count == publicProps.Length && !hasIncludedMembers && extensionDataPropSet.Count == 0 ? publicProps : [.. readableList];
 
         IPropertySymbol? textMember = null;
         bool hasAttrProps = false;
@@ -475,12 +475,12 @@ internal sealed class ModelCoreFacts
             unmappedAttr,
             includeAttr is not null,
             hasXmlOnCallback,
-            mappedFieldsList.Count == 0 ? [] : mappedFieldsList.ToArray(),
-            includedFieldsList.Count == 0 ? [] : includedFieldsList.ToArray(),
+            mappedFieldsList.Count == 0 ? [] : [.. mappedFieldsList],
+            includedFieldsList.Count == 0 ? [] : [.. includedFieldsList],
             readableProps,
-            extensionDataList.Count == 0 ? [] : extensionDataList.ToArray(),
-            nsDeclList.Count == 0 ? [] : nsDeclList.ToArray(),
-            mixedContentList.Count == 0 ? [] : mixedContentList.ToArray(),
+            extensionDataList.Count == 0 ? [] : [.. extensionDataList],
+            nsDeclList.Count == 0 ? [] : [.. nsDeclList],
+            mixedContentList.Count == 0 ? [] : [.. mixedContentList],
             wildcardMembers?.ToArray() ?? [],
             hasIncludedMembers,
             textMember,
@@ -837,12 +837,12 @@ internal sealed class PropertyFacts
                 else if (!collectedArrayItemsOnDerived && arrayItemType is not null && SymbolEqualityComparer.Default.Equals(cls, arrayItemType))
                 {
                     arrayItemAttr ??= a;
-                    (stxArrayItemRulesList ??= new List<GeneratedArrayItemRule>(2)).Add(ParseArrayItemAttribute(a));
+                    (stxArrayItemRulesList ??= [with(2)]).Add(ParseArrayItemAttribute(a));
                 }
                 else if (!collectedArrayItemsOnDerived && IsBclXmlSerializationAttr(cls, "XmlArrayItemAttribute"))
                 {
                     arrayItemAttr ??= a;
-                    (bclArrayItemRulesList ??= new List<GeneratedArrayItemRule>(2)).Add(ParseArrayItemAttribute(a));
+                    (bclArrayItemRulesList ??= [with(2)]).Add(ParseArrayItemAttribute(a));
                 }
                 else if (creationAttr is null && creationType is not null && SymbolEqualityComparer.Default.Equals(cls, creationType))
                     creationAttr = a;
@@ -929,7 +929,7 @@ internal sealed class PropertyFacts
         }
 
         List<GeneratedArrayItemRule>? activeArrayItemRulesList = stxArrayItemRulesList ?? bclArrayItemRulesList;
-        GeneratedArrayItemRule[] arrayItemRules = activeArrayItemRulesList is null ? [] : activeArrayItemRulesList.ToArray();
+        GeneratedArrayItemRule[] arrayItemRules = activeArrayItemRulesList is null ? [] : [.. activeArrayItemRulesList];
         bool hasArrayItem = arrayItemRules.Length > 0;
         string? arrayItemElementName = null;
         string? arrayItemNs = null;
@@ -1038,11 +1038,11 @@ internal sealed class PropertyFacts
 
 internal static class PropertyFactsCache
 {
-    private static readonly ConditionalWeakTable<IPropertySymbol, ConditionalWeakTable<IAssemblySymbol, PropertyFacts>> s_byProperty = new();
+    private static readonly ConditionalWeakTable<IPropertySymbol, ConditionalWeakTable<IAssemblySymbol, PropertyFacts>> s_byProperty = [];
 
     public static PropertyFacts Get(IPropertySymbol property, IAssemblySymbol coreAssembly)
     {
-        var byCore = s_byProperty.GetValue(property, static _ => new ConditionalWeakTable<IAssemblySymbol, PropertyFacts>());
+        var byCore = s_byProperty.GetValue(property, static _ => []);
         return byCore.GetValue(coreAssembly, core => PropertyFacts.Build(property, core));
     }
 }

@@ -247,7 +247,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                             if (IsPackageWriterType(localType, symbols)
                                 && IsPackageWriterFactoryCall(initVal, localType))
                             {
-                                packageWriters ??= new Dictionary<ILocalSymbol, (IVariableDeclaratorOperation, INamedTypeSymbol)>(SymbolEqualityComparer.Default);
+                                packageWriters ??= [with(SymbolEqualityComparer.Default)];
                                 packageWriters[decl.Symbol] = (decl, localType);
                             }
 
@@ -255,7 +255,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                                 && SymbolEqualityComparer.Default.Equals(localType, symbols.XmlZipXmlPartWriter)
                                 && IsOpenPartWriterCall(initVal, symbols))
                             {
-                                partWriters ??= new Dictionary<ILocalSymbol, PartWriterState>(SymbolEqualityComparer.Default);
+                                partWriters ??= [with(SymbolEqualityComparer.Default)];
                                 partWriters[decl.Symbol] = new PartWriterState(decl);
                             }
                         }
@@ -278,7 +278,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                         {
                             if (IsPackageWriterType(targetLocal.Local.Type, symbols))
                             {
-                                writerReassignments ??= new Dictionary<ISymbol, List<int>>(SymbolEqualityComparer.Default);
+                                writerReassignments ??= [with(SymbolEqualityComparer.Default)];
                                 RecordReassignment(writerReassignments, targetLocal.Local, assign.Syntax.SpanStart);
                             }
                         }
@@ -289,7 +289,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                         {
                             if (packageWriters is not null && packageWriters.ContainsKey(assignedLocal.Local))
                             {
-                                (escapedPackageWriters ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(assignedLocal.Local);
+                                (escapedPackageWriters ??= [with(SymbolEqualityComparer.Default)]).Add(assignedLocal.Local);
                             }
 
                             if (partWriters is not null && partWriters.TryGetValue(assignedLocal.Local, out PartWriterState? escapedPw))
@@ -305,7 +305,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                         {
                             if (packageWriters is not null && packageWriters.ContainsKey(retLocal.Local))
                             {
-                                (escapedPackageWriters ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(retLocal.Local);
+                                (escapedPackageWriters ??= [with(SymbolEqualityComparer.Default)]).Add(retLocal.Local);
                             }
 
                             if (partWriters is not null && partWriters.TryGetValue(retLocal.Local, out PartWriterState? retPw))
@@ -318,9 +318,9 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                     case IUsingOperation usingOp:
                         if (GetSingleUsingResourceLocal(usingOp) is ILocalSymbol usingResLocal)
                         {
-                            streamDisposes ??= new Dictionary<ILocalSymbol, List<DisposeSite>>(SymbolEqualityComparer.Default);
+                            streamDisposes ??= [with(SymbolEqualityComparer.Default)];
                             RecordDispose(streamDisposes, usingResLocal, usingOp.Syntax.Span.End, usingOp.Syntax);
-                            (separatelyUsingDisposed ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(usingResLocal);
+                            (separatelyUsingDisposed ??= [with(SymbolEqualityComparer.Default)]).Add(usingResLocal);
                         }
                         break;
 
@@ -382,7 +382,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             && UnwrapConversion(inv.Instance) is ILocalReferenceOperation disposedLocalRef
             && methodName is "Dispose" or "DisposeAsync" or "Close")
         {
-            streamDisposes ??= new Dictionary<ILocalSymbol, List<DisposeSite>>(SymbolEqualityComparer.Default);
+            streamDisposes ??= [with(SymbolEqualityComparer.Default)];
             RecordDispose(streamDisposes, disposedLocalRef.Local, inv.Syntax.Span.End, inv.Syntax);
         }
 
@@ -392,7 +392,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
             && packageWriters.ContainsKey(instLocal.Local)
             && string.Equals(methodName, "Finish", StringComparison.Ordinal))
         {
-            (finishedWriters ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(instLocal.Local);
+            (finishedWriters ??= [with(SymbolEqualityComparer.Default)]).Add(instLocal.Local);
         }
 
         // Track escaping package writers / part writers passed to methods taking the concrete writer type
@@ -406,7 +406,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
                 {
                     if (packageWriters is not null && packageWriters.ContainsKey(argLocal.Local))
                     {
-                        (escapedPackageWriters ??= new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default)).Add(argLocal.Local);
+                        (escapedPackageWriters ??= [with(SymbolEqualityComparer.Default)]).Add(argLocal.Local);
                     }
 
                     if (partWriters is not null && partWriters.TryGetValue(argLocal.Local, out PartWriterState? passedPw))
@@ -446,7 +446,7 @@ public sealed class XmlPackagingZipAnalyzer : DiagnosticAnalyzer
         if (IsAnyEntryWriteMethod(method, symbols, out EntryWriteKind writeKind)
             && TryGetReceiverSymbol(inv.Instance, out ISymbol? writerSymbol))
         {
-            entryWritesByWriter ??= new Dictionary<ISymbol, List<WriterEntryWrite>>(SymbolEqualityComparer.Default);
+            entryWritesByWriter ??= [with(SymbolEqualityComparer.Default)];
             if (!entryWritesByWriter.TryGetValue(writerSymbol!, out List<WriterEntryWrite>? list))
             {
                 list = [];

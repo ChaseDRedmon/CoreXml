@@ -2,17 +2,12 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections;
 using System.Collections.Concurrent;
-using System.Collections.Frozen;
-using System.Collections.Immutable;
-using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Net;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Xml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 
@@ -28,7 +23,7 @@ internal static partial class ReflectionFastWrite
 {
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
     private static readonly object s_ineligibleSentinel = new();
-    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<XmlTypeInfo, object>> s_optionsScopedWritePlans = new();
+    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<XmlTypeInfo, object>> s_optionsScopedWritePlans = [];
 
     internal delegate void CompiledBodyWriter(FastWritePlan plan, object instance, ref FastUtf8Buffer sb, string parentNs, int depth, XmlSerializerOptions options, bool ignoreNull, bool ignoreDefault);
     internal delegate void CompiledCoreBodyWriter(FastWritePlan plan, object instance, CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault);
@@ -159,7 +154,7 @@ internal static partial class ReflectionFastWrite
             }
 
             return new PrefixBindingTable(
-                history.ToArray(),
+                [.. history],
                 startPrefix,
                 hoistedBuilder.ToString(),
                 rootDeferredDecl,
@@ -1099,12 +1094,12 @@ internal static partial class ReflectionFastWrite
     internal static bool TrySerializeToBytes<T>(in T value, XmlSerializerOptions? options, XmlTypeInfo? rootInfo, out byte[]? bytes)
     {
         if (!typeof(T).IsValueType)
-            return TrySerializeToBytes((object?)value, typeof(T), options, rootInfo, out bytes);
+            return TrySerializeToBytes(value, typeof(T), options, rootInfo, out bytes);
 
         options ??= XmlSerializer.DefaultOptions;
         options.MakeReadOnly();
         if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
-            return TrySerializeToBytes((object?)value, typeof(T), options, rootInfo, out bytes);
+            return TrySerializeToBytes(value, typeof(T), options, rootInfo, out bytes);
 
         if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan))
         {
@@ -1185,13 +1180,13 @@ internal static partial class ReflectionFastWrite
         {
             options ??= XmlSerializer.DefaultOptions;
             options.MakeReadOnly();
-            return TrySerializeToString((object?)value, typeof(T), options, rootInfo, out xml);
+            return TrySerializeToString(value, typeof(T), options, rootInfo, out xml);
         }
 
         options ??= XmlSerializer.DefaultOptions;
         options.MakeReadOnly();
         if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
-            return TrySerializeToString((object?)value, typeof(T), options, rootInfo, out xml);
+            return TrySerializeToString(value, typeof(T), options, rootInfo, out xml);
 
         if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan))
         {
@@ -1268,12 +1263,12 @@ internal static partial class ReflectionFastWrite
         XmlTypeInfo? rootInfo, bool allowCollections = true)
     {
         if (!typeof(T).IsValueType)
-            return TrySerializeToStream(stream, (object?)value, typeof(T), options, rootInfo, allowCollections);
+            return TrySerializeToStream(stream, value, typeof(T), options, rootInfo, allowCollections);
 
         if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
             return false;
         if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
-            return TrySerializeToStream(stream, (object?)value, typeof(T), options, rootInfo, allowCollections);
+            return TrySerializeToStream(stream, value, typeof(T), options, rootInfo, allowCollections);
 
         if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return false;
@@ -1566,12 +1561,12 @@ internal static partial class ReflectionFastWrite
     internal static bool TrySerializeToBufferWriterBounded<T>(in T value, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination, int maxBytes)
     {
         if (!typeof(T).IsValueType)
-            return TrySerializeToBufferWriterBounded((object?)value, typeof(T), options, rootInfo, destination, maxBytes);
+            return TrySerializeToBufferWriterBounded(value, typeof(T), options, rootInfo, destination, maxBytes);
 
         if (maxBytes <= 0 || options.WriteIndented)
             return false;
         if (!ReflectionFastCommon.TypedStructInfo<T>.IsSupportedStruct)
-            return TrySerializeToBufferWriterBounded((object?)value, typeof(T), options, rootInfo, destination, maxBytes);
+            return TrySerializeToBufferWriterBounded(value, typeof(T), options, rootInfo, destination, maxBytes);
 
         if (!TryGetEligibleStructPlan(ReflectionFastCommon.TypedStructInfo<T>.ActualType, typeof(T), options, rootInfo, out FastWritePlan? plan) || !plan!.CanPrecompute)
             return false;
@@ -1775,7 +1770,7 @@ internal static partial class ReflectionFastWrite
             {
                 UnpackQualifiedName(val, out string localName, out string ns, out bool isEmpty);
                 if (isEmpty) return true;
-                long est = (long)localName.Length * 3L + (long)ns.Length * 6L + 48L;
+                long est = localName.Length * 3L + ns.Length * 6L + 48L;
                 if (est > remaining) return false;
                 remaining -= (int)est;
                 return true;
@@ -2835,8 +2830,8 @@ internal static partial class ReflectionFastWrite
                 hasNestedChildren, hasCollections, hasDictionaries, hasTextProp, allAutoProps, hasRequiredAttributes,
                 hasExplicitNeverIgnoreCondition, hasDateTimeOffset, useDataContractDateTimeOffset, hasEnums, useDataContractEnums, hasIsReference, hasImmutableArray, hasNonNullableStructProp,
                 hasLeafConverters, hasDefaultValues, hasQNameAttributes, hasNonEmptyChildElementNamespaces, options,
-                textProp, attrs.ToArray(), elems.ToArray(),
-                stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray(),
+                textProp, [.. attrs], [.. elems],
+                stringElems.Count == 0 ? [] : [.. stringElems], [.. literals], [.. childPlans],
                 isRoot ? prefixes : null, activeRootPrefixes: prefixes,
                 xsiPrebound: effectiveXsiPrebound,
                 hasPolymorphismInGraph: hasPolymorphismInGraph,

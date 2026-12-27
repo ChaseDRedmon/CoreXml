@@ -25,7 +25,7 @@ internal static partial class ReaderContentConversion
         int maxBytes = Base64.GetMaxDecodedFromUtf8Length(chars.Length);
         if (maxBytes == 0)
         {
-            if (!Convert.TryFromBase64Chars(chars, Span<byte>.Empty, out _))
+            if (!Convert.TryFromBase64Chars(chars, [], out _))
                 ThrowInvalidBase64(chars);
             return [];
         }

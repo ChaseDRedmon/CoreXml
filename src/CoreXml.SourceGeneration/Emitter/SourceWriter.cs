@@ -35,7 +35,7 @@ internal sealed class SourceWriter
     // Declarative C# scopes (use with C# `using (...)` for automatic closing)
     // -------------------------------------------------------------------------
 
-    /// <summary>Opens a block-scoped <c>namespace</c> when <paramref name="namespaceName"/> is non-empty; otherwise returns a no-op scope.</summary>
+    /// <summary>Opens a block-scoped <see langword="namespace"/> when <paramref name="namespaceName"/> is non-empty; otherwise returns a no-op scope.</summary>
     public BlockScope Namespace(string? namespaceName) =>
         string.IsNullOrEmpty(namespaceName)
             ? BlockScope.NoOp

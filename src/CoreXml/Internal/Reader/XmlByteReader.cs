@@ -40,7 +40,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     private int _valueOffset;
     private bool _isEmptyElement;
 
-    private readonly List<AttributeInfo> _attributes = new();
+    private readonly List<AttributeInfo> _attributes = [];
     private List<RawAttribute>? _rawAttrs;
     private List<(string Name, string Uri)>? _declarations;
     private HashSet<string>? _lexicalNames;
@@ -204,7 +204,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (relLt <= 0 || relLt + 1 >= remaining.Length || remaining[relLt + 1] != (byte)'/')
             return false;
 
-        ReadOnlySpan<byte> raw = remaining.Slice(0, relLt);
+        ReadOnlySpan<byte> raw = remaining[..relLt];
         if (raw.ContainsAny((byte)'&', (byte)']') || !Ascii.IsValid(raw) || !Utf8XmlPrimitives.HasNoForbiddenXmlBytes(raw))
             return false;
 
@@ -272,7 +272,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (!FastXmlReader.IsName(closeSpan, _elementStack.Peek().FullName))
             return false;
 
-        ReadOnlySpan<byte> raw = remaining.Slice(0, relLt);
+        ReadOnlySpan<byte> raw = remaining[..relLt];
         if (!Utf8XmlPrimitives.TryDecodeElementTextUtf8(raw, out string decoded))
             return false;
 
@@ -308,24 +308,24 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (!rem.StartsWith("<Entry key=\""u8))
             return false;
 
-        ReadOnlySpan<byte> afterKeyPrefix = rem.Slice(12);
+        ReadOnlySpan<byte> afterKeyPrefix = rem[12..];
         int quoteRel = afterKeyPrefix.IndexOf((byte)'"');
         if (quoteRel < 0)
             return false;
 
-        ReadOnlySpan<byte> keyBytes = afterKeyPrefix.Slice(0, quoteRel);
+        ReadOnlySpan<byte> keyBytes = afterKeyPrefix[..quoteRel];
         if (keyBytes.IndexOf((byte)'<') >= 0)
             return false;
 
-        ReadOnlySpan<byte> afterKeyQuote = afterKeyPrefix.Slice(quoteRel + 1);
+        ReadOnlySpan<byte> afterKeyQuote = afterKeyPrefix[(quoteRel + 1)..];
         if (afterKeyQuote.StartsWith("><Value>"u8))
         {
-            ReadOnlySpan<byte> afterValueOpen = afterKeyQuote.Slice(8);
+            ReadOnlySpan<byte> afterValueOpen = afterKeyQuote[8..];
             int closeRel = afterValueOpen.IndexOf("</Value></Entry>"u8);
             if (closeRel < 0)
                 return false;
 
-            ReadOnlySpan<byte> valSpan = afterValueOpen.Slice(0, closeRel);
+            ReadOnlySpan<byte> valSpan = afterValueOpen[..closeRel];
             if (valSpan.IndexOf((byte)'<') >= 0)
                 return false;
 
@@ -760,7 +760,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             return;
         }
 
-        var rawAttrs = _rawAttrs ??= new List<RawAttribute>(4);
+        var rawAttrs = _rawAttrs ??= [with(4)];
         rawAttrs.Clear();
         _declarations?.Clear();
         bool usingLexicalSet = false;
@@ -831,7 +831,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             }
             else if (rawAttrs.Count >= 24)
             {
-                var set = _lexicalNames ??= new HashSet<string>(StringComparer.Ordinal);
+                var set = _lexicalNames ??= [with(StringComparer.Ordinal)];
                 set.Clear();
                 for (int k = 0; k < rawAttrs.Count; k++) set.Add(rawAttrs[k].FullName);
                 usingLexicalSet = true;
@@ -879,7 +879,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             }
             else
             {
-                ReadOnlySpan<byte> tail = valSpan.Slice(firstNonFast);
+                ReadOnlySpan<byte> tail = valSpan[firstNonFast..];
                 if (!XmlByteScan.HasNoForbiddenXmlBytes(tail))
                     RequireFallback("Invalid XML character in attribute value.");
                 isAscii = false;
@@ -900,7 +900,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                     RequireFallback("Invalid namespace declaration: the xmlns namespace is reserved for the 'xmlns' prefix.");
                 if (nsName.Length > 0 && value.Length == 0)
                     RequireFallback("Invalid namespace declaration: prefix unbinding is not allowed in XML 1.0.");
-                var decls = _declarations ??= new List<(string, string)>(2);
+                var decls = _declarations ??= [with(2)];
                 if (_namespaces.ExplicitDeclarationCount + decls.Count >= ReaderNamespaceContext.DefaultMaxActiveBindings)
                     ThrowHelper.ThrowParserFailure(ParserErrorCode.NamespaceDeclarationLimit, "XML namespace declaration quota exceeded.", Location);
                 decls.Add((nsName, value));
@@ -955,7 +955,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         HashSet<(string Local, string Uri)>? expandedAttrs = null;
         if (usingExpandedSet)
         {
-            expandedAttrs = _expandedAttrs ??= new HashSet<(string Local, string Uri)>();
+            expandedAttrs = _expandedAttrs ??= [];
             expandedAttrs.Clear();
         }
 
@@ -1022,7 +1022,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         {
             int firstColon = attrNameSpan.IndexOf((byte)':');
             bool multipleColons = firstColon > 0 && firstColon + 1 < attrNameSpan.Length &&
-                attrNameSpan.Slice(firstColon + 1).IndexOf((byte)':') > 0;
+                attrNameSpan[(firstColon + 1)..].IndexOf((byte)':') > 0;
             RequireFallback(multipleColons ? "Expected '='." : "Invalid XML name character.");
             colonIndex = -1;
             return;
@@ -1232,7 +1232,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             }
             else
             {
-                ReadOnlySpan<byte> tail = rawSpan.Slice(firstSpecial);
+                ReadOnlySpan<byte> tail = rawSpan[firstSpecial..];
                 if (tail.IndexOf("]]>"u8) >= 0)
                     RequireFallback("']]>' is forbidden in character data.");
                 if (!XmlByteScan.HasNoForbiddenXmlBytes(tail))

@@ -1,5 +1,3 @@
-using CoreXml.Internal;
-
 namespace CoreXml.Dom;
 
 /// <summary>

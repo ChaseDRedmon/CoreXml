@@ -860,7 +860,7 @@ public sealed partial class XmlSerializerGenerator
                                 readModels, structModels, dictReadPlans, arrayItemReadPlans, activePolyReadPlans, activeUnionReadPlans,
                                 supportsUtf8Literals, canConsumeNilBody, canFastScalars, canPendingBuffer, canResolveTag,
                                 emitReqCtor, contextPreserveInitOnly, contextType,
-                                string.Create(CultureInfo.InvariantCulture, $"{{ {ciVar}.Dispose(); {failStmt} }}"),
+                                $"{{ {ciVar}.Dispose(); {failStmt} }}",
                                 string.Create(CultureInfo.InvariantCulture, $"chc{slot}_{bi}"));
                             w.WriteLine($"({bufferVar} ??= new global::System.Collections.Generic.List<{itemTypeName}>()).Add({ciVar});");
                         }

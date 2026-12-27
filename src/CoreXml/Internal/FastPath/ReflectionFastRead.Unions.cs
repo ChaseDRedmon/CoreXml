@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -563,14 +562,14 @@ internal static partial class ReflectionFastRead
         if (unionType.IsValueType)
         {
             ConstructorInfo? zeroCtor = unionType.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null);
-            if (zeroCtor is not null && !IsPureConstructor(zeroCtor, new HashSet<MethodBase>()))
+            if (zeroCtor is not null && !IsPureConstructor(zeroCtor, []))
                 return false;
         }
 
         for (int i = 0; i < cases.Count; i++)
         {
             ConstructorInfo? caseCtor = unionType.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, [cases[i].CaseType], modifiers: null);
-            if (caseCtor is null || !IsPureConstructor(caseCtor, new HashSet<MethodBase>(), allowParameters: true))
+            if (caseCtor is null || !IsPureConstructor(caseCtor, [], allowParameters: true))
                 return false;
         }
 
@@ -610,8 +609,8 @@ internal static partial class ReflectionFastRead
         bool isTagged = resolved.Representation == XmlUnionRepresentation.Tagged;
         string discLocal = resolved.DiscriminatorAttributeName;
         string discNs = resolved.DiscriminatorNamespace;
-        Dictionary<string, HashSet<string>>? caseNamesByNsCI = isTagged ? new Dictionary<string, HashSet<string>>(StringComparer.Ordinal) : null;
-        HashSet<string>? discTokensCI = !isTagged ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
+        Dictionary<string, HashSet<string>>? caseNamesByNsCI = isTagged ? [with(StringComparer.Ordinal)] : null;
+        HashSet<string>? discTokensCI = !isTagged ? [with(StringComparer.OrdinalIgnoreCase)] : null;
 
         for (int i = 0; i < cases.Count; i++)
         {
@@ -627,7 +626,7 @@ internal static partial class ReflectionFastRead
             {
                 if (!caseNamesByNsCI!.TryGetValue(c.NamespaceUri, out HashSet<string>? nsSet))
                 {
-                    nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                     caseNamesByNsCI[c.NamespaceUri] = nsSet;
                 }
                 if (!nsSet.Add(c.Name))
@@ -829,7 +828,7 @@ internal static partial class ReflectionFastRead
                         if (string.Equals(sf.XmlName, discLocal, StringComparison.OrdinalIgnoreCase))
                             hasDiscriminatorCiCollision = true;
                     }
-                    if (!(attrNamesCI ??= new HashSet<string>(StringComparer.OrdinalIgnoreCase)).Add(sf.XmlName))
+                    if (!(attrNamesCI ??= [with(StringComparer.OrdinalIgnoreCase)]).Add(sf.XmlName))
                         hasCaseInsensitiveCollision = true;
 
                     Type actualField = Nullable.GetUnderlyingType(sf.FieldType) ?? sf.FieldType;
@@ -840,10 +839,10 @@ internal static partial class ReflectionFastRead
                 }
                 else
                 {
-                    elemNamesByNsCI ??= new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+                    elemNamesByNsCI ??= [with(StringComparer.Ordinal)];
                     if (!elemNamesByNsCI.TryGetValue(sf.NamespaceUri, out HashSet<string>? nsSet))
                     {
-                        nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                         elemNamesByNsCI[sf.NamespaceUri] = nsSet;
                     }
                     if (!nsSet.Add(sf.XmlName))
@@ -866,7 +865,7 @@ internal static partial class ReflectionFastRead
 
             fastCases[cIdx] = new FastFSharpUnionReadCase(
                 sc.ClrName, sc.XmlName, sc.NamespaceUri, sc.Fields.Length, sc.Construct,
-                attrFields.ToArray(), elemFields.ToArray());
+                [.. attrFields], [.. elemFields]);
         }
 
         return new FastUnionReadTable(
@@ -1421,12 +1420,12 @@ internal static partial class ReflectionFastRead
                 if (matchedCase is null)
                     CoreXmlFastHelper.ThrowError(reader, $"Unknown F# union case '{{{reader.NamespaceURI}}}{reader.LocalName}' for '{table.UnionType}'.");
 
-                result = ReadFSharpCaseFromCoreReader(matchedCase!, reader, currentDepth + 1, maxDepth, options);
+                result = ReadFSharpCaseFromCoreReader(matchedCase, reader, currentDepth + 1, maxDepth, options);
             }
             if (result is null)
                 CoreXmlFastHelper.ThrowError(reader, $"F# union element '{table.UnionType.Name}' is missing a case child element.");
             reader.ReadEndElement();
-            return result!;
+            return result;
         }
 
         string? token = table.DiscriminatorNamespace.Length > 0
@@ -1434,10 +1433,10 @@ internal static partial class ReflectionFastRead
             : reader.GetAttribute(table.DiscriminatorLocal);
         if (string.IsNullOrEmpty(token))
             CoreXmlFastHelper.ThrowError(reader, $"F# union '{table.UnionType}' requires discriminator attribute '{table.DiscriminatorLocal}'.");
-        FastFSharpUnionReadCase? discCase = table.MatchFSharpToken(token!, options.PropertyNameCaseInsensitive);
+        FastFSharpUnionReadCase? discCase = table.MatchFSharpToken(token, options.PropertyNameCaseInsensitive);
         if (discCase is null)
             CoreXmlFastHelper.ThrowError(reader, $"Unknown F# union case discriminator '{token}' for '{table.UnionType}'.");
-        return ReadFSharpCaseFromCoreReader(discCase!, reader, currentDepth, maxDepth, options);
+        return ReadFSharpCaseFromCoreReader(discCase, reader, currentDepth, maxDepth, options);
     }
 
     private static object ReadFSharpCaseFromCoreReader(

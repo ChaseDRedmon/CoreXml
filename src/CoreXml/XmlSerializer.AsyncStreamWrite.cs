@@ -565,7 +565,7 @@ public static partial class XmlSerializer
                     if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
                     return;
                 }
-                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                active ??= [with(ReferenceEqualityComparer.Instance)];
                 addedConverterToActive = active.Add(value);
             }
             var prevCtx = s_converterWriteContext;
@@ -616,7 +616,7 @@ public static partial class XmlSerializer
                 {
                     if (!Scalar.IsSupported(shape.ItemType))
                     {
-                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        active ??= [with(ReferenceEqualityComparer.Instance)];
                         addedToActive = active.Add(value);
                     }
                     layoutContent = options.WriteIndented;
@@ -823,7 +823,7 @@ public static partial class XmlSerializer
                     {
                         if (!info.Type.IsValueType)
                         {
-                            active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                            active ??= [with(ReferenceEqualityComparer.Instance)];
                             addedToActive = active.Add(value);
                         }
                         await WriteUnionStreamingAsync(writer, sink, value, info, options, active, depth, cancellationToken, refResolver).ConfigureAwait(false);
@@ -833,7 +833,7 @@ public static partial class XmlSerializer
                     {
                     if (!info.Type.IsValueType && (info.HasNonScalarElement || info.HasMixedContent))
                     {
-                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        active ??= [with(ReferenceEqualityComparer.Instance)];
                         addedToActive = active.Add(value);
                     }
                     if (participatingRoot) rootInfo = null;
@@ -938,7 +938,7 @@ public static partial class XmlSerializer
                                     if (options.EffectiveIgnoreReferenceCycles) continue;
                                     ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                                 }
-                                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                                active ??= [with(ReferenceEqualityComparer.Instance)];
                                 addedMember = active.Add(member);
                                 try
                                 {
@@ -1033,7 +1033,7 @@ public static partial class XmlSerializer
                                     if (options.EffectiveIgnoreReferenceCycles) continue;
                                     ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                                 }
-                                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                                active ??= [with(ReferenceEqualityComparer.Instance)];
                                 addedMember = active.Add(member);
                             }
                             try
@@ -1489,9 +1489,9 @@ public static partial class XmlSerializer
                 if (dst.IsEmpty)
                     ThrowHelper.ThrowInvalidOperationException("The destination buffer writer returned an empty span.");
                 int toCopy = Math.Min(source.Length, dst.Length);
-                source.Slice(0, toCopy).CopyTo(dst);
+                source[..toCopy].CopyTo(dst);
                 writer.Advance(toCopy);
-                source = source.Slice(toCopy);
+                source = source[toCopy..];
             }
         }
 

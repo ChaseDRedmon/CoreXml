@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using CoreXml.Serialization;
 using System.Text;
 
@@ -172,7 +171,7 @@ public sealed partial class XmlElementNode : XmlNode
         }
         XmlSerializer.ThrowIfReaderFailed(reader);
         ThrowHelper.ThrowXmlProcessingException("Expected an XML root element.");
-        return null!;
+        return null;
     }
 
     /// <summary>Serializes this element subtree to an XML string using the specified options.</summary>
@@ -285,7 +284,7 @@ public sealed partial class XmlElementNode : XmlNode
             else if (emitted is null)
             {
                 if (string.Equals(firstPrefix, prefix, StringComparison.Ordinal)) return;
-                emitted = new HashSet<string>(StringComparer.Ordinal) { firstPrefix, prefix };
+                emitted = [with(StringComparer.Ordinal), firstPrefix, prefix];
             }
             else if (!emitted.Add(prefix))
             {
@@ -345,7 +344,7 @@ public sealed partial class XmlElementNode : XmlNode
             if (declaredPrefixes is null)
             {
                 if (string.Equals(firstDeclaredPrefix, prefix, StringComparison.Ordinal)) return false;
-                declaredPrefixes = new HashSet<string>(StringComparer.Ordinal) { firstDeclaredPrefix, prefix };
+                declaredPrefixes = [with(StringComparer.Ordinal), firstDeclaredPrefix, prefix];
                 return true;
             }
             return declaredPrefixes.Add(prefix);
@@ -562,7 +561,7 @@ public sealed partial class XmlElementNode : XmlNode
             if (seen is null)
             {
                 if (string.Equals(firstPrefix, prefix, StringComparison.Ordinal)) return false;
-                seen = new HashSet<string>(StringComparer.Ordinal) { firstPrefix, prefix };
+                seen = [with(StringComparer.Ordinal), firstPrefix, prefix];
                 return true;
             }
             return seen.Add(prefix);
@@ -972,7 +971,7 @@ public sealed partial class XmlElementNode : XmlNode
 
         private readonly int _maxNodes = characterLimit <= DefaultCharacterCap
             ? DefaultMaxNodes
-            : (int)Math.Min(int.MaxValue, Math.Max((long)DefaultMaxNodes, characterLimit / 32));
+            : (int)Math.Min(int.MaxValue, Math.Max(DefaultMaxNodes, characterLimit / 32));
         private XmlElementNode? _root;
         private XmlElementNode[] _stack = new XmlElementNode[Math.Min(Math.Max(maxDepth, 4), 16)];
         private int _depth;

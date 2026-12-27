@@ -1627,7 +1627,7 @@ public sealed class TrustAndRegulatedAnalyzer : DiagnosticAnalyzer
         {
             if (init is ISimpleAssignmentOperation { Target: IPropertyReferenceOperation propRef } assign)
             {
-                (map ??= new Dictionary<string, ISimpleAssignmentOperation>(StringComparer.Ordinal))[propRef.Property.Name] = assign;
+                (map ??= [with(StringComparer.Ordinal)])[propRef.Property.Name] = assign;
             }
         }
 

@@ -92,7 +92,7 @@ public sealed partial class XmlSerializerGenerator
     {
         INamedTypeSymbol? attrType = CoreAssemblyCache.Get(coreAssembly).GetType(metadataName);
         if (attrType is null)
-            return Array.Empty<AttributeData>();
+            return [];
 
         var attrs = type.GetAttributes();
         List<AttributeData>? matches = null;
@@ -100,11 +100,11 @@ public sealed partial class XmlSerializerGenerator
         {
             if (SymbolEqualityComparer.Default.Equals(attrs[i].AttributeClass, attrType))
             {
-                matches ??= new List<AttributeData>();
+                matches ??= [];
                 matches.Add(attrs[i]);
             }
         }
-        return matches is null ? Array.Empty<AttributeData>() : matches.ToArray();
+        return matches is null ? [] : [.. matches];
     }
 
     private static bool TryGetClosedDerivedSymbols(
@@ -127,10 +127,10 @@ public sealed partial class XmlSerializerGenerator
                     s_closedDerivedTypesProperty.GetValue(info) is ImmutableArray<INamedTypeSymbol> symbols &&
                     !symbols.IsDefault)
                 {
-                    directDerived = symbols.ToArray();
+                    directDerived = [.. symbols];
                     return true;
                 }
-                directDerived = Array.Empty<INamedTypeSymbol>();
+                directDerived = [];
                 return true;
             }
         }
@@ -160,12 +160,12 @@ public sealed partial class XmlSerializerGenerator
                         if (item.Value is INamedTypeSymbol nt)
                             list.Add(nt);
                     }
-                    directDerived = list.ToArray();
+                    directDerived = [.. list];
                     return true;
                 }
             }
 
-            directDerived = Array.Empty<INamedTypeSymbol>();
+            directDerived = [];
             return true;
         }
 
@@ -198,7 +198,7 @@ public sealed partial class XmlSerializerGenerator
     // The compilation identifies its source module and its uniquely resolved STX assembly.
     // Keep both inference policies separate even when contexts register the same model.
     private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, PolymorphismResult>>
-        s_plansWithInference = new(), s_plansWithoutInference = new();
+        s_plansWithInference = [], s_plansWithoutInference = [];
 
     private readonly record struct PolymorphismResult(bool Success, PolymorphicPlan? Plan,
         DiagnosticDescriptor? ErrorDescriptor, string? ErrorReason);
@@ -414,7 +414,7 @@ public sealed partial class XmlSerializerGenerator
             return false;
         }
 
-        plan = new PolymorphicPlan(baseType, finalEntries.ToArray(), warnRedundant);
+        plan = new PolymorphicPlan(baseType, [.. finalEntries], warnRedundant);
         return true;
     }
 
@@ -912,11 +912,11 @@ public sealed partial class XmlSerializerGenerator
                 ITypeSymbol? argument = SubstituteTypeParameters(compilation, args[i], substitution);
                 if (argument is null) return null;
                 if (!SymbolEqualityComparer.Default.Equals(argument, args[i]))
-                    (newArgs ??= args.ToArray())[i] = argument;
+                    (newArgs ??= [.. args])[i] = argument;
             }
             if (newArgs is null && rebound is null) return named;
             // ConstructedFrom preserves a closed parent when only the local arguments change.
-            return (rebound ?? named.ConstructedFrom).Construct(newArgs ?? args.ToArray());
+            return (rebound ?? named.ConstructedFrom).Construct(newArgs ?? [.. args]);
         }
         return type;
     }

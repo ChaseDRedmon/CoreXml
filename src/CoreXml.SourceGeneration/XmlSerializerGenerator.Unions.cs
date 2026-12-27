@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using CoreXml.Internal;
 using Microsoft.CodeAnalysis;
 
@@ -411,7 +410,7 @@ public sealed partial class XmlSerializerGenerator
             classifierIsFactory,
             discAttrName,
             discAttrNs,
-            cases.ToArray(),
+            [.. cases],
             hasPublicValueProperty,
             needsDefensiveCopy);
         return true;

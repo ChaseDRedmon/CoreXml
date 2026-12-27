@@ -34,7 +34,7 @@ public sealed class XmlDtdMetadata
         Dictionary<string, XmlDtdUnparsedEntity>? entities = null;
         foreach (var entity in model.Entities.Values)
             if (!entity.IsParameter && entity.NotationName is { } notationName)
-                (entities ??= new(StringComparer.Ordinal)).Add(entity.Name, new(entity.Name, entity.NormalizedPublicId, entity.SystemId, notationName));
+                (entities ??= [with(StringComparer.Ordinal)]).Add(entity.Name, new(entity.Name, entity.NormalizedPublicId, entity.SystemId, notationName));
         UnparsedEntities = entities is null ? ReadOnlyDictionary<string, XmlDtdUnparsedEntity>.Empty : new ReadOnlyDictionary<string, XmlDtdUnparsedEntity>(entities);
     }
 

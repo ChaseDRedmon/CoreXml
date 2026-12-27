@@ -211,10 +211,9 @@ public static class XmlIncludeProcessor
             ThrowIfRootExceedsTotalInputBytes(rawBytes.Length, options);
 
         ReadOnlySpan<byte> utf8Bytes = rawBytes;
-        byte[]? transcoded = null;
         if (!alreadyUtf8 && !rawBytes.IsEmpty)
         {
-            transcoded = TranscodeToUtf8IfNeeded(rawBytes, options);
+            byte[]? transcoded = TranscodeToUtf8IfNeeded(rawBytes, options);
             if (transcoded is not null)
                 utf8Bytes = transcoded;
         }
@@ -1129,7 +1128,7 @@ public static class XmlIncludeProcessor
                 int scalar = rune.Value;
                 bool legal = xml11 ? Utf8XmlPrimitives.IsXml11Char(scalar) : Utf8XmlPrimitives.IsXmlChar(scalar);
                 if (!legal)
-                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"Included text contains an illegal XML character U+{scalar:X4}."));
+                    ThrowHelper.ThrowXmlProcessingException($"Included text contains an illegal XML character U+{scalar:X4}.");
                 remaining = remaining[consumed..];
             }
         }
@@ -1365,7 +1364,7 @@ public static class XmlIncludeProcessor
             // Emit required namespace declarations (preserving in-scope bindings, default xmlns="" resets, and XML 1.1 unbindings).
             var emittedDecls = new HashSet<string>(StringComparer.Ordinal);
             bool hasInScopeDefault = false;
-            HashSet<string>? inScopePrefixes = _options.XmlVersion == XmlVersion.Xml11 ? new HashSet<string>(StringComparer.Ordinal) : null;
+            HashSet<string>? inScopePrefixes = _options.XmlVersion == XmlVersion.Xml11 ? [with(StringComparer.Ordinal)] : null;
             foreach (var binding in element.EnumerateNamespaces())
             {
                 if (string.Equals(binding.Prefix, "xml", StringComparison.Ordinal))
@@ -1411,7 +1410,7 @@ public static class XmlIncludeProcessor
                 {
                     var (activePrefix, activeUri, _) = _outputNamespaces[i];
                     if (activePrefix.Length == 0) continue;
-                    checkedActive ??= new HashSet<string>(StringComparer.Ordinal);
+                    checkedActive ??= [with(StringComparer.Ordinal)];
                     if (!checkedActive.Add(activePrefix)) continue;
                     if (activeUri.Length > 0 && !inScopePrefixes.Contains(activePrefix) && emittedDecls.Add(activePrefix))
                     {
@@ -1425,7 +1424,7 @@ public static class XmlIncludeProcessor
             List<CopiedAttribute>? resolvedCopied = null;
             if (fixup.CopiedAttributes is { Count: > 0 } copied)
             {
-                resolvedCopied = new List<CopiedAttribute>(copied.Count);
+                resolvedCopied = [with(copied.Count)];
                 int synthCounter = 1;
                 for (int i = 0; i < copied.Count; i++)
                 {
@@ -1633,7 +1632,7 @@ public static class XmlIncludeProcessor
                 return false;
             }
             current = doc.RootElement;
-            steps = firstSlash < 0 ? ReadOnlySpan<char>.Empty : steps[(firstSlash + 1)..];
+            steps = firstSlash < 0 ? [] : steps[(firstSlash + 1)..];
         }
         else
         {
@@ -1646,7 +1645,7 @@ public static class XmlIncludeProcessor
                 target = default;
                 return false;
             }
-            steps = slash < 0 ? ReadOnlySpan<char>.Empty : inner[(slash + 1)..];
+            steps = slash < 0 ? [] : inner[(slash + 1)..];
         }
 
         while (!steps.IsEmpty)
@@ -1672,7 +1671,7 @@ public static class XmlIncludeProcessor
                 target = default;
                 return false;
             }
-            steps = slash < 0 ? ReadOnlySpan<char>.Empty : steps[(slash + 1)..];
+            steps = slash < 0 ? [] : steps[(slash + 1)..];
         }
 
         target = current;

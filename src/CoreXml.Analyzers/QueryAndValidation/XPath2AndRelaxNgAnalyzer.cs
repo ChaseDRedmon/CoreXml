@@ -343,7 +343,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             if ((isConstant && IsUncachedHotCall(invocation.Syntax))
                 || (!isConstant && IsInsideLoop(invocation.Syntax)))
             {
-                string typeName = containing!.Name;
+                string typeName = containing.Name;
                 ImmutableDictionary<string, string?> props = isConstant && CanHoistArguments(invocation, context.CancellationToken)
                     ? ImmutableDictionary<string, string?>.Empty.Add(FixKindProperty, FixKindHoistCompiled)
                     : ImmutableDictionary<string, string?>.Empty;
@@ -380,7 +380,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             }
 
             ITypeSymbol? paramType = inputArg.Parameter?.Type;
-            string ownerName = containing!.Name;
+            string ownerName = containing.Name;
 
             // Validate(string) or Validate(Encoding.UTF8.GetString(bytes))
             if (paramType is { SpecialType: SpecialType.System_String })
@@ -478,7 +478,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             && ((xpath2Options is not null && SymbolEqualityComparer.Default.Equals(owner, xpath2Options))
                 || (relaxNgCompOpts is not null && SymbolEqualityComparer.Default.Equals(owner, relaxNgCompOpts))))
         {
-            string? timeoutIssue = ClassifyUnsafeMatchTimeout(assign.Value, owner!.Name, timeoutType, regexType, timeSpanType);
+            string? timeoutIssue = ClassifyUnsafeMatchTimeout(assign.Value, owner.Name, timeoutType, regexType, timeSpanType);
             if (timeoutIssue is not null)
             {
                 context.ReportDiagnostic(Diagnostic.Create(
@@ -507,7 +507,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
                 context.ReportDiagnostic(Diagnostic.Create(
                     s_invalidRelaxNgOrNvdlResultRule,
                     assign.Syntax.GetLocation(),
-                    $"{owner!.Name}.{propName} {requirement}"));
+                    $"{owner.Name}.{propName} {requirement}"));
             }
         }
     }
@@ -523,7 +523,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             return;
         }
 
-        IPropertyReferenceOperation? countProp = null;
+        IPropertyReferenceOperation? countProp;
         bool isNegated;
         if (bin.OperatorKind == BinaryOperatorKind.Equals)
         {
@@ -573,7 +573,7 @@ public sealed class XPath2AndRelaxNgAnalyzer : DiagnosticAnalyzer
             s_invalidRelaxNgOrNvdlResultRule,
             bin.Syntax.GetLocation(),
             props,
-            $"Check 'IsValid' (which also reflects 'Truncated') instead of '{resultType!.Name}.Diagnostics.Count' (warnings do not fail validation and truncation may occur before errors)"));
+            $"Check 'IsValid' (which also reflects 'Truncated') instead of '{resultType.Name}.Diagnostics.Count' (warnings do not fail validation and truncation may occur before errors)"));
     }
 
     private static void AnalyzeExpressionStatement(

@@ -231,7 +231,7 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(DateTimeOffset)) return (DateTimeOffset)(object)value == default;
         if (typeof(TValue) == typeof(TimeSpan)) return (TimeSpan)(object)value == TimeSpan.Zero;
         if (typeof(TValue) == typeof(char)) return (char)(object)value == '\0';
-        if (typeof(TValue) == typeof(Half)) return (Half)(object)value == default(Half);
+        if (typeof(TValue) == typeof(Half)) return (Half)(object)value == default;
         if (typeof(TValue) == typeof(Int128)) return (Int128)(object)value == Int128.Zero;
         if (typeof(TValue) == typeof(UInt128)) return (UInt128)(object)value == UInt128.Zero;
         if (typeof(TValue) == typeof(DateOnly)) return (DateOnly)(object)value == default;
@@ -329,13 +329,13 @@ internal abstract class TypedScalarSlot
         if (typeof(TValue) == typeof(DateTime)) return FastUtf8Buffer.FormatDateTime(dst, (DateTime)(object)value);
         if (typeof(TValue) == typeof(DateTimeOffset)) return FastUtf8Buffer.FormatDateTimeOffset(dst, (DateTimeOffset)(object)value);
         if (typeof(TValue) == typeof(TimeSpan)) return FastUtf8Buffer.FormatTimeSpan(dst, (TimeSpan)(object)value);
-        if (typeof(TValue) == typeof(char)) { Utf8Formatter.TryFormat((ushort)(char)(object)value, dst, out int w); return w; }
+        if (typeof(TValue) == typeof(char)) { Utf8Formatter.TryFormat((char)(object)value, dst, out int w); return w; }
         if (typeof(TValue) == typeof(Half))
         {
             Half h = (Half)(object)value;
             if (Half.IsNegativeInfinity(h)) { "-INF"u8.CopyTo(dst); return 4; }
             if (Half.IsPositiveInfinity(h)) { "INF"u8.CopyTo(dst); return 3; }
-            if (h == default(Half) && Half.IsNegative(h)) { "-0"u8.CopyTo(dst); return 2; }
+            if (h == default && Half.IsNegative(h)) { "-0"u8.CopyTo(dst); return 2; }
             h.TryFormat(dst, out int w, "R", NumberFormatInfo.InvariantInfo);
             return w;
         }

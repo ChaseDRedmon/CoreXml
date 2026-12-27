@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using CoreXml.Internal;
 
@@ -92,7 +90,7 @@ internal sealed class Utf8XmlNamespaceScope
         if (InvalidBinding(prefix, uri, xml11))
             ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
 
-        activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+        activePrefixes ??= [with(StringComparer.Ordinal)];
         if (activePrefixes.TryGetValue(prefix, out Binding? previous))
             Release(previous);
         Binding binding = Acquire(uri);
@@ -153,7 +151,7 @@ internal sealed class Utf8XmlNamespaceScope
                 return;
             }
             EnsureFrames();
-            frames!.Push(new Frame(undoStack?.Count ?? 0, 0, Resolve(ReadOnlySpan<char>.Empty).Uri));
+            frames!.Push(new Frame(undoStack?.Count ?? 0, 0, Resolve([]).Uri));
             return;
         }
         Push(elementName, attributes);
@@ -163,7 +161,7 @@ internal sealed class Utf8XmlNamespaceScope
         ReadOnlySpan<Utf8XmlWriter.PendingAttribute> attributes)
     {
         if (!elementValidQName) elementColon = ValidateQName(elementName.AsSpan());
-        ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
+        ReadOnlySpan<char> prefix = elementColon < 0 ? [] : elementName.AsSpan(0, elementColon);
         if (prefix is "xmlns") ThrowHelper.ThrowFormatException("Reserved element prefix.");
         if (attributes.IsEmpty)
         {
@@ -208,12 +206,12 @@ internal sealed class Utf8XmlNamespaceScope
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri, xml11))
                     ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
-                activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+                activePrefixes ??= [with(StringComparer.Ordinal)];
                 activePrefixes.TryGetValue(declared, out Binding? previous);
                 Binding binding = Acquire(uri);
                 try
                 {
-                    (undoStack ??= new List<Change>()).Add(new Change(declared, binding, previous));
+                    (undoStack ??= []).Add(new Change(declared, binding, previous));
                     undoCount++;
                 }
                 catch { Release(binding); throw; }
@@ -238,12 +236,12 @@ internal sealed class Utf8XmlNamespaceScope
             {
                 if (prefixedAttributes <= 8)
                 {
-                    prefixed = prefixedScratch ??= new List<(Binding, string, int)>(8);
+                    prefixed = prefixedScratch ??= [with(8)];
                     prefixed.Clear();
                 }
                 else
                 {
-                    expanded = expandedScratch ??= new HashSet<(Binding, string)>();
+                    expanded = expandedScratch ??= [];
                     expanded.Clear();
                 }
                 for (int i = 0; i < attributes.Length; i++)
@@ -292,7 +290,7 @@ internal sealed class Utf8XmlNamespaceScope
     public void Push(string elementName, IReadOnlyList<KeyValuePair<string, string>> attributes)
     {
         int elementColon = ValidateQName(elementName.AsSpan());
-        ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
+        ReadOnlySpan<char> prefix = elementColon < 0 ? [] : elementName.AsSpan(0, elementColon);
         if (prefix is "xmlns") ThrowHelper.ThrowFormatException("Reserved element prefix.");
         if (attributes.Count == 0)
         {
@@ -314,7 +312,7 @@ internal sealed class Utf8XmlNamespaceScope
         {
             if (attributes.Count > 8)
             {
-                lexical = lexicalScratch ??= new HashSet<string>(StringComparer.Ordinal);
+                lexical = lexicalScratch ??= [with(StringComparer.Ordinal)];
                 lexical.Clear();
             }
             int prefixedAttributes = 0;
@@ -341,12 +339,12 @@ internal sealed class Utf8XmlNamespaceScope
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri, xml11))
                     ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
-                activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+                activePrefixes ??= [with(StringComparer.Ordinal)];
                 activePrefixes.TryGetValue(declared, out Binding? previous);
                 Binding binding = Acquire(uri);
                 try
                 {
-                    (undoStack ??= new List<Change>()).Add(new Change(declared, binding, previous));
+                    (undoStack ??= []).Add(new Change(declared, binding, previous));
                     undoCount++;
                 }
                 catch { Release(binding); throw; }
@@ -372,12 +370,12 @@ internal sealed class Utf8XmlNamespaceScope
             {
                 if (prefixedAttributes <= 8)
                 {
-                    prefixed = prefixedScratch ??= new List<(Binding, string, int)>(8);
+                    prefixed = prefixedScratch ??= [with(8)];
                     prefixed.Clear();
                 }
                 else
                 {
-                    expanded = expandedScratch ??= new HashSet<(Binding, string)>();
+                    expanded = expandedScratch ??= [];
                     expanded.Clear();
                 }
                 for (int i = 0; i < attributes.Count; i++)
@@ -476,7 +474,7 @@ internal sealed class Utf8XmlNamespaceScope
     {
         if (uri.Length == 0) return Empty;
         if (string.Equals(uri, Xml, StringComparison.Ordinal)) return XmlBinding;
-        activeUris ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+        activeUris ??= [with(StringComparer.Ordinal)];
         ref Binding? binding = ref CollectionsMarshal.GetValueRefOrAddDefault(activeUris, uri, out bool exists);
         if (!exists)
             binding = new Binding(uri);

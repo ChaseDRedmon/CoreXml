@@ -130,7 +130,7 @@ public abstract partial class CoreXmlReader
             ThrowIfReaderFailed();
             ThrowHelper.ThrowXmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
                 error, LineNumber, LinePosition);
-            return null!;
+            return null;
         }
         return value;
     }

@@ -68,9 +68,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             ? "application/xml"
             : ValidateQuotedParamValue(startInfo, nameof(startInfo));
 
-        ContentTypeHeader = string.Create(
-            CultureInfo.InvariantCulture,
-            $"multipart/related; type=\"application/xop+xml\"; start=\"<{StartContentId}>\"; boundary=\"{Boundary}\"; start-info=\"{StartInfo}\"");
+        ContentTypeHeader = $"multipart/related; type=\"application/xop+xml\"; start=\"<{StartContentId}>\"; boundary=\"{Boundary}\"; start-info=\"{StartInfo}\"";
     }
 
     /// <summary>Gets the MIME multipart boundary string.</summary>
@@ -160,9 +158,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
         {
             return written;
         }
-        string header = string.Create(
-            CultureInfo.InvariantCulture,
-            $"--{Boundary}\r\nContent-ID: <{StartContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/xop+xml;charset=utf-8;type=\"{StartInfo}\"\r\n\r\n");
+        string header = $"--{Boundary}\r\nContent-ID: <{StartContentId}>\r\nContent-Transfer-Encoding: 8bit\r\nContent-Type: application/xop+xml;charset=utf-8;type=\"{StartInfo}\"\r\n\r\n";
         return Encoding.ASCII.GetBytes(header, destination);
     }
 
@@ -278,7 +274,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             }
             else
             {
-                byte[] closing = Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n"));
+                byte[] closing = Encoding.ASCII.GetBytes($"\r\n--{Boundary}--\r\n");
                 _output.Write(closing, 0, closing.Length);
             }
             _output.Flush();
@@ -356,7 +352,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             }
             else
             {
-                byte[] closing = Encoding.ASCII.GetBytes(string.Create(CultureInfo.InvariantCulture, $"\r\n--{Boundary}--\r\n"));
+                byte[] closing = Encoding.ASCII.GetBytes($"\r\n--{Boundary}--\r\n");
                 await _output.WriteAsync(closing, cancellationToken).ConfigureAwait(false);
             }
             await _output.FlushAsync(cancellationToken).ConfigureAwait(ConfigureAwaitOptions.None);
@@ -511,9 +507,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             return;
         }
 
-        string partHeader = string.Create(
-            CultureInfo.InvariantCulture,
-            $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n");
+        string partHeader = $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n";
         byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
         output.Write(headerBytes, 0, headerBytes.Length);
     }
@@ -530,9 +524,7 @@ public sealed class XmlMtomPackageWriter : XmlXopResolver, IDisposable, IAsyncDi
             return;
         }
 
-        string partHeader = string.Create(
-            CultureInfo.InvariantCulture,
-            $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n");
+        string partHeader = $"\r\n--{boundary}\r\nContent-ID: <{contentId}>\r\nContent-Transfer-Encoding: {transferEncoding}\r\nContent-Type: {contentType}\r\n\r\n";
         byte[] headerBytes = Encoding.ASCII.GetBytes(partHeader);
         await output.WriteAsync(headerBytes, cancellationToken).ConfigureAwait(false);
     }

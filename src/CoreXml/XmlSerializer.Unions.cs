@@ -344,7 +344,7 @@ public static partial class XmlSerializer
                 writer.WriteAttributeString("xsi", "nil", Xsi, "true");
                 return;
             }
-            active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+            active ??= [with(ReferenceEqualityComparer.Instance)];
             addedToActive = active.Add(value);
         }
 

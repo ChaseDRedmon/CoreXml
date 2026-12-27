@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Threading;
 using CoreXml.Internal;
 
 namespace CoreXml.Serialization;
@@ -652,7 +651,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     private ConcurrentDictionary<(Type, bool), Internal.RootOverrideFastPath.FastPlan>? _rootOverrideFastPlans;
 
     internal ConcurrentDictionary<(Type, bool), Internal.RootOverrideFastPath.FastPlan> GetRootOverrideFastPlanCache() =>
-        _rootOverrideFastPlans ?? Interlocked.CompareExchange(ref _rootOverrideFastPlans, new(), null) ?? _rootOverrideFastPlans!;
+        _rootOverrideFastPlans ?? Interlocked.CompareExchange(ref _rootOverrideFastPlans, new(), null) ?? _rootOverrideFastPlans;
 
     /// <summary>
     /// Attempts an incremental chunked UTF-8 serialization of <paramref name="value"/> directly into

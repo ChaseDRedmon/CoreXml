@@ -61,12 +61,12 @@ internal static class CSharpUnionMetadataBuilder
             ctorMap[caseType] = ctor;
         }
 
-        Func<Type, object?, object> constructor = (caseType, value) =>
+        object constructor(Type caseType, object? value)
         {
             if (!ctorMap.TryGetValue(caseType, out ConstructorInfo? ctor))
                 throw new InvalidOperationException($"Case type '{caseType}' is not declared on union '{unionType}'.");
             return ctor.Invoke([value]);
-        };
+        }
 
         Func<object, (Type? CaseType, object? CaseValue)> deconstructor = BuildDeconstructor(unionType, cases);
         Func<object>? defaultFactory = unionType.IsValueType

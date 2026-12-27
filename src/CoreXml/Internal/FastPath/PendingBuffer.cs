@@ -35,7 +35,7 @@ public struct PendingBuffer<T>
         get
         {
             T[]? buf = GetLiveBufferOrNull();
-            return buf is null ? Span<T>.Empty : buf.AsSpan(_start, _count);
+            return buf is null ? [] : buf.AsSpan(_start, _count);
         }
     }
 

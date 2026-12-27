@@ -10,7 +10,7 @@ namespace CoreXml.SourceGeneration;
 /// </summary>
 internal sealed class BindingCache
 {
-    private static readonly ConditionalWeakTable<SemanticModel, ConcurrentDictionary<int, BindingCache>> s_byModel = new();
+    private static readonly ConditionalWeakTable<SemanticModel, ConcurrentDictionary<int, BindingCache>> s_byModel = [];
 
     private readonly ConcurrentDictionary<ITypeSymbol, bool> _canEmitType = new(SymbolEqualityComparer.Default);
     private readonly ConcurrentDictionary<(IAssemblySymbol Core, string Key), bool> _coreChecks = new(CoreKeyComparer.Instance);
@@ -52,7 +52,7 @@ internal sealed class BindingCache
         ReadOnlySpan<char> expectedType = lastDot < 0 ? fullMetadataName.AsSpan() : fullMetadataName.AsSpan(lastDot + 1);
         if (!expectedType.Equals(symbol.MetadataName.AsSpan(), StringComparison.Ordinal))
             return false;
-        ReadOnlySpan<char> expectedNs = lastDot < 0 ? ReadOnlySpan<char>.Empty : fullMetadataName.AsSpan(0, lastDot);
+        ReadOnlySpan<char> expectedNs = lastDot < 0 ? [] : fullMetadataName.AsSpan(0, lastDot);
         return MatchesNamespace(symbol.ContainingNamespace, expectedNs);
     }
 
@@ -66,11 +66,11 @@ internal sealed class BindingCache
                 return false;
 
             int dot = expected.LastIndexOf('.');
-            ReadOnlySpan<char> segment = dot < 0 ? expected : expected.Slice(dot + 1);
+            ReadOnlySpan<char> segment = dot < 0 ? expected : expected[(dot + 1)..];
             if (!segment.Equals(ns.Name.AsSpan(), StringComparison.Ordinal))
                 return false;
 
-            expected = dot < 0 ? ReadOnlySpan<char>.Empty : expected.Slice(0, dot);
+            expected = dot < 0 ? [] : expected[..dot];
             ns = ns.ContainingNamespace;
         }
     }

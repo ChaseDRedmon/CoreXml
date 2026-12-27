@@ -170,7 +170,7 @@ internal static class Utf8XmlPrimitives
     {
         int firstNonFast = bytes.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
         if (firstNonFast < 0) return true;
-        ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
+        ReadOnlySpan<byte> tail = bytes[firstNonFast..];
         return Utf8.IsValid(tail) && HasNoForbiddenXmlBytes(tail);
     }
 
@@ -189,7 +189,7 @@ internal static class Utf8XmlPrimitives
             text = Encoding.Latin1.GetString(bytes);
             return true;
         }
-        ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
+        ReadOnlySpan<byte> tail = bytes[firstNonFast..];
         if (!HasNoForbiddenXmlBytes(tail))
         {
             text = string.Empty;
@@ -216,14 +216,14 @@ internal static class Utf8XmlPrimitives
         try
         {
             if (asciiPrefixLength > 0)
-                Ascii.ToUtf16(bytes.Slice(0, asciiPrefixLength), dst, out _);
-            if (Utf8.ToUtf16(bytes.Slice(asciiPrefixLength), dst.Slice(asciiPrefixLength), out _, out int tailChars, replaceInvalidSequences: false) != OperationStatus.Done)
+                Ascii.ToUtf16(bytes[..asciiPrefixLength], dst, out _);
+            if (Utf8.ToUtf16(bytes[asciiPrefixLength..], dst[asciiPrefixLength..], out _, out int tailChars, replaceInvalidSequences: false) != OperationStatus.Done)
             {
                 text = string.Empty;
                 return false;
             }
             int totalChars = asciiPrefixLength + tailChars;
-            text = totalChars == 0 ? string.Empty : new string(dst.Slice(0, totalChars));
+            text = totalChars == 0 ? string.Empty : new string(dst[..totalChars]);
             return true;
         }
         finally
@@ -431,7 +431,7 @@ internal static class Utf8XmlPrimitives
         // Fast non-ASCII path when there are no entities, CRs, attribute whitespace, or CDATA ']]>' triggers.
         if (stopByte >= 0x80)
         {
-            ReadOnlySpan<byte> tail = utf8.Slice(firstSpecial);
+            ReadOnlySpan<byte> tail = utf8[firstSpecial..];
             bool hasUnescapeTrigger = isAttribute
                 ? XmlByteScan.IndexOfAttributeSpecial(tail) >= 0
                 : (rejectCdataClose
@@ -465,7 +465,7 @@ internal static class Utf8XmlPrimitives
         try
         {
             if (firstSpecial > 0)
-                Ascii.ToUtf16(utf8.Slice(0, firstSpecial), dest, out _);
+                Ascii.ToUtf16(utf8[..firstSpecial], dest, out _);
             int written = firstSpecial;
             int i = firstSpecial;
             SearchValues<byte> safeSet = isAttribute
@@ -524,12 +524,12 @@ internal static class Utf8XmlPrimitives
                 {
                     if (utf8.Length - i < 16)
                         continue;
-                    ReadOnlySpan<byte> rest = utf8.Slice(i);
+                    ReadOnlySpan<byte> rest = utf8[i..];
                     int bulk = rest.IndexOfAnyExcept(safeSet);
                     if (bulk < 0) bulk = rest.Length;
                     if (bulk > 0)
                     {
-                        Ascii.ToUtf16(rest.Slice(0, bulk), dest.Slice(written), out _);
+                        Ascii.ToUtf16(rest[..bulk], dest[written..], out _);
                         written += bulk;
                         i += bulk;
                     }
@@ -540,7 +540,7 @@ internal static class Utf8XmlPrimitives
                 byte b = utf8[i];
                 if (b == (byte)'&')
                 {
-                    ReadOnlySpan<byte> rem = utf8.Slice(i + 1);
+                    ReadOnlySpan<byte> rem = utf8[(i + 1)..];
                     if (rem.Length >= 4)
                     {
                         uint u32 = BinaryPrimitives.ReadUInt32LittleEndian(rem);
@@ -585,7 +585,7 @@ internal static class Utf8XmlPrimitives
                     }
 
                     int semiRel = rem.IndexOf((byte)';');
-                    if (semiRel < 0 || !TryAppendEntity(rem.Slice(0, semiRel), dest, ref written))
+                    if (semiRel < 0 || !TryAppendEntity(rem[..semiRel], dest, ref written))
                     {
                         value = string.Empty;
                         return false;
@@ -614,7 +614,7 @@ internal static class Utf8XmlPrimitives
                 }
                 else if (b >= 0x80)
                 {
-                    if (Rune.DecodeFromUtf8(utf8.Slice(i), out Rune rune, out int consumed) != OperationStatus.Done ||
+                    if (Rune.DecodeFromUtf8(utf8[i..], out Rune rune, out int consumed) != OperationStatus.Done ||
                         !IsXmlChar(rune.Value))
                     {
                         value = string.Empty;
@@ -623,7 +623,7 @@ internal static class Utf8XmlPrimitives
                     if (rune.Value <= 0xFFFF)
                         dest[written++] = (char)rune.Value;
                     else
-                        written += rune.EncodeToUtf16(dest.Slice(written));
+                        written += rune.EncodeToUtf16(dest[written..]);
                     i += consumed;
                 }
                 else
@@ -633,7 +633,7 @@ internal static class Utf8XmlPrimitives
                 }
             }
 
-            value = written == 0 ? string.Empty : new string(dest.Slice(0, written));
+            value = written == 0 ? string.Empty : new string(dest[..written]);
             return true;
         }
         finally
@@ -839,13 +839,13 @@ internal static class Utf8XmlPrimitives
         int i = 0;
         while (i < utf16.Length)
         {
-            if (Rune.DecodeFromUtf16(utf16.Slice(i), out Rune rune, out int consumed) != OperationStatus.Done)
+            if (Rune.DecodeFromUtf16(utf16[i..], out Rune rune, out int consumed) != OperationStatus.Done)
                 return false;
             if (!rune.TryEncodeToUtf8(runeBytes, out int len))
                 return false;
             if (bytePos + len > utf8.Length)
                 return false;
-            if (!utf8.Slice(bytePos, len).SequenceEqual(runeBytes.Slice(0, len)))
+            if (!utf8.Slice(bytePos, len).SequenceEqual(runeBytes[..len]))
                 return false;
             bytePos += len;
             i += consumed;
@@ -882,7 +882,7 @@ internal static class Utf8XmlPrimitives
             {
                 return false;
             }
-            return leftBuf.Slice(0, leftChars).Equals(rightBuf.Slice(0, rightChars), StringComparison.OrdinalIgnoreCase);
+            return leftBuf[..leftChars].Equals(rightBuf[..rightChars], StringComparison.OrdinalIgnoreCase);
         }
         finally
         {
@@ -912,7 +912,7 @@ internal static class Utf8XmlPrimitives
             Span<char> buf = rented is not null ? rented.AsSpan(0, utf8.Length) : storage.AsSpan();
             if (Utf8.ToUtf16(utf8, buf, out _, out int chars, replaceInvalidSequences: false) != OperationStatus.Done)
                 return false;
-            return buf.Slice(0, chars).Equals(utf16, StringComparison.OrdinalIgnoreCase);
+            return buf[..chars].Equals(utf16, StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

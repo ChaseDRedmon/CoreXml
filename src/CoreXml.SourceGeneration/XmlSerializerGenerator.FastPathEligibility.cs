@@ -768,7 +768,7 @@ public sealed partial class XmlSerializerGenerator
                         var br = cp.Branches[bi];
                         if (!seenByNs.TryGetValue(br.NamespaceUri, out var nsSet))
                         {
-                            nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                             seenByNs[br.NamespaceUri] = nsSet;
                         }
                         if (!nsSet.Add(br.Name))
@@ -779,7 +779,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     if (!seenByNs.TryGetValue(elems[i].Namespace, out var nsSet))
                     {
-                        nsSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                        nsSet = [with(StringComparer.OrdinalIgnoreCase)];
                         seenByNs[elems[i].Namespace] = nsSet;
                     }
                     if (!nsSet.Add(elems[i].XmlName))
@@ -991,8 +991,8 @@ public sealed partial class XmlSerializerGenerator
     private sealed class LeafConverterRegistry
     {
         private readonly IAssemblySymbol _coreAssembly;
-        private readonly Dictionary<ISymbol, LeafConverterEntry> _byMember = new(SymbolEqualityComparer.Default);
-        private readonly Dictionary<ITypeSymbol, LeafConverterEntry> _byType = new(SymbolEqualityComparer.Default);
+        private readonly Dictionary<ISymbol, LeafConverterEntry> _byMember = [with(SymbolEqualityComparer.Default)];
+        private readonly Dictionary<ITypeSymbol, LeafConverterEntry> _byType = [with(SymbolEqualityComparer.Default)];
         public List<LeafConverterEntry> Entries { get; } = [];
 
         public LeafConverterRegistry(IAssemblySymbol coreAssembly) => _coreAssembly = coreAssembly;
@@ -1166,7 +1166,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return models.Where(m => allowed.Contains(m)).ToList();
+        return [.. models.Where(m => allowed.Contains(m))];
     }
 
     private static FastMember[] GetFastAttributeMembers(
@@ -1185,7 +1185,7 @@ public sealed partial class XmlSerializerGenerator
             if (string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal))
                 list.Add(BuildFastPropertyMember(coreAssembly, module, model, p, "Attribute", typeIgnore, contextPreserveInitOnly, contextPropertyNamingPolicy));
         }
-        return list.Count <= 1 ? list.ToArray() : list.OrderBy(static m => m.Order).ToArray();
+        return list.Count <= 1 ? [.. list] : [.. list.OrderBy(static m => m.Order)];
     }
 
     private static FastMember[] GetFastElementMembers(
@@ -1215,7 +1215,7 @@ public sealed partial class XmlSerializerGenerator
         }
         if (fields.Length > 0)
         {
-            var sortedFields = fields.Length == 1 ? fields : fields.OrderBy(static f => f.Name, StringComparer.Ordinal).ToArray();
+            var sortedFields = fields.Length == 1 ? fields : [.. fields.OrderBy(static f => f.Name, StringComparer.Ordinal)];
             for (int i = 0; i < sortedFields.Length; i++)
             {
                 var f = sortedFields[i];
@@ -1224,7 +1224,7 @@ public sealed partial class XmlSerializerGenerator
                 list.Add(BuildFastFieldMember(coreAssembly, module, model, f, typeIgnore, contextPropertyNamingPolicy, isIncluded: IsExplicitlyIncludedField(coreAssembly, f)));
             }
         }
-        return list.Count <= 1 ? list.ToArray() : list.OrderBy(static m => m.Order).ToArray();
+        return list.Count <= 1 ? [.. list] : [.. list.OrderBy(static m => m.Order)];
     }
 
     private static FastMember? GetFastTextMember(
@@ -1553,8 +1553,10 @@ public sealed partial class XmlSerializerGenerator
         var rootDef = model.OriginalDefinition;
         var edges = new Dictionary<INamedTypeSymbol, List<(INamedTypeSymbol Target, bool IsGrowing)>>(SymbolEqualityComparer.Default);
         var queue = new Queue<INamedTypeSymbol>();
-        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
-        visited.Add(rootDef);
+        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)
+        {
+            rootDef
+        };
         queue.Enqueue(rootDef);
 
         while (queue.Count > 0)
@@ -2176,7 +2178,7 @@ public sealed partial class XmlSerializerGenerator
             emptyWireMemberValue,
             hasAttrSpecificEscapes,
             maxEscapedUtf8Bytes,
-            members.ToArray());
+            [.. members]);
         return true;
     }
 
@@ -2879,7 +2881,7 @@ public sealed partial class XmlSerializerGenerator
         {
             if (IsAbstractOrInterface(m) || (unionPlans is not null && unionPlans.ContainsKey(m))) continue;
             if (HasQNameAttribute(coreAssembly, module, m, contextPreserveInitOnly, contextPropertyNamingPolicy) &&
-                ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, m, initialSet, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default), contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans))
+                ModelHasNonEmptyChildElementNamespaces(coreAssembly, module, m, initialSet, [with(SymbolEqualityComparer.Default)], contextPreserveInitOnly, contextPropertyNamingPolicy, polyPlans, unionPlans))
             {
                 allowed.Remove(m);
                 changed = true;
@@ -2956,7 +2958,7 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
         }
-        return writeModels.Where(m => allowed.Contains(m)).ToList();
+        return [.. writeModels.Where(m => allowed.Contains(m))];
     }
 
     private static HashSet<INamedTypeSymbol> ComputeQNameScopeModels(

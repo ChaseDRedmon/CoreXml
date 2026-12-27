@@ -149,7 +149,7 @@ internal static class XmlNamingPolicyHelpers
 #pragma warning disable MA0102
         [UnscopedRef]
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public Span<char> AsSpan(int length) => ((Span<char>)_storage).Slice(0, length);
+        public Span<char> AsSpan(int length) => ((Span<char>)_storage)[..length];
 #pragma warning restore MA0102
     }
 }

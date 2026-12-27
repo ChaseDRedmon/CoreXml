@@ -554,7 +554,7 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
                     StatementSyntax? stmt = creation.Syntax.FirstAncestorOrSelf<StatementSyntax>();
                     SyntaxNode? scopeContainer = stmt?.Parent is GlobalStatementSyntax gs ? gs.Parent : stmt?.Parent as BlockSyntax;
                     SyntaxNode? callable = FindEnclosingCallable(creation.Syntax);
-                    registeredOpts ??= new Dictionary<ILocalSymbol, List<(int End, SyntaxNode? ScopeContainer, SyntaxNode? Callable)>>(SymbolEqualityComparer.Default);
+                    registeredOpts ??= [with(SymbolEqualityComparer.Default)];
                     if (!registeredOpts.TryGetValue(optLocal.Local, out List<(int End, SyntaxNode? ScopeContainer, SyntaxNode? Callable)>? list))
                     {
                         list = [];
@@ -570,7 +570,7 @@ public sealed class AspNetCoreXmlAnalyzer : DiagnosticAnalyzer
                         && SymbolEqualityComparer.Default.Equals(targetLocal.Type, symbols.StxXmlSerializerOptions)
                         && registeredOpts.ContainsKey(targetLocal.Local))
                     {
-                        reassignedOpts ??= new Dictionary<ILocalSymbol, List<int>>(SymbolEqualityComparer.Default);
+                        reassignedOpts ??= [with(SymbolEqualityComparer.Default)];
                         if (!reassignedOpts.TryGetValue(targetLocal.Local, out List<int>? list))
                         {
                             list = [];

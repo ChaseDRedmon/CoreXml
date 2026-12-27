@@ -78,9 +78,9 @@ internal static partial class ReflectionFastRead
     }
 
     private static readonly ConcurrentDictionary<(Type Type, bool IsDataContract, bool UseDcEnums, bool UseDcDto), FastRootReadEntry?> s_rootScalarReadCache = new();
-    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionReadCache = new();
-    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionReadCache = new();
-    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_optionsScopedRootCollectionReadCache = new();
+    private static readonly ConditionalWeakTable<XmlSerializerContext, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_contextRootCollectionReadCache = [];
+    private static readonly ConditionalWeakTable<DataContractXmlTypeInfoResolver, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_dcRootCollectionReadCache = [];
+    private static readonly ConditionalWeakTable<XmlSerializerOptions, ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object>> s_optionsScopedRootCollectionReadCache = [];
     private static readonly ConcurrentDictionary<(Type Type, bool UseDcEnums, bool UseDcDto), object> s_globalRootCollectionReadCache = new();
 
     internal static int GetOptionsScopedRootCacheCountForTest(XmlSerializerOptions options) =>
@@ -162,9 +162,7 @@ internal static partial class ReflectionFastRead
             return false;
 
         bool isDictionary = false;
-        FastCollectionKind colKind;
-        Type elemType;
-        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out colKind, out elemType))
+        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out FastCollectionKind colKind, out Type elemType))
         {
             if (!ReflectionFastCommon.TryClassifyDictionaryType(returnType, out colKind, out elemType))
                 return false;
@@ -338,9 +336,7 @@ internal static partial class ReflectionFastRead
             return false;
 
         bool isDictionary = false;
-        FastCollectionKind colKind;
-        Type elemType;
-        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out colKind, out elemType))
+        if (!ReflectionFastCommon.TryClassifyCollectionType(returnType, out FastCollectionKind colKind, out Type elemType))
         {
             if (!ReflectionFastCommon.TryClassifyDictionaryType(returnType, out colKind, out elemType))
                 return false;
@@ -527,7 +523,7 @@ internal static partial class ReflectionFastRead
 
             RootCollectionFastReader? fastReader = (!forceDeferred && RuntimeFeature.IsDynamicCodeSupported)
                 ? TryBindScalarRootCollectionReader(colKind, itemScalar, elemType, actualItem, nullableItem)
-                : static (FastReadProp p, ref FastXmlReader r, out object? res) => TryReadScalarCollectionWithShape(p, ref r, out res);
+                : static (p, ref r, out res) => TryReadScalarCollectionWithShape(p, ref r, out res);
             if (fastReader is null)
                 return null;
 
@@ -555,8 +551,7 @@ internal static partial class ReflectionFastRead
         if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualItem, options))
             return null;
 
-        XmlTypeInfo? childInfo;
-        bool childInfoCached = options.TryGetCachedTypeInfo(actualItem, out childInfo);
+        bool childInfoCached = options.TryGetCachedTypeInfo(actualItem, out XmlTypeInfo? childInfo);
         if (!childInfoCached)
         {
             if (requireCachedPlan)

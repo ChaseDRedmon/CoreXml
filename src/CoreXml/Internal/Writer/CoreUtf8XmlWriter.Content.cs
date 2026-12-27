@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.Internal.Writer;
 
@@ -296,10 +295,10 @@ internal sealed partial class CoreUtf8XmlWriter
             ThrowHelper.ThrowArgumentException(fieldError, nameof(text));
         if (_xml11)
         {
-            if (!(version is "1.1"))
+            if (version is not "1.1")
                 ThrowHelper.ThrowArgumentException("Invalid XML 1.1 declaration version.", nameof(text));
         }
-        else if (_fourthEdition ? !(version is "1.0") :
+        else if (_fourthEdition ? version is not "1.0" :
             version.Length < 3 || version[0] != '1' || version[1] != '.' ||
             version[2..].ContainsAnyExceptInRange('0', '9'))
             ThrowHelper.ThrowArgumentException("Invalid XML declaration version.", nameof(text));

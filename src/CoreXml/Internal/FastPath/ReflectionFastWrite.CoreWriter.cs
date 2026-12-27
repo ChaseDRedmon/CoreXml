@@ -1334,7 +1334,7 @@ internal static partial class ReflectionFastWrite
         {
             StackBuffer64<byte> utf8Storage = default;
             Span<byte> utf8 = utf8Storage.AsSpan();
-            int written = 0;
+            int written;
             if (typeof(T) == typeof(ulong))
             {
                 Utf8Formatter.TryFormat((ulong)(object)value, utf8, out written);
@@ -1373,7 +1373,7 @@ internal static partial class ReflectionFastWrite
             }
             else
             {
-                string formatted = Scalar.Format(value!, typeof(T));
+                string formatted = Scalar.Format(value, typeof(T));
                 if (formatted.Length > 0)
                     writer.WriteString(formatted);
                 writer.WriteEndElement();
@@ -1384,7 +1384,7 @@ internal static partial class ReflectionFastWrite
         }
         else
         {
-            string formatted = Scalar.Format(value!, typeof(T));
+            string formatted = Scalar.Format(value, typeof(T));
             if (formatted.Length > 0)
                 writer.WriteString(formatted);
         }

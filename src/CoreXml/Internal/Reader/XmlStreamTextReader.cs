@@ -837,7 +837,7 @@ internal sealed class XmlStreamTextReader : TextReader
             if (ebcdic is null || !XmlEncoding.IsEbcdicCompatibleForXmlDecl(ebcdic))
                 UnsupportedSignature();
             _kind = Kind.Custom;
-            _encoding = ebcdic!;
+            _encoding = ebcdic;
             _decoder = null;
             _isEbcdicSignature = true;
             _bom = false;

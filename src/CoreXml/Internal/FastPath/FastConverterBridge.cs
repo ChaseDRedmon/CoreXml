@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text;
@@ -108,7 +107,7 @@ public static class FastConverterBridge
         int leafEnd = pooled.WrittenCount;
 
         if (leafEnd > leafStart)
-            sb.Write(pooled.WrittenSpan.Slice(leafStart, leafEnd - leafStart));
+            sb.Write(pooled.WrittenSpan[leafStart..leafEnd]);
     }
 
     /// <summary>
@@ -496,7 +495,7 @@ public static class FastConverterBridge
                 continue;
             if (seen is null)
             {
-                seen = new HashSet<string>(StringComparer.Ordinal) { pfx };
+                seen = [with(StringComparer.Ordinal), pfx];
             }
             else if (!seen.Add(pfx))
             {

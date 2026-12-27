@@ -263,7 +263,7 @@ public sealed class XmlDocument : IDisposable
         byte[] rented = ArrayPool<byte>.Shared.Rent(initialCap);
         int total = 0;
         byte probeByte = 0;
-        Span<byte> probe = new Span<byte>(ref probeByte);
+        Span<byte> probe = new(ref probeByte);
         try
         {
             while (true)
@@ -276,7 +276,7 @@ public sealed class XmlDocument : IDisposable
                 }
                 if (total == rented.Length)
                 {
-                    int nextSize = (int)Math.Min((long)maxDocumentBytes, Math.Max((long)rented.Length * 2, 4096L));
+                    int nextSize = (int)Math.Min(maxDocumentBytes, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
@@ -334,7 +334,7 @@ public sealed class XmlDocument : IDisposable
                 }
                 if (total == rented.Length)
                 {
-                    int nextSize = (int)Math.Min((long)maxDocumentBytes, Math.Max((long)rented.Length * 2, 4096L));
+                    int nextSize = (int)Math.Min(maxDocumentBytes, Math.Max((long)rented.Length * 2, 4096L));
                     byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                     rented.AsSpan(0, total).CopyTo(grown);
                     ArrayPool<byte>.Shared.Return(rented, clearArray: true);
@@ -387,7 +387,7 @@ public sealed class XmlDocument : IDisposable
                     {
                         if (total + chunkLen > rented.Length)
                         {
-                            int nextSize = (int)Math.Min((long)maxDocumentBytes, Math.Max((long)rented.Length * 2, (long)total + chunkLen));
+                            int nextSize = (int)Math.Min(maxDocumentBytes, Math.Max((long)rented.Length * 2, (long)total + chunkLen));
                             byte[] grown = ArrayPool<byte>.Shared.Rent(nextSize);
                             rented.AsSpan(0, total).CopyTo(grown);
                             ArrayPool<byte>.Shared.Return(rented, clearArray: true);
@@ -420,7 +420,7 @@ public sealed class XmlDocument : IDisposable
     {
         int maxRows = maxDocumentBytes <= DefaultMaxDocumentBytes
             ? DefaultMaxRows
-            : (int)Math.Min(int.MaxValue / 28, Math.Max((long)DefaultMaxRows, (long)maxDocumentBytes / 16));
+            : (int)Math.Min(int.MaxValue / 28, Math.Max(DefaultMaxRows, (long)maxDocumentBytes / 16));
         var document = new XmlDocument
         {
             _data = rented,
@@ -434,7 +434,7 @@ public sealed class XmlDocument : IDisposable
             document._rows = ArrayPool<Row>.Shared.Rent(initialRows);
             document.Index(rented.AsSpan(0, length), options with { DeclarationMode = ByteDeclarationMode.Utf8Document });
             if (xmlIdMode != XmlIdProcessingMode.None)
-                document._idState = document.BuildXmlIdStateCore(document._rows!, document._data!, strict: xmlIdMode == XmlIdProcessingMode.Strict);
+                document._idState = document.BuildXmlIdStateCore(document._rows, document._data, strict: xmlIdMode == XmlIdProcessingMode.Strict);
             return document;
         }
         catch
@@ -905,7 +905,7 @@ public sealed class XmlDocument : IDisposable
                     int elemStart = nameOffset - 1;
                     // Utf8XmlReader has already validated the QName and edition rules.
                     int elemPrefixLen = reader.PrefixSpan.Length;
-                    if (elemPrefixLen == 5 && elemName.Slice(0, 5).SequenceEqual("xmlns"u8))
+                    if (elemPrefixLen == 5 && elemName[..5].SequenceEqual("xmlns"u8))
                         ThrowHelper.ThrowFormatException("Reserved element prefix.");
 
                     int elementIndex = _count;
@@ -940,7 +940,7 @@ public sealed class XmlDocument : IDisposable
 
                         int attrPrefixLen = reader.PrefixSpan.Length;
                         bool isDefaultDecl = attrPrefixLen == 0 && attrName.SequenceEqual("xmlns"u8);
-                        bool isPrefixDecl = attrPrefixLen == 5 && attrName.Slice(0, 5).SequenceEqual("xmlns"u8);
+                        bool isPrefixDecl = attrPrefixLen == 5 && attrName[..5].SequenceEqual("xmlns"u8);
 
                         if (isDefaultDecl || isPrefixDecl)
                         {
@@ -951,7 +951,7 @@ public sealed class XmlDocument : IDisposable
 
                             if (isPrefixDecl)
                             {
-                                ReadOnlySpan<byte> declPrefix = attrName.Slice(6);
+                                ReadOnlySpan<byte> declPrefix = attrName[6..];
                                 if ((!_xml11 && uri.Length == 0) ||
                                     declPrefix.SequenceEqual("xmlns"u8) ||
                                     string.Equals(uri, Utf8XmlNamespaceScope.XmlnsNamespace, StringComparison.Ordinal))
@@ -981,7 +981,7 @@ public sealed class XmlDocument : IDisposable
                                 bindings = next;
                             }
                             int prevNsId = isPrefixDecl
-                                ? PushPrefixBinding(prefixMap ??= new Dictionary<string, int>(8, StringComparer.Ordinal), attrName.Slice(6), nsId)
+                                ? PushPrefixBinding(prefixMap ??= new Dictionary<string, int>(8, StringComparer.Ordinal), attrName[6..], nsId)
                                 : defaultNsId;
                             if (!isPrefixDecl)
                                 defaultNsId = nsId;
@@ -1022,7 +1022,7 @@ public sealed class XmlDocument : IDisposable
                     }
 
                     // Resolve element namespace (later declarations in the same tag apply).
-                    int elemNsId = ResolveNamespaceId(elemPrefixLen == 0 ? ReadOnlySpan<byte>.Empty : elemName.Slice(0, elemPrefixLen),
+                    int elemNsId = ResolveNamespaceId(elemPrefixLen == 0 ? [] : elemName[..elemPrefixLen],
                         isElement: true, defaultNsId, prefixMap, _xml11);
                     Row[] rows = _rows!;
                     rows[elementIndex].NamespaceId = elemNsId;
@@ -1541,7 +1541,7 @@ public sealed class XmlDocument : IDisposable
             if (seen.Add("xml"))
                 result.Add(new XmlNamespaceView(owner, "xml", s_builtinNamespaces[XmlNamespaceId]));
 
-            return result.ToArray();
+            return [.. result];
         }
         finally
         {
@@ -1934,7 +1934,7 @@ public sealed class XmlDocument : IDisposable
         if (chars.IsEmpty) return utf8.IsEmpty;
         if (utf8.Length == chars.Length)
             return Ascii.Equals(utf8, chars);
-        if (utf8.Length < chars.Length || (long)utf8.Length > (long)chars.Length * 3)
+        if (utf8.Length < chars.Length || utf8.Length > (long)chars.Length * 3)
             return false;
 
         byte[]? rented = null;
@@ -2312,7 +2312,7 @@ public sealed class XmlDocument : IDisposable
                 if (token.Kind != XmlTokenType.Attribute) break;
                 if (!token.IsNamespaceDecl) continue;
                 string declName = GetCachedName(data, token.Offset, token.NameLength);
-                if ((seen ??= new(StringComparer.Ordinal)).Add(declName) && ancestor != index)
+                if ((seen ??= [with(StringComparer.Ordinal)]).Add(declName) && ancestor != index)
                 {
                     string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
                     writer.Attribute(declName, declVal);
@@ -2457,7 +2457,7 @@ public sealed class XmlDocument : IDisposable
                 if (token.Kind != XmlTokenType.Attribute) break;
                 if (!token.IsNamespaceDecl) continue;
                 string declName = GetCachedName(data, token.Offset, token.NameLength);
-                if ((seen ??= new(StringComparer.Ordinal)).Add(declName) && ancestor != index)
+                if ((seen ??= [with(StringComparer.Ordinal)]).Add(declName) && ancestor != index)
                 {
                     string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
                     if (token.PrefixByteLength == 0)
@@ -2559,7 +2559,7 @@ public sealed class XmlDocument : IDisposable
                 string declPrefix = token.PrefixByteLength == 0
                     ? string.Empty
                     : GetCachedName(data, token.Offset + 6, token.NameLength - 6);
-                if ((seen ??= new(StringComparer.Ordinal)).Add(declPrefix) && ancestor != index)
+                if ((seen ??= [with(StringComparer.Ordinal)]).Add(declPrefix) && ancestor != index)
                 {
                     string declVal = DecodeUtf8Span(data.AsSpan(token.Aux, token.Length), XmlTokenType.Attribute, token.IsEscaped);
                     if (declPrefix.Length != 0 || declVal.Length != 0)

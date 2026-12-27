@@ -131,7 +131,9 @@ public static partial class XmlSerializer
                     {
                         if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != "Item" || reader.NamespaceURI.Length != 0)
                             throw Error(reader, "Expected collection item '{}Item'.");
+#pragma warning disable IDE0042 // Preserves WarningConsumerBindingTests route-43 token shape
                         var value = await ReadAsyncScalar(reader, type, options, token).ConfigureAwait(false);
+#pragma warning restore IDE0042
                         token.ThrowIfCancellationRequested();
                         Current = value.IsNil ? default : (T?)(Scalar.IsQualifiedName(type) ? ParseQualifiedName(value.Text, type, reader, options) : Scalar.Parse(value.Text, type));
                         return true;

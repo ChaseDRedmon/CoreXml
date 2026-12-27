@@ -697,7 +697,7 @@ internal static class ScalarExtended
         catch (CultureNotFoundException)
         {
             ThrowHelper.ThrowFormatException("The XML value is not a valid CultureInfo name.");
-            return null!;
+            return null;
         }
     }
 

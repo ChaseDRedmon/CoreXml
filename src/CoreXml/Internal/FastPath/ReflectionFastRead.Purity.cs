@@ -284,7 +284,7 @@ internal static partial class ReflectionFastRead
                 if (ctorParams[p].ParameterType.IsByRef || ctorParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
                     return false;
             }
-            if (!IsPureConstructor(directCtor, new HashSet<MethodBase>(), allowParameters: true))
+            if (!IsPureConstructor(directCtor, [], allowParameters: true))
                 return false;
             for (int k = 0; k < directInits.Length; k++)
             {
@@ -328,12 +328,12 @@ internal static partial class ReflectionFastRead
                     // checks `rest is IValueTupleInternal`, which is guaranteed true when TRest is a ValueTuple struct.
                     bool vtPure = allMatch && (vtParams.Length == 8
                         ? (vtParams[7].ParameterType == typeof(ValueTuple) || ReflectionFastCommon.IsGenericValueTupleType(vtParams[7].ParameterType))
-                        : IsPureConstructor(vtCtor, new HashSet<MethodBase>(), allowParameters: true));
+                        : IsPureConstructor(vtCtor, [], allowParameters: true));
                     if (vtPure)
                     {
                         ctor = vtCtor;
                         ctorParamCount = vtParams.Length;
-                        initializers = Array.Empty<PropertyInfo>();
+                        initializers = [];
                         return true;
                     }
                 }
@@ -420,11 +420,11 @@ internal static partial class ReflectionFastRead
             if (resolvedParams[p].ParameterType.IsByRef || resolvedParams[p].ParameterType != info.PropertyArray[paramIndices[p]].PropertyType)
                 return false;
         }
-        if (!IsPureConstructor(resolvedCtor, new HashSet<MethodBase>(), allowParameters: true))
+        if (!IsPureConstructor(resolvedCtor, [], allowParameters: true))
             return false;
 
         int initCount = paramIndices.Length - parsedCtorArgs;
-        var parsedInits = initCount == 0 ? Array.Empty<PropertyInfo>() : new PropertyInfo[initCount];
+        var parsedInits = initCount == 0 ? [] : new PropertyInfo[initCount];
         for (int k = 0; k < initCount; k++)
         {
             while (i < il.Length && il[i] == 0x00) i++;

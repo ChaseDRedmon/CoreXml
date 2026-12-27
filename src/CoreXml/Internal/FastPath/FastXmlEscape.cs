@@ -15,7 +15,7 @@ public static class FastXmlEscape
 {
     // kind: 0 = copy as-is; 1-4 always escape (&amp; &lt; &gt; &#xD;); 5-7 attribute position only (&quot; &#xA; &#x9;).
     private static readonly byte[] Kind = CreateKind();
-    private static readonly string?[] Sequences = { null, "&amp;", "&lt;", "&gt;", "&#xD;", "&quot;", "&#xA;", "&#x9;" };
+    private static readonly string?[] Sequences = [null, "&amp;", "&lt;", "&gt;", "&#xD;", "&quot;", "&#xA;", "&#x9;"];
 
     /// <summary>Appends value to sb escaping XML text content: '&amp;', '&lt;', '&gt;' and CR become entities.</summary>
     public static void AppendText(System.Text.StringBuilder sb, string value)

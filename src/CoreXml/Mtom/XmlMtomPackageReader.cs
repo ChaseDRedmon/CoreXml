@@ -134,7 +134,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
         int semi = span.IndexOf(';');
         ReadOnlySpan<char> mediaType = (semi >= 0 ? span[..semi] : span).Trim();
         if (!mediaType.Equals(XmlXopConstants.MultipartRelatedMediaType, StringComparison.OrdinalIgnoreCase))
-            throw new XmlProcessingException($"Expected 'multipart/related' MTOM Content-Type; found '{mediaType.ToString()}'.");
+            throw new XmlProcessingException($"Expected 'multipart/related' MTOM Content-Type; found '{mediaType}'.");
 
         string? boundary = null;
         string? start = null;
@@ -286,7 +286,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
             || mediaType.EndsWith("+xml", StringComparison.OrdinalIgnoreCase);
 
         if (!isXmlMediaType)
-            throw new XmlProcessingException($"MTOM root XOP part has incompatible non-XML Content-Type '{mediaType.ToString()}'.");
+            throw new XmlProcessingException($"MTOM root XOP part has incompatible non-XML Content-Type '{mediaType}'.");
 
         if (semi < 0)
             return;
@@ -671,7 +671,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
         private static FileStream CreateSpillFile()
         {
-            string tempPath = Path.Combine(Path.GetTempPath(), string.Create(CultureInfo.InvariantCulture, $"stx-mtom-{Guid.NewGuid():N}.tmp"));
+            string tempPath = Path.Combine(Path.GetTempPath(), $"stx-mtom-{Guid.NewGuid():N}.tmp");
             const FileOptions options = FileOptions.DeleteOnClose | FileOptions.SequentialScan | FileOptions.Asynchronous;
             if (!OperatingSystem.IsWindows())
             {
@@ -721,7 +721,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
     private sealed class PackageXopResolver(XmlXopLimits limits) : XmlXopResolver, IDisposable
     {
-        private readonly Dictionary<string, AttachmentEntry> _entries = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, AttachmentEntry> _entries = [with(StringComparer.Ordinal)];
         private readonly XmlXopLimits _limits = limits;
         private long _resolvedBytes;
         private long _resolvedReferences;
@@ -819,7 +819,7 @@ public sealed class XmlMtomPackageReader : IDisposable, IAsyncDisposable
 
         private void ChargeResolved(long entryLength)
         {
-            long maxReferences = Math.Max(65_536L, (long)_limits.MaxParts * 64L);
+            long maxReferences = Math.Max(65_536L, _limits.MaxParts * 64L);
             long refs = Interlocked.Increment(ref _resolvedReferences);
             if (refs > maxReferences)
             {

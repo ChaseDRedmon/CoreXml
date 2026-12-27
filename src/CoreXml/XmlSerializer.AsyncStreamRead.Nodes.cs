@@ -16,7 +16,7 @@ public static partial class XmlSerializer
             {
                 // Walk innermost first. Charge only effective bindings, before
                 // decoding a potentially long inherited URI for each sibling.
-                scope = new Dictionary<string, string>(StringComparer.Ordinal);
+                scope = [with(StringComparer.Ordinal)];
                 for (int i = _nsBindings.Count - 1; i >= 0; i--)
                 {
                     (byte[] name, byte[] uri, _) = _nsBindings[i];
@@ -66,7 +66,7 @@ public static partial class XmlSerializer
                 if (scope is not null && scope.ContainsKey(key)) continue;
                 if (uri.Length != 0)
                     Nodes.XmlElementNode.Builder.ChargeBinding(ref _namespaceBudget, key.Length, Encoding.UTF8.GetCharCount(uri));
-                (scope ??= new Dictionary<string, string>(StringComparer.Ordinal)).Add(key, uri.Length == 0 ? string.Empty : Encoding.UTF8.GetString(uri));
+                (scope ??= [with(StringComparer.Ordinal)]).Add(key, uri.Length == 0 ? string.Empty : Encoding.UTF8.GetString(uri));
             }
             return scope;
         }

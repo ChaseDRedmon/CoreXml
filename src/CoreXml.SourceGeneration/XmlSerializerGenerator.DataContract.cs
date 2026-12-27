@@ -203,7 +203,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
                     "open generic DataContract types are not supported in source generation", model);
-                return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+                return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>([.. diagnostics.Items]));
             }
             planByType[model] = i;
             var plan = new DcModelPlan
@@ -224,16 +224,16 @@ public sealed partial class XmlSerializerGenerator
             {
                 diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(),
                     "closed generic DataContract types with non-public members or callbacks are not supported in source generation", model);
-                return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+                return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>([.. diagnostics.Items]));
             }
             plans.Add(plan);
         }
 
         string[]? propNames = ComputeDcPropertyNames(contextType, models, plans, enums, dictionaries, registrations, collections, diagnostics, cancellationToken);
         if (propNames is null)
-            return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+            return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>([.. diagnostics.Items]));
         string source = EmitDataContractContext(coreAssembly, module, contextType, plans, planByType, requests, propNames, collections, enums, dictionaries, defaults, preserveAllRefs, contextMetadataOnly, supportsUtf8Literals, cancellationToken);
-        return new ContextResult(SafeHint(contextType), source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
+        return new ContextResult(SafeHint(contextType), source, new EquatableArray<DiagnosticRecord>([.. diagnostics.Items]));
     }
 
     private static string[]? ComputeDcPropertyNames(

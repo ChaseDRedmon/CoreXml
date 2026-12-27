@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
-using System.IO;
 using System.Runtime.CompilerServices;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;
@@ -329,7 +328,7 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
 
             // Utf8XmlReader measures MaxNameLength in UTF-8 bytes, while Utf8XmlWriter enforces UTF-16 code units.
             // A valid XML Name char takes at most 3 UTF-8 bytes per UTF-16 code unit (BMP <= 3 B; astral = 4 B / 2 chars).
-            int readerMaxNameBytes = (int)Math.Min(int.MaxValue, (long)maxNameLength * 3L);
+            int readerMaxNameBytes = (int)Math.Min(int.MaxValue, maxNameLength * 3L);
             var readerOptions = new Utf8XmlReaderOptions
             {
                 Version = xmlVersion,

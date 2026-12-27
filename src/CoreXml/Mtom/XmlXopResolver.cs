@@ -64,7 +64,7 @@ public abstract class XmlXopResolver
 public sealed class XmlInMemoryXopResolver : XmlXopResolver
 {
     private readonly XmlXopLimits _limits;
-    private readonly Dictionary<string, (ReadOnlyMemory<byte> Data, string ContentType)> _attachments = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (ReadOnlyMemory<byte> Data, string ContentType)> _attachments = [with(StringComparer.Ordinal)];
     private long _totalBytes;
     private long _resolvedBytes;
     private long _resolvedReferences;
@@ -163,7 +163,7 @@ public sealed class XmlInMemoryXopResolver : XmlXopResolver
 
     private void ChargeResolved(long entryLength)
     {
-        long maxReferences = Math.Max(65_536L, (long)_limits.MaxParts * 64L);
+        long maxReferences = Math.Max(65_536L, _limits.MaxParts * 64L);
         long refs = Interlocked.Increment(ref _resolvedReferences);
         if (refs > maxReferences)
         {

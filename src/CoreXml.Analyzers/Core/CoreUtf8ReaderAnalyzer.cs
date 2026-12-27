@@ -78,7 +78,7 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
                 && argType.IsGenericType
                 && SymbolEqualityComparer.Default.Equals(argType.OriginalDefinition, readOnlySequenceType))
             {
-                (sequenceBackedReaders ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(decl.Symbol);
+                (sequenceBackedReaders ??= [with(SymbolEqualityComparer.Default)]).Add(decl.Symbol);
             }
             else if (op is IPropertyReferenceOperation propRef
                 && propRef.Instance is not null
@@ -95,13 +95,13 @@ public sealed class CoreUtf8ReaderAnalyzer : DiagnosticAnalyzer
                 switch (propRef.Property.Name)
                 {
                     case "HasValueSequence" when isUtf8Reader:
-                        (checkedValueSequence ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(readerSym);
+                        (checkedValueSequence ??= [with(SymbolEqualityComparer.Default)]).Add(readerSym);
                         break;
                     case "HasNameSequence" when isUtf8Reader:
-                        (checkedNameSequence ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(readerSym);
+                        (checkedNameSequence ??= [with(SymbolEqualityComparer.Default)]).Add(readerSym);
                         break;
                     case "ValueIsEscaped":
-                        (checkedValueIsEscaped ??= new HashSet<ISymbol>(SymbolEqualityComparer.Default)).Add(readerSym);
+                        (checkedValueIsEscaped ??= [with(SymbolEqualityComparer.Default)]).Add(readerSym);
                         break;
                     case "ValueSpan" when isUtf8Reader && sequenceBackedReaders is not null && sequenceBackedReaders.Contains(readerSym):
                         (spanAccesses ??= []).Add((propRef, readerSym, true, false));

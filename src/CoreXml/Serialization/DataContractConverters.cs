@@ -13,9 +13,7 @@ using System.Xml;
 namespace CoreXml.Serialization;
 
 /// <summary>Internal marker for DataContract converters that participate in reference preservation.</summary>
-internal interface IDataContractReferenceAwareConverter
-{
-}
+internal interface IDataContractReferenceAwareConverter;
 
 /// <summary>Shared DataContract naming and namespace helpers matching <see cref="DataContractSerializer"/> wire conventions.</summary>
 internal static class DataContractNaming
@@ -492,8 +490,8 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
         ArgumentNullException.ThrowIfNull(members);
         _isFlags = isFlags;
         var list = new List<(TEnum Value, string WireName, ulong RawBits)>();
-        _nameToBits = new Dictionary<string, ulong>(StringComparer.Ordinal);
-        _bitsToName = new Dictionary<ulong, string>();
+        _nameToBits = [with(StringComparer.Ordinal)];
+        _bitsToName = [];
         foreach (KeyValuePair<TEnum, string> entry in members)
         {
             ulong bits = ToUInt64(entry.Key);
@@ -501,7 +499,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
             _nameToBits.TryAdd(entry.Value, bits);
             _bitsToName.TryAdd(bits, entry.Value);
         }
-        _members = list.ToArray();
+        _members = [.. list];
     }
 
     /// <inheritdoc />
@@ -528,7 +526,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
             return exact;
 
         if (!_isFlags)
-            throw new XmlProcessingException($"Enum value '{value.ToString()}' is not a valid DataContract enum member of '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Enum value '{value}' is not a valid DataContract enum member of '{typeof(TEnum)}'.");
 
         if (raw == 0)
             return string.Empty;
@@ -548,7 +546,7 @@ public sealed class DataContractEnumConverter<TEnum> : XmlConverter<TEnum> where
         }
 
         if (remaining != 0)
-            throw new XmlProcessingException($"Flags enum value '{value.ToString()}' cannot be represented using DataContract enum members of '{typeof(TEnum)}'.");
+            throw new XmlProcessingException($"Flags enum value '{value}' cannot be represented using DataContract enum members of '{typeof(TEnum)}'.");
 
         return sb.ToString();
     }
@@ -762,9 +760,7 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
                         {
                             if (hasKey)
                                 throw new XmlProcessingException($"Duplicate dictionary key element '{keyName}' in '{entryName}'.");
-                            object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options);
-                            if (kObj is null)
-                                throw new XmlProcessingException($"Dictionary key '{keyName}' cannot be null.");
+                            object? kObj = XmlSerializer.ReadNestedElement(reader, typeof(TKey), options) ?? throw new XmlProcessingException($"Dictionary key '{keyName}' cannot be null.");
                             key = (TKey)kObj;
                             hasKey = true;
                             continue;
@@ -794,7 +790,7 @@ public sealed class DataContractDictionaryConverter<TDict, TKey, TValue> : XmlCo
                     duplicateKey = nonGenericDict.Contains(key!);
                 else
                 {
-                    fallbackSeenKeys ??= new HashSet<TKey>();
+                    fallbackSeenKeys ??= [];
                     duplicateKey = !fallbackSeenKeys.Add(key!);
                 }
                 if (duplicateKey)

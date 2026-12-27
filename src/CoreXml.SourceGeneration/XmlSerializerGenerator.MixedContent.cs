@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Microsoft.CodeAnalysis;
 using CoreXml.Internal;
 
@@ -119,11 +118,11 @@ public sealed partial class XmlSerializerGenerator
             }
             string resolvedName = string.IsNullOrEmpty(name)
                 ? XmlNameCharacters.EncodeLocalName(branchType.Name)
-                : name!;
+                : name;
             list.Add(new GeneratedMixedBranch(resolvedName, ns, branchType));
         }
 
-        branches = list.Count == 0 ? [] : list.ToArray();
+        branches = list.Count == 0 ? [] : [.. list];
         return true;
     }
 

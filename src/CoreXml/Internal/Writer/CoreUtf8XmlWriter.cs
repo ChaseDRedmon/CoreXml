@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
-using CoreXml.Internal;
 
 namespace CoreXml.Internal.Writer;
 
@@ -76,7 +75,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         bool qualifiedNameContent = false, bool base64Content = false, bool binHexContent = false,
         bool nmTokenContent = false, bool nameContent = false, bool characterReferenceContent = false,
         bool predefinedEntityReferenceContent = false, bool splitCDataSections = false)
-        : this(sink, maxDepth, maxNameLength, maxAttributes, (long)maxDocumentBytes,
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes,
             namespaceAware, autoAttributePrefixes, documentOperations, scalarRawText,
             explicitNamespaceDeclarations, qualifiedNameContent, base64Content, binHexContent,
             nmTokenContent, nameContent, characterReferenceContent, predefinedEntityReferenceContent,
@@ -470,7 +469,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         NoAttribute();
         if (_settings is not null)
         {
-            if (prefix is null) prefix = ns is null ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
+            prefix ??= ns is null ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
             ns ??= LookupNamespaceCore(prefix) ?? string.Empty;
         }
         Name(prefix, localName, ns, false);
@@ -555,11 +554,9 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         NoAttribute();
         if (_settings is not null)
         {
-            if (prefix is null)
-                prefix = ns is null || (string.Equals(localName, "xmlns", StringComparison.Ordinal) && string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal))
+            prefix ??= ns is null || (string.Equals(localName, "xmlns", StringComparison.Ordinal) && string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal))
                     ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
-            if (ns is null)
-                ns = prefix.Length == 0
+            ns ??= prefix.Length == 0
                     ? string.Empty
                     : LookupNamespaceCore(prefix)
                         ?? throw new ArgumentException($"The prefix '{prefix}' is not defined.", nameof(prefix));
@@ -586,7 +583,7 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
         }
         if (_asyncStage) Reserve(QNameLength(prefix, localName));
         string name = QName(prefix, localName);
-        var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
+        var attrs = _attributes ??= [with(StringComparer.Ordinal)];
         if (attrs.Count == _maxAttributes || !attrs.Add(name))
             ThrowHelper.ThrowArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
         if (!_asyncStage) Reserve(name.Length);
@@ -660,8 +657,8 @@ internal sealed partial class CoreUtf8XmlWriter : CoreXmlWriter
             )
         {
             MaterializeContexts(_depth);
-            var context = _contexts![^1];
-            _contexts[^1] = (language ? value : context.Lang, space ? acceptedSpace : context.Space);
+            var (Lang, Space) = _contexts![^1];
+            _contexts[^1] = (language ? value : Lang, space ? acceptedSpace : Space);
         }
         ClearAttribute();
         _state = CoreXmlWriteState.Element;

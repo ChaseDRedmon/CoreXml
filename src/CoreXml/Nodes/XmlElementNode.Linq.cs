@@ -128,7 +128,7 @@ public sealed partial class XmlElementNode
             ThrowHelper.ThrowInvalidOperationException("Cannot insert siblings around an element that has no parent.");
         }
 
-        int idx = parent!.IndexOfChild(this);
+        int idx = parent.IndexOfChild(this);
         if (idx < 0)
             ThrowHelper.ThrowInvalidOperationException("Element is not attached to its parent.");
         parent.AddContentItems(content, insertIndex: idx, depth: 0, allowAttributes: false);
@@ -148,7 +148,7 @@ public sealed partial class XmlElementNode
             ThrowHelper.ThrowInvalidOperationException("Cannot insert siblings around an element that has no parent.");
         }
 
-        int idx = parent!.IndexOfChild(this);
+        int idx = parent.IndexOfChild(this);
         if (idx < 0)
             ThrowHelper.ThrowInvalidOperationException("Element is not attached to its parent.");
         parent.AddContentItems(content, insertIndex: idx + 1, depth: 0, allowAttributes: false);
@@ -172,7 +172,7 @@ public sealed partial class XmlElementNode
         var materialized = new List<XmlNode>(content.Length);
         CollectReplacementNodes(content, materialized, depth: 0);
 
-        int idx = parent!.IndexOfChild(this);
+        int idx = parent.IndexOfChild(this);
         if (idx < 0)
             ThrowHelper.ThrowInvalidOperationException("Element is not attached to its parent.");
 

@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Buffers.Text;
-using System.Globalization;
 using CoreXml.Internal;
 using System.Text;
 
@@ -648,7 +647,7 @@ public ref partial struct Utf8XmlReader
     /// <summary>
     /// Skips the children of the current <see cref="XmlTokenType.StartElement"/> (or current attribute's enclosing element)
     /// until positioned on its matching <see cref="XmlTokenType.EndElement"/>.
-    /// Returns <c>false</c> and rolls back reader state if more streaming bytes are required.
+    /// Returns <see langword="false"/> and rolls back reader state if more streaming bytes are required.
     /// </summary>
     public bool TrySkip()
     {

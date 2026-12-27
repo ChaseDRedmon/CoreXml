@@ -79,7 +79,7 @@ internal sealed class CollectionShape
                 return InvokeGenericShapeBuilder(s_buildArrayShape, itemType);
 
             var listType = typeof(List<>).MakeGenericType(itemType);
-            var toArray = MethodInvoker.Create(listType.GetMethod(nameof(List<int>.ToArray))!);
+            var toArray = MethodInvoker.Create(listType.GetMethod(nameof(List<>.ToArray))!);
             return new()
             {
                 ItemType = itemType,
@@ -163,7 +163,7 @@ internal sealed class CollectionShape
                     comparer.ParameterType == typeof(IEqualityComparer<>).MakeGenericType(parameter) &&
                     m.ReturnType == typeof(FrozenSet<>).MakeGenericType(parameter));
             var invoker = MethodInvoker.Create(factory.MakeGenericMethod(itemType));
-            object emptyInstance = type.GetProperty(nameof(FrozenSet<int>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+            object emptyInstance = type.GetProperty(nameof(FrozenSet<>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
             return new()
             {
                 ItemType = itemType,
@@ -194,7 +194,7 @@ internal sealed class CollectionShape
                         comparer.ParameterType == typeof(IEqualityComparer<>).MakeGenericType(key) &&
                         m.ReturnType == typeof(FrozenDictionary<,>).MakeGenericType(key, value));
                 var invoker = MethodInvoker.Create(factory.MakeGenericMethod(args));
-                object emptyInstance = type.GetProperty(nameof(FrozenDictionary<string, int>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+                object emptyInstance = type.GetProperty(nameof(FrozenDictionary<,>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
                 dictFactory = Factory(builderType);
                 complete = target => ((ICollection)target).Count == 0 ? emptyInstance : invoker.Invoke(null, target, null)!;
             }
@@ -224,7 +224,7 @@ internal sealed class CollectionShape
             var listType = typeof(List<>).MakeGenericType(itemType);
             var ctor = type.GetConstructor([typeof(IList<>).MakeGenericType(itemType)])!;
             var ctorInvoker = ConstructorInvoker.Create(ctor);
-            object emptyInstance = type.GetProperty(nameof(System.Collections.ObjectModel.ReadOnlyCollection<int>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
+            object emptyInstance = type.GetProperty(nameof(System.Collections.ObjectModel.ReadOnlyCollection<>.Empty), BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
             return new()
             {
                 ItemType = itemType,
@@ -237,7 +237,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildLinkedListShape, itemType);
-            var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<int>.AddLast), [itemType])!);
+            var add = MethodInvoker.Create(type.GetMethod(nameof(LinkedList<>.AddLast), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => add.Invoke(target, item) };
         }
         var interfaces = type.GetInterfaces().Prepend(type).ToArray();
@@ -295,7 +295,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildQueueShape, itemType);
-            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<int>.Enqueue), [itemType])!);
+            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(Queue<>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Stack<>))
@@ -303,7 +303,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildStackShape, itemType);
-            var push = MethodInvoker.Create(type.GetMethod(nameof(Stack<int>.Push), [itemType])!);
+            var push = MethodInvoker.Create(type.GetMethod(nameof(Stack<>.Push), [itemType])!);
             return new() { ItemType = itemType, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ConcurrentQueue<>))
@@ -311,7 +311,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildConcurrentQueueShape, itemType);
-            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentQueue<int>.Enqueue), [itemType])!);
+            var enqueue = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentQueue<>.Enqueue), [itemType])!);
             return new() { ItemType = itemType, IsConcurrentQueue = true, Create = Factory(type), Add = (target, item) => enqueue.Invoke(target, item) };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ConcurrentStack<>))
@@ -319,7 +319,7 @@ internal sealed class CollectionShape
             var itemType = type.GetGenericArguments()[0];
             if (RuntimeFeature.IsDynamicCodeSupported)
                 return InvokeGenericShapeBuilder(s_buildConcurrentStackShape, itemType);
-            var push = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentStack<int>.Push), [itemType])!);
+            var push = MethodInvoker.Create(type.GetMethod(nameof(ConcurrentStack<>.Push), [itemType])!);
             return new() { ItemType = itemType, IsConcurrentStack = true, Create = Factory(type), Add = (target, item) => push.Invoke(target, item) };
         }
         var enumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>));
@@ -1281,7 +1281,7 @@ internal sealed class CollectionShape
     [RequiresUnreferencedCode("Set collection inspection reflects over Add and parameterless constructor.")]
     private static CollectionShape SetShape(Type concrete, Type itemType)
     {
-        var add = concrete.GetMethod(nameof(HashSet<int>.Add), new[] { itemType })!;
+        var add = concrete.GetMethod(nameof(HashSet<>.Add), [itemType])!;
         var invoker = MethodInvoker.Create(add);
         return new() { ItemType = itemType, Create = Factory(concrete), Add = (target, item) => invoker.Invoke(target, item) };
     }
@@ -1336,8 +1336,8 @@ internal sealed class CollectionShape
         var getEnumeratorInfo = enumerable.GetMethod(nameof(IEnumerable.GetEnumerator))!;
         var getEnumerator = MethodInvoker.Create(getEnumeratorInfo);
         var current = MethodInvoker.Create(getEnumeratorInfo.ReturnType.GetProperty(nameof(IEnumerator.Current))!.GetMethod!);
-        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Key))!.GetMethod!);
-        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Value))!.GetMethod!);
+        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<,>.Key))!.GetMethod!);
+        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<,>.Value))!.GetMethod!);
         return value => Enumerate(value, getEnumerator, current, getKey, getValue);
 
         static IEnumerable<DictionaryEntry> Enumerate(object value, MethodInvoker getEnumerator,

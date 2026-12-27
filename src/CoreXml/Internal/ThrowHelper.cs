@@ -199,7 +199,7 @@ internal static class ThrowHelper
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowNotAScalarXmlValue(Type type) =>
-        throw new NotSupportedException(string.Create(CultureInfo.InvariantCulture, $"'{type}' is not a scalar XML value."));
+        throw new NotSupportedException($"'{type}' is not a scalar XML value.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -214,12 +214,12 @@ internal static class ThrowHelper
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowNullCannotRepresentInvalidOp(Type type) =>
-        throw new InvalidOperationException(string.Create(CultureInfo.InvariantCulture, $"Null cannot represent '{type}'."));
+        throw new InvalidOperationException($"Null cannot represent '{type}'.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowValueNotAssignable(Type type, string? paramName = null) =>
 #pragma warning disable MA0015 // Callers explicitly pass null when ParamName == null is pinned by the contract.
-        throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"Value is not assignable to '{type}'."), paramName);
+        throw new ArgumentException($"Value is not assignable to '{type}'.", paramName);
 #pragma warning restore MA0015
 }

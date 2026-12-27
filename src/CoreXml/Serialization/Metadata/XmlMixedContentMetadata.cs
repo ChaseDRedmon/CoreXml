@@ -65,9 +65,9 @@ public sealed class XmlMixedContentInfo
 
         if (kind == XmlMixedContentKind.TypedChoice && branches.Length > 0)
         {
-            _readByExpanded = new Dictionary<(string, string), XmlChoiceBranch>(branches.Length);
+            _readByExpanded = [with(branches.Length)];
             _readByExpandedIgnoreCase = new Dictionary<(string, string), XmlChoiceBranch>(branches.Length, CaseInsensitiveExpandedNameComparer.Instance);
-            _writeByType = new Dictionary<Type, XmlChoiceBranch>(branches.Length);
+            _writeByType = [with(branches.Length)];
             for (int i = 0; i < branches.Length; i++)
             {
                 XmlChoiceBranch branch = branches[i];
@@ -96,7 +96,7 @@ public sealed class XmlMixedContentInfo
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(branches);
 
-        XmlChoiceBranch[] branchArray = branches as XmlChoiceBranch[] ?? branches.ToArray();
+        XmlChoiceBranch[] branchArray = branches as XmlChoiceBranch[] ?? [.. branches];
         for (int i = 0; i < branchArray.Length; i++)
             ArgumentNullException.ThrowIfNull(branchArray[i], nameof(branches));
 

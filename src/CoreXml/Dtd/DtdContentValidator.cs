@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace CoreXml.Internal.Reader;
 
 // Ordinary element/content validity only, over the scanner's complete observations.
@@ -25,12 +23,12 @@ internal sealed class DtdContentValidator
     private const int WorkLimit = 2_000_000;
     // Application notification has a separate ceiling; it must not change validity.
     private const int WhitespaceLimit = 4096;
-    private readonly List<XmlDtdWhitespace> _whitespace = new();
+    private readonly List<XmlDtdWhitespace> _whitespace = [];
     private int _whitespaceUnits;
     internal bool IsWhitespaceComplete { get; private set; } = true;
     internal IReadOnlyList<XmlDtdWhitespace> ElementContentWhitespace => _whitespace.AsReadOnly();
-    private readonly Dictionary<string, ContentModel> _models = new(StringComparer.Ordinal);
-    private readonly List<Frame> _open = new();
+    private readonly Dictionary<string, ContentModel> _models = [with(StringComparer.Ordinal)];
+    private readonly List<Frame> _open = [];
     private readonly string _documentTypeName;
     private readonly bool _standalone;
     private int _work;
@@ -262,7 +260,7 @@ internal sealed class DtdContentValidator
         for (int i = 0; i < count; i++)
         {
             if (!Charge(1)) return null;
-            children[i] = new(); first[i] = new(); last[i] = new(); follow[i] = new();
+            children[i] = []; first[i] = []; last[i] = []; follow[i] = [];
             var particle = particles[i];
             if ((i == 0 ? particle.ParentIndex != -1 : particle.ParentIndex < 0 || particle.ParentIndex >= i) ||
                 particle.Kind is not (DtdParticleKind.Name or DtdParticleKind.Sequence or DtdParticleKind.Choice) ||
@@ -318,7 +316,7 @@ internal sealed class DtdContentValidator
         if (!Transitions(model.Start, first[0], particles)) return null;
         for (int i = 0; i < count; i++)
         {
-            model.Next[i] = new(StringComparer.Ordinal);
+            model.Next[i] = [with(StringComparer.Ordinal)];
             if (!Transitions(model.Next[i], follow[i], particles)) return null;
         }
         return model;
@@ -381,10 +379,10 @@ internal sealed class DtdContentValidator
     {
         internal readonly DtdContentKind Kind = kind;
         internal readonly bool ExternalMarkup = externalMarkup;
-        internal readonly HashSet<string> MixedNames = new(StringComparer.Ordinal);
-        internal readonly Dictionary<string, int> Start = new(StringComparer.Ordinal);
-        internal Dictionary<string, int>[] Next = Array.Empty<Dictionary<string, int>>();
-        internal HashSet<int> Last = new();
+        internal readonly HashSet<string> MixedNames = [with(StringComparer.Ordinal)];
+        internal readonly Dictionary<string, int> Start = [with(StringComparer.Ordinal)];
+        internal Dictionary<string, int>[] Next = [];
+        internal HashSet<int> Last = [];
         internal bool Nullable;
     }
 

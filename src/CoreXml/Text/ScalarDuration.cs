@@ -96,7 +96,7 @@ internal static class ScalarDuration
                     + (ulong)components[1] % 12 * 30 + (ulong)components[2];
                 ulong seconds = ((days * 24 + (ulong)components[3]) * 60 + (ulong)components[4]) * 60
                     + (ulong)components[5];
-                ulong magnitude = seconds * (ulong)TimeSpan.TicksPerSecond + (ulong)fractionTicks;
+                ulong magnitude = seconds * TimeSpan.TicksPerSecond + (ulong)fractionTicks;
                 if (negative && magnitude == (ulong)long.MaxValue + 1) return TimeSpan.MinValue;
                 long ticks = (long)magnitude;
                 return new TimeSpan(negative ? -ticks : ticks);
@@ -180,12 +180,12 @@ internal static class ScalarDuration
         if (days > ulong.MaxValue - extraDays) return false;
         days += extraDays;
 
-        const ulong maxSeconds = ((ulong)long.MaxValue + 1) / (ulong)TimeSpan.TicksPerSecond;
+        const ulong maxSeconds = ((ulong)long.MaxValue + 1) / TimeSpan.TicksPerSecond;
         if (days > maxSeconds / 86400) return false;
         ulong seconds = ((days * 24 + (ulong)components[3]) * 60 + (ulong)components[4]) * 60 + (ulong)components[5];
         if (seconds > maxSeconds) return false;
-        ulong magBase = seconds * (ulong)TimeSpan.TicksPerSecond;
-        ulong maxMag = negative ? (ulong)long.MaxValue + 1 : (ulong)long.MaxValue;
+        ulong magBase = seconds * TimeSpan.TicksPerSecond;
+        ulong maxMag = negative ? (ulong)long.MaxValue + 1 : long.MaxValue;
         if ((ulong)fractionTicks > maxMag - magBase) return false;
         ulong magnitude = magBase + (ulong)fractionTicks;
         if (negative && magnitude == (ulong)long.MaxValue + 1)

@@ -102,7 +102,7 @@ public sealed partial class XmlSerializerGenerator
                 var c = plan.Cases[i];
                 if (!seenByNs.TryGetValue(c.XmlNamespace, out var set))
                 {
-                    set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    set = [with(StringComparer.OrdinalIgnoreCase)];
                     seenByNs[c.XmlNamespace] = set;
                 }
                 if (!set.Add(c.XmlName))
@@ -848,7 +848,7 @@ public sealed partial class XmlSerializerGenerator
 
     private sealed class ArrayItemPlanTable
     {
-        private readonly Dictionary<(INamedTypeSymbol Owner, ISymbol Member), ArrayItemLevelPlan> _byMember = new(MemberKeyComparer.Instance);
+        private readonly Dictionary<(INamedTypeSymbol Owner, ISymbol Member), ArrayItemLevelPlan> _byMember = [with(MemberKeyComparer.Instance)];
         public List<ArrayItemLevelPlan> Levels { get; } = [];
 
         private sealed class MemberKeyComparer : IEqualityComparer<(INamedTypeSymbol Owner, ISymbol Member)>

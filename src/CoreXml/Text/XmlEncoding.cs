@@ -618,7 +618,7 @@ public static class XmlEncoding
                 (isBe && declared32.Equals("utf-32be", StringComparison.OrdinalIgnoreCase)) ||
                 (!isBe && declared32.Equals("utf-32le", StringComparison.OrdinalIgnoreCase));
             if (!valid32)
-                throw new NotSupportedException($"XML encoding declaration '{declared32.ToString()}' is incompatible with detected {detected} byte stream.");
+                throw new NotSupportedException($"XML encoding declaration '{declared32}' is incompatible with detected {detected} byte stream.");
 
             return s_strictUtf8NoBom.GetBytes(RewriteXmlDeclarationEncoding(decoded, "UTF-8", out _));
         }
@@ -659,9 +659,7 @@ public static class XmlEncoding
             }
 
             string declaredName = declared.ToString();
-            Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider);
-            if (enc is null)
-                throw new NotSupportedException($"Unsupported XML encoding '{declaredName}'.");
+            Encoding? enc = ResolveXmlEncoding(declaredName, encodingProvider) ?? throw new NotSupportedException($"Unsupported XML encoding '{declaredName}'.");
             if (!allowUtf32 && (enc is UTF32Encoding || enc.CodePage is 12000 or 12001))
                 throw new NotSupportedException($"Detected XML encoding '{declaredName}' is not supported.");
             if (!IsAsciiCompatibleForXmlDecl(enc))
@@ -694,7 +692,7 @@ public static class XmlEncoding
                 }
             }
             if (TryExtractXmlDeclarationEncoding(declBuf, out ReadOnlySpan<char> mismatched))
-                throw new NotSupportedException($"XML encoding declaration '{mismatched.ToString()}' is incompatible with detected {detected} byte stream.");
+                throw new NotSupportedException($"XML encoding declaration '{mismatched}' is incompatible with detected {detected} byte stream.");
         }
         finally
         {

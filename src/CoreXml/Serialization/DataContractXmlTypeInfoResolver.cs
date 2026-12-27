@@ -35,7 +35,7 @@ public sealed class XmlDataContractOptions
     /// <summary>
     /// Gets the collection of additional known types registered globally for polymorphic <c>xsi:type</c> resolution.
     /// </summary>
-    public IList<Type> KnownTypes { get; } = new List<Type>();
+    public IList<Type> KnownTypes { get; } = [];
 
     internal XmlDataContractOptions Clone()
     {
@@ -326,11 +326,11 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                 bool isRequired = (dm?.IsRequired ?? false) || prop.IsDefined(typeof(RequiredMemberAttribute), inherit: false);
 
                 var getInvoker = MethodInvoker.Create(prop.GetMethod);
-                Func<object, object?> getter = obj =>
+                object? getter(object obj)
                 {
                     try { return getInvoker.Invoke(obj); }
                     catch (Exception ex) { throw new TargetInvocationException(ex); }
-                };
+                }
                 Action<object, object?>? setter = null;
                 if (prop.SetMethod is { } setMethod)
                 {
@@ -502,9 +502,11 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
             shouldSerialize,
             isGetNullable: isGetNullable,
             isSetNullable: isSetNullable,
-            ignoreCondition: ignoreCondition);
-        xmlProp.ClrProperty = clrProperty;
-        xmlProp.ClrField = clrField;
+            ignoreCondition: ignoreCondition)
+        {
+            ClrProperty = clrProperty,
+            ClrField = clrField
+        };
 
         if (DataContractNaming.IsCollectionType(memberType, out Type? itemType))
         {
@@ -550,9 +552,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
                         BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly,
                         binder: null,
                         Type.EmptyTypes,
-                        modifiers: null);
-                    if (method is null)
-                        throw new InvalidOperationException($"KnownType method '{attr.MethodName}' was not found on '{t}'.");
+                        modifiers: null) ?? throw new InvalidOperationException($"KnownType method '{attr.MethodName}' was not found on '{t}'.");
                     if (method.Invoke(null, null) is IEnumerable<Type> types)
                     {
                         foreach (Type candidate in types)
@@ -607,7 +607,7 @@ public sealed class DataContractXmlTypeInfoResolver : IXmlTypeInfoResolver, IOpt
         if (methods.Count == 0)
             return null;
 
-        MethodInfo[] captured = methods.ToArray();
+        MethodInfo[] captured = [.. methods];
         return instance =>
         {
             object[] args = [default(StreamingContext)];

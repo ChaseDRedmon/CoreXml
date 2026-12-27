@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
-using CoreXml.Analyzers.Core;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -1094,19 +1093,12 @@ public sealed class XmlCryptoLifecycleAnalyzer : DiagnosticAnalyzer
 
     private static bool HasEnclosingExplicitTypeSyntax(ImplicitObjectCreationExpressionSyntax creation)
     {
-        switch (creation.Parent)
+        return creation.Parent switch
         {
-            case EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax varDecl } }:
-                return !varDecl.Type.IsVar;
-            case EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax }:
-            case EqualsValueClauseSyntax { Parent: ParameterSyntax }:
-            case ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax }:
-            case ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax }:
-            case ArrowExpressionClauseSyntax { Parent: LocalFunctionStatementSyntax }:
-                return true;
-            default:
-                return false;
-        }
+            EqualsValueClauseSyntax { Parent: VariableDeclaratorSyntax { Parent: VariableDeclarationSyntax varDecl } } => !varDecl.Type.IsVar,
+            EqualsValueClauseSyntax { Parent: PropertyDeclarationSyntax } or EqualsValueClauseSyntax { Parent: ParameterSyntax } or ArrowExpressionClauseSyntax { Parent: PropertyDeclarationSyntax } or ArrowExpressionClauseSyntax { Parent: MethodDeclarationSyntax } or ArrowExpressionClauseSyntax { Parent: LocalFunctionStatementSyntax } => true,
+            _ => false,
+        };
     }
 
     private static void ReportDeprecatedLifecycle(

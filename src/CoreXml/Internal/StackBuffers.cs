@@ -25,7 +25,7 @@ public ref struct StackBuffer4<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 8-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -46,7 +46,7 @@ public ref struct StackBuffer8<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 16-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -67,7 +67,7 @@ public ref struct StackBuffer16<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 32-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -88,7 +88,7 @@ public ref struct StackBuffer32<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 64-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -109,7 +109,7 @@ public ref struct StackBuffer64<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 128-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -130,7 +130,7 @@ public ref struct StackBuffer128<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 256-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -151,7 +151,7 @@ public ref struct StackBuffer256<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 512-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -172,7 +172,7 @@ public ref struct StackBuffer512<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 1024-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -193,7 +193,7 @@ public ref struct StackBuffer1024<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 2048-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -213,7 +213,7 @@ internal ref struct StackBuffer2048<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    internal Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }
 
 /// <summary>Stack-only 4096-element inline buffer replacing <c>stackalloc</c>.</summary>
@@ -234,5 +234,5 @@ public ref struct StackBuffer4096<T>
 
     [UnscopedRef]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Span<T> AsSpan(int length) => ((Span<T>)_storage).Slice(0, length);
+    public Span<T> AsSpan(int length) => ((Span<T>)_storage)[..length];
 }

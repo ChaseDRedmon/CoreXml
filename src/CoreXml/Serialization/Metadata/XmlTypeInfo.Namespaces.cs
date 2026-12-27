@@ -62,7 +62,7 @@ internal sealed class XmlNamespaceDeclarationsInfo
         object? raw = Get(owner);
         if (raw is null) return null;
 
-        List<KeyValuePair<string, string>>? result = null;
+        List<KeyValuePair<string, string>>? result;
         switch (_kind)
         {
             case StorageKind.StxNamespaces:
@@ -75,7 +75,7 @@ internal sealed class XmlNamespaceDeclarationsInfo
                 if (stx.Count == 0) return null;
                 stx.ValidateForEdition(edition);
                 ReadOnlySpan<KeyValuePair<string, string>> span = stx.AsSpan();
-                result = new List<KeyValuePair<string, string>>(span.Length);
+                result = [with(span.Length)];
                 for (int i = 0; i < span.Length; i++) result.Add(span[i]);
                 return result;
             }
@@ -88,7 +88,7 @@ internal sealed class XmlNamespaceDeclarationsInfo
                 }
                 XmlQualifiedName[] entries = bcl.ToArray();
                 if (entries.Length == 0) return null;
-                result = new List<KeyValuePair<string, string>>(entries.Length);
+                result = [with(entries.Length)];
                 for (int i = 0; i < entries.Length; i++)
                 {
                     string prefix = entries[i].Name;
@@ -107,7 +107,7 @@ internal sealed class XmlNamespaceDeclarationsInfo
                     return null;
                 }
                 if (dict.Count == 0) return null;
-                result = new List<KeyValuePair<string, string>>(dict.Count);
+                result = [with(dict.Count)];
                 foreach (KeyValuePair<string, string> kvp in dict)
                 {
                     XmlSerializerNamespaces.ValidateBinding(kvp.Key, kvp.Value, edition);
@@ -123,7 +123,7 @@ internal sealed class XmlNamespaceDeclarationsInfo
                     return null;
                 }
                 if (roDict.Count == 0) return null;
-                result = new List<KeyValuePair<string, string>>(roDict.Count);
+                result = [with(roDict.Count)];
                 foreach (KeyValuePair<string, string> kvp in roDict)
                 {
                     XmlSerializerNamespaces.ValidateBinding(kvp.Key, kvp.Value, edition);

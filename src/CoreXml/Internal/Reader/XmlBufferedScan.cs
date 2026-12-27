@@ -46,7 +46,7 @@ internal static class XmlBufferedScan
                 var lfVec = Vector512.Create((ushort)'\n');
                 for (; offset <= units.Length - Vector512<ushort>.Count; offset += Vector512<ushort>.Count)
                 {
-                    var block = Vector512.Create(units.Slice(offset));
+                    var block = Vector512.Create(units[offset..]);
                     var cr = Vector512.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector512.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines((uint)cr, (uint)lf, offset, Vector512<ushort>.Count, ref carry, ref lines, ref last);
@@ -63,7 +63,7 @@ internal static class XmlBufferedScan
                 var lfVec = Vector256.Create((ushort)'\n');
                 for (; offset <= units.Length - Vector256<ushort>.Count; offset += Vector256<ushort>.Count)
                 {
-                    var block = Vector256.Create(units.Slice(offset));
+                    var block = Vector256.Create(units[offset..]);
                     var cr = Vector256.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector256.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines(cr, lf, offset, Vector256<ushort>.Count, ref carry, ref lines, ref last);
@@ -80,7 +80,7 @@ internal static class XmlBufferedScan
                 var lfVec = Vector128.Create((ushort)'\n');
                 for (; offset <= units.Length - Vector128<ushort>.Count; offset += Vector128<ushort>.Count)
                 {
-                    var block = Vector128.Create(units.Slice(offset));
+                    var block = Vector128.Create(units[offset..]);
                     var cr = Vector128.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector128.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines(cr, lf, offset, Vector128<ushort>.Count, ref carry, ref lines, ref last);
@@ -97,7 +97,7 @@ internal static class XmlBufferedScan
                 var lfVec = Vector64.Create((ushort)'\n');
                 for (; offset <= units.Length - Vector64<ushort>.Count; offset += Vector64<ushort>.Count)
                 {
-                    var block = Vector64.Create(units.Slice(offset));
+                    var block = Vector64.Create(units[offset..]);
                     var cr = Vector64.Equals(block, crVec).ExtractMostSignificantBits();
                     var lf = Vector64.Equals(block, lfVec).ExtractMostSignificantBits();
                     AddLines(cr, lf, offset, Vector64<ushort>.Count, ref carry, ref lines, ref last);
@@ -232,14 +232,14 @@ internal static class XmlBufferedScan
             int last = units.Length - Vector512<ushort>.Count;
             for (int offset = 0; offset < last; offset += Vector512<ushort>.Count)
             {
-                var block = Vector512.Create(units.Slice(offset));
+                var block = Vector512.Create(units[offset..]);
                 var special = Vector512.GreaterThan(block - space, range) |
                     Vector512.Equals(block, amp) | Vector512.Equals(block, bracket) |
                     Vector512.Equals(block | bit1, gt);
                 if (special != Vector512<ushort>.Zero)
                     return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector512.Create(units.Slice(last));
+            var tail = Vector512.Create(units[last..]);
             var tailSpecial = Vector512.GreaterThan(tail - space, range) |
                 Vector512.Equals(tail, amp) | Vector512.Equals(tail, bracket) |
                 Vector512.Equals(tail | bit1, gt);
@@ -262,14 +262,14 @@ internal static class XmlBufferedScan
             int last = units.Length - Vector256<ushort>.Count;
             for (int offset = 0; offset < last; offset += Vector256<ushort>.Count)
             {
-                var block = Vector256.Create(units.Slice(offset));
+                var block = Vector256.Create(units[offset..]);
                 var special = Vector256.GreaterThan(block - space, range) |
                     Vector256.Equals(block, amp) | Vector256.Equals(block, bracket) |
                     Vector256.Equals(block | bit1, gt);
                 if (special != Vector256<ushort>.Zero)
                     return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector256.Create(units.Slice(last));
+            var tail = Vector256.Create(units[last..]);
             var tailSpecial = Vector256.GreaterThan(tail - space, range) |
                 Vector256.Equals(tail, amp) | Vector256.Equals(tail, bracket) |
                 Vector256.Equals(tail | bit1, gt);
@@ -292,14 +292,14 @@ internal static class XmlBufferedScan
             int last = units.Length - Vector128<ushort>.Count;
             for (int offset = 0; offset < last; offset += Vector128<ushort>.Count)
             {
-                var block = Vector128.Create(units.Slice(offset));
+                var block = Vector128.Create(units[offset..]);
                 var special = Vector128.GreaterThan(block - space, range) |
                     Vector128.Equals(block, amp) | Vector128.Equals(block, bracket) |
                     Vector128.Equals(block | bit1, gt);
                 if (special != Vector128<ushort>.Zero)
                     return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector128.Create(units.Slice(last));
+            var tail = Vector128.Create(units[last..]);
             var tailSpecial = Vector128.GreaterThan(tail - space, range) |
                 Vector128.Equals(tail, amp) | Vector128.Equals(tail, bracket) |
                 Vector128.Equals(tail | bit1, gt);
@@ -322,14 +322,14 @@ internal static class XmlBufferedScan
             int last = units.Length - Vector64<ushort>.Count;
             for (int offset = 0; offset < last; offset += Vector64<ushort>.Count)
             {
-                var block = Vector64.Create(units.Slice(offset));
+                var block = Vector64.Create(units[offset..]);
                 var special = Vector64.GreaterThan(block - space, range) |
                     Vector64.Equals(block, amp) | Vector64.Equals(block, bracket) |
                     Vector64.Equals(block | bit1, gt);
                 if (special != Vector64<ushort>.Zero)
                     return offset + BitOperations.TrailingZeroCount(special.ExtractMostSignificantBits());
             }
-            var tail = Vector64.Create(units.Slice(last));
+            var tail = Vector64.Create(units[last..]);
             var tailSpecial = Vector64.GreaterThan(tail - space, range) |
                 Vector64.Equals(tail, amp) | Vector64.Equals(tail, bracket) |
                 Vector64.Equals(tail | bit1, gt);

@@ -81,9 +81,9 @@ internal sealed class ParserInput : IDisposable
         get
         {
             if (_activeEntities is null) return false;
-            foreach (var entity in _activeEntities)
+            foreach (var (Name, IsParameter) in _activeEntities)
             {
-                if (entity.IsParameter) return true;
+                if (IsParameter) return true;
             }
             return false;
         }
@@ -504,7 +504,7 @@ internal sealed class ParserInput : IDisposable
             Location = new(entity.BaseUri, entity.Line, entity.Column, ++_nextEntityId)
         };
         (_parents ??= new()).Push(_current!);
-        (_activeEntities ??= new()).Add((entity.Name, entity.IsParameter));
+        (_activeEntities ??= []).Add((entity.Name, entity.IsParameter));
         _current = next;
     }
 
@@ -534,7 +534,7 @@ internal sealed class ParserInput : IDisposable
             Location = new(resolvedUri, 1, 1, ++_nextEntityId)
         };
         (_parents ??= new()).Push(_current!);
-        (_activeEntities ??= new()).Add((entity.Name, entity.IsParameter));
+        (_activeEntities ??= []).Add((entity.Name, entity.IsParameter));
         _externalEntityDepth++;
         _current = next;
     }

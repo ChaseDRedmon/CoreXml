@@ -879,7 +879,7 @@ internal static partial class ReflectionFastWrite
         FastScalarKind.DateTimeOffset or FastScalarKind.DataContractDateTimeOffset => (DateTimeOffset)value == default,
         FastScalarKind.TimeSpan => (TimeSpan)value == TimeSpan.Zero,
         FastScalarKind.Char => (char)value == '\0',
-        FastScalarKind.Half => (Half)value == default(Half),
+        FastScalarKind.Half => (Half)value == default,
         FastScalarKind.Int128 => (Int128)value == Int128.Zero,
         FastScalarKind.UInt128 => (UInt128)value == UInt128.Zero,
         FastScalarKind.DateOnly => (DateOnly)value == default,

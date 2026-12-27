@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Collections.Frozen;
-using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
@@ -796,7 +795,7 @@ internal static partial class ReflectionFastRead
     // Compiled JIT Zero-Boxing Typed Dictionary Readers
     // -------------------------------------------------------------------------
 
-    private static Dictionary<TKey, TValue> CreateDefaultDictionary<TKey, TValue>() where TKey : notnull => new();
+    private static Dictionary<TKey, TValue> CreateDefaultDictionary<TKey, TValue>() where TKey : notnull => [];
 
     private static bool TryReadStringDictionaryElem(ref FastXmlReader r, out Dictionary<string, string?>? result)
     {
@@ -1575,7 +1574,7 @@ internal static partial class ReflectionFastRead
 
             RootCollectionFastReader? fastReader = (!forceDeferred && RuntimeFeature.IsDynamicCodeSupported)
                 ? TryBindScalarRootDictionaryReader(valScalar, actualVal, nullableVal)
-                : static (FastReadProp p, ref FastXmlReader r, out object? res) => TryReadDictionaryWithShape(p, ref r, out res);
+                : static (p, ref r, out res) => TryReadDictionaryWithShape(p, ref r, out res);
             if (fastReader is null)
                 return null;
 
@@ -1686,8 +1685,7 @@ internal static partial class ReflectionFastRead
         if (!allowNested || !ReflectionFastCommon.IsEligibleNestedObjectOrPolymorphicType(actualVal, options))
             return null;
 
-        XmlTypeInfo? childInfo;
-        bool childInfoCached = options.TryGetCachedTypeInfo(actualVal, out childInfo);
+        bool childInfoCached = options.TryGetCachedTypeInfo(actualVal, out XmlTypeInfo? childInfo);
         if (!childInfoCached)
         {
             if (requireCachedPlan)
@@ -1783,7 +1781,7 @@ internal static partial class ReflectionFastRead
     {
         if (valScalar == FastScalarKind.String)
         {
-            return static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+            return static (p, ref r, out res) =>
             {
                 if (!TryReadStringDictionaryElem(ref r, out Dictionary<string, string?>? dict) || dict is null) { res = null; return false; }
                 res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);
@@ -1792,7 +1790,7 @@ internal static partial class ReflectionFastRead
         }
         if (valScalar == FastScalarKind.ByteArray)
         {
-            return static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+            return static (p, ref r, out res) =>
             {
                 if (!TryReadByteArrayDictionaryElem(ref r, out Dictionary<string, byte[]?>? dict) || dict is null) { res = null; return false; }
                 res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);
@@ -1801,7 +1799,7 @@ internal static partial class ReflectionFastRead
         }
         if (valScalar == FastScalarKind.Uri)
         {
-            return static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+            return static (p, ref r, out res) =>
             {
                 if (!TryReadUriDictionaryElem(ref r, out Dictionary<string, Uri?>? dict) || dict is null) { res = null; return false; }
                 res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);
@@ -1810,7 +1808,7 @@ internal static partial class ReflectionFastRead
         }
         if (valScalar == FastScalarKind.Version)
         {
-            return static (FastReadProp p, ref FastXmlReader r, out object? res) =>
+            return static (p, ref r, out res) =>
             {
                 if (!TryReadVersionDictionaryElem(ref r, out Dictionary<string, Version?>? dict) || dict is null) { res = null; return false; }
                 res = FinalizeTypedDictionaryRoot(p.CollectionKind, dict);

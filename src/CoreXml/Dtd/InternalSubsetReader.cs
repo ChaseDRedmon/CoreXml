@@ -21,11 +21,11 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     internal Action<string, string, SourceLocation>? ProcessingInstructionObserver { get; set; } = onProcessingInstruction;
     // The physical reader also uses this lexer for ordinary XML. Create the
     // declaration stores only on paths that need a subset or entity lookup.
-    private Dictionary<(string Name, bool IsParameter), EntityDefinition> EntityDeclarations => field ??= new();
-    private Dictionary<(string ElementName, string Name), DtdAttributeDefinition> AttributeDeclarations => field ??= new();
-    private Dictionary<string, DtdElementDefinition> ElementDeclarations => field ??= new(StringComparer.Ordinal);
-    private Dictionary<string, DtdNotationDefinition> NotationDeclarations => field ??= new(StringComparer.Ordinal);
-    private List<(string Name, SourceLocation Location, bool InParameterEntity)> EntityValueReferences => field ??= new();
+    private Dictionary<(string Name, bool IsParameter), EntityDefinition> EntityDeclarations => field ??= [];
+    private Dictionary<(string ElementName, string Name), DtdAttributeDefinition> AttributeDeclarations => field ??= [];
+    private Dictionary<string, DtdElementDefinition> ElementDeclarations => field ??= [with(StringComparer.Ordinal)];
+    private Dictionary<string, DtdNotationDefinition> NotationDeclarations => field ??= [with(StringComparer.Ordinal)];
+    private List<(string Name, SourceLocation Location, bool InParameterEntity)> EntityValueReferences => field ??= [];
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
     private readonly bool _xml11ElementDeclarations = xml11ElementDeclarations;
@@ -172,17 +172,17 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
         // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
-        foreach (var reference in EntityValueReferences)
+        foreach (var (Name, Location, InParameterEntity) in EntityValueReferences)
         {
-            bool declared = EntityDeclarations.TryGetValue((reference.Name, false), out var target);
+            bool declared = EntityDeclarations.TryGetValue((Name, false), out var target);
             if (declared && target!.IsUnparsed)
                 _input.Throw(ParserErrorCode.UnparsedEntityInEntityValue,
-                    $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
+                    $"EntityValue cannot reference unparsed entity '{Name}'.", Location);
             // XML §4.1 Entity Declared ([9]/[67]/[68]): adjudicate actual raw
             // references against final bindings, including unused/losing declarations.
             // Observation only: no expansion, generated-ampersand rescan or parse-policy change.
-            if (!declared && PredefinedCharacter(reference.Name) is null)
-                _validationEvidence?.Observe(DtdDeclarationRule.EntityDeclared, reference.Location);
+            if (!declared && PredefinedCharacter(Name) is null)
+                _validationEvidence?.Observe(DtdDeclarationRule.EntityDeclared, Location);
         }
         if (!retainEntityValueReferences) EntityValueReferences.Clear();
         return new DtdModel(EntityDeclarations, AttributeDeclarations, ElementDeclarations, NotationDeclarations, _hasParameterEntityReferences, _validationEvidence);
@@ -193,23 +193,23 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         try
         {
-            foreach (var reference in EntityValueReferences)
+            foreach (var (Name, Location, InParameterEntity) in EntityValueReferences)
             {
-                if (PredefinedCharacter(reference.Name) is not null) continue;
-                if (!EntityDeclarations.TryGetValue((reference.Name, false), out var target))
+                if (PredefinedCharacter(Name) is not null) continue;
+                if (!EntityDeclarations.TryGetValue((Name, false), out var target))
                 {
                     // §4.1's standalone Entity Declared WFC is expressly outside-PE.
                     // Retain the eager refusal inside a PE as a profile limit, not syntax evidence.
-                    if (EnforceStandaloneEntityOrigins && reference.InParameterEntity)
+                    if (EnforceStandaloneEntityOrigins && InParameterEntity)
                         _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
-                            "Undeclared raw entity references within parameter entities are outside the supported standalone profile.", reference.Location);
+                            "Undeclared raw entity references within parameter entities are outside the supported standalone profile.", Location);
                     _input.Throw(ParserErrorCode.MalformedSubset,
-                        $"EntityValue references undeclared entity '{reference.Name}'.", reference.Location);
+                        $"EntityValue references undeclared entity '{Name}'.", Location);
                 }
-                if (EnforceStandaloneEntityOrigins && target!.Origin is not { IsExternalMarkupDeclaration: false })
+                if (EnforceStandaloneEntityOrigins && target.Origin is not { IsExternalMarkupDeclaration: false })
                 {
-                    if (_externalResourceLoader is not null && reference.InParameterEntity) continue;
-                    RejectStandaloneEntityOrigin(target, reference.Location, reference.InParameterEntity);
+                    if (_externalResourceLoader is not null && InParameterEntity) continue;
+                    RejectStandaloneEntityOrigin(target, Location, InParameterEntity);
                 }
             }
         }
@@ -289,7 +289,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
         if (string.Equals(keyword, "INCLUDE", StringComparison.Ordinal))
         {
-            (_conditionalSectionEntityIds ??= new()).Add(markupOrigin.EntityId);
+            (_conditionalSectionEntityIds ??= []).Add(markupOrigin.EntityId);
             return;
         }
 
@@ -559,10 +559,10 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     var request = new XmlExternalResourceRequest(
                         XmlExternalResourceKind.ExternalGeneralEntity,
                         entity.Name, entity.PublicId, entity.SystemId!, entity.BaseUri);
-                    var loaded = asynchronous
+                    var (Text, ResolvedUri) = asynchronous
                         ? await _externalResourceLoader.LoadAsync(request, _input, cancellationToken).ConfigureAwait(false)
                         : _externalResourceLoader.Load(request, _input);
-                    _input.PushExternalEntity(entity, loaded.Text, loaded.ResolvedUri);
+                    _input.PushExternalEntity(entity, Text, ResolvedUri);
                 }
                 else
                 {
@@ -725,12 +725,12 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             var request = new XmlExternalResourceRequest(
                 XmlExternalResourceKind.ExternalParameterEntity,
                 entity.Name, entity.PublicId, entity.SystemId!, entity.BaseUri);
-            var loaded = asynchronous
+            var (Text, ResolvedUri) = asynchronous
                 ? await _externalResourceLoader.LoadAsync(request, _input, cancellationToken).ConfigureAwait(false)
                 : _externalResourceLoader.Load(request, _input);
-            _input.PushExternalEntity(entity, loaded.Text, loaded.ResolvedUri, padWithSpaces);
+            _input.PushExternalEntity(entity, Text, ResolvedUri, padWithSpaces);
             _hasParameterEntityReferences = true;
-            HasNonemptyParameterEntityInclusion |= loaded.Text.Length != 0;
+            HasNonemptyParameterEntityInclusion |= Text.Length != 0;
         }
         else
         {

@@ -108,8 +108,8 @@ public sealed partial class ReflectionXmlTypeInfoResolver
         out Dictionary<(Module Module, int MetadataToken), MemberInfo> choiceToTarget,
         out HashSet<(Module Module, int MetadataToken)> excludedTargets)
     {
-        choiceToTarget = new Dictionary<(Module, int), MemberInfo>();
-        excludedTargets = new HashSet<(Module, int)>();
+        choiceToTarget = [];
+        excludedTargets = [];
 
         foreach (PropertyInfo p in properties)
         {

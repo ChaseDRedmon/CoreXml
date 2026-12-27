@@ -1,6 +1,4 @@
 using System.Collections;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Numerics;
@@ -928,7 +926,7 @@ internal static partial class ReflectionFastRead
 
     private static bool TryReadNestedPendingCollection(FastReadProp p, ref FastXmlReader r, out List<PendingObject?>? items)
     {
-        items = new List<PendingObject?>();
+        items = [];
         if (r.IsSelfClosing) return true;
         byte[] itemName = p.ItemNameUtf8;
         string itemNs = p.ItemNamespace;
@@ -1503,7 +1501,7 @@ internal static partial class ReflectionFastRead
         {
             if (r.IsSelfClosing)
             {
-                value = new Memory<byte>(Array.Empty<byte>());
+                value = new Memory<byte>([]);
                 return !r.StructuralError;
             }
             if (r.TryReadMemoryByte(out Memory<byte> mem))
@@ -1517,7 +1515,7 @@ internal static partial class ReflectionFastRead
         {
             if (r.IsSelfClosing)
             {
-                value = new ReadOnlyMemory<byte>(Array.Empty<byte>());
+                value = new ReadOnlyMemory<byte>([]);
                 return !r.StructuralError;
             }
             if (r.TryReadReadOnlyMemoryByte(out ReadOnlyMemory<byte> rom))

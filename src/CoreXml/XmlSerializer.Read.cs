@@ -57,7 +57,7 @@ public static partial class XmlSerializer
                 return false;
         }
 
-        ReadOnlySpan<byte> payload = utf8Bom ? bytes.Slice(3) : bytes;
+        ReadOnlySpan<byte> payload = utf8Bom ? bytes[3..] : bytes;
         if (payload.IsEmpty || (options.MaxCharactersInDocument < int.MaxValue && payload.Length > options.MaxCharactersInDocument * 3L))
             return false;
 
@@ -90,9 +90,9 @@ public static partial class XmlSerializer
         if (payload[2] != (byte)'x' || payload[3] != (byte)'m' || payload[4] != (byte)'l')
             return false;
         int searchLen = Math.Min(payload.Length, 256);
-        int closeIdx = payload.Slice(0, searchLen).IndexOf("?>"u8);
+        int closeIdx = payload[..searchLen].IndexOf("?>"u8);
         if (closeIdx < 5) return false;
-        ReadOnlySpan<byte> s = payload.Slice(5, closeIdx - 5);
+        ReadOnlySpan<byte> s = payload[5..closeIdx];
         if (!SkipDeclWs(ref s)) return false;
         if (!TryReadDeclPseudoAttr(ref s, "version"u8, out ReadOnlySpan<byte> version))
             return false;
@@ -103,7 +103,7 @@ public static partial class XmlSerializer
         else
         {
             if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
-                version.Slice(2).ContainsAnyExceptInRange((byte)'0', (byte)'9') ||
+                version[2..].ContainsAnyExceptInRange((byte)'0', (byte)'9') ||
                 version.SequenceEqual("1.1"u8))
                 return false;
         }
@@ -136,7 +136,7 @@ public static partial class XmlSerializer
             int i = 0;
             while (i < span.Length && Internal.Utf8XmlPrimitives.IsXmlSpace(span[i])) i++;
             if (i == 0) return false;
-            span = span.Slice(i);
+            span = span[i..];
             return true;
         }
 
@@ -144,19 +144,19 @@ public static partial class XmlSerializer
         {
             value = default;
             if (!span.StartsWith(name)) return false;
-            span = span.Slice(name.Length);
+            span = span[name.Length..];
             SkipDeclWs(ref span);
             if (span.IsEmpty || span[0] != (byte)'=') return false;
-            span = span.Slice(1);
+            span = span[1..];
             SkipDeclWs(ref span);
             if (span.IsEmpty) return false;
             byte quote = span[0];
             if (quote is not ((byte)'"' or (byte)'\'')) return false;
-            span = span.Slice(1);
+            span = span[1..];
             int close = span.IndexOf(quote);
             if (close < 0) return false;
-            value = span.Slice(0, close);
-            span = span.Slice(close + 1);
+            value = span[..close];
+            span = span[(close + 1)..];
             return true;
         }
     }
@@ -707,7 +707,7 @@ public static partial class XmlSerializer
                             : reader.LocalName;
                         if (!string.Equals(declPrefix, "xml", StringComparison.Ordinal))
                         {
-                            (capturedNamespaces ??= new List<KeyValuePair<string, string>>(4))
+                            (capturedNamespaces ??= [with(4)])
                                 .Add(new KeyValuePair<string, string>(declPrefix, reader.Value));
                         }
                     }
@@ -902,7 +902,7 @@ public static partial class XmlSerializer
                                         }
                                         else
                                         {
-                                            unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                                            unwrappedBuilders ??= [];
                                             unwrappedBuilders.Add(index, entry);
                                         }
                                     }
@@ -917,10 +917,10 @@ public static partial class XmlSerializer
                                         else ((IList)entry.Builder).Add(item);
                                         if (choice.Identifier is not null)
                                         {
-                                            choiceIdBuilders ??= new Dictionary<int, List<object>>();
+                                            choiceIdBuilders ??= [];
                                             if (!choiceIdBuilders.TryGetValue(index, out List<object>? idList))
                                             {
-                                                idList = new List<object>();
+                                                idList = [];
                                                 choiceIdBuilders.Add(index, idList);
                                             }
                                             idList.Add(branch.IdentifierValue!);
@@ -1203,13 +1203,13 @@ public static partial class XmlSerializer
                 extensionBuffer = extensionData.BeginRead(value);
                 if (deferredExtensionAttrs is not null)
                 {
-                    foreach (var attr in deferredExtensionAttrs)
-                        extensionData.CaptureAttribute(extensionBuffer!, attr.LocalName, attr.Ns, attr.Value);
+                    foreach (var (LocalName, Ns, Value) in deferredExtensionAttrs)
+                        extensionData.CaptureAttribute(extensionBuffer!, LocalName, Ns, Value);
                 }
                 if (deferredExtensionElems is not null)
                 {
-                    foreach (var elem in deferredExtensionElems)
-                        extensionData.CaptureElement(extensionBuffer!, elem.Element, elem.IsNil);
+                    foreach (var (Element, IsNil) in deferredExtensionElems)
+                        extensionData.CaptureElement(extensionBuffer!, Element, IsNil);
                 }
             }
         }

@@ -948,7 +948,7 @@ public ref partial struct FastXmlReader
         {
             IsSelfClosing = false;
             PopNamespace();
-            if (Scalar.TryParseAllEnumUtf8(ReadOnlySpan<byte>.Empty, out value))
+            if (Scalar.TryParseAllEnumUtf8([], out value))
                 return true;
             StructuralError = true;
             return false;
@@ -976,7 +976,7 @@ public ref partial struct FastXmlReader
         {
             IsSelfClosing = false;
             PopNamespace();
-            if (Scalar.TryParseAllEnumBoxedUtf8(ReadOnlySpan<byte>.Empty, enumType, out value))
+            if (Scalar.TryParseAllEnumBoxedUtf8([], enumType, out value))
                 return true;
             StructuralError = true;
             return false;
@@ -1004,7 +1004,7 @@ public ref partial struct FastXmlReader
         {
             IsSelfClosing = false;
             PopNamespace();
-            if (DataContractFastEnum.TryParseUtf8(ReadOnlySpan<byte>.Empty, out value))
+            if (DataContractFastEnum.TryParseUtf8([], out value))
                 return true;
             StructuralError = true;
             return false;
@@ -1032,7 +1032,7 @@ public ref partial struct FastXmlReader
         {
             IsSelfClosing = false;
             PopNamespace();
-            if (DataContractFastEnum.TryParseBoxedUtf8(ReadOnlySpan<byte>.Empty, enumType, out value))
+            if (DataContractFastEnum.TryParseBoxedUtf8([], enumType, out value))
                 return true;
             StructuralError = true;
             return false;
@@ -1624,7 +1624,7 @@ public ref partial struct FastXmlReader
         }
 
         if (StructuralError) return string.Empty;
-        if (!sawSegments) return DecodeLiteral(_bytes.Slice(start, end - start));
+        if (!sawSegments) return DecodeLiteral(_bytes[start..end]);
 
         var text = new StringBuilder(end - start);
         int i = start;
@@ -1638,27 +1638,27 @@ public ref partial struct FastXmlReader
                     int contentStart = i + 9;
                     int close = IndexOfCdataEnd(contentStart);
                     int contentEnd = (close < 0 || close > end) ? end : close;
-                    text.Append(DecodeCdata(_bytes.Slice(contentStart, contentEnd - contentStart)));
+                    text.Append(DecodeCdata(_bytes[contentStart..contentEnd]));
                     if (StructuralError) return string.Empty;
                     i = (close < 0 || close + 3 > end) ? end : close + 3;
                     continue;
                 }
                 if (b2 == (byte)'!' && IsCommentAt(i, end))
                 {
-                    int dd = _bytes.Slice(i + 4, end - (i + 4)).IndexOf("--"u8);
+                    int dd = _bytes[(i + 4)..end].IndexOf("--"u8);
                     i = (dd < 0 || i + 4 + dd + 3 > end) ? end : i + 4 + dd + 3;
                     continue;
                 }
                 if (b2 == (byte)'?')
                 {
-                    int piEnd = _bytes.Slice(i + 2, end - (i + 2)).IndexOf("?>"u8);
+                    int piEnd = _bytes[(i + 2)..end].IndexOf("?>"u8);
                     i = (piEnd < 0 || i + 2 + piEnd + 2 > end) ? end : i + 2 + piEnd + 2;
                     continue;
                 }
             }
             int nextSpecial = FindNextMarkupInText(i, end);
             int segEnd = nextSpecial < 0 ? end : nextSpecial;
-            text.Append(DecodeLiteral(_bytes.Slice(i, segEnd - i)));
+            text.Append(DecodeLiteral(_bytes[i..segEnd]));
             if (StructuralError) return string.Empty;
             i = segEnd;
         }

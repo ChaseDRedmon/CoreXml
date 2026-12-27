@@ -38,7 +38,7 @@ public static class XmlXopCid
         // Reject raw control chars, whitespace, angle brackets, or backslashes before decoding.
         int badIdx = encoded.IndexOfAnyExcept(s_validHrefChars);
         if (badIdx >= 0)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XOP Include 'href' contains forbidden character U+{(int)encoded[badIdx]:X4}."));
+            throw new XmlProcessingException($"XOP Include 'href' contains forbidden character U+{(int)encoded[badIdx]:X4}.");
 
         string decoded = PercentDecodeCid(encoded);
         ValidateNormalizedContentId(decoded);
