@@ -293,7 +293,10 @@ fn generated_contexts(generated: &[PathBuf]) -> Result<bool, Box<dyn Error>> {
             return Ok(false);
         }
         let source = text(matches[0])?;
-        if !source.contains(&format!("partial class {name} {{"))
+        let has_decl = source.contains(&format!("partial class {name}\n{{"))
+            || source.contains(&format!("partial class {name}\r\n{{"))
+            || source.contains(&format!("partial class {name} {{"));
+        if !has_decl
             || if name == "PackageContext" {
                 !source.contains("RecordInfo")
             } else if name == "PackageLayoutDefaultContext" || name == "PackageLayoutMetadataContext" {
@@ -1370,7 +1373,7 @@ fn generated_fixture_census_rejects_missing_duplicate_unexpected_and_wrong_conte
         } else {
             "protected override global::CoreXml.XmlSerializerOptions? CreateGeneratedOptions() => new global::CoreXml.XmlSerializerOptions { DictionaryKeyPolicy = global::CoreXml.XmlNamingPolicy.SnakeCaseLower };"
         };
-        let source = format!("partial class {name} {{\n{body}\n}}");
+        let source = format!("partial class {name}\n{{\n{body}\n}}");
         fs::write(&path, &source).unwrap();
         paths.push(path);
         sources.push(source);
