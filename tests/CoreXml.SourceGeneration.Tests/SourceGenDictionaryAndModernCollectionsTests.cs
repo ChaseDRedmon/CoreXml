@@ -381,6 +381,7 @@ public partial class SgDcDictAndModernDefaultContext : XmlSerializerContext;
 [XmlSerializable(typeof(SgDcDictWithBufferedChildEnvelope))]
 public partial class SgDcDictAndModernMetadataContext : XmlSerializerContext;
 
+[NonParallelizable]
 public sealed class SourceGenDictionaryAndModernCollectionsTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

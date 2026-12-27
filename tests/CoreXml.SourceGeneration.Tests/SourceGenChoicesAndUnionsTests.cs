@@ -911,6 +911,7 @@ public partial class SgInitOnlyChoiceMetadataContext : XmlSerializerContext;
 // Tests
 // =============================================================================
 
+[NonParallelizable]
 public sealed class SourceGenChoicesAndUnionsTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

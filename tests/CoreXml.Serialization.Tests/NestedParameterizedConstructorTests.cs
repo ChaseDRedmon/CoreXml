@@ -13,6 +13,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class NestedParameterizedConstructorTests
 {
     private static async Task<T> RoundTripAllTransportsAsync<T>(T value, XmlSerializerOptions? options = null)

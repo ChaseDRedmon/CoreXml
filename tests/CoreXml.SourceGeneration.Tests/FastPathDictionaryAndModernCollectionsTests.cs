@@ -20,6 +20,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class FastPathDictionaryAndModernCollectionsTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

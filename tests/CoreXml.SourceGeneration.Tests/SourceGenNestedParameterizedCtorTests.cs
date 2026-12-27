@@ -369,6 +369,7 @@ public partial class SgNpcPreserveInitContext : XmlSerializerContext;
 public partial class SgNpcMetadataContext : XmlSerializerContext;
 #pragma warning restore CXML2051
 
+[NonParallelizable]
 public sealed class SourceGenNestedParameterizedCtorTests
 {
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> s_references = CoreXml.TestSupport.RoslynTestReferences.Full;

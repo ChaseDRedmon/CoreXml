@@ -9,6 +9,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class ExplicitReflectionFreezeTests
 {
     private const string ReadOnlyMessage = "Options are read-only after their first use.";

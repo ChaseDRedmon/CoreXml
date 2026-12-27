@@ -277,6 +277,8 @@ public static partial class XmlSerializer
     {
         if (currentDepth >= options.MaxDepth)
             ThrowDepthExceeded(reader, options.MaxDepth);
+        if (currentDepth >= 32 && !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            ThrowDepthExceeded(reader, options.MaxDepth);
         var nil = reader.GetAttribute("nil", Xsi);
         bool isNil = nil is not null && Scalar.ParseBoolean(nil);
         bool isDataContractNilRef = isNil &&
@@ -548,6 +550,8 @@ public static partial class XmlSerializer
         XmlReferenceResolver? refResolver = null, string? refId = null, bool allowAsyncEnumerable = false, int currentDepth = 0)
     {
         if (currentDepth >= options.MaxDepth)
+            ThrowDepthExceeded(reader, options.MaxDepth);
+        if (currentDepth >= 32 && !RuntimeHelpers.TryEnsureSufficientExecutionStack())
             ThrowDepthExceeded(reader, options.MaxDepth);
         Type actualType = Nullable.GetUnderlyingType(type) ?? type;
         var info = ResolveTypeInfo(actualType, options, rootInfo);
@@ -1378,6 +1382,8 @@ public static partial class XmlSerializer
         XmlReferenceResolver? refResolver = null, string? refId = null, bool allowAsyncEnumerable = false, int currentDepth = 0)
     {
         if (currentDepth >= options.MaxDepth)
+            ThrowDepthExceeded(reader, options.MaxDepth);
+        if (currentDepth >= 32 && !RuntimeHelpers.TryEnsureSufficientExecutionStack())
             ThrowDepthExceeded(reader, options.MaxDepth);
         ValidateAttributes(reader, options, allowKey: false, allowNil: true, allowRefId: refResolver is not null && refId is not null);
         var target = existing ?? shape.Create!();

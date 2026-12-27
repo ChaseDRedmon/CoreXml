@@ -13,6 +13,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class FastPathCliffsAndAotReadTests
 {
     private static XmlSerializerOptions GeneralWriteOptions(XmlSerializerOptions source)

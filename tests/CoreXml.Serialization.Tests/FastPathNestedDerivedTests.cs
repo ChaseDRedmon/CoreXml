@@ -89,6 +89,7 @@ public class NDTextValParent
 [XmlSerializable(typeof(NDChild)), XmlSerializable(typeof(NDParent)), XmlSerializable(typeof(NDListHolder)), XmlSerializable(typeof(NDTextNode)), XmlSerializable(typeof(NDTextParent)), XmlSerializable(typeof(NDAttrParent)), XmlSerializable(typeof(NDTextValParent))]
 public partial class NDDerivedContext : XmlSerializerContext;
 
+[NonParallelizable]
 public sealed class FastPathNestedDerivedTests
 {
     private const string IdentityMessage = "Polymorphism requires an explicit converter (not implicit type truncation).";
