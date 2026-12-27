@@ -14,7 +14,7 @@ To audit a legacy `System.Xml` codebase *before* adopting `CoreXml`, install the
 
 ```xml
 <ItemGroup>
-  <PackageReference Include="CoreXml.Analyzers" Version="0.2.0" PrivateAssets="all" />
+  <PackageReference Include="CoreXml.Analyzers" Version="0.3.0" PrivateAssets="all" />
 </ItemGroup>
 ```
 

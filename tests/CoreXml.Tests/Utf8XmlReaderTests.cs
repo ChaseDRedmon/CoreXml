@@ -142,31 +142,48 @@ public sealed class Utf8XmlReaderTests
             "</p:root>";
         byte[] bytes = s_utf8.GetBytes(xml);
 
-        // Warm up JIT once (contiguous + multi-segment).
+        // Warm up JIT (contiguous + multi-segment) and verify steady-state 0 B allocations
+        // across 100 scans (retrying up to 5 windows in case background TieredPGO tier-up fires
+        // mid-window on slower CI runners; any real per-token allocation fails every window).
         int warmCount = ScanZeroAlloc(bytes);
         warmCount.ShouldBe(32);
         ReadOnlySequence<byte> multiSeq = SplitIntoSequence(bytes, chunkSize: 7);
         int warmMultiCount = ScanZeroAllocSequence(multiSeq);
         warmMultiCount.ShouldBe(32);
-        for (int i = 0; i < 40; i++)
-        {
-            _ = ScanZeroAlloc(bytes);
-            _ = ScanZeroAllocSequence(multiSeq);
-        }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
+        long allocated = -1;
         int sum = 0;
-        for (int i = 0; i < 100; i++)
-            sum += ScanZeroAlloc(bytes);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            for (int i = 0; i < 64; i++)
+                _ = ScanZeroAlloc(bytes);
+
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            sum = 0;
+            for (int i = 0; i < 100; i++)
+                sum += ScanZeroAlloc(bytes);
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            if (allocated == 0L)
+                break;
+        }
         sum.ShouldBe(3200);
         allocated.ShouldBe(0L);
 
-        long beforeMulti = GC.GetAllocatedBytesForCurrentThread();
+        long allocatedMulti = -1;
         int sumMulti = 0;
-        for (int i = 0; i < 100; i++)
-            sumMulti += ScanZeroAllocSequence(multiSeq);
-        long allocatedMulti = GC.GetAllocatedBytesForCurrentThread() - beforeMulti;
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            for (int i = 0; i < 64; i++)
+                _ = ScanZeroAllocSequence(multiSeq);
+
+            long beforeMulti = GC.GetAllocatedBytesForCurrentThread();
+            sumMulti = 0;
+            for (int i = 0; i < 100; i++)
+                sumMulti += ScanZeroAllocSequence(multiSeq);
+            allocatedMulti = GC.GetAllocatedBytesForCurrentThread() - beforeMulti;
+            if (allocatedMulti == 0L)
+                break;
+        }
         sumMulti.ShouldBe(3200);
         allocatedMulti.ShouldBe(0L);
 

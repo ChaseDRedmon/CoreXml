@@ -5,7 +5,8 @@
 ## Current Automated Conformance Coverage
 
 - `tests/CoreXml.Conformance.Tests`: **318/318** passing on `net10.0` & `net11.0`.
-- `tests/CoreXml.Tests`: unfiltered **10,349/10,349** on `net10.0` and **10,391/10,391** on `net11.0` against the pinned W3C 20130923 XML Conformance Test Suite (`corpus/w3c-20130923/xmlconf`), covering XML 1.0 Fourth/Fifth Edition syntax, validity originals, namespace round-trips, Second Canonical Form `OUTPUT` comparisons, and diagnostic transport-parity checks.
+- `tests/CoreXml.Corpus.Tests`: **1,126/1,126** on `net10.0` & `net11.0` against the pinned W3C 20130923 XML Conformance Test Suite (`corpus/w3c-20130923/xmlconf`), covering XML 1.0 Fourth/Fifth Edition syntax, validity originals, namespace round-trips, Second Canonical Form `OUTPUT` comparisons, and diagnostic transport-parity checks.
+- `tests/CoreXml.Tests` (**5,571** `net10.0` / **5,599** `net11.0`), `tests/CoreXml.Serialization.Tests` (**3,168** `net10.0` / **3,173** `net11.0`), and `tests/CoreXml.SourceGeneration.Tests` (**1,928** `net10.0` / **1,956** `net11.0`): all running on **NUnit 5 + Shouldly + native Microsoft.Testing.Platform (MTP)**.
 - `tests/CoreXml.BclParity.Tests`: differential parity harness against in-box `System.Xml` (used solely as a test oracle).
 
 These suites verify the documented profiles and bounded subsets below — they do not imply W3C/ISO certification, unrestricted DTD validity, or general NativeAOT safety.
@@ -37,8 +38,7 @@ Or reuse a single shared extraction at `corpus/w3c-20130923/xmlconf` (adjacent t
 
 ```sh
 STX_XML5_CORPUS_ROOT="$PWD/corpus/w3c-20130923/xmlconf" \
-  dotnet test tests/CoreXml.Tests/CoreXml.Tests.csproj -c Release \
-  --filter "Category=Corpus"
+  dotnet test --project tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj -c Release
 ```
 
 For external bin/obj output directories, also set `STX_XML_TEST_SOURCE_ROOT` to the absolute checkout path so tests locate the tracked corpus pins and path overlay under [`tools/XmlConformance/overlays/`](../tools/XmlConformance/overlays/) (`candidate-name-corpus-pins.json`, `conformance-step2-summary.json`, and `w3c-20130923-paths.json`). Missing fixture data fails explicitly rather than silently skipping corpus checks.
