@@ -118,7 +118,7 @@ internal static partial class ReflectionFastWrite
                     return;
                 }
 
-                if (Volatile.Read(ref plan.CoreWriterCompilationState) == 0 &&
+                if (Volatile.Read(ref plan.CoreWriterCompilationState) != CompilationCompleted &&
                     RuntimeFeature.IsDynamicCodeSupported &&
                     Interlocked.Increment(ref plan.CoreWriterHitCount) >= 2)
                 {
@@ -636,9 +636,35 @@ internal static partial class ReflectionFastWrite
     private static CompiledCoreBodyWriter? TryEnsureCompiledCoreWriter(FastWritePlan plan)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (Interlocked.CompareExchange(ref plan.CoreWriterCompilationState, 1, 0) != 0)
+        if (Volatile.Read(ref plan.CoreWriterCompilationState) == CompilationCompleted)
             return plan.CompiledCoreWriter;
 
+        lock (s_compileLock)
+        {
+            if (plan.CoreWriterCompilationState != CompilationUncompiled)
+                return plan.CompiledCoreWriter;
+
+            int nextState = CompilationUncompiled;
+            plan.CoreWriterCompilationState = CompilationInProgress;
+            try
+            {
+                CompiledCoreBodyWriter? compiled = TryCompileCoreWriterCore(plan);
+                if (compiled is not null)
+                    plan.CompiledCoreWriter = compiled;
+                nextState = CompilationCompleted;
+                return compiled;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.CoreWriterCompilationState, nextState);
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static CompiledCoreBodyWriter? TryCompileCoreWriterCore(FastWritePlan plan)
+    {
         if (plan.Type.IsValueType || plan.TextProp is not null || !plan.CanPrecompute || plan.UseDataContractEnums || plan.UseDataContractDateTimeOffset || plan.HasDefaultValues || plan.HasLeafConverters || plan.HasDictionaries || plan.IsCyclicGraph || plan.HasPolymorphismInGraph || plan.HasUnionInGraph || plan.HasChoiceOrArrayItemRules) return null;
         if (plan.Attributes.Length == 0 && plan.Elements.Length == 0) return null;
 
@@ -939,9 +965,7 @@ internal static partial class ReflectionFastWrite
         }
 
         il.Emit(OpCodes.Ret);
-        var compiled = dm.CreateDelegate<CompiledCoreBodyWriter>();
-        plan.CompiledCoreWriter = compiled;
-        return compiled;
+        return dm.CreateDelegate<CompiledCoreBodyWriter>();
     }
 
     private static void WriteNestedElementToCoreWriterHelper(

@@ -129,7 +129,11 @@ internal static partial class ReflectionFastWrite
             ? BuildRootDictionaryWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out bool cacheable, optionsScoped)
             : BuildRootCollectionWriteEntry(type, colKind, elemType, options, rootInfo: null, hasDcEnum, hasDcDto, out cacheable, optionsScoped);
         if (cacheable)
-            cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
+        {
+            object toCache = (object?)built ?? s_ineligibleSentinel;
+            if (!cache.TryAdd(key, toCache) && cache.TryGetValue(key, out object? winner))
+                return ReferenceEquals(winner, s_ineligibleSentinel) ? null : (FastRootWriteEntry)winner;
+        }
         return built;
     }
 

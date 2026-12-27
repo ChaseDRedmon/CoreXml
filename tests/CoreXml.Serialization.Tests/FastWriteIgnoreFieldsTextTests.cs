@@ -199,8 +199,6 @@ public sealed class FastWriteTextParentEnvelope
 [XmlSerializable(typeof(FastWriteTextParentEnvelope))]
 public partial class FastWriteMetadataOnlyTestContext : XmlSerializerContext;
 
-// Serialized because parallel TestCase runs can observe plan.CompiledBody == null while another thread holds CompilationState == 1 (see ReflectionFastWrite.Compiled.cs:209).
-[NonParallelizable]
 public sealed class FastWriteIgnoreFieldsTextTests
 {
     [TestCase(XmlIgnoreCondition.Never,false)]

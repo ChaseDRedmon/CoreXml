@@ -82,7 +82,7 @@ internal static partial class ReflectionFastRead
         internal readonly bool UseDataContractDateTimeOffset;
         internal readonly bool UseDataContractEnums;
 
-        // Populated during single-threaded PlanBuildSession before publication via Volatile.Write / ConcurrentDictionary.TryAdd.
+        // Populated during single-threaded PlanBuildSession before publication via Interlocked.CompareExchange / ConcurrentDictionary.TryAdd.
         internal bool HasDisallowInGraph;
         internal bool RequiresDeferredMaterialization;
         internal bool HasLeafConverters;
@@ -122,11 +122,11 @@ internal static partial class ReflectionFastRead
         internal FastReadPlan?[] ChildPlans = [];
         internal int HitCount;
         internal volatile CompiledObjectReader? CompiledReader;
-        internal int CompilationState;
+        internal int CompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
         internal volatile object? CompiledTypedStructReader;
-        internal int TypedStructCompilationState;
+        internal int TypedStructCompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
         internal volatile object? CompiledTypedNullableStructReader;
-        internal int TypedNullableStructCompilationState;
+        internal int TypedNullableStructCompilationState; // 0 = CompilationUncompiled, 1 = CompilationInProgress, 2 = CompilationCompleted
 
         internal FastReadPlan(
             Type type, ConstructorInfo? ctor, Func<object>? createObject,
@@ -1181,12 +1181,12 @@ internal static partial class ReflectionFastRead
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    private static bool TryGetEligibleStructPlan(Type structType, Type declaredType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false) =>
+    internal static bool TryGetEligibleStructPlan(Type structType, Type declaredType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false) =>
         TryGetEligiblePlanCore(structType, declaredType, options, rootInfo, out plan, requireCachedPlan);
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    private static bool TryGetEligiblePlan(Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false) =>
+    internal static bool TryGetEligiblePlan(Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false) =>
         TryGetEligiblePlanCore(Nullable.GetUnderlyingType(returnType) ?? returnType, returnType, options, rootInfo, out plan, requireCachedPlan);
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -1271,6 +1271,13 @@ internal static partial class ReflectionFastRead
         return ReflectionFastCommon.CanUseFastReadPlan(plan, options, allowNested, hasDataContractDateTimeOffsetConverter, hasDataContractEnumConverter);
     }
 
+    private static bool IsCompatibleCachedReadPlan(
+        FastReadPlan existing,
+        bool useDataContractEnums,
+        bool useDataContractDateTimeOffset) =>
+        (!existing.HasEnums || existing.UseDataContractEnums == useDataContractEnums) &&
+        (!existing.HasDateTimeOffset || existing.UseDataContractDateTimeOffset == useDataContractDateTimeOffset);
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static FastReadPlan? GetOrBuildOptionsScopedPlan(
@@ -1294,9 +1301,16 @@ internal static partial class ReflectionFastRead
         FastReadPlan? built = BuildPlan(info, options, allowNested, useDataContractEnums, useDataContractDateTimeOffset, optionsScoped: true, isDocumentRoot: isDocumentRoot);
         if (built is not null)
         {
-            cache.TryAdd(info, built);
             if (publishNonPolymorphicToInfo && !built.HasPolymorphismInGraph && !built.HasUnionInGraph)
-                Volatile.Write(ref info.FastReadPlan, built);
+            {
+                if (Interlocked.CompareExchange(ref info.FastReadPlan, built, null) is FastReadPlan infoWinner &&
+                    IsCompatibleCachedReadPlan(infoWinner, useDataContractEnums, useDataContractDateTimeOffset))
+                {
+                    built = infoWinner;
+                }
+            }
+            if (!cache.TryAdd(info, built) && cache.TryGetValue(info, out object? winner))
+                return winner as FastReadPlan;
         }
         else if (allowNested)
         {
@@ -1334,18 +1348,25 @@ internal static partial class ReflectionFastRead
         {
             if (!built.HasUnionInGraph && !built.HasPolymorphismInGraph)
             {
-                Volatile.Write(ref info.FastReadPlan, built);
+                object? prior = Interlocked.CompareExchange(ref info.FastReadPlan, built, null);
+                if (prior is FastReadPlan winner &&
+                    IsCompatibleCachedReadPlan(winner, useDataContractEnums, useDataContractDateTimeOffset))
+                {
+                    return winner;
+                }
             }
             else if (options.IsReadOnly &&
                      options.TryGetCachedTypeInfo(info.Type, out XmlTypeInfo? cachedInfo) &&
                      ReferenceEquals(cachedInfo, info))
             {
-                s_optionsScopedReadPlans.GetOrCreateValue(options).TryAdd(info, built);
+                ConcurrentDictionary<XmlTypeInfo, object> scopedCache = s_optionsScopedReadPlans.GetOrCreateValue(options);
+                if (!scopedCache.TryAdd(info, built) && scopedCache.TryGetValue(info, out object? optWinner))
+                    return optWinner as FastReadPlan;
             }
         }
         else if (allowNested)
         {
-            Volatile.Write(ref info.FastReadPlan, s_ineligibleSentinel);
+            Interlocked.CompareExchange(ref info.FastReadPlan, s_ineligibleSentinel, null);
         }
         return built;
     }

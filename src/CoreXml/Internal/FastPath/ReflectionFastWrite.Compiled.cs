@@ -22,6 +22,12 @@ internal static partial class ReflectionFastWrite
     // JIT-Only DynamicMethod Compiled Body Writer (RuntimeFeature.IsDynamicCodeSupported)
     // -------------------------------------------------------------------------
 
+    internal const int CompilationUncompiled = 0;
+    internal const int CompilationInProgress = 1;
+    internal const int CompilationCompleted = 2;
+
+    private static readonly Lock s_compileLock = new();
+
     private static readonly MethodInfo s_getTypeMethod = typeof(object).GetMethod(nameof(object.GetType))!;
     private static readonly MethodInfo s_getTypeFromHandle = typeof(Type).GetMethod(nameof(Type.GetTypeFromHandle))!;
     private static readonly MethodInfo s_throwPoly = typeof(ReflectionFastWrite).GetMethod(nameof(ThrowPolymorphism), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -179,25 +185,60 @@ internal static partial class ReflectionFastWrite
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static void PrecompileChildWritePlanTree(FastWritePlan cp)
     {
+        if (Volatile.Read(ref cp.CompilationState) == CompilationCompleted)
+            return;
+
         if (cp.UnionTable is { } unionTable)
         {
-            PrecompileUnionChildPlans(unionTable);
+            lock (s_compileLock)
+            {
+                if (cp.CompilationState != CompilationUncompiled)
+                    return;
+
+                int nextState = CompilationUncompiled;
+                cp.CompilationState = CompilationInProgress;
+                try
+                {
+                    PrecompileUnionChildPlans(unionTable);
+                    nextState = CompilationCompleted;
+                }
+                finally
+                {
+                    Volatile.Write(ref cp.CompilationState, nextState);
+                }
+            }
             return;
         }
         if (cp.PolymorphicTable is { } table)
         {
-            if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) == 0)
-                TryEnsureCompiledWriter(bp);
-            FastPolymorphicWriteEntry[] entries = table.Entries;
-            for (int i = 0; i < entries.Length; i++)
+            lock (s_compileLock)
             {
-                FastWritePlan dp = entries[i].DerivedPlan;
-                if (!dp.Type.IsValueType && Volatile.Read(ref dp.CompilationState) == 0)
-                    TryEnsureCompiledWriter(dp);
+                if (cp.CompilationState != CompilationUncompiled)
+                    return;
+
+                int nextState = CompilationUncompiled;
+                cp.CompilationState = CompilationInProgress;
+                try
+                {
+                    if (table.BasePlan is { } bp && !bp.Type.IsValueType && Volatile.Read(ref bp.CompilationState) != CompilationCompleted)
+                        TryEnsureCompiledWriter(bp);
+                    FastPolymorphicWriteEntry[] entries = table.Entries;
+                    for (int i = 0; i < entries.Length; i++)
+                    {
+                        FastWritePlan dp = entries[i].DerivedPlan;
+                        if (!dp.Type.IsValueType && Volatile.Read(ref dp.CompilationState) != CompilationCompleted)
+                            TryEnsureCompiledWriter(dp);
+                    }
+                    nextState = CompilationCompleted;
+                }
+                finally
+                {
+                    Volatile.Write(ref cp.CompilationState, nextState);
+                }
             }
             return;
         }
-        if (!cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) == 0)
+        if (!cp.Type.IsValueType && Volatile.Read(ref cp.CompilationState) != CompilationCompleted)
             TryEnsureCompiledWriter(cp);
     }
 
@@ -206,55 +247,75 @@ internal static partial class ReflectionFastWrite
     private static CompiledBodyWriter? TryEnsureCompiledWriter(FastWritePlan plan)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
+        if (Volatile.Read(ref plan.CompilationState) == CompilationCompleted)
             return plan.CompiledBody;
 
-        if (!CanCompileBodyElements(plan)) return null;
-
-        // Pre-compile reference child plans so nested calls dispatch directly without re-checking.
-        for (int i = 0; i < plan.ChildPlans.Length; i++)
+        lock (s_compileLock)
         {
-            if (plan.ChildPlans[i] is { } cp)
-                PrecompileChildWritePlanTree(cp);
+            if (plan.CompilationState != CompilationUncompiled)
+                return plan.CompiledBody;
+
+            int nextState = CompilationUncompiled;
+            plan.CompilationState = CompilationInProgress;
+            try
+            {
+                if (!CanCompileBodyElements(plan))
+                {
+                    nextState = CompilationCompleted;
+                    return null;
+                }
+
+                // Pre-compile reference child plans so nested calls dispatch directly without re-checking.
+                for (int i = 0; i < plan.ChildPlans.Length; i++)
+                {
+                    if (plan.ChildPlans[i] is { } cp)
+                        PrecompileChildWritePlanTree(cp);
+                }
+
+                var dm = new DynamicMethod(
+                    "StxFastWrite_" + plan.Type.Name,
+                    typeof(void),
+                    [typeof(FastWritePlan), typeof(object), typeof(FastUtf8Buffer).MakeByRefType(), typeof(string), typeof(int), typeof(XmlSerializerOptions), typeof(bool), typeof(bool)],
+                    typeof(ReflectionFastWrite).Module,
+                    skipVisibility: true);
+
+                ILGenerator il = dm.GetILGenerator();
+                LocalBuilder typedLocal = il.DeclareLocal(plan.Type);
+                LocalBuilder literalsLocal = il.DeclareLocal(typeof(byte[][]));
+
+                // Exact runtime type check: if (instance.GetType() != typeof(T)) ThrowPolymorphism();
+                Label typeOk = il.DefineLabel();
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Callvirt, s_getTypeMethod);
+                il.Emit(OpCodes.Ldtoken, plan.Type);
+                il.Emit(OpCodes.Call, s_getTypeFromHandle);
+                il.Emit(OpCodes.Beq_S, typeOk);
+                il.Emit(OpCodes.Call, s_throwPoly);
+                il.MarkLabel(typeOk);
+
+                // var o = (T)instance;
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(plan.Type.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, plan.Type);
+                il.Emit(OpCodes.Stloc, typedLocal);
+
+                // byte[][] lits = plan.Literals;
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldfld, s_literalsField);
+                il.Emit(OpCodes.Stloc, literalsLocal);
+
+                EmitBodyElementsIL(il, plan, typedLocal, ownerIsByRefArg1: false, literalsLocal);
+
+                il.Emit(OpCodes.Ret);
+                var compiled = dm.CreateDelegate<CompiledBodyWriter>();
+                plan.CompiledBody = compiled;
+                nextState = CompilationCompleted;
+                return compiled;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.CompilationState, nextState);
+            }
         }
-
-        var dm = new DynamicMethod(
-            "StxFastWrite_" + plan.Type.Name,
-            typeof(void),
-            [typeof(FastWritePlan), typeof(object), typeof(FastUtf8Buffer).MakeByRefType(), typeof(string), typeof(int), typeof(XmlSerializerOptions), typeof(bool), typeof(bool)],
-            typeof(ReflectionFastWrite).Module,
-            skipVisibility: true);
-
-        ILGenerator il = dm.GetILGenerator();
-        LocalBuilder typedLocal = il.DeclareLocal(plan.Type);
-        LocalBuilder literalsLocal = il.DeclareLocal(typeof(byte[][]));
-
-        // Exact runtime type check: if (instance.GetType() != typeof(T)) ThrowPolymorphism();
-        Label typeOk = il.DefineLabel();
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Callvirt, s_getTypeMethod);
-        il.Emit(OpCodes.Ldtoken, plan.Type);
-        il.Emit(OpCodes.Call, s_getTypeFromHandle);
-        il.Emit(OpCodes.Beq_S, typeOk);
-        il.Emit(OpCodes.Call, s_throwPoly);
-        il.MarkLabel(typeOk);
-
-        // var o = (T)instance;
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(plan.Type.IsValueType ? OpCodes.Unbox_Any : OpCodes.Castclass, plan.Type);
-        il.Emit(OpCodes.Stloc, typedLocal);
-
-        // byte[][] lits = plan.Literals;
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldfld, s_literalsField);
-        il.Emit(OpCodes.Stloc, literalsLocal);
-
-        EmitBodyElementsIL(il, plan, typedLocal, ownerIsByRefArg1: false, literalsLocal);
-
-        il.Emit(OpCodes.Ret);
-        var compiled = dm.CreateDelegate<CompiledBodyWriter>();
-        plan.CompiledBody = compiled;
-        return compiled;
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
@@ -2654,7 +2715,7 @@ internal static partial class ReflectionFastWrite
             if (!isNullable)
             {
                 CompiledTypedRootWriter<T>? rootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledStructRoot;
-                if (rootWriter is null && Volatile.Read(ref plan.StructCompilationState) == 0)
+                if (rootWriter is null && Volatile.Read(ref plan.StructCompilationState) != CompilationCompleted)
                 {
                     TryEnsureCompiledStructWriters<T>(plan);
                     rootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledStructRoot;
@@ -2665,7 +2726,7 @@ internal static partial class ReflectionFastWrite
             else
             {
                 CompiledTypedRootWriter<T>? nullableRootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledNullableStructRoot;
-                if (nullableRootWriter is null && Volatile.Read(ref plan.NullableStructCompilationState) == 0)
+                if (nullableRootWriter is null && Volatile.Read(ref plan.NullableStructCompilationState) != CompilationCompleted)
                 {
                     TryEnsureCompiledNullableStructRootWriter<T>(plan);
                     nullableRootWriter = (CompiledTypedRootWriter<T>?)plan.CompiledNullableStructRoot;
@@ -2689,7 +2750,7 @@ internal static partial class ReflectionFastWrite
         where TStruct : struct
     {
         CompiledTypedRootWriter<TStruct>? rootWriter = (CompiledTypedRootWriter<TStruct>?)plan.CompiledStructRoot;
-        if (rootWriter is null && Volatile.Read(ref plan.StructCompilationState) == 0)
+        if (rootWriter is null && Volatile.Read(ref plan.StructCompilationState) != CompilationCompleted)
         {
             TryEnsureCompiledStructWriters<TStruct>(plan);
             rootWriter = (CompiledTypedRootWriter<TStruct>?)plan.CompiledStructRoot;
@@ -2706,7 +2767,7 @@ internal static partial class ReflectionFastWrite
     private static void EnsureCompiledStructWritersForChild<TStruct>(FastWritePlan childPlan)
         where TStruct : struct
     {
-        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref childPlan.StructCompilationState) == 0)
+        if (RuntimeFeature.IsDynamicCodeSupported && Volatile.Read(ref childPlan.StructCompilationState) != CompilationCompleted)
             TryEnsureCompiledStructWriters<TStruct>(childPlan);
     }
 
@@ -2717,50 +2778,65 @@ internal static partial class ReflectionFastWrite
     private static void TryEnsureCompiledNullableStructRootWriter<TNullable>(FastWritePlan plan)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return;
-        if (Interlocked.CompareExchange(ref plan.NullableStructCompilationState, 1, 0) != 0)
-            return;
-
         Type? underlying = Nullable.GetUnderlyingType(typeof(TNullable));
         if (underlying is null || underlying != plan.Type)
             return;
+        if (Volatile.Read(ref plan.NullableStructCompilationState) == CompilationCompleted)
+            return;
 
-        MethodInfo hasValueGetter = typeof(TNullable).GetProperty("HasValue")!.GetMethod!;
-        MethodInfo getValueOrDefault = typeof(TNullable).GetMethod("GetValueOrDefault", Type.EmptyTypes)!;
-        MethodInfo writeInner = s_writeNonNullStructRootFromNullable.MakeGenericMethod(underlying);
+        lock (s_compileLock)
+        {
+            if (plan.NullableStructCompilationState != CompilationUncompiled)
+                return;
 
-        var dm = new DynamicMethod(
-            "StxFastNullableStructRoot_" + underlying.Name,
-            typeof(bool),
-            [typeof(FastWritePlan), typeof(TNullable).MakeByRefType(), typeof(XmlSerializerOptions), typeof(FastUtf8Buffer).MakeByRefType()],
-            typeof(ReflectionFastWrite).Module,
-            skipVisibility: true);
+            int nextState = CompilationUncompiled;
+            plan.NullableStructCompilationState = CompilationInProgress;
+            try
+            {
+                MethodInfo hasValueGetter = typeof(TNullable).GetProperty("HasValue")!.GetMethod!;
+                MethodInfo getValueOrDefault = typeof(TNullable).GetMethod("GetValueOrDefault", Type.EmptyTypes)!;
+                MethodInfo writeInner = s_writeNonNullStructRootFromNullable.MakeGenericMethod(underlying);
 
-        ILGenerator il = dm.GetILGenerator();
-        LocalBuilder innerLocal = il.DeclareLocal(underlying);
-        Label hasValueLabel = il.DefineLabel();
+                var dm = new DynamicMethod(
+                    "StxFastNullableStructRoot_" + underlying.Name,
+                    typeof(bool),
+                    [typeof(FastWritePlan), typeof(TNullable).MakeByRefType(), typeof(XmlSerializerOptions), typeof(FastUtf8Buffer).MakeByRefType()],
+                    typeof(ReflectionFastWrite).Module,
+                    skipVisibility: true);
 
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Call, hasValueGetter);
-        il.Emit(OpCodes.Brtrue_S, hasValueLabel);
+                ILGenerator il = dm.GetILGenerator();
+                LocalBuilder innerLocal = il.DeclareLocal(underlying);
+                Label hasValueLabel = il.DefineLabel();
 
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Call, s_writeRootNilTag);
-        il.Emit(OpCodes.Ldc_I4_1);
-        il.Emit(OpCodes.Ret);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Call, hasValueGetter);
+                il.Emit(OpCodes.Brtrue_S, hasValueLabel);
 
-        il.MarkLabel(hasValueLabel);
-        il.Emit(OpCodes.Ldarg_1);
-        il.Emit(OpCodes.Call, getValueOrDefault);
-        il.Emit(OpCodes.Stloc, innerLocal);
-        il.Emit(OpCodes.Ldarg_0);
-        il.Emit(OpCodes.Ldloca, innerLocal);
-        il.Emit(OpCodes.Ldarg_2);
-        il.Emit(OpCodes.Ldarg_3);
-        il.Emit(OpCodes.Call, writeInner);
-        il.Emit(OpCodes.Ret);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldarg_3);
+                il.Emit(OpCodes.Call, s_writeRootNilTag);
+                il.Emit(OpCodes.Ldc_I4_1);
+                il.Emit(OpCodes.Ret);
 
-        plan.CompiledNullableStructRoot = dm.CreateDelegate<CompiledTypedRootWriter<TNullable>>();
+                il.MarkLabel(hasValueLabel);
+                il.Emit(OpCodes.Ldarg_1);
+                il.Emit(OpCodes.Call, getValueOrDefault);
+                il.Emit(OpCodes.Stloc, innerLocal);
+                il.Emit(OpCodes.Ldarg_0);
+                il.Emit(OpCodes.Ldloca, innerLocal);
+                il.Emit(OpCodes.Ldarg_2);
+                il.Emit(OpCodes.Ldarg_3);
+                il.Emit(OpCodes.Call, writeInner);
+                il.Emit(OpCodes.Ret);
+
+                plan.CompiledNullableStructRoot = dm.CreateDelegate<CompiledTypedRootWriter<TNullable>>();
+                nextState = CompilationCompleted;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.NullableStructCompilationState, nextState);
+            }
+        }
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
@@ -2774,9 +2850,32 @@ internal static partial class ReflectionFastWrite
             _ = TryEnsureCompiledStructUnionWriter<TStruct>(plan);
             return;
         }
-        if (Interlocked.CompareExchange(ref plan.StructCompilationState, 1, 0) != 0)
+        if (Volatile.Read(ref plan.StructCompilationState) == CompilationCompleted)
             return;
 
+        lock (s_compileLock)
+        {
+            if (plan.StructCompilationState != CompilationUncompiled)
+                return;
+
+            int nextState = CompilationUncompiled;
+            plan.StructCompilationState = CompilationInProgress;
+            try
+            {
+                CompileStructWritersCore<TStruct>(plan);
+                nextState = CompilationCompleted;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.StructCompilationState, nextState);
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; only closed internal write helpers are instantiated on JIT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static void CompileStructWritersCore<TStruct>(FastWritePlan plan)
+    {
         if (plan.HasQNameAttributes && plan.HasNonEmptyChildElementNamespaces)
             return;
 

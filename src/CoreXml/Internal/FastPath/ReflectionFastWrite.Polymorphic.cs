@@ -964,7 +964,7 @@ internal static partial class ReflectionFastWrite
             {
                 CompiledCoreBodyWriter? compiled = selectedPlan.CompiledCoreWriter;
                 if (compiled is null &&
-                    Volatile.Read(ref selectedPlan.CoreWriterCompilationState) == 0 &&
+                    Volatile.Read(ref selectedPlan.CoreWriterCompilationState) != CompilationCompleted &&
                     RuntimeFeature.IsDynamicCodeSupported &&
                     Interlocked.Increment(ref selectedPlan.CoreWriterHitCount) >= 2)
                 {

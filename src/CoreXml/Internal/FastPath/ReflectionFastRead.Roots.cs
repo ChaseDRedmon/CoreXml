@@ -119,7 +119,11 @@ internal static partial class ReflectionFastRead
             ? BuildRootDictionaryReadEntry(returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped, out bool cacheable)
             : BuildRootCollectionReadEntry(returnType, colKind, elemType, options, rootInfo: null, requireCachedPlan, hasDcEnum, hasDcDto, optionsScoped, out cacheable);
         if (cacheable)
-            cache.TryAdd(key, (object?)built ?? s_ineligibleSentinel);
+        {
+            object toCache = (object?)built ?? s_ineligibleSentinel;
+            if (!cache.TryAdd(key, toCache) && cache.TryGetValue(key, out object? winner))
+                return ReferenceEquals(winner, s_ineligibleSentinel) ? null : (FastRootReadEntry)winner;
+        }
         return built;
     }
 

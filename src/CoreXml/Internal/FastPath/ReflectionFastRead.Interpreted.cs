@@ -125,7 +125,7 @@ internal static partial class ReflectionFastRead
             if (compiled is not null)
                 return compiled(plan, ref r, out result);
 
-            if (Volatile.Read(ref plan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
+            if (Volatile.Read(ref plan.CompilationState) != CompilationCompleted && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
             {
                 compiled = TryEnsureCompiledReader(plan);
                 if (compiled is not null)

@@ -1176,14 +1176,42 @@ internal static partial class ReflectionFastWrite
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
     private static CompiledTypedRootWriter<T>? TryEnsureCompiledStructUnionWriter<T>(FastWritePlan plan)
     {
-        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
-        if (Interlocked.CompareExchange(ref plan.StructCompilationState, 1, 0) != 0)
+        if (!RuntimeFeature.IsDynamicCodeSupported || !typeof(T).IsValueType || typeof(T) != plan.Type)
+            return null;
+        if (Volatile.Read(ref plan.StructCompilationState) == CompilationCompleted)
             return (CompiledTypedRootWriter<T>?)plan.CompiledStructRoot;
 
+        lock (s_compileLock)
+        {
+            if (plan.StructCompilationState != CompilationUncompiled)
+                return (CompiledTypedRootWriter<T>?)plan.CompiledStructRoot;
+
+            int nextState = CompilationUncompiled;
+            plan.StructCompilationState = CompilationInProgress;
+            try
+            {
+                CompiledTypedRootWriter<T>? compiled = TryCompileStructUnionWriterCore<T>(plan);
+                if (compiled is not null)
+                    plan.CompiledStructRoot = compiled;
+                nextState = CompilationCompleted;
+                return compiled;
+            }
+            finally
+            {
+                Volatile.Write(ref plan.StructCompilationState, nextState);
+            }
+        }
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2060", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2090", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fallback handles AOT.")]
+    private static CompiledTypedRootWriter<T>? TryCompileStructUnionWriterCore<T>(FastWritePlan plan)
+    {
         FastUnionWriteTable? table = plan.UnionTable;
         if (table is null || table.IsFSharp || table.Representation != XmlUnionRepresentation.Tagged ||
             plan.IsCyclicGraph || plan.HasDeclinableCollisionRisk || plan.HasQNameAttributes ||
-            !typeof(T).IsValueType || typeof(T) != plan.Type ||
             UnionCompat.ImplementsIUnion(typeof(T)))
             return null;
 
@@ -1432,9 +1460,7 @@ internal static partial class ReflectionFastWrite
         il.Emit(OpCodes.Ceq);
         il.Emit(OpCodes.Ret);
 
-        var compiled = dm.CreateDelegate<CompiledTypedRootWriter<T>>();
-        plan.CompiledStructRoot = compiled;
-        return compiled;
+        return dm.CreateDelegate<CompiledTypedRootWriter<T>>();
     }
 
     [DoesNotReturn]
