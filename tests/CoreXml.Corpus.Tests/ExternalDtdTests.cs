@@ -676,10 +676,10 @@ public sealed class ExternalDtdTests
             });
         }
 
-        //    b) Direct StandardXmlReader / ParserInput callback fence throws ReentrantOperation
+        //    b) Direct Utf16ConformanceXmlReader / Utf16ParserInput callback fence throws ReentrantOperation
         var rawReentrantResolver = new AsyncReentrantResolver();
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes("<!DOCTYPE doc SYSTEM 'a.dtd'><doc/>")))
-        using (var rawReader = new StandardXmlReader(ms, allowDtd: true, externalDtdResolver: rawReentrantResolver))
+        using (var rawReader = new Utf16ConformanceXmlReader(ms, allowDtd: true, externalDtdResolver: rawReentrantResolver))
         {
             rawReentrantResolver.ActiveReader = rawReader;
             var exReent = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () =>

@@ -19,7 +19,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, documentLimit: Document.Length, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, documentLimit: Document.Length, historicalExperimentalSemantics: true);
             source.ReadCalls.ShouldBe(0);
             source.Observe = () => { reader.NodeType.ShouldBe(CoreXmlNodeType.None); reader.AttributeCount.ShouldBe(0); };
             reader.Read().ShouldBeTrue(); AssertRoot(reader); (source.ReadCalls > 0).ShouldBeTrue();
@@ -114,7 +114,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             foreach (var expected in events)
             {
                 reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe((CoreXmlNodeType)(int)expected.Type); reader.Name.ShouldBe(expected.Name);
@@ -149,7 +149,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()); failure.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
             if (string.Equals(code, "InvalidEncoding", StringComparison.Ordinal)) failure.InnerException.ShouldBeOfType<DecoderFallbackException>();
             AssertTerminal(reader, source);
@@ -164,12 +164,12 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var exact = new StandardXmlReader(source, documentLimit: Document.Length, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var exact = new Utf16ConformanceXmlReader(source, documentLimit: Document.Length, bufferSize: buffer, historicalExperimentalSemantics: true);
             exact.Read().ShouldBeTrue(); AssertRoot(exact); exact.Read().ShouldBeFalse();
             exact.Input.Budget.DocumentCharacters.ShouldBe(Document.Length); exact.Input.Budget.EntityCharacters.ShouldBe(0);
             AssertClosedWithoutSourceIO(exact, source);
             using var shortSource = new BoundaryStream(bytes, cut, chunk);
-            using var rejected = new StandardXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var rejected = new Utf16ConformanceXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => rejected.Read()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
             AssertTerminal(rejected, shortSource);
         }
@@ -184,7 +184,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         {
             var failure = new IOException("injected inside attribute");
             using var source = new BoundaryStream(bytes, cut, chunk) { FailureAt = 32, Failure = failure };
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => reader.Read()).ShouldBeSameAs(failure); source.Position.ShouldBe(32);
             AssertTerminal(reader, source);
         }
@@ -203,7 +203,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         buffer.ShouldBe(bytes); oneByte.Read(buffer, 0, buffer.Length).ShouldBe(0);
     }
 
-    private static void AssertTerminal(StandardXmlReader reader, BoundaryStream source)
+    private static void AssertTerminal(Utf16ConformanceXmlReader reader, BoundaryStream source)
     {
         reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.EOF.ShouldBeFalse(); reader.NodeType.ShouldBe(CoreXmlNodeType.None);
         reader.Name.ShouldBeEmpty(); reader.LocalName.ShouldBeEmpty(); reader.Prefix.ShouldBeEmpty(); reader.NamespaceURI.ShouldBeEmpty();
@@ -213,7 +213,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         AssertClosedWithoutSourceIO(reader, source);
     }
 
-    private static void AssertClosedWithoutSourceIO(StandardXmlReader reader, BoundaryStream source)
+    private static void AssertClosedWithoutSourceIO(Utf16ConformanceXmlReader reader, BoundaryStream source)
     {
         int calls = source.ReadCalls; reader.Close(); reader.Close();
         reader.ReadState.ShouldBe(CoreXmlReadState.Closed); reader.EOF.ShouldBeFalse(); reader.Read().ShouldBeFalse();

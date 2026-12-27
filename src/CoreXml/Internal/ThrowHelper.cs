@@ -120,8 +120,8 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
-    internal static void ThrowXmlByteReaderFallback(string reason) =>
-        throw new XmlByteReaderFallbackException(reason);
+    internal static void ThrowUtf8CoreXmlReaderFallback(string reason) =>
+        throw new Utf8CoreXmlReaderFallbackException(reason);
 
     // ---- Frequently-repeated hot-path error messages ----
 

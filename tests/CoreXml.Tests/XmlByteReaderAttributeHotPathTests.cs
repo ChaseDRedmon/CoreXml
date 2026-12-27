@@ -29,7 +29,7 @@ public sealed class XmlByteReaderAttributeHotPathTests
         string xml = "<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\"?>" +
                      "<r xmlns:p=\"urn:p\" empty=\"\" ascii=\"plain\" utf=\"café\" ent=\"a&amp;b&#x0A;c\" ws=\"x\r\n\ty\" p:q=\"nsv\"/>";
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        using var reader = new XmlByteReader(bytes);
+        using var reader = new Utf8CoreXmlReader(bytes);
 
         reader.Read().ShouldBeTrue();
         reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
@@ -64,48 +64,48 @@ public sealed class XmlByteReaderAttributeHotPathTests
     [TestCase("<r unread=\"bad\uFFFFval\"/>")]
     public void Invalid_xml_chars_in_unread_attributes_fail_immediately_on_read(string xml)
     {
-        using var reader = new XmlByteReader(Encoding.UTF8.GetBytes(xml));
-        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => reader.Read());
+        using var reader = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes(xml));
+        ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => reader.Read());
     }
 
     [Test]
     public void Namespace_and_xml_scoping_and_space_fallback_work()
     {
         byte[] bytes = "<r xmlns=\"urn:d\" xmlns:p=\"urn:p\" xml:lang=\"en-US\" xml:space=\"default\" p:a=\"1\"/>"u8.ToArray();
-        using var reader = new XmlByteReader(bytes);
+        using var reader = new Utf8CoreXmlReader(bytes);
         reader.Read().ShouldBeTrue();
         reader.NamespaceURI.ShouldBe("urn:d");
         reader.XmlLang.ShouldBe("en-US");
         reader.XmlSpace.ShouldBe(CoreXmlSpace.Default);
         reader.GetAttribute("a", "urn:p").ShouldBe("1");
 
-        using var preserveReader = new XmlByteReader("<r xml:space=\"preserve\"/>"u8.ToArray());
-        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => preserveReader.Read());
+        using var preserveReader = new Utf8CoreXmlReader("<r xml:space=\"preserve\"/>"u8.ToArray());
+        ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => preserveReader.Read());
     }
 
     [Test]
     public void Duplicate_lexical_bloom_collisions_overflow_and_expanded_duplicates_throw()
     {
         byte[] dupInline = "<r ax1yb=\"1\" az1wb=\"2\" ax1yb=\"3\"/>"u8.ToArray();
-        using (var r = new XmlByteReader(dupInline))
+        using (var r = new Utf8CoreXmlReader(dupInline))
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
 
         var sb = new StringBuilder("<r");
         for (int i = 0; i < 26; i++)
             sb.Append(CultureInfo.InvariantCulture, $" attr_{i:D2}=\"{i}\"");
         sb.Append(" ax1yb=\"1\" az1wb=\"2\"/>");
-        using (var ok = new XmlByteReader(Encoding.UTF8.GetBytes(sb.ToString())))
+        using (var ok = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes(sb.ToString())))
         {
             ok.Read().ShouldBeTrue();
             ok.AttributeCount.ShouldBe(28);
             ok.GetAttribute("az1wb").ShouldBe("2");
         }
 
-        using (var dupOv = new XmlByteReader(Encoding.UTF8.GetBytes(sb.ToString().Replace("/>", " ax1yb=\"dup\"/>", StringComparison.Ordinal))))
+        using (var dupOv = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes(sb.ToString().Replace("/>", " ax1yb=\"dup\"/>", StringComparison.Ordinal))))
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => dupOv.Read());
 
         byte[] dupExpanded = "<r xmlns:a=\"urn:x\" xmlns:b=\"urn:x\" a:k=\"1\" b:k=\"2\"/>"u8.ToArray();
-        using (var r = new XmlByteReader(dupExpanded))
+        using (var r = new Utf8CoreXmlReader(dupExpanded))
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
     }
     [TestCase("<r :a=\"1\"/>","Invalid XML name character.")]
@@ -115,8 +115,8 @@ public sealed class XmlByteReaderAttributeHotPathTests
     [TestCase("<r 1a=\"1\"/>","Invalid XML name character.")]
     public void Invalid_qnames_preserve_exact_fallback_message(string xml, string expectedMessage)
     {
-        using var reader = new XmlByteReader(Encoding.UTF8.GetBytes(xml));
-        var ex = ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => reader.Read());
+        using var reader = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes(xml));
+        var ex = ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => reader.Read());
         ex.Message.ShouldBe(expectedMessage);
     }
 
@@ -124,14 +124,14 @@ public sealed class XmlByteReaderAttributeHotPathTests
     public void Non_ascii_and_prefixed_attributes_and_undeclared_prefix_behave_identically()
     {
         byte[] valid = Encoding.UTF8.GetBytes("<r xmlns:p=\"urn:p\" café=\"1\" p:café=\"2\"/>");
-        using (var reader = new XmlByteReader(valid))
+        using (var reader = new Utf8CoreXmlReader(valid))
         {
             reader.Read().ShouldBeTrue();
             reader.GetAttribute("café").ShouldBe("1");
             reader.GetAttribute("café", "urn:p").ShouldBe("2");
         }
 
-        using var undeclared = new XmlByteReader("<r p:a=\"1\"/>"u8.ToArray());
+        using var undeclared = new Utf8CoreXmlReader("<r p:a=\"1\"/>"u8.ToArray());
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => undeclared.Read());
     }
 

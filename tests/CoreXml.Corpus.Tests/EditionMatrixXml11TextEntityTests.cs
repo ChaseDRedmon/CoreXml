@@ -47,7 +47,7 @@ public sealed class EditionMatrixXml11TextEntityTests
     {
         foreach (bool textEntities in new[] { false, true })
         {
-            using var input = new ParserInput(new StringReader(""), xml11: true);
+            using var input = new Utf16ParserInput(new StringReader(""), xml11: true);
             input.PushEntity(new EntityDefinition("fragment", true, "<!ELEMENT r ANY>"));
             var lexer = new InternalSubsetReader(input, xml11ElementDeclarations: true,
                 xml11TextEntities: textEntities);

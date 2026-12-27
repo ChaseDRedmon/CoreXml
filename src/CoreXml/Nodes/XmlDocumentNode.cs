@@ -106,7 +106,7 @@ public sealed class XmlDocumentNode
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ParseFromReader(byteReader, options);
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }

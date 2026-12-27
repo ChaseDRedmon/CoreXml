@@ -14,7 +14,7 @@ namespace CoreXml.Internal;
 /// <summary>
 /// Direct UTF-8 reflection and metadata deserialization engine (#458): reads directly from a UTF-8
 /// span via <see cref="FastXmlReader"/> without virtual <see cref="CoreXmlReader"/> dispatch or
-/// intermediate <c>XmlByteReader</c> copies, strictly gated on pure parameterless constructors and
+/// intermediate <c>Utf8CoreXmlReader</c> copies, strictly gated on pure parameterless constructors and
 /// compiler-generated auto-property setters so any fallback preserves the single-execution invariant.
 /// Lazily compiles JIT-only <see cref="System.Reflection.Emit.DynamicMethod"/> readers behind
 /// <see cref="RuntimeFeature.IsDynamicCodeSupported"/>.

@@ -271,7 +271,7 @@ public sealed class TemporalScalarTripleCheckTests
 
     private static DateTimeOffset ReadDataContractDateTimeOffset(string xml)
     {
-        using var reader = new CoreXml.Internal.Reader.XmlByteReader(Encoding.UTF8.GetBytes(xml));
+        using var reader = new CoreXml.Internal.Reader.Utf8CoreXmlReader(Encoding.UTF8.GetBytes(xml));
         reader.MoveToContent();
         return DataContractDateTimeOffsetConverter.Instance.Read(reader, new XmlSerializerOptions());
     }

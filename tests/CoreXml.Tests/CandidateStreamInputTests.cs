@@ -34,7 +34,7 @@ public sealed class CandidateStreamInputTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingStream(Encode(codec, document, bom), chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             source.Requests.ShouldBeEmpty();
             reader.EncodingName.ShouldBeNull();
             if (label is not null) { reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration); }
@@ -67,7 +67,7 @@ public sealed class CandidateStreamInputTests
         foreach (int chunk in new[] { 1, 2, 7 })
         {
             using var source = new RecordingStream(Encode(codec, declaration + "<r/>", bom), chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.InvalidEncoding);
             AssertTerminal(reader, source);
         }
@@ -80,7 +80,7 @@ public sealed class CandidateStreamInputTests
     public void Unsupported_UCS4_orders_and_EBCDIC_fail_explicitly(string hex)
     {
         using var source = new RecordingStream(Convert.FromHexString(hex), 1);
-        using var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()).Code.ShouldBe(ParserErrorCode.UnsupportedEncoding);
         AssertTerminal(reader, source);
     }
@@ -98,7 +98,7 @@ public sealed class CandidateStreamInputTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingStream(bytes, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader));
             error.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
             error.InnerException.ShouldBeOfType<DecoderFallbackException>();
@@ -122,7 +122,7 @@ public sealed class CandidateStreamInputTests
         foreach (int chunk in new[] { 1, 2, 7 })
         {
             using var source = new RecordingStream(bytes, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.InvalidEncoding);
             AssertTerminal(reader, source);
         }
@@ -135,7 +135,7 @@ public sealed class CandidateStreamInputTests
     public void Partial_signatures_are_fatal_not_empty_success(string hex)
     {
         using var source = new RecordingStream(Convert.FromHexString(hex), 1);
-        using var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader));
         AssertTerminal(reader, source);
     }
@@ -150,7 +150,7 @@ public sealed class CandidateStreamInputTests
             string declaration = "<?xml " + new string(' ', padding) + "version='1.0' encoding='iso-8859-1'?>";
             byte[] bytes = Encode("iso-8859-1", declaration + "<é/>", false);
             using var source = new RecordingStream(bytes, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue();
             reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
             source.Supplied.ShouldBe(declaration.Length);
@@ -174,7 +174,7 @@ public sealed class CandidateStreamInputTests
         foreach (int buffer in new[] { 1, 2, 64 })
         {
             byte[] bytes = Encode(codec, document, false);
-            using var exact = new StandardXmlReader(new RecordingStream(bytes, 1), true,
+            using var exact = new Utf16ConformanceXmlReader(new RecordingStream(bytes, 1), true,
                 documentLimit: document.Length + expanded, entityLimit: expanded, bufferSize: buffer, historicalExperimentalSemantics: true);
             Drain(exact);
             exact.Input.Budget.DocumentCharacters.ShouldBe(document.Length + expanded);
@@ -183,7 +183,7 @@ public sealed class CandidateStreamInputTests
             foreach (bool documentQuota in new[] { false, true })
             {
                 using var source = new RecordingStream(bytes, 2);
-                using var rejected = new StandardXmlReader(source, true,
+                using var rejected = new Utf16ConformanceXmlReader(source, true,
                     documentLimit: document.Length + expanded - (documentQuota ? 1 : 0),
                     entityLimit: expanded - (documentQuota ? 0 : 1), bufferSize: buffer, historicalExperimentalSemantics: true);
                 ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(rejected)).Code.ShouldBe(documentQuota ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit);
@@ -200,7 +200,7 @@ public sealed class CandidateStreamInputTests
         foreach (int operation in new[] { 0, 1, 2, 3, 4 })
         {
             using var source = new RecordingStream(Encoding.UTF8.GetBytes("<r/>"), 1) { Swallow = true };
-            using var reader = new StandardXmlReader(source, bufferSize: 64, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 64, historicalExperimentalSemantics: true);
             source.OnRead = call =>
             {
                 if (call != probeRead) return;
@@ -226,7 +226,7 @@ public sealed class CandidateStreamInputTests
         foreach (int read in new[] { 1, 2, 4, 7 })
         {
             using var source = new RecordingStream(Encoding.UTF8.GetBytes("<?xml version='1.0'?><r/>"), 1);
-            using var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
             source.OnRead = call => { if (call == read) throw failure; };
             TestRecord.Exception(() => Drain(reader)).ShouldBeSameAs(failure);
             source.Requests.Count.ShouldBe(read);
@@ -248,7 +248,7 @@ public sealed class CandidateStreamInputTests
             _ => "<?style " + content + "?>"
         };
         using var source = new RecordingStream(Encode("utf-8", prolog + "<r/>", true), 4096);
-        using var reader = new StandardXmlReader(source, true, bufferSize: 64, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, true, bufferSize: 64, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue(); ((XmlNodeType)(int)reader.NodeType).ShouldBe(expected);
         source.Requests.Any(x => x > 4).ShouldBeTrue();
         Drain(reader);
@@ -258,10 +258,10 @@ public sealed class CandidateStreamInputTests
     [Test]
     public void BOM_is_removed_once_and_literal_content_BOM_is_preserved()
     {
-        using var literal = new StandardXmlReader(new MemoryStream(Encode("utf-8", "<r>\uFEFF</r>", true)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var literal = new Utf16ConformanceXmlReader(new MemoryStream(Encode("utf-8", "<r>\uFEFF</r>", true)), bufferSize: 1, historicalExperimentalSemantics: true);
         literal.Read().ShouldBeTrue(); literal.Read().ShouldBeTrue(); literal.Value.ShouldBe("\uFEFF");
         using var duplicate = new RecordingStream(Encode("utf-8", "\uFEFF<r/>", true), 1);
-        using var bad = new StandardXmlReader(duplicate, historicalExperimentalSemantics: true);
+        using var bad = new Utf16ConformanceXmlReader(duplicate, historicalExperimentalSemantics: true);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(bad));
         AssertTerminal(bad, duplicate);
     }
@@ -272,7 +272,7 @@ public sealed class CandidateStreamInputTests
     {
         byte[] prefix = Encoding.ASCII.GetBytes("<?xml version='1.0' encoding='us-ascii'?><r>");
         using var source = new RecordingStream(prefix.Append((byte)invalid).ToArray(), 7);
-        using var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.InvalidEncoding);
         AssertTerminal(reader, source);
     }
@@ -282,7 +282,7 @@ public sealed class CandidateStreamInputTests
     {
         string doc = phase == 0 ? "<?xml version='1.0'?><r/>" : "<r>" + new string('x', 100) + "</r>";
         using var source = new RecordingStream(Encoding.UTF8.GetBytes(doc), 1) { Swallow = true };
-        using var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
         int at = 0;
         source.OnRead = call =>
         {
@@ -298,13 +298,13 @@ public sealed class CandidateStreamInputTests
     public void Close_before_read_and_invalid_constructor_arguments_never_touch_source()
     {
         using var source = new RecordingStream(Encoding.UTF8.GetBytes("<r/>"), 1);
-        var reader = new StandardXmlReader(source, historicalExperimentalSemantics: true);
+        var reader = new Utf16ConformanceXmlReader(source, historicalExperimentalSemantics: true);
         reader.Close(); reader.Close();
         source.Requests.ShouldBeEmpty();
         source.IsDisposed.ShouldBeFalse();
         source.PropertyAccesses.ShouldBe(0);
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new StandardXmlReader(source, documentLimit: 0, historicalExperimentalSemantics: true));
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new StandardXmlReader((Stream)null!, historicalExperimentalSemantics: true));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new Utf16ConformanceXmlReader(source, documentLimit: 0, historicalExperimentalSemantics: true));
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentNullException>(() => new Utf16ConformanceXmlReader((Stream)null!, historicalExperimentalSemantics: true));
         source.Requests.ShouldBeEmpty();
     }
 
@@ -323,7 +323,7 @@ public sealed class CandidateStreamInputTests
         return encoding.GetPreamble().Concat(encoding.GetBytes(text)).ToArray();
     }
     private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
-    private static void AssertTerminal(StandardXmlReader reader, RecordingStream source)
+    private static void AssertTerminal(Utf16ConformanceXmlReader reader, RecordingStream source)
     {
         int calls = source.Requests.Count;
         reader.ReadState.ShouldBe(CoreXmlReadState.Error);

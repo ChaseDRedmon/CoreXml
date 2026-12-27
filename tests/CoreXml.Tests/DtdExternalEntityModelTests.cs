@@ -13,7 +13,7 @@ public sealed class DtdExternalEntityModelTests
     {
         const string subset = "<!ENTITY ext SYSTEM 'file:///never-open'><!ENTITY pub PUBLIC '  public  ' 'system%23frag'><!ENTITY parsed SYSTEM 'parsed'><!ENTITY image SYSTEM 'image' NDATA png>";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, baseUri: "subset", bufferSize: 1);
+        using var input = new Utf16ParserInput(source, baseUri: "subset", bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
 
         AssertEntity(model, "ext", "", null, "file:///never-open", null, false, true);
@@ -32,7 +32,7 @@ public sealed class DtdExternalEntityModelTests
     {
         const string subset = "<!ENTITY % defs \"<!ENTITY ext SYSTEM 'literal&#37;23frag'>\">%defs;";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, baseUri: "subset", bufferSize: 1);
+        using var input = new Utf16ParserInput(source, baseUri: "subset", bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         var entity = model.Entities[("ext", false)];
         entity.SystemId.ShouldBe("literal%23frag");
@@ -47,7 +47,7 @@ public sealed class DtdExternalEntityModelTests
     public void External_general_entity_declarations_are_accepted_but_never_expanded(string identifier, string? publicId, string systemId)
     {
         string document = "<!DOCTYPE r [<!ENTITY ext " + identifier + ">]><r>&ext;</r>";
-        using var reader = new StandardXmlReader(new StringReader(document), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(document), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue();
         reader.NodeType.ShouldBe(CoreXmlNodeType.DocumentType);
         reader.Dtd!.Entities[("ext", false)].PublicId.ShouldBe(publicId);
@@ -63,7 +63,7 @@ public sealed class DtdExternalEntityModelTests
     public void Unparsed_entity_metadata_is_exposed_natively_without_resolver_calls()
     {
         const string documentText = "<!DOCTYPE r [<!NOTATION image SYSTEM 'notation'><!ENTITY picture PUBLIC 'public' 'image' NDATA image>]><r/>";
-        using var candidate = new StandardXmlReader(new StringReader(documentText), allowDtd: true, historicalExperimentalSemantics: true);
+        using var candidate = new Utf16ConformanceXmlReader(new StringReader(documentText), allowDtd: true, historicalExperimentalSemantics: true);
         while (candidate.Read()) { }
         var picture = candidate.Dtd!.Entities[("picture", false)];
         picture.IsUnparsed.ShouldBeTrue();
@@ -85,14 +85,14 @@ public sealed class DtdExternalEntityModelTests
     public void Entity_typed_attributes_remain_names_without_entity_or_notation_validation()
     {
         const string declarations = "<!NOTATION image SYSTEM 'notation'><!ENTITY picture SYSTEM 'image' NDATA image><!ATTLIST r item ENTITY #IMPLIED>";
-        using var valid = new StandardXmlReader(new StringReader("<!DOCTYPE r [" + declarations + "]><r item='picture'/>"), allowDtd: true, historicalExperimentalSemantics: true);
+        using var valid = new Utf16ConformanceXmlReader(new StringReader("<!DOCTYPE r [" + declarations + "]><r item='picture'/>"), allowDtd: true, historicalExperimentalSemantics: true);
         valid.Read().ShouldBeTrue(); valid.Read().ShouldBeTrue();
         valid.GetAttribute("item").ShouldBe("picture");
         valid.Dtd!.Attributes[("r", "item")].Type.ShouldBe(DtdAttributeType.Entity);
         valid.Read().ShouldBeFalse();
 
         // This reader does not perform validating entity/notation checks.
-        using var missing = new StandardXmlReader(new StringReader("<!DOCTYPE r [<!ATTLIST r item ENTITY #IMPLIED>]><r item='missing'/>"), allowDtd: true, historicalExperimentalSemantics: true);
+        using var missing = new Utf16ConformanceXmlReader(new StringReader("<!DOCTYPE r [<!ATTLIST r item ENTITY #IMPLIED>]><r item='missing'/>"), allowDtd: true, historicalExperimentalSemantics: true);
         missing.Read().ShouldBeTrue(); missing.Read().ShouldBeTrue();
         missing.GetAttribute("item").ShouldBe("missing");
         missing.Read().ShouldBeFalse();
@@ -103,7 +103,7 @@ public sealed class DtdExternalEntityModelTests
     {
         const string subset = "<!NOTATION n SYSTEM 'n'><!ENTITY e 'first'><!ENTITY e SYSTEM 'ignored'><!ENTITY x SYSTEM 'external'><!ENTITY x 'ignored'><!ENTITY u SYSTEM 'unparsed' NDATA n><!ENTITY u 'ignored'>";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         model.Entities[("e", false)].Text.ShouldBe("first");
         model.Entities[("e", false)].SystemId.ShouldBeNull();
@@ -121,7 +121,7 @@ public sealed class DtdExternalEntityModelTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             string subset = $"\n<!ENTITY {(parameter ? "% " : "")}é {identifier}>";
-            using var input = new ParserInput(new StringReader(subset), baseUri: "not a URI []", bufferSize: buffer);
+            using var input = new Utf16ParserInput(new StringReader(subset), baseUri: "not a URI []", bufferSize: buffer);
             var entity = new InternalSubsetReader(input).ReadModel().Entities[("é", parameter)];
             entity.IsExternal.ShouldBeTrue(); entity.IsUnparsed.ShouldBeFalse();
             entity.PublicId.ShouldBe(publicId); entity.SystemId.ShouldBe(systemId);
@@ -141,7 +141,7 @@ public sealed class DtdExternalEntityModelTests
         foreach (int buffer in new[] { 1, 7, 64 })
         {
             string document = "<!DOCTYPE r [" + definitions[first] + definitions[later] + "<!ENTITY % e SYSTEM 'separate'>]><r>&e;</r>";
-            using var reader = new StandardXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue();
             var entity = reader.Dtd!.Entities[("e", false)];
             entity.IsExternal.ShouldBe(first != 0); entity.IsUnparsed.ShouldBe(first == 2);
@@ -156,7 +156,7 @@ public sealed class DtdExternalEntityModelTests
     public void Nested_reused_parameter_entities_keep_first_declaration_invocation_origin()
     {
         const string subset = "<!ENTITY % inner \"<!ENTITY e SYSTEM 'relative'>\"><!ENTITY % outer '&#37;inner;'>%outer;%outer;";
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: "declared-here");
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1, baseUri: "declared-here");
         var model = new InternalSubsetReader(input).ReadModel();
         var entity = model.Entities[("e", false)];
         entity.Origin!.Value.IsFromParameterEntity.ShouldBeTrue();

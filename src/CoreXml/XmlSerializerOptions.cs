@@ -844,7 +844,7 @@ public sealed class XmlSerializerOptions
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
         int byteBufferSize = input is Internal.Reader.OwnedByteInput owned ? owned.BufferSize : 4096;
-        var candidate = new Internal.Reader.StandardXmlReader(input, allowDtd: AllowDtd,
+        var candidate = new Internal.Reader.Utf16ConformanceXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             baseUri: BaseUri,
@@ -897,7 +897,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var candidate = new Internal.Reader.StandardXmlReader(input, allowDtd: AllowDtd,
+        var candidate = new Internal.Reader.Utf16ConformanceXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             xml11: IsXml11,
@@ -913,7 +913,7 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(CreateDecodedCandidate(input, eventObservation: false, maxNameLength: int.MaxValue), this);
     }
 
-    private Internal.Reader.StandardXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false, int maxNameLength = int.MaxValue) =>
+    private Internal.Reader.Utf16ConformanceXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false, int maxNameLength = int.MaxValue) =>
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,

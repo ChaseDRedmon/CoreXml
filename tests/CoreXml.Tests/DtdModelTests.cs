@@ -120,7 +120,7 @@ public sealed class DtdModelTests
         const string subset = "<!ENTITY % leaf \"<!--marker--><!ATTLIST r a CDATA 'x'>\">"
             + "<!ENTITY % mid '&#37;leaf;'>%mid;%leaf;<!ENTITY root 'z'>";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var locations = new List<SourceLocation>();
         var model = new InternalSubsetReader(input, (_, location) => locations.Add(location)).ReadModel();
         locations.Count.ShouldBe(2);
@@ -166,7 +166,7 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
     public void Fifth_edition_names_in_attributes_and_enumerations_are_supported(string subset)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         (new InternalSubsetReader(input).ReadModel().Attributes).ShouldHaveSingleItem();
         input.State.ShouldBe(ParserInputState.EndOfInput);
         source.IsDisposed.ShouldBeFalse();
@@ -183,7 +183,7 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
     public void Truncated_PE_attribute_tokens_cannot_read_parent_completion(string fragment, string parent)
     {
         using var source = new RecordingReader(parent);
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         input.PushEntity(new("fragment", true, fragment));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Supplied.ShouldBe(0);
@@ -195,7 +195,7 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
     {
         string subset = "<!ENTITY e '" + literal + "'><!ATTLIST r a CDATA '&e;p;'>";
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Supplied.ShouldBe(subset.LastIndexOf("&e;", StringComparison.Ordinal) + 3);
         AssertTerminal(input, source);
@@ -208,7 +208,7 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
     {
         const string subset = "<!ENTITY a 'xy'><!ENTITY b '&a;&a;'><!ATTLIST r v CDATA '&b;&a;'>";
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, documentLimit: subset.Length + 12 + documentDelta, entityLimit: 12 + entityDelta, entityDepthLimit: depth, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, documentLimit: subset.Length + 12 + documentDelta, entityLimit: 12 + entityDelta, entityDepthLimit: depth, bufferSize: 1);
         if (error.Length == 0)
         {
             new InternalSubsetReader(input).ReadModel().Attributes[("r", "v")].DefaultValue.ShouldBe("xyxyxy");
@@ -229,7 +229,7 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
         const string subset = "<!ENTITY a 'xy'><!ENTITY b '&a;&a;'><!ATTLIST r v CDATA '&b;'>";
         int prefix = subset.IndexOf("&b;", StringComparison.Ordinal) + 3;
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, documentLimit: prefix + 5, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, documentLimit: prefix + 5, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
         source.Supplied.ShouldBe(prefix);
         input.Budget.DocumentCharacters.ShouldBe(prefix);
@@ -283,7 +283,7 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
         foreach (char ch in new[] { '\0', '\u0001', '\uFFFE', '\uFFFF', '\uDC00', '\uD800' })
             Reject("<!ATTLIST r a CDATA '" + ch + "'>", "MalformedSubset");
         using var source = new RecordingReader("\uDC00'>");
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         input.PushEntity(new("fragment", true, "<!ATTLIST r a CDATA '\uD800"));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Supplied.ShouldBe(0);
@@ -293,19 +293,19 @@ string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "Col
     private static DtdModel Parse(string subset, int buffer = 1)
     {
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: buffer, baseUri: "subset");
+        using var input = new Utf16ParserInput(source, bufferSize: buffer, baseUri: "subset");
         return new InternalSubsetReader(input).ReadModel();
     }
 
     private static void Reject(string subset, string code)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
         AssertTerminal(input, source);
     }
 
-    private static void AssertTerminal(ParserInput input, RecordingReader source)
+    private static void AssertTerminal(Utf16ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;
         input.State.ShouldBe(ParserInputState.Error);

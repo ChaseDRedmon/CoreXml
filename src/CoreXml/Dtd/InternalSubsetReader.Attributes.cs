@@ -136,7 +136,7 @@ internal sealed partial class InternalSubsetReader
     internal string ReadQName(bool bufferedContinuation = false)
     {
         if (bufferedContinuation && _input.TryReadBufferedUnprefixedName(out string? name)) return name;
-        return ParserInput.Complete(ReadQNameCoreAsync(false, default, bufferedContinuation));
+        return Utf16ParserInput.Complete(ReadQNameCoreAsync(false, default, bufferedContinuation));
     }
 
     internal async ValueTask<string> ReadQNameAsync(CancellationToken cancellationToken = default)
@@ -160,7 +160,7 @@ internal sealed partial class InternalSubsetReader
     internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts,
         out bool? tokenizedNormalizationChanged, bool retain = true)
     {
-        var (Value, Parts, TokenizedNormalizationChanged) = ParserInput.Complete(ReadAttributeLiteralCoreAsync(tokenized, context, retain, false, default));
+        var (Value, Parts, TokenizedNormalizationChanged) = Utf16ParserInput.Complete(ReadAttributeLiteralCoreAsync(tokenized, context, retain, false, default));
         parts = Parts;
         tokenizedNormalizationChanged = TokenizedNormalizationChanged;
         return Value;

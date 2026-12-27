@@ -198,7 +198,7 @@ public sealed class BufferedReadFastPathTests
         gotDefault.ShouldNotBeNull();
         ((gotDefault.Id, gotDefault.Name, gotDefault.Flag)).ShouldBe((6, "ok", false));
 
-        // encoding="utf8" (without hyphen) is rejected by XmlByteReader; ByteReaderEligible must defer to StandardXmlReader (throwing XmlProcessingException, never internal XmlByteReaderFallbackException).
+        // encoding="utf8" (without hyphen) is rejected by Utf8CoreXmlReader; ByteReaderEligible must defer to Utf16ConformanceXmlReader (throwing XmlProcessingException, never internal Utf8CoreXmlReaderFallbackException).
         byte[] utf8NoHyphen = Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"utf8\"?><BufFlat><Id>11</Id><Name>utf8</Name><Flag>true</Flag></BufFlat>");
         ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<BufFlat>(utf8NoHyphen.AsSpan()));
     }

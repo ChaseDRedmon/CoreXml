@@ -102,7 +102,7 @@ public sealed class FifthEditionBase64ContentTests
     [TestCase("<s x='1'/>",true)]
     public void Inherited_copy_only_reaches_the_fence_if_it_dispatches_a_write(string xml, bool writes)
     {
-        using var source = new StandardXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
+        using var source = new Utf16ConformanceXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
         source.MoveToContent();
         var sink = new Sink();
         using var writer = new CoreUtf8XmlWriter(sink, base64Content: true);

@@ -142,7 +142,7 @@ public sealed class FifthEditionWriterContextTests
         byte[] bytes = sink.WrittenSpan.ToArray();
         bytes.ShouldBe(nativeBytes.ToArray());
         Encoding.UTF8.GetString(bytes).ShouldBe("<r xml:lang=\"en\" xml:space=\"preserve\"><c xml:lang=\"\" xml:space=\"default\">first</c><s>second</s></r>");
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var contexts = new List<string>();
         while (reader.Read())
             contexts.Add($"{reader.NodeType}|{reader.Name}|{reader.XmlLang}|{reader.XmlSpace}");
@@ -182,7 +182,7 @@ public sealed class FifthEditionWriterContextTests
             w.WriteEndElement();
         }
         sink.WrittenSpan.ToArray().ShouldBe("<r xml:lang=\"en\" xml:space=\"preserve\"><empty xml:lang=\"\" xml:space=\"default\"/><sibling/></r>"u8.ToArray());
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue();
         reader.Read().ShouldBeTrue(); reader.IsEmptyElement.ShouldBeTrue();
         reader.XmlLang.ShouldBe(""); reader.XmlSpace.ShouldBe(CoreXmlSpace.Default);

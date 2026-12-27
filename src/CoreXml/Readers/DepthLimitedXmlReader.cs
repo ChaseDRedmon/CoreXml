@@ -8,7 +8,7 @@ namespace CoreXml;
 /// <summary>Checks all consumed candidate nodes, including skipped subtrees and converter reads.</summary>
 internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 {
-    private readonly Internal.Reader.StandardXmlReader inner;
+    private readonly Internal.Reader.Utf16ConformanceXmlReader inner;
     private readonly int maxDepth;
     internal int ConfiguredMaxDepth => maxDepth;
     private readonly bool trustedDtdSubset;
@@ -20,7 +20,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     private List<XmlDtdProcessingInstruction>? _dtdInstructions;
 
     // Factories pass the same frozen policy used to construct the candidate parser.
-    internal DepthLimitedXmlReader(Internal.Reader.StandardXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
+    internal DepthLimitedXmlReader(Internal.Reader.Utf16ConformanceXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
     {
         inner = candidate;
         maxDepth = options.MaxDepth;
@@ -336,7 +336,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     }
 
     // False mode has no pending awaits; Complete rejects suspension rather than blocking.
-    public override bool Read() => Internal.Reader.ParserInput.Complete(ReadCoreAsync(false, default));
+    public override bool Read() => Internal.Reader.Utf16ParserInput.Complete(ReadCoreAsync(false, default));
 
     public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
 
@@ -403,7 +403,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             ThrowGuardError("Unexpanded XML entity references cannot be consumed as complete values.", LineNumber, LinePosition);
     }
 
-    private Internal.Reader.StandardXmlReader NodeCursor
+    private Internal.Reader.Utf16ConformanceXmlReader NodeCursor
     {
         get
         {

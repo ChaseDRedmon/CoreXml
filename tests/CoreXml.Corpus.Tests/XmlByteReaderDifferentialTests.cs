@@ -14,8 +14,8 @@ using CoreXml.TestSupport;
 namespace CoreXml.Tests;
 
 // Differential test (issue #284): the synchronous byte reader must produce the same
-// element/attribute/text event stream as StandardXmlReader across XML 1.0 Fourth and
-// Fifth Editions for well-formed, DTD-free XML. StandardXmlReader is the oracle.
+// element/attribute/text event stream as Utf16ConformanceXmlReader across XML 1.0 Fourth and
+// Fifth Editions for well-formed, DTD-free XML. Utf16ConformanceXmlReader is the oracle.
 public sealed class XmlByteReaderDifferentialTests
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
@@ -59,8 +59,8 @@ public sealed class XmlByteReaderDifferentialTests
         foreach (string xml in samples)
         {
             byte[] bytes = Utf8.GetBytes(xml);
-            using var candidate = new StandardXmlReader(new MemoryStream(bytes), bufferSize: 7, fourthEdition: fourthEdition);
-            using var byteReader = new XmlByteReader(bytes, xmlEdition: edition);
+            using var candidate = new Utf16ConformanceXmlReader(new MemoryStream(bytes), bufferSize: 7, fourthEdition: fourthEdition);
+            using var byteReader = new Utf8CoreXmlReader(bytes, xmlEdition: edition);
 
             List<string>? candEvents = null; Exception? candErr = null;
             try { candEvents = ReadEvents(candidate); } catch (Exception e) { candErr = e; }
@@ -92,18 +92,18 @@ public sealed class XmlByteReaderDifferentialTests
         {
             byte[] bytes = Utf8.GetBytes(xml);
 
-            // Fifth Edition: XmlByteReader succeeds and matches StandardXmlReader.
-            using var candFifth = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: false);
-            using var byteFifth = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
+            // Fifth Edition: Utf8CoreXmlReader succeeds and matches Utf16ConformanceXmlReader.
+            using var candFifth = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: false);
+            using var byteFifth = new Utf8CoreXmlReader(bytes, xmlEdition: Xml10Edition.Fifth);
             ReadEvents(candFifth).SequenceEqual(ReadEvents(byteFifth), StringComparer.Ordinal).ShouldBeTrue($"Fifth failed on {xml}");
 
-            // Fourth Edition: XmlByteReader falls back, StandardXmlReader rejects.
-            using var candFourth = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: true);
+            // Fourth Edition: Utf8CoreXmlReader falls back, Utf16ConformanceXmlReader rejects.
+            using var candFourth = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => ReadEvents(candFourth));
-            using var byteFourth = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fourth);
+            using var byteFourth = new Utf8CoreXmlReader(bytes, xmlEdition: Xml10Edition.Fourth);
             bool fellBack = false;
             try { while (byteFourth.Read()) { } }
-            catch (XmlByteReaderFallbackException) { fellBack = true; }
+            catch (Utf8CoreXmlReaderFallbackException) { fellBack = true; }
             fellBack.ShouldBeTrue($"Expected Fourth Edition fallback for: {xml}");
         }
     }
@@ -113,12 +113,12 @@ public sealed class XmlByteReaderDifferentialTests
     {
         string xml = "<r>&missing;</r>";
         byte[] bytes = Utf8.GetBytes(xml);
-        var reader = new XmlByteReader(bytes);
+        var reader = new Utf8CoreXmlReader(bytes);
         reader.ReadState.ShouldBe(CoreXmlReadState.Initial);
         reader.EOF.ShouldBeFalse();
         reader.Read().ShouldBeTrue("First read should succeed (root element).");
         reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
-        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => reader.Read());
+        ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => reader.Read());
         reader.RequiresFallback.ShouldBeTrue("RequiresFallback must be set after an entity reference.");
         reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         reader.Read().ShouldBeFalse();
@@ -142,8 +142,8 @@ public sealed class XmlByteReaderDifferentialTests
         foreach (string xml in samples)
         {
             byte[] bytes = Utf8.GetBytes(xml);
-            using var candidate = new StandardXmlReader(new MemoryStream(bytes), bufferSize: 7, fourthEdition: fourthEdition);
-            using var byteReader = new XmlByteReader(bytes, xmlEdition: edition);
+            using var candidate = new Utf16ConformanceXmlReader(new MemoryStream(bytes), bufferSize: 7, fourthEdition: fourthEdition);
+            using var byteReader = new Utf8CoreXmlReader(bytes, xmlEdition: edition);
             string repro = $"edition={edition}, xml={xml}";
             var expected = ReadAttributeSignature(candidate);
             var actual = ReadAttributeSignature(byteReader);
@@ -156,8 +156,8 @@ public sealed class XmlByteReaderDifferentialTests
     {
         string xml = "<r xmlns='urn:d' xmlns:p='urn:p' xml:lang='fr' xml:space='default'><p:child a='hello'>abcdef</p:child><empty xmlns:q='urn:q'/></r>";
         byte[] bytes = Utf8.GetBytes(xml);
-        using var cand = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: true);
-        using var byteReader = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fourth);
+        using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: true);
+        using var byteReader = new Utf8CoreXmlReader(bytes, xmlEdition: Xml10Edition.Fourth);
 
         while (cand.Read())
         {
@@ -224,10 +224,10 @@ public sealed class XmlByteReaderDifferentialTests
         foreach (string xml in samples)
         {
             byte[] bytes = Utf8.GetBytes(xml);
-            using var byteReader = new XmlByteReader(bytes);
+            using var byteReader = new Utf8CoreXmlReader(bytes);
             bool rejected = false;
             try { while (byteReader.Read()) { } }
-            catch (XmlByteReaderFallbackException) { rejected = true; }
+            catch (Utf8CoreXmlReaderFallbackException) { rejected = true; }
             catch (ParserFailure) { rejected = true; }
             rejected.ShouldBeTrue("Expected the byte reader to reject or fall back for: " + xml);
         }
@@ -245,10 +245,10 @@ public sealed class XmlByteReaderDifferentialTests
         foreach (string xml in samples)
         {
             byte[] bytes = Utf8.GetBytes(xml);
-            using var byteReader = new XmlByteReader(bytes);
+            using var byteReader = new Utf8CoreXmlReader(bytes);
             bool fellBack = false;
             try { while (byteReader.Read()) { } }
-            catch (XmlByteReaderFallbackException) { fellBack = true; }
+            catch (Utf8CoreXmlReaderFallbackException) { fellBack = true; }
             fellBack.ShouldBeTrue("Expected the byte reader to fall back for: " + xml);
         }
     }
@@ -257,7 +257,7 @@ public sealed class XmlByteReaderDifferentialTests
     public void Byte_reader_enforces_depth_and_character_limits_and_deserialize_preserves_parser_failure()
     {
         byte[] deep = "<Array><Item><Item>1</Item></Item></Array>"u8.ToArray();
-        using (var reader = new XmlByteReader(deep, maxDepth: 2))
+        using (var reader = new Utf8CoreXmlReader(deep, maxDepth: 2))
         {
             reader.Read().ShouldBeTrue();
             reader.Read().ShouldBeTrue();
@@ -324,7 +324,7 @@ public sealed class XmlByteReaderDifferentialTests
             new XmlSerializerOptions { TypeInfoResolver = options.TypeInfoResolver, AllowDtd = false }));
         trace.ShouldBeEmpty();
 
-        // Post-root/late errors: ByteReaderEligible runs 0 callbacks; StandardXmlReader fallback runs at most once.
+        // Post-root/late errors: ByteReaderEligible runs 0 callbacks; Utf16ConformanceXmlReader fallback runs at most once.
         trace.Clear();
         ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(postRootInvalidBytes.AsSpan(), options));
         (trace).ToArray().ShouldBe((new[] { "ctor", "deserializing", "set" }).ToArray());
@@ -377,7 +377,7 @@ public sealed class XmlByteReaderDifferentialTests
             void CheckBytes(string label, byte[] bytes)
             {
                 List<string>? candEvents = null; Exception? candErr = null;
-                using (var candidate = new StandardXmlReader(new MemoryStream(bytes), allowDtd: false, strictUtf8Utf16: true, fourthEdition: fourth))
+                using (var candidate = new Utf16ConformanceXmlReader(new MemoryStream(bytes), allowDtd: false, strictUtf8Utf16: true, fourthEdition: fourth))
                 {
                     try { candEvents = ReadEvents(candidate); } catch (Exception e) { candErr = e; }
                 }
@@ -386,10 +386,10 @@ public sealed class XmlByteReaderDifferentialTests
                 List<string>? byteEvents = null; Exception? byteErr = null;
                 try
                 {
-                    using var byteReader = new XmlByteReader(bytes, xmlEdition: edition);
+                    using var byteReader = new Utf8CoreXmlReader(bytes, xmlEdition: edition);
                     byteEvents = ReadEvents(byteReader);
                 }
-                catch (XmlByteReaderFallbackException) { byteRejected = true; }
+                catch (Utf8CoreXmlReaderFallbackException) { byteRejected = true; }
                 catch (ParserFailure) { byteRejected = true; }
                 catch (Exception e) { byteErr = e; }
 
@@ -472,7 +472,7 @@ public sealed class XmlByteReaderDifferentialTests
 
             List<string>? candEvents = null;
             Exception? candErr = null;
-            using (var candidate = new StandardXmlReader(new MemoryStream(bytes), allowDtd: false,
+            using (var candidate = new Utf16ConformanceXmlReader(new MemoryStream(bytes), allowDtd: false,
                 elementDepthLimit: 1024, strictUtf8Utf16: true, fourthEdition: fourth))
             {
                 try { candEvents = ReadEvents(candidate); } catch (Exception e) { candErr = e; }
@@ -483,10 +483,10 @@ public sealed class XmlByteReaderDifferentialTests
             Exception? byteErr = null;
             try
             {
-                using var byteReader = new XmlByteReader(bytes, maxDepth: 1024, xmlEdition: edition);
+                using var byteReader = new Utf8CoreXmlReader(bytes, maxDepth: 1024, xmlEdition: edition);
                 byteEvents = ReadEvents(byteReader);
             }
-            catch (XmlByteReaderFallbackException) { byteRejected = true; }
+            catch (Utf8CoreXmlReaderFallbackException) { byteRejected = true; }
             catch (ParserFailure) { byteRejected = true; }
             catch (Exception e) { byteErr = e; }
 
@@ -617,8 +617,8 @@ public sealed class XmlByteReaderDifferentialTests
                      "<d xmlns:xml='http://www.w3.org/XML/1998/namespace' xml:lang='de'/>" +
                      "</r>";
         byte[] bytes = Utf8.GetBytes(xml);
-        using var cand = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: true);
-        using var br = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fourth);
+        using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: true);
+        using var br = new Utf8CoreXmlReader(bytes, xmlEdition: Xml10Edition.Fourth);
 
         while (cand.Read())
         {
@@ -658,7 +658,7 @@ public sealed class XmlByteReaderDifferentialTests
 
         byte[] dupExpanded = "<r xmlns:a='urn:x' xmlns:b='urn:x' a:k='1' b:k='2'/>"u8.ToArray();
         ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => S.Deserialize<int>(dupExpanded));
-        using (var brDup = new XmlByteReader(dupExpanded))
+        using (var brDup = new Utf8CoreXmlReader(dupExpanded))
         {
             var err = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => brDup.Read());
             err.Code.ShouldBe(ParserErrorCode.MalformedDocument);
@@ -672,8 +672,8 @@ public sealed class XmlByteReaderDifferentialTests
     public void ReadValueChunk_and_Value_on_attribute_match_candidate()
     {
         byte[] bytes = "<r a='hello'/>"u8.ToArray();
-        using var cand = new StandardXmlReader(new MemoryStream(bytes));
-        using var br = new XmlByteReader(bytes);
+        using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes));
+        using var br = new Utf8CoreXmlReader(bytes);
 
         cand.Read().ShouldBeTrue();
         br.Read().ShouldBeTrue();
@@ -704,8 +704,8 @@ public sealed class XmlByteReaderDifferentialTests
         };
         foreach (string xml in fallbacks)
         {
-            using var reader = new XmlByteReader(Utf8.GetBytes(xml));
-            ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => { while (reader.Read()) { } });
+            using var reader = new Utf8CoreXmlReader(Utf8.GetBytes(xml));
+            ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => { while (reader.Read()) { } });
             reader.RequiresFallback.ShouldBeTrue($"Expected RequiresFallback=true for: {xml}");
             reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         }
@@ -814,18 +814,18 @@ public sealed class XmlByteReaderDifferentialTests
         static void Check(Xml10Edition edition, bool expectedValid, string xml, byte[] bytes)
         {
             bool fourth = edition == Xml10Edition.Fourth;
-            using var cand = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: fourth);
+            using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: fourth);
             if (expectedValid)
             {
                 var expectedEvents = ReadEvents(cand);
-                using var br = new XmlByteReader(bytes, xmlEdition: edition);
+                using var br = new Utf8CoreXmlReader(bytes, xmlEdition: edition);
                 try
                 {
                     expectedEvents.SequenceEqual(ReadEvents(br), StringComparer.Ordinal).ShouldBeTrue($"{edition} mismatch on {xml}");
                 }
-                catch (XmlByteReaderFallbackException) when (xml.Contains("version='1.1'", StringComparison.Ordinal))
+                catch (Utf8CoreXmlReaderFallbackException) when (xml.Contains("version='1.1'", StringComparison.Ordinal))
                 {
-                    // Fifth Edition accepts version='1.1' via StandardXmlReader fallback; span Deserialize must succeed too.
+                    // Fifth Edition accepts version='1.1' via Utf16ConformanceXmlReader fallback; span Deserialize must succeed too.
                     S.Deserialize<string>(Utf8.GetBytes("<?xml version='1.1'?><String/>"),
                         new XmlSerializerOptions { XmlEdition = edition }).ShouldBe("");
                 }
@@ -833,10 +833,10 @@ public sealed class XmlByteReaderDifferentialTests
             else
             {
                 ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => ReadEvents(cand));
-                using var br = new XmlByteReader(bytes, xmlEdition: edition);
+                using var br = new Utf8CoreXmlReader(bytes, xmlEdition: edition);
                 bool rejected = false;
                 try { while (br.Read()) { } }
-                catch (XmlByteReaderFallbackException) { rejected = true; }
+                catch (Utf8CoreXmlReaderFallbackException) { rejected = true; }
                 catch (ParserFailure) { rejected = true; }
                 rejected.ShouldBeTrue($"{edition} false accept on {xml}");
             }
@@ -848,8 +848,8 @@ public sealed class XmlByteReaderDifferentialTests
     {
         string xml = "<r a='1'>\n  <c b='2'>hi</c>\n</r>";
         byte[] bytes = Utf8.GetBytes(xml);
-        using var cand = new StandardXmlReader(new MemoryStream(bytes));
-        using var br = new XmlByteReader(bytes);
+        using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes));
+        using var br = new Utf8CoreXmlReader(bytes);
 
         br.HasLineInfo().ShouldBe(cand.HasLineInfo());
         br.LineNumber.ShouldBe(cand.LineNumber);
@@ -872,8 +872,8 @@ public sealed class XmlByteReaderDifferentialTests
         br.LinePosition.ShouldBe(cand.LinePosition);
 
         // ReadOuterXml parity on fresh readers
-        using var cand2 = new StandardXmlReader(new MemoryStream(bytes));
-        using var br2 = new XmlByteReader(bytes);
+        using var cand2 = new Utf16ConformanceXmlReader(new MemoryStream(bytes));
+        using var br2 = new Utf8CoreXmlReader(bytes);
         cand2.Read().ShouldBeTrue();
         br2.Read().ShouldBeTrue();
         br2.ReadOuterXml().ShouldBe(cand2.ReadOuterXml());
@@ -1008,8 +1008,8 @@ public sealed class XmlByteReaderDifferentialTests
         string bigChunk = new string('x', 300) + "&amp;&lt;&gt;&quot;&apos;&#x1F600;&#128512;&#x10000;&#x10FFFF;\r\n\r&#13;&#9;Ω";
         string xml = $"<root a=\"&#x1F600;&#128512;\t\r\n&#9;&#10;&#13; &amp; {new string('y', 270)}\">prefix &#x1F600; &#128512; &#x10000; &#x10FFFF; {bigChunk}</root>";
         byte[] bytes = Utf8.GetBytes(xml);
-        using var cand = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: false);
-        using var byteReader = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
+        using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: false);
+        using var byteReader = new Utf8CoreXmlReader(bytes, xmlEdition: Xml10Edition.Fifth);
         var expected = ReadEvents(cand);
         var actual = ReadEvents(byteReader);
         actual.ShouldBe(expected);
@@ -1031,8 +1031,8 @@ public sealed class XmlByteReaderDifferentialTests
         ok.Append("/></r>");
 
         byte[] okBytes = Utf8.GetBytes(ok.ToString());
-        using (var cand = new StandardXmlReader(new MemoryStream(okBytes), fourthEdition: false))
-        using (var byteReader = new XmlByteReader(okBytes, xmlEdition: Xml10Edition.Fifth))
+        using (var cand = new Utf16ConformanceXmlReader(new MemoryStream(okBytes), fourthEdition: false))
+        using (var byteReader = new Utf8CoreXmlReader(okBytes, xmlEdition: Xml10Edition.Fifth))
         {
             ReadEvents(byteReader).ShouldBe(ReadEvents(cand));
         }
@@ -1041,7 +1041,7 @@ public sealed class XmlByteReaderDifferentialTests
         var dupLex = new StringBuilder("<r");
         for (int i = 0; i < 10; i++) dupLex.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupLex.Append(" k2=\"dup\"/>");
-        using (var r = new XmlByteReader(Utf8.GetBytes(dupLex.ToString())))
+        using (var r = new Utf8CoreXmlReader(Utf8.GetBytes(dupLex.ToString())))
         {
             var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
             ex.RawMessage.ShouldContain("Duplicate attribute",Shouldly.Case.Sensitive);
@@ -1051,7 +1051,7 @@ public sealed class XmlByteReaderDifferentialTests
         var dupExp = new StringBuilder("<r xmlns:p=\"urn:same\" xmlns:q=\"urn:same\"");
         for (int i = 0; i < 8; i++) dupExp.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupExp.Append(" p:x=\"1\" q:x=\"2\"/>");
-        using (var r = new XmlByteReader(Utf8.GetBytes(dupExp.ToString())))
+        using (var r = new Utf8CoreXmlReader(Utf8.GetBytes(dupExp.ToString())))
         {
             var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
             ex.RawMessage.ShouldContain("Duplicate expanded attribute",Shouldly.Case.Sensitive);
@@ -1061,7 +1061,7 @@ public sealed class XmlByteReaderDifferentialTests
         var dupAt9 = new StringBuilder("<r");
         for (int i = 0; i < 8; i++) dupAt9.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupAt9.Append(" k3=\"dup\"/>");
-        using (var r = new XmlByteReader(Utf8.GetBytes(dupAt9.ToString())))
+        using (var r = new Utf8CoreXmlReader(Utf8.GetBytes(dupAt9.ToString())))
         {
             var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
             ex.RawMessage.ShouldContain("Duplicate attribute",Shouldly.Case.Sensitive);
@@ -1071,7 +1071,7 @@ public sealed class XmlByteReaderDifferentialTests
         var dupAt8 = new StringBuilder("<r");
         for (int i = 0; i < 7; i++) dupAt8.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupAt8.Append(" k0=\"dup\"/>");
-        using (var r = new XmlByteReader(Utf8.GetBytes(dupAt8.ToString())))
+        using (var r = new Utf8CoreXmlReader(Utf8.GetBytes(dupAt8.ToString())))
         {
             var ex = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => r.Read());
             ex.RawMessage.ShouldContain("Duplicate attribute",Shouldly.Case.Sensitive);
@@ -1079,8 +1079,8 @@ public sealed class XmlByteReaderDifferentialTests
 
         // Consecutive attributed elements where first declares xmlns:p and second has attributes without xmlns:p
         byte[] consecNs = Utf8.GetBytes("<r><a xmlns:p=\"urn:p\" p:x=\"1\"/><b y=\"2\"/></r>");
-        using (var cand = new StandardXmlReader(new MemoryStream(consecNs), fourthEdition: false))
-        using (var byteReader = new XmlByteReader(consecNs, xmlEdition: Xml10Edition.Fifth))
+        using (var cand = new Utf16ConformanceXmlReader(new MemoryStream(consecNs), fourthEdition: false))
+        using (var byteReader = new Utf8CoreXmlReader(consecNs, xmlEdition: Xml10Edition.Fifth))
         {
             ReadEvents(byteReader).ShouldBe(ReadEvents(cand));
         }
@@ -1094,8 +1094,8 @@ public sealed class XmlByteReaderDifferentialTests
         string longUnicode = "Ω" + new string('α', 80); // >160 UTF-8 bytes
         string xml = $"<r xmlns:p=\"urn:p\"><{longAscii}><p:{longUnicode}>ok</p:{longUnicode}></{longAscii}></r>";
         byte[] bytes = Utf8.GetBytes(xml);
-        using var cand = new StandardXmlReader(new MemoryStream(bytes), fourthEdition: false);
-        using var br = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
+        using var cand = new Utf16ConformanceXmlReader(new MemoryStream(bytes), fourthEdition: false);
+        using var br = new Utf8CoreXmlReader(bytes, xmlEdition: Xml10Edition.Fifth);
         while (cand.Read())
         {
             br.Read().ShouldBeTrue();
@@ -1114,8 +1114,8 @@ public sealed class XmlByteReaderDifferentialTests
         br.Read().ShouldBeFalse();
 
         // Invalid names must not be interned into NameTable before validation rejects them.
-        using var invalidReader = new XmlByteReader(Utf8.GetBytes("<1bad/>"));
-        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => invalidReader.Read());
+        using var invalidReader = new Utf8CoreXmlReader(Utf8.GetBytes("<1bad/>"));
+        ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => invalidReader.Read());
         invalidReader.NameTable.Get("1bad").ShouldBeNull();
     }
 

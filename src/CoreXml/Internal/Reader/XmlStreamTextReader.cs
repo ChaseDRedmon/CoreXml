@@ -10,7 +10,7 @@ using System.Text.Unicode;
 
 namespace CoreXml.Internal.Reader;
 
-// Strict, non-owning byte bridge. StandardXmlReader remains the only declaration parser.
+// Strict, non-owning byte bridge. Utf16ConformanceXmlReader remains the only declaration parser.
 internal sealed class XmlStreamTextReader : TextReader
 {
     private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii, Windows1252, Custom }
@@ -32,7 +32,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private byte[] _bytes;
     private CharacterPair _characters;
     private byte? _firstUtf16Byte;
-    private ParserInput? _input;
+    private Utf16ParserInput? _input;
     private Encoding? _encoding;
     private Decoder? _decoder;
     private DecoderFallbackException? _decodingError;
@@ -71,7 +71,7 @@ internal sealed class XmlStreamTextReader : TextReader
         }
     }
     internal string? EncodingName => _encoding?.WebName;
-    internal void Attach(ParserInput input)
+    internal void Attach(Utf16ParserInput input)
     {
         RejectPendingRead();
         if (_input is not null) throw new InvalidOperationException("Byte input is already attached.");
@@ -161,7 +161,7 @@ internal sealed class XmlStreamTextReader : TextReader
                 if (!_configured) return true;
                 continue;
             }
-            // Publish and let ParserInput consume the valid prefix before locating the fault.
+            // Publish and let Utf16ParserInput consume the valid prefix before locating the fault.
             // A known decoding failure must never trigger another raw read.
             if (_decodingError is not null)
             {
@@ -906,7 +906,7 @@ internal sealed class XmlStreamTextReader : TextReader
 
     private void CheckReadState()
     {
-        // ParserInput is inside its source callback; do not enter its reentrancy guard.
+        // Utf16ParserInput is inside its source callback; do not enter its reentrancy guard.
         if (_failed || _input!.State != ParserInputState.Active)
             _input!.Throw(ParserErrorCode.ReentrantOperation, "Stream callback changed parser input state.");
     }

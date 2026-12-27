@@ -28,7 +28,7 @@ public sealed class CandidateSubsetGrammarTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingReader(subset, 1);
-            using var input = new ParserInput(source, bufferSize: buffer);
+            using var input = new Utf16ParserInput(source, bufferSize: buffer);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
             input.State.ShouldBe(ParserInputState.Error);
             int reads = source.Requests.Count;
@@ -40,7 +40,7 @@ public sealed class CandidateSubsetGrammarTests
                 string declarations = pe ? "<!ENTITY % p \"" + subset + "\">%p;" : subset;
                 string document = "<!DOCTYPE r [" + declarations + "]><r/>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
-                using var reader = new StandardXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true);
+                using var reader = new Utf16ConformanceXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)).Code.ShouldBe(ParserErrorCode.MalformedSubset);
                 reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.NodeType.ShouldBe(CoreXmlNodeType.None);
                 reader.Input.EntityDepth.ShouldBe(0); reader.Read().ShouldBeFalse();
@@ -55,7 +55,7 @@ public sealed class CandidateSubsetGrammarTests
     public void Legal_keyword_prefix_at_frame_EOF_remains_truncated_not_an_invalid_keyword(string prefix, string tail)
     {
         using var source = new RecordingReader(tail, 1);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         input.PushEntity(new EntityDefinition("fragment", true, prefix));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Requests.ShouldBeEmpty();
@@ -68,7 +68,7 @@ public sealed class CandidateSubsetGrammarTests
     {
         const string subset = "<!--comment--><?p data?><!ELEMENT r EMPTY><!ATTLIST r a CDATA 'v'><!ENTITY e 'text'><!NOTATION n PUBLIC 'public'><!ENTITY % p ''>%p;";
         int comments = 0, instructions = 0;
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input, (_, _) => comments++, (_, _, _) => instructions++).ReadModel();
         comments.ShouldBe(1); instructions.ShouldBe(1);
         (model.Elements).ShouldHaveSingleItem(); (model.Attributes).ShouldHaveSingleItem(); (model.Notations).ShouldHaveSingleItem();

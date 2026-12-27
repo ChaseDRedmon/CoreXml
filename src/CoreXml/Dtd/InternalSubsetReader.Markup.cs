@@ -9,7 +9,7 @@ namespace CoreXml.Internal.Reader;
 internal sealed partial class InternalSubsetReader
 {
     internal void ReadComment(SourceLocation origin, Action<string, SourceLocation>? observer) =>
-        ParserInput.Complete(ReadCommentCoreAsync(origin, observer, false, default));
+        Utf16ParserInput.Complete(ReadCommentCoreAsync(origin, observer, false, default));
 
     internal async ValueTask ReadCommentAsync(SourceLocation origin, Action<string, SourceLocation>? observer,
         CancellationToken cancellationToken = default)
@@ -59,7 +59,7 @@ internal sealed partial class InternalSubsetReader
 
     internal void ReadProcessingInstruction(SourceLocation origin,
         Action<string, string, SourceLocation>? observer, string? target = null) =>
-        ParserInput.Complete(ReadProcessingInstructionCoreAsync(origin, observer, target, false, default));
+        Utf16ParserInput.Complete(ReadProcessingInstructionCoreAsync(origin, observer, target, false, default));
 
     internal async ValueTask ReadProcessingInstructionAsync(SourceLocation origin,
         Action<string, string, SourceLocation>? observer, string? target = null,

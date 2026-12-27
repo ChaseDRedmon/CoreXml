@@ -573,7 +573,7 @@ public sealed class P28BclDelegationTests
         second.ShouldBeSameAs(first);
         allocAtom.ShouldBe(0);
 
-        // Verify XmlByteReader prefixed element & attribute resolution works cleanly across repeated elements.
+        // Verify Utf8CoreXmlReader prefixed element & attribute resolution works cleanly across repeated elements.
         var sb = new StringBuilder();
         sb.Append("<p:root xmlns:p=\"urn:test\" xml:lang=\"en\">");
         for (int i = 0; i < 32; i++)
@@ -581,7 +581,7 @@ public sealed class P28BclDelegationTests
         sb.Append("</p:root>");
         byte[] bytes = Encoding.UTF8.GetBytes(sb.ToString());
 
-        using var reader = new XmlByteReader(bytes);
+        using var reader = new Utf8CoreXmlReader(bytes);
         int itemCount = 0;
         while (reader.Read())
         {
@@ -703,7 +703,7 @@ public sealed class P28BclDelegationTests
     public void XmlByteReader_NumericCharReferences_PreserveLeadingZerosAndRangeChecks()
     {
         byte[] ok = Encoding.UTF8.GetBytes("<r>&#0000000000000000000065;&#x00000000000000001f600;</r>");
-        using var reader = new XmlByteReader(ok);
+        using var reader = new Utf8CoreXmlReader(ok);
         reader.Read().ShouldBeTrue();
         reader.Read().ShouldBeTrue();
         reader.Value.ShouldBe("A\U0001F600");
@@ -711,14 +711,14 @@ public sealed class P28BclDelegationTests
         byte[] overflow = Encoding.UTF8.GetBytes("<r>&#999999999999999999999999;</r>");
         Should.Throw<Exception>(() =>
         {
-            using var r = new XmlByteReader(overflow);
+            using var r = new Utf8CoreXmlReader(overflow);
             while (r.Read()) { }
         });
 
         byte[] zero = Encoding.UTF8.GetBytes("<r>&#0000;</r>");
         Should.Throw<Exception>(() =>
         {
-            using var r = new XmlByteReader(zero);
+            using var r = new Utf8CoreXmlReader(zero);
             while (r.Read()) { }
         });
     }

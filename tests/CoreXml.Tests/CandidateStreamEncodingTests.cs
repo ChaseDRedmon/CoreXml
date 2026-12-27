@@ -35,7 +35,7 @@ public sealed class CandidateStreamEncodingTests
     {
         byte[] bytes = Encode(name, document, preamble: false);
         using var stream = new ChunkStream(bytes, chunk);
-        using var reader = new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
         Trace(reader).ShouldBe($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|\nText||ascii\nEndElement|r|");
         stream.CanRead.ShouldBeTrue();
     }
@@ -43,7 +43,7 @@ public sealed class CandidateStreamEncodingTests
     public void Missing_declaration_or_non_allowlisted_name_fails_closed(string document, string code, int buffer)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
-        using var reader = new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true);
         ParserFailure error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
         error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
     }
@@ -53,7 +53,7 @@ public sealed class CandidateStreamEncodingTests
     {
         string document = $"<?xml version='1.0' encoding='{name}'?><r/>";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
-        using var reader = new StandardXmlReader(stream, bufferSize: 7, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: 7, historicalExperimentalSemantics: true);
         Trace(reader).ShouldBe($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|");
         reader.EOF.ShouldBeTrue();
     }
@@ -68,7 +68,7 @@ public sealed class CandidateStreamEncodingTests
     {
         string document = $"<?xml version='1.0' encoding='{declarationName}'?><r a='v'>text</r>";
         byte[] bytes = Encode(name, document, preamble: false);
-        using var candidate = new StandardXmlReader(new MemoryStream(bytes), bufferSize: 2, historicalExperimentalSemantics: true);
+        using var candidate = new Utf16ConformanceXmlReader(new MemoryStream(bytes), bufferSize: 2, historicalExperimentalSemantics: true);
         using var native = XmlReader.Create(new MemoryStream(bytes), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         Trace(candidate).ShouldBe(Trace(native));
     }
@@ -87,7 +87,7 @@ public sealed class CandidateStreamEncodingTests
             bytes.Write(Encoding.ASCII.GetBytes("</r>"));
             bytes.Position = 0;
             using var source = new ChunkStream(bytes.ToArray(), chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             ReadText(reader).ShouldBe("é");
         }
     }
@@ -108,7 +108,7 @@ public sealed class CandidateStreamEncodingTests
             byte[] prefix = Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{alias}'?><r>");
             byte[] bytes = [.. prefix, 0x80, .. Encoding.ASCII.GetBytes("</r>")];
             using var source = new ChunkStream(bytes, 1);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             if (name is "ascii" or "us-ascii")
             {
                 var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Trace(reader));
@@ -130,7 +130,7 @@ public sealed class CandidateStreamEncodingTests
     {
         string name = new('x', 80);
         using var source = new ChunkStream(Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{name}'?><r/>"), 1);
-        using var reader = new StandardXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Trace(reader));
         error.Code.ShouldBe(ParserErrorCode.UnsupportedEncoding);
         error.Message.ShouldContain(new string('x', 64) + "...",Shouldly.Case.Sensitive);

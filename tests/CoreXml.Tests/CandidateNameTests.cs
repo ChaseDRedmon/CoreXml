@@ -46,7 +46,7 @@ public sealed class CandidateNameTests
         string document = $"<?{name} data?><!DOCTYPE {name} [{subset}]><{name} xmlns:p='urn:p' p:{name}='q' {name}=' &{name}; '><{name}/></{name}>";
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
-            using var reader = new StandardXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue();
             reader.NodeType.ShouldBe(CoreXmlNodeType.ProcessingInstruction);
             reader.Name.ShouldBe(name);
@@ -88,7 +88,7 @@ public sealed class CandidateNameTests
         foreach (int buffer in new[] { 1, 7 })
         {
             string name = "n" + character;
-            using var input = new ParserInput(new StringReader($"<!ATTLIST {name} {name} ({character}|:{character}:) #IMPLIED>"), bufferSize: buffer);
+            using var input = new Utf16ParserInput(new StringReader($"<!ATTLIST {name} {name} ({character}|:{character}:) #IMPLIED>"), bufferSize: buffer);
             var definition = (new InternalSubsetReader(input).ReadModel().Attributes).ShouldHaveSingleItem().Value;
             definition.AllowedValues.ShouldBe(new[] { character, ":" + character + ":" });
             foreach (string document in new[] { $"<{character}/>", $"<r {character}='v'/>", $"<?{character} data?><r/>", $"<!DOCTYPE r [<!ENTITY {character} 'v'>]><r/>" })
@@ -122,7 +122,7 @@ public sealed class CandidateNameTests
     {
         Reject($"<{name} xmlns:n='urn:n'/>", 1);
         Reject($"<r xmlns:n='urn:n' {name}='v'/>", 1);
-        using var input = new ParserInput(new StringReader($"<!ATTLIST r a ({name}) #IMPLIED>"), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader($"<!ATTLIST r a ({name}) #IMPLIED>"), bufferSize: 1);
         (new InternalSubsetReader(input).ReadModel().Attributes).ShouldHaveSingleItem().Value.AllowedValues[0].ShouldBe(name);
     }
 
@@ -145,7 +145,7 @@ public sealed class CandidateNameTests
         const string prefix = "\u200C";
         const string composed = "\u00E9", decomposed = "e\u0301";
         string document = $"<{prefix}:r xmlns:{prefix}='urn:n' {composed}='first' {decomposed}='second'/>";
-        using var reader = new StandardXmlReader(new StringReader(document), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(document), bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue();
         reader.Prefix.ShouldBe(prefix);
         reader.NamespaceURI.ShouldBe("urn:n");
@@ -163,15 +163,15 @@ public sealed class CandidateNameTests
     {
         string name = char.ConvertFromUtf32(0x10000), value = char.ConvertFromUtf32(0x10001);
         string document = $"<!DOCTYPE {name} [<!ENTITY {name} '{value}'>]><{name}>&{name};</{name}>";
-        using var exact = new StandardXmlReader(new StringReader(document), true,
+        using var exact = new Utf16ConformanceXmlReader(new StringReader(document), true,
             documentLimit: document.Length + 2, entityLimit: 2, bufferSize: buffer, historicalExperimentalSemantics: true);
         while (exact.Read()) { }
         exact.Input.Budget.DocumentCharacters.ShouldBe(document.Length + 2);
         exact.Input.Budget.EntityCharacters.ShouldBe(2);
-        using var shortEntity = new StandardXmlReader(new StringReader(document), true,
+        using var shortEntity = new Utf16ConformanceXmlReader(new StringReader(document), true,
             documentLimit: document.Length + 2, entityLimit: 1, bufferSize: buffer, historicalExperimentalSemantics: true);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (shortEntity.Read()) { } }).Code.ShouldBe(ParserErrorCode.EntityLimit);
-        using var shortDocument = new StandardXmlReader(new StringReader(document), true,
+        using var shortDocument = new Utf16ConformanceXmlReader(new StringReader(document), true,
             documentLimit: document.Length + 1, entityLimit: 2, bufferSize: buffer, historicalExperimentalSemantics: true);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (shortDocument.Read()) { } }).Code.ShouldBe(ParserErrorCode.DocumentLimit);
     }
@@ -180,7 +180,7 @@ public sealed class CandidateNameTests
     public void Name_surrogates_cannot_join_parent_entity_text()
     {
         using var source = new RecordingReader("\uDC00remaining", 1);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         input.PushEntity(new EntityDefinition("fragment", false, "n\uD800"));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadName()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Supplied.ShouldBe(0);
@@ -195,7 +195,7 @@ public sealed class CandidateNameTests
         {
             string text = char.ConvertFromUtf32(0x10000);
             using var source = new RecordingReader(text, 1) { SwallowCallbackError = reenter };
-            using var input = new ParserInput(source, bufferSize: 1);
+            using var input = new Utf16ParserInput(source, bufferSize: 1);
             input.Peek().ShouldBe(text[0]);
             var failure = new IOException("low-surrogate read failed");
             source.BeforeRead = reenter ? () => input.Read() : () => throw failure;
@@ -213,7 +213,7 @@ public sealed class CandidateNameTests
     public void Characters_above_the_name_ceiling_remain_legal_in_literal_content()
     {
         string value = char.ConvertFromUtf32(0xF0000) + char.ConvertFromUtf32(0x10FFFF);
-        using var reader = new StandardXmlReader(new StringReader("<r>" + value + "</r>"), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader("<r>" + value + "</r>"), bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue();
         reader.Value.ShouldBe(value);
         reader.Read().ShouldBeTrue(); reader.Read().ShouldBeFalse();
@@ -228,7 +228,7 @@ public sealed class CandidateNameTests
     private static void Reject(string document, int buffer, ParserErrorCode? expected = null)
     {
         using var source = new RecordingReader(document);
-        using var reader = new StandardXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
         if (expected is { } code) error.Code.ShouldBe(code);
         else (error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument).ShouldBeTrue();

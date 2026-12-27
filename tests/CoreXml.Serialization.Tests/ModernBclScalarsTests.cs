@@ -802,7 +802,7 @@ public sealed class ModernBclScalarsTests
         string xml = S.Serialize(original);
         AssertEqualDto(S.Deserialize<AllModernScalarsDto>(xml)!);
 
-        // 2. Sync UTF-8 bytes (CoreUtf8XmlWriter + XmlByteReader)
+        // 2. Sync UTF-8 bytes (CoreUtf8XmlWriter + Utf8CoreXmlReader)
         byte[] utf8 = S.SerializeToUtf8Bytes(original);
         AssertEqualDto(S.Deserialize<AllModernScalarsDto>(utf8)!);
 

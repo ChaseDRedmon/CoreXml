@@ -14,7 +14,7 @@ public sealed class CandidateSourceCharacterCountTests
         foreach (int buffer in new[] { 1, 64 })
         {
             using var source = new BadCountReader(afterRoot, oversized);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             source.ReadCalls.ShouldBe(0);
             if (afterRoot)
             {

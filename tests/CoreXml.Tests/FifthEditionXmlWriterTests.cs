@@ -34,7 +34,7 @@ public sealed class FifthEditionXmlWriterTests
         string literal = $"<{element} {attribute}=\"first&lt;&amp;&quot;\">é😀&lt;&amp;&gt;<{attribute} {element}=\"second\"></{attribute}></{element}>";
         byte[] bytes = sink.WrittenSpan.ToArray();
         bytes.ShouldBe(Encoding.UTF8.GetBytes(literal));
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue();
         reader.Name.ShouldBe(element);
         reader.GetAttribute(attribute).ShouldBe("first<&\"");
@@ -133,7 +133,7 @@ public sealed class FifthEditionXmlWriterTests
         writer.WriteString("\r\n"); writer.WriteString("\t<&\"é😀"); writer.WriteEndAttribute();
         writer.WriteString("\r\n\t<&>é😀"); writer.WriteFullEndElement(); writer.Flush();
         sink.WrittenSpan.ToArray().ShouldBe(Encoding.UTF8.GetBytes("<r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;é😀\">&#xD;\n\t&lt;&amp;&gt;é😀</r>"));
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue(); reader.GetAttribute("a").ShouldBe("\r\n\t<&\"é😀");
         reader.Read().ShouldBeTrue(); reader.Value.ShouldBe("\r\n\t<&>é😀");
     }

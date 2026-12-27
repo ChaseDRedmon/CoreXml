@@ -4,8 +4,8 @@ use std::{fs, path::Path};
 // Exact linked-source and notice closure required by packages.rs; source bytes only.
 pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
     ("src/CoreXml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/CoreXml/DOTNET-LICENSE.txt")),
-    ("src/CoreXml/Internal/Reader/StandardXmlReader.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/StandardXmlReader.cs")),
-    ("src/CoreXml/Internal/Reader/StandardXmlReader.Navigation.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/StandardXmlReader.Navigation.cs")),
+    ("src/CoreXml/Internal/Reader/Utf16ConformanceXmlReader.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/Utf16ConformanceXmlReader.cs")),
+    ("src/CoreXml/Internal/Reader/Utf16ConformanceXmlReader.Navigation.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/Utf16ConformanceXmlReader.Navigation.cs")),
     ("src/CoreXml/Internal/Reader/ReaderNamespaceContext.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/ReaderNamespaceContext.cs")),
     ("src/CoreXml/Dtd/DtdModel.cs", include_bytes!("../../../../src/CoreXml/Dtd/DtdModel.cs")),
     ("src/CoreXml/Dtd/InternalSubsetReader.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.cs")),
@@ -15,7 +15,7 @@ pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
     ("src/CoreXml/Dtd/InternalSubsetReader.Markup.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Markup.cs")),
     ("src/CoreXml/Dtd/InternalSubsetReader.Notations.cs", include_bytes!("../../../../src/CoreXml/Dtd/InternalSubsetReader.Notations.cs")),
     ("src/CoreXml/Internal/Reader/ParserContracts.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/ParserContracts.cs")),
-    ("src/CoreXml/Internal/Reader/ParserInput.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/ParserInput.cs")),
+    ("src/CoreXml/Internal/Reader/Utf16ParserInput.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/Utf16ParserInput.cs")),
     ("src/CoreXml/Internal/Reader/XmlStreamTextReader.cs", include_bytes!("../../../../src/CoreXml/Internal/Reader/XmlStreamTextReader.cs")),
     ("src/CoreXml/Internal/Reader/PROVENANCE.md", include_bytes!("../../../../src/CoreXml/Internal/Reader/PROVENANCE.md")),
     ("src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../src/CoreXml/Internal/Reader/DOTNET-LICENSE.txt")),

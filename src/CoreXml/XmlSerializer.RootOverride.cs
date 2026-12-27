@@ -294,7 +294,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 if (options.TypeInfoResolver is XmlSerializerContext ctx &&
                     Internal.RootOverrideFastPath.IsOptionsCompatible(options, ctx) &&
                     TryDeserializeWithContextFastPath(byteReader, returnType, rootOverride, options, ctx, out object? contextFastValue))

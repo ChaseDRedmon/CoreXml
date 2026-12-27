@@ -38,7 +38,7 @@ public sealed class CandidateReaderTests
     public void Root_quota_is_charged_on_admission_with_at_most_one_excess_character(int buffer)
     {
         using var source = new RecordingReader("abcdef", maxChunk: 1);
-        using var input = new ParserInput(source, documentLimit: 5, bufferSize: buffer);
+        using var input = new Utf16ParserInput(source, documentLimit: 5, bufferSize: buffer);
         var output = new StringBuilder();
         var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { int ch; while ((ch = input.Read()) >= 0) output.Append((char)ch); });
         failure.Code.ShouldBe(ParserErrorCode.DocumentLimit);
@@ -53,7 +53,7 @@ public sealed class CandidateReaderTests
     public void Excess_read_ahead_is_rejected_before_any_of_the_batch_is_published()
     {
         using var source = new RecordingReader("abcdef");
-        using var input = new ParserInput(source, documentLimit: 5, bufferSize: 64);
+        using var input = new Utf16ParserInput(source, documentLimit: 5, bufferSize: 64);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => input.Peek()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
         source.Requests.ShouldHaveSingleItem().ShouldBe(6);
         input.Budget.DocumentCharacters.ShouldBe(0);
@@ -65,7 +65,7 @@ public sealed class CandidateReaderTests
     public void Exact_limit_can_probe_eof_and_close_never_owns_the_input(int buffer)
     {
         using var source = new RecordingReader("abcde");
-        using var input = new ParserInput(source, documentLimit: 5, bufferSize: buffer);
+        using var input = new Utf16ParserInput(source, documentLimit: 5, bufferSize: buffer);
         DrainFrame(input).ShouldBe("abcde");
         input.State.ShouldBe(ParserInputState.EndOfInput);
         input.Budget.DocumentCharacters.ShouldBe(5);
@@ -86,7 +86,7 @@ public sealed class CandidateReaderTests
     {
         // Scripted general-content expansion exercises accounting, not a full document grammar.
         using var source = new RecordingReader("&a;");
-        using var input = new ParserInput(source, documentLimit: document, entityLimit: entities);
+        using var input = new Utf16ParserInput(source, documentLimit: document, entityLimit: entities);
         var definitions = new Dictionary<string, EntityDefinition>(StringComparer.Ordinal)
         {
             ["a"] = new("a", false, "&b;&b;"), ["b"] = new("b", false, "xy")
@@ -110,7 +110,7 @@ public sealed class CandidateReaderTests
     public void Complete_parent_state_survives_nested_empty_and_reused_entities()
     {
         using var source = new RecordingReader("R\r\nS");
-        using var input = new ParserInput(source, bufferSize: 8, baseUri: "root");
+        using var input = new Utf16ParserInput(source, bufferSize: 8, baseUri: "root");
         input.Read().ShouldBe('R');
         input.Read().ShouldBe('\r');
         var parent = input.Location;
@@ -161,7 +161,7 @@ public sealed class CandidateReaderTests
     public void Entity_kind_depth_and_premature_pop_have_distinct_semantics()
     {
         using var source = new RecordingReader("");
-        using var input = new ParserInput(source, entityDepthLimit: 2);
+        using var input = new Utf16ParserInput(source, entityDepthLimit: 2);
         input.PushEntity(new("same", false, "x"));
         ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => input.PopEntity());
         input.State.ShouldBe(ParserInputState.Active);
@@ -181,7 +181,7 @@ public sealed class CandidateReaderTests
     public void Logical_entity_identity_detects_direct_and_indirect_cycles(bool indirect)
     {
         using var source = new RecordingReader("&a;");
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         var entities = new Dictionary<string, EntityDefinition>(StringComparer.Ordinal)
         {
             ["a"] = new("a", false, indirect ? "&b;" : "&a;"), ["b"] = new("b", false, "&a;")
@@ -190,7 +190,7 @@ public sealed class CandidateReaderTests
         AssertFaulted(input, source);
 
         using var anotherSource = new StringReader("");
-        using var another = new ParserInput(anotherSource);
+        using var another = new Utf16ParserInput(anotherSource);
         another.PushEntity(new("same", false, ""));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => another.PushEntity(new("same", false, "new instance"))).Code.ShouldBe(ParserErrorCode.RecursiveEntity);
     }
@@ -203,7 +203,7 @@ public sealed class CandidateReaderTests
     {
         const string subset = "<!ENTITY % defs \"<!ENTITY result 'ok'>\">\r\n%defs;\r\n<!ENTITY tail '😀\r\nx'>";
         using var source = new RecordingReader(subset, maxChunk: 2);
-        using var input = new ParserInput(source, bufferSize: buffer, baseUri: "subset");
+        using var input = new Utf16ParserInput(source, bufferSize: buffer, baseUri: "subset");
         var lexer = new InternalSubsetReader(input);
         var entities = lexer.ReadAll();
         entities.Count.ShouldBe(3);
@@ -224,7 +224,7 @@ public sealed class CandidateReaderTests
     {
         const string subset = "<!ENTITY SYSTEM 'first'><!ENTITY SYSTEM 'second'><!ENTITY % SYSTEM 'parameter'>\r\n<!ENTITY PUBLIC 'value'>";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1, baseUri: "decls");
+        using var input = new Utf16ParserInput(source, bufferSize: 1, baseUri: "decls");
         var entities = new InternalSubsetReader(input).ReadAll();
         entities[("SYSTEM", false)].Text.ShouldBe("first");
         entities[("SYSTEM", true)].Text.ShouldBe("parameter");
@@ -239,7 +239,7 @@ public sealed class CandidateReaderTests
     public void Unused_external_declarations_publish_inert_metadata_not_empty_expansions(string subset)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var entity = (new InternalSubsetReader(input).ReadAll()).ShouldHaveSingleItem().Value;
         entity.IsExternal.ShouldBeTrue();
         entity.Text.ShouldBeEmpty();
@@ -254,13 +254,13 @@ public sealed class CandidateReaderTests
     public void Fifth_edition_names_in_entity_declarations_references_and_PI_are_supported(string subset)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         if (subset.Contains("&é;", StringComparison.Ordinal))
         {
             var entities = new InternalSubsetReader(input).ReadAll();
             entities[("n", false)].Text.ShouldBe("&é;");
             input.Budget.EntityCharacters.ShouldBe(0);
-            using var bound = new ParserInput(new StringReader("<!ENTITY n '&é;'><!ENTITY é 'x'>"), bufferSize: 1);
+            using var bound = new Utf16ParserInput(new StringReader("<!ENTITY n '&é;'><!ENTITY é 'x'>"), bufferSize: 1);
             new InternalSubsetReader(bound).ReadAll()[("n", false)].Text.ShouldBe("&é;");
         }
         else
@@ -302,7 +302,7 @@ public sealed class CandidateReaderTests
     public void Malformed_and_truncated_inputs_have_structured_errors(string subset, string code)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
         error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
         (error.LineNumber > 0).ShouldBeTrue();
@@ -321,7 +321,7 @@ public sealed class CandidateReaderTests
     public void Parent_text_cannot_complete_a_token_from_an_exhausted_entity(string fragment, string parent)
     {
         using var source = new RecordingReader(parent);
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         input.PushEntity(new("fragment", true, fragment, "entity", 8, 4));
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadAll());
         error.Code.ShouldBe(ParserErrorCode.TruncatedToken);
@@ -336,14 +336,14 @@ public sealed class CandidateReaderTests
         foreach (char ch in new[] { '\0', '\u0001', '\uFFFE', '\uFFFF', '\uDC00', '\uD800' })
         {
             using var source = new RecordingReader("<!ENTITY n '" + ch + "'>");
-            using var input = new ParserInput(source, bufferSize: 1);
+            using var input = new Utf16ParserInput(source, bufferSize: 1);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
             AssertFaulted(input, source);
         }
         foreach (string prefix in new[] { "<!ENTITY n '", "<!--", "<?pi " })
         {
             using var parent = new RecordingReader("\uDC00'>--><?>");
-            using var split = new ParserInput(parent);
+            using var split = new Utf16ParserInput(parent);
             split.PushEntity(new("fragment", true, prefix + "\uD800"));
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(split).ReadAll()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
             parent.Supplied.ShouldBe(0);
@@ -355,7 +355,7 @@ public sealed class CandidateReaderTests
     public void Broken_reader_counts_terminally_fault_without_publication(int count)
     {
         using var source = new BrokenReader(count);
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => input.Read());
         input.State.ShouldBe(ParserInputState.Error);
         input.Read().ShouldBe(-1);
@@ -366,12 +366,12 @@ public sealed class CandidateReaderTests
     public void Source_exceptions_and_location_overflow_are_terminal()
     {
         using var source = new RecordingReader("x") { BeforeRead = () => throw new IOException("injected") };
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => input.Read()).Message.ShouldBe("injected");
         AssertFaulted(input, source);
 
         using var second = new StringReader("");
-        using var located = new ParserInput(second);
+        using var located = new Utf16ParserInput(second);
         located.PushEntity(new("location", false, "x", Column: int.MaxValue));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => located.Read()).Code.ShouldBe(ParserErrorCode.LocationLimit);
         located.State.ShouldBe(ParserInputState.Error);
@@ -392,7 +392,7 @@ public sealed class CandidateReaderTests
     public void Source_callbacks_cannot_reenter_or_hide_a_terminal_failure(string operation, bool swallow)
     {
         using var source = new RecordingReader("x") { SwallowCallbackError = swallow };
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         source.BeforeRead = operation switch
         {
             "peek" => () => input.Peek(),
@@ -410,10 +410,10 @@ public sealed class CandidateReaderTests
     [Test]
     public void Experimental_assembly_does_not_shadow_framework_xml_types_or_depend_on_production()
     {
-        var assembly = typeof(ParserInput).Assembly;
+        var assembly = typeof(Utf16ParserInput).Assembly;
         // Identity-only migration: the historical parser is now internal to shipping Core.
         assembly.ShouldBeSameAs(typeof(CoreXml.CoreXmlReader).Assembly);
-        typeof(ParserInput).IsVisible.ShouldBeFalse();
+        typeof(Utf16ParserInput).IsVisible.ShouldBeFalse();
         assembly.GetExportedTypes().Any(type => type.Namespace is
             "System.Xml" or "CoreXml.Internal.Reader").ShouldBeFalse();
         assembly.GetReferencedAssemblies().Any(a => string.Equals(a.Name, "CoreXml.Reader.Experimental", StringComparison.Ordinal)).ShouldBeFalse();
@@ -436,11 +436,11 @@ public sealed class CandidateReaderTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">", maxChunk: 3);
-            using var input = new ParserInput(source, bufferSize: buffer);
+            using var input = new Utf16ParserInput(source, bufferSize: buffer);
             new InternalSubsetReader(input).ReadAll()[("e", false)].Text.ShouldBe(replacement);
             if (string.Equals(literal, "&forward;&e;", StringComparison.Ordinal))
             {
-                using var bound = new ParserInput(new StringReader("<!ENTITY e '" + literal + "'><!ENTITY forward 'bound'>"), bufferSize: buffer);
+                using var bound = new Utf16ParserInput(new StringReader("<!ENTITY e '" + literal + "'><!ENTITY forward 'bound'>"), bufferSize: buffer);
                 new InternalSubsetReader(bound).ReadAll()[("e", false)].Text.ShouldBe(replacement);
                 bound.Budget.EntityCharacters.ShouldBe(0);
             }
@@ -470,7 +470,7 @@ public sealed class CandidateReaderTests
     public void Invalid_value_references_are_malformed_not_repaired(string literal)
     {
         using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">");
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code.ShouldBe(string.Equals(literal, "&a:b;", StringComparison.Ordinal) ? ParserErrorCode.ColonInGeneralEntityReference : ParserErrorCode.MalformedSubset);
         AssertFaulted(input, source);
     }
@@ -482,7 +482,7 @@ public sealed class CandidateReaderTests
     {
         string subset = "<!ENTITY e \"" + literal + "\"><!ENTITY later 'tail'>";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var entities = new InternalSubsetReader(input).ReadAll();
         entities[("e", false)].Text.ShouldBe(literal.Contains("&later;", StringComparison.Ordinal) ? literal : content);
         using var document = new StringReader("<!DOCTYPE r [" + subset + "]><r>&e;</r>");
@@ -500,7 +500,7 @@ public sealed class CandidateReaderTests
         var actual = new List<(XmlNodeType Type, string Name, string Value)>();
         var origins = new List<SourceLocation>();
         using var source = new RecordingReader(markup, maxChunk: 2);
-        using var input = new ParserInput(source, bufferSize: buffer, baseUri: "subset");
+        using var input = new Utf16ParserInput(source, bufferSize: buffer, baseUri: "subset");
         var entities = new InternalSubsetReader(input,
             (value, location) => { actual.Add((XmlNodeType.Comment, "", value)); origins.Add(location); },
             (name, value, location) => { actual.Add((XmlNodeType.ProcessingInstruction, name, value)); origins.Add(location); }).ReadAll();
@@ -528,7 +528,7 @@ public sealed class CandidateReaderTests
         var origins = new List<SourceLocation>();
         int callbacks = 0;
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, entityLimit: expanded - (denyLastExpansion ? 1 : 0), bufferSize: 1, baseUri: "subset");
+        using var input = new Utf16ParserInput(source, entityLimit: expanded - (denyLastExpansion ? 1 : 0), bufferSize: 1, baseUri: "subset");
         var lexer = new InternalSubsetReader(input,
             (_, location) => { callbacks++; origins.Add(location); },
             (_, _, location) => { callbacks++; origins.Add(location); });
@@ -558,7 +558,7 @@ public sealed class CandidateReaderTests
         string subset = "<!ENTITY % defs \"<!ENTITY e '" + reference + "'><!--" + reference + "--><?pi a" + reference + "x?>\">%defs;";
         string? comment = null, pi = null;
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var entities = new InternalSubsetReader(input, (value, _) => comment = value, (_, value, _) => pi = value).ReadAll();
         entities[("e", false)].Text.ShouldBe(expected);
         comment.ShouldBe(expected);
@@ -570,7 +570,7 @@ public sealed class CandidateReaderTests
     {
         string subset = "<!ENTITY % a '&#37;" + (indirect ? "b" : "a") + ";'><!ENTITY % b '&#37;a;'>%a;";
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code.ShouldBe(ParserErrorCode.RecursiveEntity);
         AssertFaulted(input, source);
     }
@@ -591,7 +591,7 @@ public sealed class CandidateReaderTests
         foreach (string markup in new[] { "<!--first--><?later?>", "<?first?><!--later-->" })
         {
             using var source = new RecordingReader(markup);
-            using var input = new ParserInput(source, bufferSize: 1);
+            using var input = new Utf16ParserInput(source, bufferSize: 1);
             int callbacks = 0;
             Action action = operation switch
             {
@@ -619,7 +619,7 @@ public sealed class CandidateReaderTests
     public void Callback_exceptions_are_preserved_and_terminal(string markup)
     {
         using var source = new RecordingReader(markup);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var injected = new IOException("callback failure");
         int callbacks = 0;
         void Callback() { callbacks++; throw injected; }
@@ -634,7 +634,7 @@ public sealed class CandidateReaderTests
     public void Incomplete_or_malformed_markup_does_not_emit_a_callback(string markup)
     {
         using var source = new RecordingReader(markup);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         int callbacks = 0;
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input, (_, _) => callbacks++, (_, _, _) => callbacks++).ReadAll());
         callbacks.ShouldBe(0);
@@ -648,19 +648,19 @@ public sealed class CandidateReaderTests
         foreach (string markup in new[] { "<!--" + ch + "-->", "<?pi " + ch + "?>" })
         {
             using var source = new RecordingReader(markup);
-            using var input = new ParserInput(source, bufferSize: 1);
+            using var input = new Utf16ParserInput(source, bufferSize: 1);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
             AssertFaulted(input, source);
         }
 
         using var largeSource = new RecordingReader("<!ENTITY e '&#" + new string('0', 1024) + "65;'>");
-        using var bounded = new ParserInput(largeSource, documentLimit: 128, bufferSize: 1);
+        using var bounded = new Utf16ParserInput(largeSource, documentLimit: 128, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(bounded).ReadAll()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
         bounded.Budget.DocumentCharacters.ShouldBe(128);
         AssertFaulted(bounded, largeSource);
     }
 
-    private static string DrainFrame(ParserInput input)
+    private static string DrainFrame(Utf16ParserInput input)
     {
         var result = new StringBuilder();
         int ch;
@@ -668,7 +668,7 @@ public sealed class CandidateReaderTests
         return result.ToString();
     }
 
-    private static string ExpandScript(ParserInput input, Dictionary<string, EntityDefinition> entities)
+    private static string ExpandScript(Utf16ParserInput input, Dictionary<string, EntityDefinition> entities)
     {
         var result = new StringBuilder();
         while (true)
@@ -687,7 +687,7 @@ public sealed class CandidateReaderTests
         }
     }
 
-    private static void AssertFaulted(ParserInput input, RecordingReader source)
+    private static void AssertFaulted(Utf16ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;
         input.State.ShouldBe(ParserInputState.Error);

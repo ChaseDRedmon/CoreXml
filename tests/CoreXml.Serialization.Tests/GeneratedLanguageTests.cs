@@ -72,7 +72,7 @@ public sealed class GeneratedLanguageTests
         (context.TryDeserialize(typeof(LocalizedEntry), xml, out var value)).ShouldBeTrue();
         Check(value.ShouldBeOfType<LocalizedEntry>());
         Check(S.Deserialize<LocalizedEntry>(xml, new XmlSerializerOptions())!);
-        using var reader = new XmlByteReader(xml, context.Options, normalizeParserFailures: true);
+        using var reader = new Utf8CoreXmlReader(xml, context.Options, normalizeParserFailures: true);
         reader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
         (context.TryDeserialize(typeof(LocalizedEntry), reader, out value)).ShouldBeTrue();
         Check(value.ShouldBeOfType<LocalizedEntry>());

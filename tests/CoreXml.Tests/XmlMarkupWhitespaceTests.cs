@@ -65,8 +65,8 @@ public sealed class XmlMarkupWhitespaceTests
         const string Pattern = "\n \r\r\t\n\r\n\r \n\n\t\r\n";
         string gap = string.Concat(Enumerable.Repeat(Pattern, 550));
         string xml = gap + "\r\n\u0085</r>";
-        using var fast = new ParserInput(new StringReader(xml), bufferSize: size);
-        using var scalar = new ParserInput(new StringReader(xml), bufferSize: size);
+        using var fast = new Utf16ParserInput(new StringReader(xml), bufferSize: size);
+        using var scalar = new Utf16ParserInput(new StringReader(xml), bufferSize: size);
         while (fast.Peek() is ' ' or '\t' or '\r' or '\n')
         {
             int before = fast.BufferedCharacters;
@@ -93,8 +93,8 @@ public sealed class XmlMarkupWhitespaceTests
         string xml = $"<r{gap}a{gap}={gap}'x'{gap}b='y'{gap}><n{gap}/></r{gap}>";
         foreach (bool fourth in new[] { true, false })
         {
-            using var slow = new StandardXmlReader(new StringReader(xml), bufferSize: 1, fourthEdition: fourth);
-            using var fast = new StandardXmlReader(new StringReader(xml), bufferSize: size,
+            using var slow = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1, fourthEdition: fourth);
+            using var fast = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: size,
                 fourthEdition: fourth, documentLimit: xml.Length);
             while (true)
             {
@@ -122,8 +122,8 @@ public sealed class XmlMarkupWhitespaceTests
     {
         string gap = string.Concat(Enumerable.Repeat("\r\n  \t\n\r", 111));
         string xml = $"<r{gap}a{gap}={gap}{stop}'value'/>";
-        using var slow = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
-        using var fast = new StandardXmlReader(new StringReader(xml));
+        using var slow = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1);
+        using var fast = new Utf16ConformanceXmlReader(new StringReader(xml));
         var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => slow.Read());
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => fast.Read());
         ((error.Code, error.Location)).ShouldBe((expected.Code, expected.Location));
@@ -133,18 +133,18 @@ public sealed class XmlMarkupWhitespaceTests
     [Test]
     public void CaptureAndEntityBoundariesKeepTheirOwnLocationAndText()
     {
-        using var input = new ParserInput(new StringReader("\r\n\t "));
+        using var input = new Utf16ParserInput(new StringReader("\r\n\t "));
         input.BeginCapture();
         input.Peek().ShouldBe('\r');
         input.TrySkipBufferedWhitespace().ShouldBeFalse();
         for (int i = 0; i < 4; i++) input.Read();
         input.EndCapture().ShouldBe("\n\t ");
 
-        using var parent = new ParserInput(new StringReader(" "));
+        using var parent = new Utf16ParserInput(new StringReader(" "));
         parent.PushEntity(new EntityDefinition("e", false, "\r\n", Line: int.MaxValue));
         parent.TrySkipBufferedWhitespace().ShouldBeFalse();
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => parent.Read()).Code.ShouldBe(ParserErrorCode.LocationLimit);
-        using var input11 = new ParserInput(new StringReader("\r\u0085"), xml11: true);
+        using var input11 = new Utf16ParserInput(new StringReader("\r\u0085"), xml11: true);
         input11.Peek().ShouldBe('\n');
         input11.TrySkipBufferedWhitespace().ShouldBeFalse();
     }

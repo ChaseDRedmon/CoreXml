@@ -873,7 +873,7 @@ internal static class EditionMatrix
     internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false)
     {
         using var stream = new MemoryStream(input, false);
-        using var parser = new StandardXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
+        using var parser = new Utf16ConformanceXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
             documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,

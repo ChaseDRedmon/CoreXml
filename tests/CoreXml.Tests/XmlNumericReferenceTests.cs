@@ -21,7 +21,7 @@ public sealed class XmlNumericReferenceTests
         {
             for (int n = 1; n <= spelling.Length; n++)
             {
-                using var input = new ParserInput(new StringReader(spelling + "<"), bufferSize: n);
+                using var input = new Utf16ParserInput(new StringReader(spelling + "<"), bufferSize: n);
                 input.Peek().ShouldBe('&');
                 var start = input.Location;
                 bool complete = n == spelling.Length;
@@ -44,11 +44,11 @@ public sealed class XmlNumericReferenceTests
             "&#1114112;", "&#x110000;", "&#x0000041;", "&#00000065;", "&#xD", "&#13 "
         })
         {
-            using var input = new ParserInput(new StringReader(spelling));
+            using var input = new Utf16ParserInput(new StringReader(spelling));
             Unchanged(input);
         }
 
-        using var capture = new ParserInput(new StringReader("&#65;"));
+        using var capture = new Utf16ParserInput(new StringReader("&#65;"));
         capture.BeginCapture();
         Unchanged(capture);
         var builder = new StringBuilder();
@@ -56,11 +56,11 @@ public sealed class XmlNumericReferenceTests
         builder.ToString().ShouldBe("A");
         capture.EndCapture().ShouldBe("&#65;");
 
-        using var nested = new ParserInput(new StringReader("body"));
+        using var nested = new Utf16ParserInput(new StringReader("body"));
         nested.PushEntity(new EntityDefinition("nested", false, "&#65;"));
         Unchanged(nested);
 
-        static void Unchanged(ParserInput input)
+        static void Unchanged(Utf16ParserInput input)
         {
             int next = input.Peek();
             var location = input.Location;
@@ -82,7 +82,7 @@ public sealed class XmlNumericReferenceTests
         foreach (bool fourth in new[] { false, true })
         foreach (int size in new[] { 1, 3, 5, 9, 57, 1024, 4096 })
         {
-            using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: size,
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: size,
                 documentLimit: xml.Length, fourthEdition: fourth);
             (await reader.ReadAsync()).ShouldBeTrue();
             reader.GetAttribute("a").ShouldBe(expected + " !");
@@ -103,11 +103,11 @@ public sealed class XmlNumericReferenceTests
         foreach (string prefix in new[] { "<r>", "<r a='" })
         {
             string xml = prefix + "&#xD;&#x1F600;&amp;\r\n" + tail + "'/></r>";
-            using var reference = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
+            using var reference = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1);
             var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reference.Read()) { } });
             foreach (int size in new[] { 5, 17, 4096 })
             {
-                using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: size);
+                using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: size);
                 var failure = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () => { while (await reader.ReadAsync()) { } });
                 ((failure.Code, failure.Location, failure.Message)).ShouldBe((expected.Code, expected.Location, expected.Message));
                 reader.ReadState.ShouldBe(CoreXmlReadState.Error);
@@ -118,7 +118,7 @@ public sealed class XmlNumericReferenceTests
     [Test]
     public async Task Xml11RestrictedControlsStayWithTheXml11Lexer()
     {
-        using var input = new ParserInput(new StringReader("&#1;&#x10000;"), xml11: true);
+        using var input = new Utf16ParserInput(new StringReader("&#1;&#x10000;"), xml11: true);
         var lexer = new InternalSubsetReader(input);
         var value = new StringBuilder();
         input.Peek().ShouldBe('&');

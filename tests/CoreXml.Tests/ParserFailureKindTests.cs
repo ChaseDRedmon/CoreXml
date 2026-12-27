@@ -83,7 +83,7 @@ public sealed class ParserFailureKindTests
 
         XmlProcessingException modelEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var candidate = new StandardXmlReader(
+            using var candidate = new Utf16ConformanceXmlReader(
                 new StringReader("<!DOCTYPE r [<!ELEMENT r ((a))>]><r/>"),
                 allowDtd: true,
                 contentModelDepthLimit: 1);
@@ -95,7 +95,7 @@ public sealed class ParserFailureKindTests
 
         XmlProcessingException entityDepthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var candidate = new StandardXmlReader(
+            using var candidate = new Utf16ConformanceXmlReader(
                 new StringReader("<!DOCTYPE r [<!ENTITY a '&b;'><!ENTITY b 'x'>]><r>&a;</r>"),
                 allowDtd: true,
                 entityDepthLimit: 1);
@@ -111,20 +111,20 @@ public sealed class ParserFailureKindTests
     {
         // DocumentLimit in constructor -> MaxSizeExceeded
         XmlProcessingException docLimitEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
-            new XmlByteReader("<root>abcdef</root>"u8.ToArray(), documentLimit: 5, normalizeParserFailures: true));
+            new Utf8CoreXmlReader("<root>abcdef</root>"u8.ToArray(), documentLimit: 5, normalizeParserFailures: true));
         docLimitEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxSizeExceeded);
         docLimitEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DocumentLimit);
 
         // Invalid UTF-8 in constructor -> Unspecified
         XmlProcessingException utf8Ex = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
-            new XmlByteReader([0xC3, 0x28], normalizeParserFailures: true));
+            new Utf8CoreXmlReader([0xC3, 0x28], normalizeParserFailures: true));
         utf8Ex.FailureKind.ShouldBe(XmlProcessingFailureKind.Unspecified);
         utf8Ex.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedDocument);
 
         // ElementNestingLimit during Read -> MaxDepthExceeded
         XmlProcessingException depthEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var reader = new XmlByteReader("<a><b><c/></b></a>"u8.ToArray(), maxDepth: 2, normalizeParserFailures: true);
+            using var reader = new Utf8CoreXmlReader("<a><b><c/></b></a>"u8.ToArray(), maxDepth: 2, normalizeParserFailures: true);
             while (reader.Read()) { }
         });
         depthEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
@@ -133,7 +133,7 @@ public sealed class ParserFailureKindTests
         // ValueChunkCapacity during ReadValueChunk -> MaxSizeExceeded
         XmlProcessingException chunkEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var reader = new XmlByteReader(Encoding.UTF8.GetBytes("<r>😀</r>"), normalizeParserFailures: true);
+            using var reader = new Utf8CoreXmlReader(Encoding.UTF8.GetBytes("<r>😀</r>"), normalizeParserFailures: true);
             while (reader.Read() && reader.NodeType != CoreXmlNodeType.Text) { }
             _ = reader.ReadValueChunk(new char[1], 0, 1);
         });
@@ -143,7 +143,7 @@ public sealed class ParserFailureKindTests
         // DOCTYPE with AllowDtd = false -> DtdProhibited
         XmlProcessingException dtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var reader = new XmlByteReader("<!DOCTYPE r><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            using var reader = new Utf8CoreXmlReader("<!DOCTYPE r><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
             while (reader.Read()) { }
         });
         dtdEx.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
@@ -152,16 +152,16 @@ public sealed class ParserFailureKindTests
         // Truncated right after <!DOCTYPE keyword with AllowDtd = false -> DtdProhibited
         XmlProcessingException truncatedDtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var reader = new XmlByteReader("<!DOCTYPE"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            using var reader = new Utf8CoreXmlReader("<!DOCTYPE"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
             while (reader.Read()) { }
         });
         truncatedDtdEx.FailureKind.ShouldBe(XmlProcessingFailureKind.DtdProhibited);
         truncatedDtdEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.DtdProhibited);
 
-        // DOCTYPE inside root element -> MalformedDocument (Unspecified), matching StandardXmlReader
+        // DOCTYPE inside root element -> MalformedDocument (Unspecified), matching Utf16ConformanceXmlReader
         XmlProcessingException misplaceDtdEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var reader = new XmlByteReader("<r><!DOCTYPE x></r>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            using var reader = new Utf8CoreXmlReader("<r><!DOCTYPE x></r>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
             while (reader.Read()) { }
         });
         misplaceDtdEx.FailureKind.ShouldBe(XmlProcessingFailureKind.Unspecified);
@@ -170,15 +170,15 @@ public sealed class ParserFailureKindTests
         // Non-DOCTYPE <!DO... markup must not misreport DtdProhibited
         XmlProcessingException nonDoctypeEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
         {
-            using var reader = new XmlByteReader("<!DOG><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
+            using var reader = new Utf8CoreXmlReader("<!DOG><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: true);
             while (reader.Read()) { }
         });
         nonDoctypeEx.FailureKind.ShouldBe(XmlProcessingFailureKind.Unspecified);
         nonDoctypeEx.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.MalformedDocument);
 
         // normalizeParserFailures: false retains fallback behavior for <!DOCTYPE
-        using var fallbackReader = new XmlByteReader("<!DOCTYPE r><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: false);
-        ShouldlyTestExtensions.ShouldThrowExact<XmlByteReaderFallbackException>(() => { while (fallbackReader.Read()) { } });
+        using var fallbackReader = new Utf8CoreXmlReader("<!DOCTYPE r><r/>"u8.ToArray(), allowDtd: false, normalizeParserFailures: false);
+        ShouldlyTestExtensions.ShouldThrowExact<Utf8CoreXmlReaderFallbackException>(() => { while (fallbackReader.Read()) { } });
         fallbackReader.RequiresFallback.ShouldBeTrue();
     }
 }

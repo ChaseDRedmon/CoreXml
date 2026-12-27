@@ -6,7 +6,7 @@ This file preserves license and specification provenance for `CoreXml`'s owned r
 
 The owned reader and internal DTD implementation files live in `CoreXml` and compile once into the core assembly:
 
-- `src/CoreXml/Internal/Reader/`: `StandardXmlReader.cs`, `StandardXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `ParserContracts.cs`, `ParserInput.cs`, and `XmlStreamTextReader.cs`.
+- `src/CoreXml/Internal/Reader/`: `Utf16ConformanceXmlReader.cs`, `Utf16ConformanceXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `ParserContracts.cs`, `Utf16ParserInput.cs`, and `XmlStreamTextReader.cs`.
 - `src/CoreXml/Dtd/`: `DtdModel.cs`, `InternalSubsetReader.cs`, `InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`, `InternalSubsetReader.Entities.cs`, `InternalSubsetReader.Markup.cs`, and `InternalSubsetReader.Notations.cs`.
 - `src/CoreXml/Internal/Writer/`: `CoreUtf8XmlWriter.cs`, `CoreUtf8XmlWriter.Content.cs`, and `CoreUtf8XmlWriter.Namespaces.cs`.
 

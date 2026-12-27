@@ -9,7 +9,7 @@ namespace CoreXml.Internal.Reader;
 
 // Controlled adaptation of ParsingState, ReadData, PushInternalEntity and quota accounting.
 // This is decoded input machinery, NOT an XmlReader, decoder, or complete DTD parser.
-internal sealed class ParserInput : IDisposable
+internal sealed class Utf16ParserInput : IDisposable
 {
     private sealed class Frame
     {
@@ -42,7 +42,7 @@ internal sealed class ParserInput : IDisposable
     private StringBuilder? _capture;
     private long _captureEntityId;
 
-    internal ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
+    internal Utf16ParserInput(TextReader source, long documentLimit = 16 * 1024 * 1024,
         long entityLimit = 1024 * 1024, int entityDepthLimit = 64, int bufferSize = 4096, string baseUri = "", bool xml11 = false, bool fourthEdition = false)
     {
         if (xml11 && fourthEdition)

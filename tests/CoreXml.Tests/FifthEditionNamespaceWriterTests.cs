@@ -236,7 +236,7 @@ public sealed class FifthEditionNamespaceWriterTests
     {
         byte[] bytes = sink.WrittenSpan.ToArray();
         bytes.ShouldBe(Encoding.UTF8.GetBytes(literal));
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var trace = new List<string>();
         while (reader.Read())
         {

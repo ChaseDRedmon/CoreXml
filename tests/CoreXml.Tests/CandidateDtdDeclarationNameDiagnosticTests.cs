@@ -21,8 +21,8 @@ public sealed class CandidateDtdDeclarationNameDiagnosticTests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
             using var reader = bytes
-                ? new StandardXmlReader(stream, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+                ? new Utf16ConformanceXmlReader(stream, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
             error.Code.ShouldBe(ParserErrorCode.ColonInDtdDeclarationName);
             error.Message.ShouldContain("DTD entity and notation declaration names must not contain a colon.",Shouldly.Case.Sensitive);

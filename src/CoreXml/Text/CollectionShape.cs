@@ -51,7 +51,7 @@ internal sealed class CollectionShape
     internal Func<object, object>? Complete { get; private init; }
     internal Func<object, IEnumerable<DictionaryEntry>>? DictionaryEntries { get; private init; }
     internal RawStringDictionaryWriter? TryWriteRawStringKeyedDictionary { get; private init; }
-    internal Action<XmlByteReader, object>? ReadRawStringKeyedDictionaryEntries { get; private init; }
+    internal Action<Utf8CoreXmlReader, object>? ReadRawStringKeyedDictionaryEntries { get; private init; }
     internal TypedStringDictionaryEntryReader? TryReadTypedStringDictionaryEntry { get; private init; }
 
     [RequiresUnreferencedCode("Collection shape inspection reflects over collection constructors, methods, and interfaces.")]
@@ -133,7 +133,7 @@ internal sealed class CollectionShape
             Type builderType = (sorted ? typeof(SortedDictionary<,>) : typeof(Dictionary<,>)).MakeGenericType(args);
             TryBindFastStringDictionaryHelpers(args[0], args[1], builderType,
                 out RawStringDictionaryWriter? rawWriter,
-                out Action<XmlByteReader, object>? rawReader,
+                out Action<Utf8CoreXmlReader, object>? rawReader,
                 out TypedStringDictionaryEntryReader? typedEntryReader);
             return new()
             {
@@ -200,7 +200,7 @@ internal sealed class CollectionShape
             }
             TryBindFastStringDictionaryHelpers(args[0], args[1], builderType,
                 out RawStringDictionaryWriter? rawWriter,
-                out Action<XmlByteReader, object>? rawReader,
+                out Action<Utf8CoreXmlReader, object>? rawReader,
                 out TypedStringDictionaryEntryReader? typedEntryReader);
             return new()
             {
@@ -258,7 +258,7 @@ internal sealed class CollectionShape
                 : Factory(concrete);
             TryBindFastStringDictionaryHelpers(args[0], args[1], concrete,
                 out RawStringDictionaryWriter? rawWriter,
-                out Action<XmlByteReader, object>? rawReader,
+                out Action<Utf8CoreXmlReader, object>? rawReader,
                 out TypedStringDictionaryEntryReader? typedEntryReader);
             return new()
             {
@@ -500,7 +500,7 @@ internal sealed class CollectionShape
         Type valueType,
         Type builderConcreteType,
         out RawStringDictionaryWriter? rawWriter,
-        out Action<XmlByteReader, object>? rawReader,
+        out Action<Utf8CoreXmlReader, object>? rawReader,
         out TypedStringDictionaryEntryReader? typedEntryReader)
     {
         rawWriter = null;
@@ -554,7 +554,7 @@ internal sealed class CollectionShape
                 rawReader = typeof(CollectionShape)
                     .GetMethod(nameof(ReadRawStringNullableStructDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
-                    .CreateDelegate<Action<XmlByteReader, object>>();
+                    .CreateDelegate<Action<Utf8CoreXmlReader, object>>();
                 typedEntryReader = typeof(CollectionShape)
                     .GetMethod(nameof(TryReadTypedStringNullableStructEntry), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
@@ -572,7 +572,7 @@ internal sealed class CollectionShape
                 rawReader = typeof(CollectionShape)
                     .GetMethod(nameof(ReadRawStringStructDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
-                    .CreateDelegate<Action<XmlByteReader, object>>();
+                    .CreateDelegate<Action<Utf8CoreXmlReader, object>>();
                 typedEntryReader = typeof(CollectionShape)
                     .GetMethod(nameof(TryReadTypedStringStructEntry), BindingFlags.NonPublic | BindingFlags.Static)!
                     .MakeGenericMethod(actualType)
@@ -942,7 +942,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringStringDictionary(XmlByteReader byteReader, object target)
+    private static void ReadRawStringStringDictionary(Utf8CoreXmlReader byteReader, object target)
     {
         var dict = (Dictionary<string, string?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
@@ -967,7 +967,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringByteArrayDictionary(XmlByteReader byteReader, object target)
+    private static void ReadRawStringByteArrayDictionary(Utf8CoreXmlReader byteReader, object target)
     {
         var dict = (Dictionary<string, byte[]?>)target;
         while (byteReader.TryPeekRawDictionaryEntryUtf8(out string? key, out ReadOnlySpan<byte> rawVal, out bool isSelfClosing, out int nextPos))
@@ -992,7 +992,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringStructDictionary<TValue>(XmlByteReader byteReader, object target)
+    private static void ReadRawStringStructDictionary<TValue>(Utf8CoreXmlReader byteReader, object target)
         where TValue : struct
     {
         var dict = (Dictionary<string, TValue>)target;
@@ -1007,7 +1007,7 @@ internal sealed class CollectionShape
         }
     }
 
-    private static void ReadRawStringNullableStructDictionary<TValue>(XmlByteReader byteReader, object target)
+    private static void ReadRawStringNullableStructDictionary<TValue>(Utf8CoreXmlReader byteReader, object target)
         where TValue : struct
     {
         var dict = (Dictionary<string, TValue?>)target;
@@ -1073,7 +1073,7 @@ internal sealed class CollectionShape
             }
             XmlSerializer.ValidateScalarElementAttributes(reader, options);
         }
-        else if (reader is XmlByteReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastVal))
+        else if (reader is Utf8CoreXmlReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastVal))
         {
             XmlSerializer.ThrowIfReaderFailed(reader);
             CompleteDictionaryEntry(reader);

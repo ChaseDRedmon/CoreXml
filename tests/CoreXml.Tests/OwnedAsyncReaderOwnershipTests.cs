@@ -438,7 +438,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
         if (bytes) return options.CreatePublicByteReader(stream, eventObservation: events);
         // Same typed normalized decoded seam as the public text factory, with no synchronous prime.
         options.MakeReadOnly();
-        var candidate = new StandardXmlReader(text, allowDtd: options.AllowDtd,
+        var candidate = new Utf16ConformanceXmlReader(text, allowDtd: options.AllowDtd,
             documentLimit: options.MaxCharactersInDocument, entityLimit: options.MaxCharactersFromEntities,
             elementDepthLimit: options.MaxDepth, bufferSize: 1, eventObservation: events,
             fourthEdition: edition == Xml10Edition.Fourth);

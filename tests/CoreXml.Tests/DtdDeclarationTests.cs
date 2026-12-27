@@ -70,12 +70,12 @@ public sealed class DtdDeclarationTests
     {
         string content = new string('(', depth) + "a" + new string(')', depth);
         using var source = new StringReader("<!ELEMENT r " + content + ">");
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         new InternalSubsetReader(input, contentModelDepthLimit: depth).ReadModel().Elements["r"].ContentModel.ShouldBe(content);
 
         string excess = "<!ELEMENT r (" + content + ")>";
         using var badSource = new RecordingReader(excess);
-        using var badInput = new ParserInput(badSource, bufferSize: 1);
+        using var badInput = new Utf16ParserInput(badSource, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(badInput, contentModelDepthLimit: depth).ReadModel()).Code.ShouldBe(ParserErrorCode.ContentModelNestingLimit);
         AssertTerminal(badInput, badSource);
     }
@@ -86,7 +86,7 @@ public sealed class DtdDeclarationTests
     public void Invalid_content_depth_configuration_does_not_consume_input(int depth)
     {
         using var source = new RecordingReader("unread");
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         ShouldlyTestExtensions.ShouldThrowExact<ArgumentOutOfRangeException>(() => new InternalSubsetReader(input, contentModelDepthLimit: depth));
         source.Supplied.ShouldBe(0);
         input.State.ShouldBe(ParserInputState.Active);
@@ -150,7 +150,7 @@ public sealed class DtdDeclarationTests
     public void Notation_and_unused_external_entity_publish_inert_metadata_together()
     {
         const string subset = "<!NOTATION n SYSTEM 'metadata'><!ENTITY e SYSTEM 'file:///never-open'>";
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         model.Notations["n"].SystemId.ShouldBe("metadata");
         model.Entities[("e", false)].SystemId.ShouldBe("file:///never-open");
@@ -163,7 +163,7 @@ public sealed class DtdDeclarationTests
     public void Fifth_edition_names_in_elements_models_and_notations_are_supported(string subset)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         (model.Elements.Count + model.Notations.Count).ShouldBe(1);
         input.State.ShouldBe(ParserInputState.EndOfInput);
@@ -183,7 +183,7 @@ public sealed class DtdDeclarationTests
     public void No_declaration_token_or_literal_can_join_parent_entity_text(string fragment, string parent)
     {
         using var source = new RecordingReader(parent);
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         input.PushEntity(new("fragment", true, fragment));
         DtdModel? result = null;
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => result = new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
@@ -199,7 +199,7 @@ public sealed class DtdDeclarationTests
             + "<!ENTITY % leaf \"<!--marker--><!ELEMENT r ANY><!ELEMENT child (a)><!NOTATION n PUBLIC 'ignored'><!NOTATION m PUBLIC 'metadata'>\">"
             + "<!ENTITY % mid '&#37;leaf;'>%mid;%leaf;<!ELEMENT root ANY><!NOTATION root SYSTEM 'root'>";
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1, baseUri: "subset");
+        using var input = new Utf16ParserInput(source, bufferSize: 1, baseUri: "subset");
         var locations = new List<SourceLocation>();
         var model = new InternalSubsetReader(input, (_, location) => locations.Add(location)).ReadModel();
         locations.Count.ShouldBe(2);
@@ -255,7 +255,7 @@ public sealed class DtdDeclarationTests
         foreach (char ch in new[] { '\0', '\u0001', '\uFFFE', '\uFFFF', '\uDC00', '\uD800' })
             Reject("<!NOTATION n SYSTEM '" + ch + "'>", "MalformedSubset");
         using var source = new RecordingReader("\uDC00'>");
-        using var input = new ParserInput(source);
+        using var input = new Utf16ParserInput(source);
         input.PushEntity(new("fragment", true, "<!NOTATION n SYSTEM '\uD800"));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Supplied.ShouldBe(0);
@@ -275,14 +275,14 @@ public sealed class DtdDeclarationTests
     {
         const string subset = "<!ELEMENT r (a,b?)><!NOTATION n PUBLIC 'id' 'file:///never-open'>";
         using var exactSource = new StringReader(subset);
-        using var exact = new ParserInput(exactSource, documentLimit: subset.Length, bufferSize: buffer);
+        using var exact = new Utf16ParserInput(exactSource, documentLimit: subset.Length, bufferSize: buffer);
         var model = new InternalSubsetReader(exact).ReadModel();
         (model.Elements).ShouldHaveSingleItem();
         (model.Notations).ShouldHaveSingleItem();
         exact.Budget.DocumentCharacters.ShouldBe(subset.Length);
 
         using var excessSource = new RecordingReader(subset);
-        using var excess = new ParserInput(excessSource, documentLimit: subset.Length - 1, bufferSize: buffer);
+        using var excess = new Utf16ParserInput(excessSource, documentLimit: subset.Length - 1, bufferSize: buffer);
         DtdModel? rejected = null;
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => rejected = new InternalSubsetReader(excess).ReadModel()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
         rejected.ShouldBeNull();
@@ -291,7 +291,7 @@ public sealed class DtdDeclarationTests
         AssertTerminal(excess, excessSource);
 
         using var peSource = new RecordingReader("<!ENTITY % defs \"" + subset + "\">%defs;");
-        using var pe = new ParserInput(peSource, entityLimit: subset.Length - 1, bufferSize: buffer);
+        using var pe = new Utf16ParserInput(peSource, entityLimit: subset.Length - 1, bufferSize: buffer);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(pe).ReadModel()).Code.ShouldBe(ParserErrorCode.EntityLimit);
         pe.Budget.EntityCharacters.ShouldBe(0); // Entire replacement rejected before publication.
         AssertTerminal(pe, peSource);
@@ -300,19 +300,19 @@ public sealed class DtdDeclarationTests
     private static DtdModel Parse(string subset, int buffer = 1)
     {
         using var source = new StringReader(subset);
-        using var input = new ParserInput(source, bufferSize: buffer, baseUri: "subset");
+        using var input = new Utf16ParserInput(source, bufferSize: buffer, baseUri: "subset");
         return new InternalSubsetReader(input).ReadModel();
     }
 
     private static void Reject(string subset, string code)
     {
         using var source = new RecordingReader(subset);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
         AssertTerminal(input, source);
     }
 
-    private static void AssertTerminal(ParserInput input, RecordingReader source)
+    private static void AssertTerminal(Utf16ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;
         input.State.ShouldBe(ParserInputState.Error);

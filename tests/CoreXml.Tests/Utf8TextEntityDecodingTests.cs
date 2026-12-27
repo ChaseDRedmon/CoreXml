@@ -48,7 +48,7 @@ public sealed class Utf8TextEntityDecodingTests
             parsed.Attr.ShouldBe(attr);
         }
 
-        // General XmlByteReader path (forced via polymorphism)
+        // General Utf8CoreXmlReader path (forced via polymorphism)
         PolyRoot polyInput = new PolymorphicDerived { Attr = attr, Body = body };
         byte[] polyUtf8 = XmlSerializer.SerializeToUtf8Bytes(polyInput);
         PolyRoot? polyParsed = XmlSerializer.Deserialize<PolyRoot>(polyUtf8.AsSpan());
@@ -77,7 +77,7 @@ public sealed class Utf8TextEntityDecodingTests
             doc.Body.ShouldBe(expectedBody);
         }
 
-        // Force general XmlByteReader via CaseInsensitive option
+        // Force general Utf8CoreXmlReader via CaseInsensitive option
         var generalOpts = new XmlSerializerOptions { PropertyNameCaseInsensitive = true };
         TextDoc? generalDoc = XmlSerializer.Deserialize<TextDoc>(utf8.AsSpan(), generalOpts);
         generalDoc.ShouldNotBeNull();

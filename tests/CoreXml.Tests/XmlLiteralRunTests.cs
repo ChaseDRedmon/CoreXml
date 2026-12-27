@@ -62,7 +62,7 @@ public sealed class XmlLiteralRunTests
         string xml = $"<r{new string('\t', 177)}a='{pad}{encoded}\t\r\n{high}' b=\"ok\">" +
             $"<!--{raw}--><?test {raw}?><![CDATA[{raw}]]>{pad}{encoded}{high}<a/></r>";
         using var source = new StringReader(xml);
-        using var r = new StandardXmlReader(source, bufferSize: cap, documentLimit: xml.Length);
+        using var r = new Utf16ConformanceXmlReader(source, bufferSize: cap, documentLimit: xml.Length);
         async Task Read(CoreXmlNodeType kind, string expected)
         {
             (asynchronous ? await r.ReadAsync() : r.Read()).ShouldBeTrue();
@@ -90,7 +90,7 @@ public sealed class XmlLiteralRunTests
     {
         const string data = "&amp;literal'";
         using var source = new StringReader(data);
-        using var input = new ParserInput(source, xml11: xml11);
+        using var input = new Utf16ParserInput(source, xml11: xml11);
         input.Peek().ShouldBe((int)'&');
         if (!xml11) input.BeginCapture();
         var start = input.Location;
@@ -118,7 +118,7 @@ public sealed class XmlLiteralRunTests
         for (int n = 1; n <= spelling.Length; n++)
         {
             using var source = new StringReader(spelling + "<");
-            using var input = new ParserInput(source, bufferSize: n);
+            using var input = new Utf16ParserInput(source, bufferSize: n);
             input.Peek().ShouldBe((int)'&');
             var start = input.Location;
             char expected = spelling switch
@@ -146,7 +146,7 @@ public sealed class XmlLiteralRunTests
             string doc = prefix + new string('p', 4096) + "\r\n" + new string('x', 2115) + tail;
             async Task<ParserFailure> Fail(int cap)
             {
-                using var reader = new StandardXmlReader(new StringReader(doc), bufferSize: cap);
+                using var reader = new Utf16ConformanceXmlReader(new StringReader(doc), bufferSize: cap);
                 var failure = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () =>
                 {
                     while (await reader.ReadAsync()) { }
@@ -167,7 +167,7 @@ public sealed class XmlLiteralRunTests
     public async Task CanceledRefillDoesNotAbandonAnActiveLiteral(string prefix)
     {
         using var source = new PausedReader(prefix);
-        using var r = new StandardXmlReader(source);
+        using var r = new Utf16ConformanceXmlReader(source);
         using var cancellation = new CancellationTokenSource();
         if (!prefix.Contains('=')) (await r.ReadAsync()).ShouldBeTrue();
         var pending = r.ReadAsync(cancellation.Token).AsTask();
@@ -187,7 +187,7 @@ public sealed class XmlLiteralRunTests
         string xml = "<!DOCTYPE r [<!ENTITY x 'in&amp;ner'><!ATTLIST r ids NMTOKENS #IMPLIED>]>" +
             $"<r ids='  first  {pad}   last ' v='{pad}&x;&lt;&#x9;'>{pad}&x;&lt;</r>";
         using var source = new StringReader(xml);
-        using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: 257);
+        using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: 257);
         var text = new System.Text.StringBuilder();
         bool seen = false;
         while (asynchronous ? await reader.ReadAsync() : reader.Read())
@@ -235,7 +235,7 @@ public sealed class XmlLiteralRunTests
         string prefix = new('漢', 34);
         string large = new('β', 8194);
         string xml = $" <r xml:space='preserve'>short<i/>{prefix}😀&amp;{large}<i/> \t<i/>{prefix}&gt;x<i/>end</r>\t";
-        using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: bufferSize);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: bufferSize);
         var values = new List<(CoreXmlNodeType Kind, string Text)>();
         while (asynchronous ? await reader.ReadAsync() : reader.Read())
         {
@@ -342,7 +342,7 @@ public sealed class XmlLiteralRunTests
         string prefix = string.Concat(Enumerable.Repeat("📋", 233));
         string content = prefix + "😀" + new string('z', 556);
         string xml = "<root><n>" + content + "</n><n>" + content + "</n></root>";
-        using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: 476);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 476);
         int count = 0;
         while (asynchronous ? await reader.ReadAsync() : reader.Read())
         {
@@ -398,7 +398,7 @@ public sealed class XmlLiteralRunTests
     {
         string body = new string('x', 34) + "📋\uE001\r\n]x]]\t" + new string('y', 1500);
         string xml = "<r><![CDATA[]]><![CDATA[]]]><![CDATA[" + body + "]]]]></r>";
-        using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: cap);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: cap);
         var values = new List<string>();
         while (asynchronous ? await reader.ReadAsync() : reader.Read())
         {

@@ -189,11 +189,11 @@ public sealed class CandidateDeclarationClosureTests
         }
     }
 
-    private static StandardXmlReader Open(TextReader text, Stream stream, bool bytes, bool dtd = false) => bytes
-        ? new StandardXmlReader(stream, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true)
-        : new StandardXmlReader(text, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true);
+    private static Utf16ConformanceXmlReader Open(TextReader text, Stream stream, bool bytes, bool dtd = false) => bytes
+        ? new Utf16ConformanceXmlReader(stream, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true)
+        : new Utf16ConformanceXmlReader(text, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true);
 
-    private static void AssertFailed(StandardXmlReader reader)
+    private static void AssertFailed(Utf16ConformanceXmlReader reader)
     {
         reader.Dtd.ShouldBeNull();
         reader.UnresolvedReference.ShouldBeNull();

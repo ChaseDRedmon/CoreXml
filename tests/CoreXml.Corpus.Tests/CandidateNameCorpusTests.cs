@@ -71,7 +71,7 @@ public sealed class CandidateNameCorpusTests
                 string actual, reason = "", status = "";
                 try
                 {
-                    using var candidate = new StandardXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+                    using var candidate = new Utf16ConformanceXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     actual = "accept";
                 }

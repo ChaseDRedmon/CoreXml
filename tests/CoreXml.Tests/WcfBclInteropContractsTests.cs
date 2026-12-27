@@ -465,7 +465,7 @@ public sealed partial class WcfBclInteropContractsTests
     {
         var options = new XmlSerializerOptions();
         byte[] utf8 = "<InteropWireModel><Id>7</Id><Label>bytes</Label></InteropWireModel>"u8.ToArray();
-        using var byteReader = new CoreXml.Internal.Reader.XmlByteReader(utf8, options, normalizeParserFailures: true);
+        using var byteReader = new CoreXml.Internal.Reader.Utf8CoreXmlReader(utf8, options, normalizeParserFailures: true);
         var model = S.Deserialize<InteropWireModel>(byteReader, options)!;
         model.Id.ShouldBe(7);
         model.Label.ShouldBe("bytes");
@@ -576,7 +576,7 @@ public sealed partial class WcfBclInteropContractsTests
             (InteropWireContext.Default.TrySerialize(typeof(InteropWireModel), wireModel, sgWriter)).ShouldBeTrue();
             sgWriter.Flush();
         }
-        using (var sgReader = new CoreXml.Internal.Reader.XmlByteReader(sgBuf.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
+        using (var sgReader = new CoreXml.Internal.Reader.Utf8CoreXmlReader(sgBuf.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
         {
             sgReader.MoveToContent().ShouldBe(CoreXmlNodeType.Element);
             (InteropWireContext.Default.TryDeserialize(typeof(InteropWireModel), sgReader, out object? sgObj)).ShouldBeTrue();
@@ -591,7 +591,7 @@ public sealed partial class WcfBclInteropContractsTests
             S.Serialize(sgWriter2, wireModel, InteropWireContext.Default);
             sgWriter2.Flush();
         }
-        using (var sgReader2 = new CoreXml.Internal.Reader.XmlByteReader(sgBuf2.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
+        using (var sgReader2 = new CoreXml.Internal.Reader.Utf8CoreXmlReader(sgBuf2.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
         {
             var decoded2 = S.Deserialize<InteropWireModel>(sgReader2, InteropWireContext.Default)!;
             decoded2.Id.ShouldBe(42);

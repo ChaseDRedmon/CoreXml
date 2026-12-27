@@ -182,7 +182,7 @@ public sealed class P30CoreSecurityTests
         byte[] payload = Encoding.UTF8.GetBytes(sb.ToString());
         var deepOptions = new XmlSerializerOptions { MaxDepth = 300 };
 
-        // Sync span path (FastXmlReader -> XmlByteReader fallback) must enforce the same 65,536 active binding cap.
+        // Sync span path (FastXmlReader -> Utf8CoreXmlReader fallback) must enforce the same 65,536 active binding cap.
         XmlProcessingException syncEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
             StxSerializer.Deserialize<P30CoreDeepNode>(payload.AsSpan(), deepOptions));
         syncEx.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxNamespaceDeclarationsExceeded);

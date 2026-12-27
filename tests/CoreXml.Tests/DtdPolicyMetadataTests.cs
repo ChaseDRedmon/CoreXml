@@ -29,7 +29,7 @@ public sealed class DtdPolicyMetadataTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingReader(subset, 1);
-            using var input = new ParserInput(source, bufferSize: buffer);
+            using var input = new Utf16ParserInput(source, bufferSize: buffer);
             var model = new InternalSubsetReader(input).ReadModel();
             model.HasParameterEntityReferences.ShouldBe(expected);
             input.State.ShouldBe(ParserInputState.EndOfInput);
@@ -42,14 +42,14 @@ public sealed class DtdPolicyMetadataTests
     {
         const string subset = "<!ENTITY % p '<!ENTITY e \"ok\">'>%p;";
         using var source = new StringReader(subset + "]tail");
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         var scanner = new InternalSubsetReader(input);
         var model = scanner.ReadModel(stopAtEndBracket: true);
         model.HasParameterEntityReferences.ShouldBeTrue(); input.Peek().ShouldBe(']');
         model.Entities[("e", false)].Text.ShouldBe("ok");
         model.Entities[("e", false)].Origin!.Value.IsFromParameterEntity.ShouldBeTrue();
         ShouldlyTestExtensions.ShouldThrowExact<InvalidOperationException>(() => scanner.ReadModel());
-        using var other = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var other = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var projected = new InternalSubsetReader(other).ReadAll();
         projected[("e", false)].Text.ShouldBe("ok");
         other.State.ShouldBe(ParserInputState.EndOfInput);
@@ -64,7 +64,7 @@ public sealed class DtdPolicyMetadataTests
     {
         var code = Enum.Parse<ParserErrorCode>(codeName);
         using var source = new RecordingReader(subset, 1);
-        using var input = new ParserInput(source, entityLimit: code == ParserErrorCode.EntityLimit ? 1 : 1024, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, entityLimit: code == ParserErrorCode.EntityLimit ? 1 : 1024, bufferSize: 1);
         DtdModel? model = null;
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => model = new InternalSubsetReader(input).ReadModel());
         error.Code.ShouldBe(code); model.ShouldBeNull(); input.State.ShouldBe(ParserInputState.Error);
@@ -77,7 +77,7 @@ public sealed class DtdPolicyMetadataTests
     {
         const string xml = "<?xml version='1.0' standalone='no'?><!DOCTYPE r [<!ENTITY % p '<!ATTLIST r a NMTOKENS \" x  y \">'>%p;]><r/>";
         using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
-        using var reader = bytes ? new StandardXmlReader(stream, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true) : new StandardXmlReader(text, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = bytes ? new Utf16ConformanceXmlReader(stream, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Standalone.ShouldBeNull(); reader.Dtd.ShouldBeNull();
         reader.Read().ShouldBeTrue(); reader.Standalone.ShouldBe(false);
         reader.Read().ShouldBeTrue(); var model = reader.Dtd.ShouldBeOfType<DtdModel>(); model.HasParameterEntityReferences.ShouldBeTrue();
@@ -103,7 +103,7 @@ public sealed class DtdPolicyMetadataTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true) : new StandardXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
             reader.Standalone.ShouldBeNull();
             reader.Read().ShouldBeTrue(); reader.Standalone.ShouldBe(expected);
             while (reader.Read()) reader.Standalone.ShouldBe(expected);
@@ -126,7 +126,7 @@ public sealed class DtdPolicyMetadataTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new StandardXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true) : new StandardXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)); reader.Standalone.ShouldBeNull();
             reader.ReadState.ShouldBe(CoreXmlReadState.Error); int calls = bytes ? stream.Calls : text.Requests.Count;
             reader.Read().ShouldBeFalse(); (bytes ? stream.Calls : text.Requests.Count).ShouldBe(calls);
@@ -142,18 +142,18 @@ public sealed class DtdPolicyMetadataTests
         string xml = "<?xml version='1.0' encoding='" + encoding + "' standalone='yes'?><r/>";
         byte[] data = Encoding.UTF8.GetBytes(xml);
         if (bom) data = Encoding.UTF8.Preamble.ToArray().Concat(data).ToArray();
-        using var stream = new OneByteStream(data); using var reader = new StandardXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var stream = new OneByteStream(data); using var reader = new Utf16ConformanceXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read()); error.Code.ShouldBe(code); reader.Standalone.ShouldBeNull();
         reader.ReadState.ShouldBe(CoreXmlReadState.Error); int calls = stream.Calls; reader.Read().ShouldBeFalse(); stream.Calls.ShouldBe(calls);
         reader.Close(); stream.IsDisposed.ShouldBeFalse();
-        using var text = new StringReader(xml); using var decoded = new StandardXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var text = new StringReader(xml); using var decoded = new Utf16ConformanceXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true);
         decoded.Read().ShouldBeTrue(); decoded.Standalone.ShouldBe(true); // TextReader encoding metadata is syntax-only.
     }
     [TestCase(false)] [TestCase(true)]
     public void Committed_metadata_describes_parsed_parts_not_a_successful_document(bool completeDoctype)
     {
         string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p ''>%p;]" + (completeDoctype ? "><r></wrong>" : "");
-        using var text = new RecordingReader(xml, 1); using var reader = new StandardXmlReader(text, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var text = new RecordingReader(xml, 1); using var reader = new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue(); reader.Standalone.ShouldBe(true);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader));
         error.Code.ShouldBe(completeDoctype ? ParserErrorCode.MalformedDocument : ParserErrorCode.TruncatedToken);
@@ -163,7 +163,7 @@ public sealed class DtdPolicyMetadataTests
         if (completeDoctype)
         {
             // Separate non-yes counterpart retains committed-DTD/later-body-fault coverage; original input stays above.
-            using var other = new StandardXmlReader(new StringReader(xml.Replace("standalone='yes'", "standalone='no'", StringComparison.Ordinal)), true, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var other = new Utf16ConformanceXmlReader(new StringReader(xml.Replace("standalone='yes'", "standalone='no'", StringComparison.Ordinal)), true, bufferSize: 1, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(other)).Code.ShouldBe(ParserErrorCode.MalformedDocument);
             var model = other.Dtd.ShouldBeOfType<DtdModel>(); model.HasParameterEntityReferences.ShouldBeTrue();
             other.Close(); other.Dtd.ShouldBeSameAs(model); other.Standalone.ShouldBe(false);
@@ -178,7 +178,7 @@ public sealed class DtdPolicyMetadataTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new StringReader(xml); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new StandardXmlReader(stream, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true) : new StandardXmlReader(text, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             Drain(reader); reader.Dtd!.HasParameterEntityReferences.ShouldBe(expected);
         }
     }
@@ -191,7 +191,7 @@ public sealed class DtdPolicyMetadataTests
         {
             string xml = declaration + "<!DOCTYPE r [" + (precedingPe ? "<!ENTITY % p ''>%p;" : "") + (string.Equals(context, "default", StringComparison.Ordinal) ? "<!ATTLIST r a CDATA '&missing;'>" : "") + "]>" +
                 (string.Equals(context, "attribute", StringComparison.Ordinal) ? "<r a='&missing;'/>" : string.Equals(context, "content", StringComparison.Ordinal) ? "<r>&missing;</r>" : "<r/>");
-            using var source = new StringReader(xml); using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var source = new StringReader(xml); using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             // Keep the historical test identity and all strict controls; preceding-PE non-yes is now supported.
             if (precedingPe && !string.Equals(standalone, "yes", StringComparison.Ordinal))
             {
@@ -233,7 +233,7 @@ public sealed class DtdPolicyMetadataTests
         foreach (string replacement in new[] { "", " " })
         {
             string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p '" + replacement + "'>%p;]>" + body;
-            using var reader = new StandardXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader));
             error.Code.ShouldBe(replacement.Length == 0 ? ParserErrorCode.MalformedSubset : ParserErrorCode.UnsupportedDtdProfile);
             (error.UnresolvedReference is null).ShouldBe(replacement.Length != 0); (reader.Dtd is null).ShouldBe(replacement.Length != 0);
@@ -246,10 +246,10 @@ public sealed class DtdPolicyMetadataTests
     public void Exact_shared_document_and_PE_quotas_are_unchanged()
     {
         const string replacement = " "; const string subset = "<!ENTITY % p ' '>%p;";
-        using var source = new StringReader(subset); using var exact = new ParserInput(source, documentLimit: subset.Length + replacement.Length, entityLimit: 1, bufferSize: 1);
+        using var source = new StringReader(subset); using var exact = new Utf16ParserInput(source, documentLimit: subset.Length + replacement.Length, entityLimit: 1, bufferSize: 1);
         new InternalSubsetReader(exact).ReadModel().HasParameterEntityReferences.ShouldBeTrue();
         exact.Budget.DocumentCharacters.ShouldBe(subset.Length + 1); exact.Budget.EntityCharacters.ShouldBe(1);
-        using var shortSource = new StringReader(subset); using var shortInput = new ParserInput(shortSource, documentLimit: subset.Length, entityLimit: 1, bufferSize: 1);
+        using var shortSource = new StringReader(subset); using var shortInput = new Utf16ParserInput(shortSource, documentLimit: subset.Length, entityLimit: 1, bufferSize: 1);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(shortInput).ReadModel()); error.Code.ShouldBe(ParserErrorCode.DocumentLimit);
     }
 
@@ -260,7 +260,7 @@ public sealed class DtdPolicyMetadataTests
         {
             string xml = "<?xml version='1.0' standalone='yes'?>" + (pe ? "<!DOCTYPE r [<!ENTITY % p ''>%p;]>" : "") + "<r/>";
             using var source = new RecordingReader(xml, 1);
-            using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); if (pe) reader.Read().ShouldBeTrue();
             var expected = new IOException("source failure"); source.BeforeRead = () => throw expected;
             ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => reader.Read()).ShouldBeSameAs(expected); reader.Standalone.ShouldBe(true);
@@ -352,14 +352,14 @@ public sealed class DtdPolicyMetadataTests
         Check(unread, reader => { reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue(); reader.Dtd.ShouldNotBeNull(); }, earlyClose: true);
 
         string Document(string subset, string body = "<r/>") => declaration + "<!DOCTYPE r [" + subset + "]>" + body;
-        void Check(string input, Action<StandardXmlReader> check, long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024, int entityDepthLimit = 64, bool earlyClose = false)
+        void Check(string input, Action<Utf16ConformanceXmlReader> check, long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024, int entityDepthLimit = 64, bool earlyClose = false)
         {
             foreach (int buffer in new[] { 1, 7, 64 })
             foreach (bool bytes in new[] { false, true })
             {
                 using var text = new RecordingReader(input, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(input));
-                using var reader = bytes ? new StandardXmlReader(stream, true, documentLimit, entityLimit, entityDepthLimit: entityDepthLimit, bufferSize: buffer, historicalExperimentalSemantics: true)
-                    : new StandardXmlReader(text, true, documentLimit, entityLimit, entityDepthLimit: entityDepthLimit, bufferSize: buffer, historicalExperimentalSemantics: true);
+                using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, documentLimit, entityLimit, entityDepthLimit: entityDepthLimit, bufferSize: buffer, historicalExperimentalSemantics: true)
+                    : new Utf16ConformanceXmlReader(text, true, documentLimit, entityLimit, entityDepthLimit: entityDepthLimit, bufferSize: buffer, historicalExperimentalSemantics: true);
                 check(reader); reader.Standalone.ShouldBe(true);
                 int calls = bytes ? stream.Calls : text.Requests.Count; long position = stream.Position;
                 var before = (reader.Input.Location, reader.Input.EntityDepth, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters);
@@ -381,7 +381,7 @@ public sealed class DtdPolicyMetadataTests
         }
     }
 
-    private static void Drain(StandardXmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(Utf16ConformanceXmlReader reader) { while (reader.Read()) { } }
     private sealed class OneByteStream(byte[] bytes) : MemoryStream(bytes)
     {
         internal int Calls { get; private set; }

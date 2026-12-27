@@ -185,7 +185,7 @@ public sealed class Batch4SecurityHardeningTests
             ex.FailureKind.ShouldBe(XmlProcessingFailureKind.MaxDepthExceeded);
         }
 
-        // Unwrapped XmlByteReader (Stream) with MaxDepth=64 must still honor serializer options MaxDepth=3
+        // Unwrapped Utf8CoreXmlReader (Stream) with MaxDepth=64 must still honor serializer options MaxDepth=3
         using (var ms = new MemoryStream(Encoding.UTF8.GetBytes(unmappedDeepXml)))
         using (var reader = highReaderOpts.CreateReader(ms))
         {

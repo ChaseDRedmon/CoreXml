@@ -32,7 +32,7 @@ public sealed class CandidateValueChunkTests
         const string xml = "<r>leading😀tail</r>";
         using var text = Candidate(xml, buffer);
         using var source = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        using var stream = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+        using var stream = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
         using var native = Native(xml);
         text.Read().ShouldBeTrue(); stream.Read().ShouldBeTrue(); native.Read().ShouldBeTrue();
         text.Read().ShouldBeTrue(); stream.Read().ShouldBeTrue(); native.Read().ShouldBeTrue();
@@ -386,6 +386,6 @@ public sealed class CandidateValueChunkTests
         throw new ShouldAssertException($"Did not encounter {type}.");
     }
 
-    private static StandardXmlReader Candidate(string xml, int buffer = 4096) => new(new StringReader(xml), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+    private static Utf16ConformanceXmlReader Candidate(string xml, int buffer = 4096) => new(new StringReader(xml), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
     private static XmlReader Native(string xml) => XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
 }
