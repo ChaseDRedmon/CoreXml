@@ -270,7 +270,7 @@ public sealed class XmlSecurityAdmissionGate : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
-        bool shouldCancel = false;
+        bool shouldCancel;
         bool shouldDisposeResources = false;
         lock (_sync)
         {

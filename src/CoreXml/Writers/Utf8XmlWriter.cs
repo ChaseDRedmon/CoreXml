@@ -1816,7 +1816,7 @@ public sealed class Utf8XmlWriter : IDisposable
         catch { _faulted = true; throw; }
     }
 
-    /// <summary>Writes a formatted XML Schema boolean (<c>true</c> or <see langword="false"/>) directly as UTF-8 element text.</summary>
+    /// <summary>Writes a formatted XML Schema boolean (<see langword="true"/> or <see langword="false"/>) directly as UTF-8 element text.</summary>
     public void TextValue(bool value) => TextValidatedAscii(value ? "true"u8 : "false"u8);
 
     /// <summary>Writes a formatted double directly as XML Schema UTF-8 element text.</summary>
@@ -2430,7 +2430,7 @@ public sealed class Utf8XmlWriter : IDisposable
             return w;
         });
 
-    /// <summary>Writes an unprefixed XML Schema <see cref="bool"/> scalar element (<c>true</c> or <see langword="false"/>) in a single fused operation.</summary>
+    /// <summary>Writes an unprefixed XML Schema <see cref="bool"/> scalar element (<see langword="true"/> or <see langword="false"/>) in a single fused operation.</summary>
     public void WriteScalarElement(XmlScalarElement element, bool value)
     {
         ArgumentNullException.ThrowIfNull(element);

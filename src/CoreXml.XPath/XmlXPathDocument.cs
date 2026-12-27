@@ -73,7 +73,7 @@ public sealed class XmlXPathDocument
         var list = new List<NodeRecord>(estimated)
         {
             // Index 0: Synthetic XPath Document Root node ('/')
-            new NodeRecord
+            new()
             {
                 Kind = XmlXPathNodeKind.Root,
                 Parent = -1,

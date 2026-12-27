@@ -174,7 +174,9 @@ public static class XmlElementNodeExtensions
     {
         ArgumentNullException.ThrowIfNull(source);
         int cap = source is ICollection<XmlElementNode> col ? col.Count : 0;
+#pragma warning disable IDE0028 // Conditional expression has no target type for []
         var unique = cap > 0 ? new List<XmlElementNode>(cap) : new List<XmlElementNode>();
+#pragma warning restore IDE0028
         var seen = cap > 0
             ? new HashSet<XmlElementNode>(cap, ReferenceEqualityComparer.Instance)
             : [with(ReferenceEqualityComparer.Instance)];

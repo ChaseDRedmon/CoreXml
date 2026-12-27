@@ -24,7 +24,7 @@ internal enum XmlReferenceHandlingMode
 /// </summary>
 public abstract class XmlReferenceHandler
 {
-    /// <summary>The XML namespace URI used for <c>id</c> and <c>ref</c> reference preservation attributes.</summary>
+    /// <summary>The XML namespace URI used for <c>id</c> and <see langword="ref"/> reference preservation attributes.</summary>
     public const string ReferenceNamespace = "urn:system-text-xml:references:v1";
 
     /// <summary>
@@ -35,7 +35,7 @@ public abstract class XmlReferenceHandler
 
     /// <summary>
     /// Preserves object identity across shared DAG nodes and cyclic object graphs using
-    /// <c>id</c> and <c>ref</c> attributes in <see cref="ReferenceNamespace"/>.
+    /// <c>id</c> and <see langword="ref"/> attributes in <see cref="ReferenceNamespace"/>.
     /// </summary>
     public static XmlReferenceHandler Preserve { get; } = new PreserveReferenceHandler();
 

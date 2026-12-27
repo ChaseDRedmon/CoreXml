@@ -146,7 +146,7 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool RespectNullableAnnotations { get; set; }
     /// <summary>Infers polymorphic derived types from C# 15 <c>closed</c> hierarchies across the context unless opted out per type.</summary>
     public bool InferClosedTypePolymorphism { get; set; }
-    /// <summary>Preserves constructor/property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve legacy XML seed-overwrite behavior.</summary>
+    /// <summary>Preserves constructor/property-initializer defaults for omitted <see langword="init"/>-only properties by invoking their setters only when present in XML; defaults to false to preserve legacy XML seed-overwrite behavior.</summary>
     public bool PreserveInitOnlyPropertyDefaults { get; set; }
     /// <summary>Applies <see cref="System.ComponentModel.DefaultValueAttribute"/> values to omitted members on deserialization; defaults to false.</summary>
     public bool ApplyDefaultValuesOnRead { get; set; }
@@ -336,7 +336,7 @@ public sealed class XmlRequiredAttribute : Attribute;
 public sealed class XmlIncludeMemberAttribute : Attribute;
 
 /// <summary>Selects a public or explicitly attributed inaccessible instance constructor for deserialization.</summary>
-/// <remarks>Argument constructors support by-value, <c>in</c>, <c>ref</c>, <c>ref readonly</c>, and <c>out</c> parameters on supported flat scalar root contracts. Conflicting selections fail without fallback.</remarks>
+/// <remarks>Argument constructors support by-value, <see langword="in"/>, <see langword="ref"/>, <c>ref readonly</c>, and <see langword="out"/> parameters on supported flat scalar root contracts. Conflicting selections fail without fallback.</remarks>
 [AttributeUsage(AttributeTargets.Constructor, AllowMultiple = false)]
 public sealed class XmlConstructorAttribute : Attribute
 {

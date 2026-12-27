@@ -182,7 +182,9 @@ internal sealed class XmlExtensionDataInfo
         IReadOnlyDictionary<TKey, TValue>? existing,
         IEqualityComparer<TKey>? comparer) where TKey : notnull
     {
+#pragma warning disable IDE0028 // Conditional expression has no target type for []
         var copy = comparer is not null ? new Dictionary<TKey, TValue>(comparer) : new Dictionary<TKey, TValue>();
+#pragma warning restore IDE0028
         if (existing is not null)
         {
             foreach (KeyValuePair<TKey, TValue> entry in existing)

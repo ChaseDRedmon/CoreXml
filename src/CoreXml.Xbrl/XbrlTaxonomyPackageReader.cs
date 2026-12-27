@@ -1,4 +1,3 @@
-using System.Globalization;
 using CoreXml.Catalogs;
 using CoreXml.Dom;
 using CoreXml.Packaging.Zip;

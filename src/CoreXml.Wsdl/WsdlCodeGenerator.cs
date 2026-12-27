@@ -365,7 +365,7 @@ public static class WsdlCodeGenerator
 
             sb.AppendLine(CultureInfo.InvariantCulture, $"public interface {ifaceName}");
             sb.AppendLine("{");
-            foreach (var (MethodName, SoapAction, ReqType, RespType) in resolvedOps)
+            foreach (var (MethodName, _, ReqType, RespType) in resolvedOps)
             {
                 sb.AppendLine(CultureInfo.InvariantCulture, $"    Task<{RespType}> {MethodName}({ReqType} request, CancellationToken cancellationToken = default);");
             }
