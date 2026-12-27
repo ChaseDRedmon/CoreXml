@@ -1,4 +1,11 @@
 <Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="Release" />
+    <BuildType Name="LibrariesDebug" />
+    <BuildType Name="LibrariesRelease" />
+    <Platform Name="Any CPU" />
+  </Configurations>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path=".gitattributes" />
@@ -16,119 +23,574 @@
     <File Path="README.md" />
     <File Path="SECURITY.md" />
     <File Path="THIRD-PARTY-NOTICES.md" />
+    <File Path="TRIBUTES.md" />
   </Folder>
   <Folder Name="/src/">
-    <Project Path="src/CoreXml.Json/CoreXml.Json.csproj" />
-    <Project Path="src/CoreXml.Json.AspNetCore/CoreXml.Json.AspNetCore.csproj" />
-    <Project Path="src/CoreXml.Linking/CoreXml.Linking.csproj" />
-    <Project Path="src/CoreXml.Localization/CoreXml.Localization.csproj" />
-    <Project Path="src/CoreXml.Http/CoreXml.Http.csproj" />
-    <Project Path="src/CoreXml/CoreXml.csproj" />
-    <Project Path="src/CoreXml.Analyzers/CoreXml.Analyzers.csproj" />
-    <Project Path="src/CoreXml.As4/CoreXml.As4.csproj" />
-    <Project Path="src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj" />
-    <Project Path="src/CoreXml.BuildTools/CoreXml.BuildTools.csproj" />
-    <Project Path="src/CoreXml.Catalogs/CoreXml.Catalogs.csproj" />
-    <Project Path="src/CoreXml.CodeFixes/CoreXml.CodeFixes.csproj" />
-    <Project Path="src/CoreXml.CodeLists/CoreXml.CodeLists.csproj" />
-    <Project Path="src/CoreXml.Compression/CoreXml.Compression.csproj" />
-    <Project Path="src/CoreXml.Cryptography/CoreXml.Cryptography.csproj" />
-    <Project Path="src/CoreXml.Cryptography.Legacy/CoreXml.Cryptography.Legacy.csproj" />
-    <Project Path="src/CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj" />
-    <Project Path="src/CoreXml.DtdInfoset/CoreXml.DtdInfoset.csproj" />
-    <Project Path="src/CoreXml.EInvoicing/CoreXml.EInvoicing.csproj" />
-    <Project Path="src/CoreXml.Epub/CoreXml.Epub.csproj" />
-    <Project Path="src/CoreXml.Fpml/CoreXml.Fpml.csproj" />
-    <Project Path="src/CoreXml.Geospatial.Gml/CoreXml.Geospatial.Gml.csproj" />
-    <Project Path="src/CoreXml.Geospatial.Gpx/CoreXml.Geospatial.Gpx.csproj" />
-    <Project Path="src/CoreXml.Geospatial.Kml/CoreXml.Geospatial.Kml.csproj" />
-    <Project Path="src/CoreXml.Geospatial.Metadata/CoreXml.Geospatial.Metadata.csproj" />
-    <Project Path="src/CoreXml.Iso20022/CoreXml.Iso20022.csproj" />
-    <Project Path="src/CoreXml.LegalDocML/CoreXml.LegalDocML.csproj" />
-    <Project Path="src/CoreXml.Manufacturing/CoreXml.Manufacturing.csproj" />
-    <Project Path="src/CoreXml.Media.Broadcast/CoreXml.Media.Broadcast.csproj" />
-    <Project Path="src/CoreXml.Media.Dash/CoreXml.Media.Dash.csproj" />
-    <Project Path="src/CoreXml.Media.Imf/CoreXml.Media.Imf.csproj" />
-    <Project Path="src/CoreXml.Media.TimedText/CoreXml.Media.TimedText.csproj" />
-    <Project Path="src/CoreXml.Niem/CoreXml.Niem.csproj" />
-    <Project Path="src/CoreXml.Packaging.Asic/CoreXml.Packaging.Asic.csproj" />
-    <Project Path="src/CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj" />
-    <Project Path="src/CoreXml.Publishing/CoreXml.Publishing.csproj" />
-    <Project Path="src/CoreXml.S1000D/CoreXml.S1000D.csproj" />
-    <Project Path="src/CoreXml.Saml2/CoreXml.Saml2.csproj" />
-    <Project Path="src/CoreXml.RelaxNg/CoreXml.RelaxNg.csproj" />
-    <Project Path="src/CoreXml.ReliableMessaging/CoreXml.ReliableMessaging.csproj" />
-    <Project Path="src/CoreXml.Schema/CoreXml.Schema.csproj" />
-    <Project Path="src/CoreXml.Schematron/CoreXml.Schematron.csproj" />
-    <Project Path="src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj" />
-    <Project Path="src/CoreXml.Svg.Sanitizer/CoreXml.Svg.Sanitizer.csproj" />
-    <Project Path="src/CoreXml.TaxFiling/CoreXml.TaxFiling.csproj" />
-    <Project Path="src/CoreXml.Trivia/CoreXml.Trivia.csproj" />
-    <Project Path="src/CoreXml.XPath/CoreXml.XPath.csproj" />
-    <Project Path="src/CoreXml.XPath2/CoreXml.XPath2.csproj" />
-    <Project Path="src/CoreXml.Wsdl/CoreXml.Wsdl.csproj" />
-    <Project Path="src/CoreXml.Xbrl/CoreXml.Xbrl.csproj" />
+    <Project Path="src/CoreXml.Analyzers/CoreXml.Analyzers.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.As4/CoreXml.As4.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.AspNetCore/CoreXml.AspNetCore.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.BuildTools/CoreXml.BuildTools.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Catalogs/CoreXml.Catalogs.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.CodeFixes/CoreXml.CodeFixes.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.CodeLists/CoreXml.CodeLists.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Compression/CoreXml.Compression.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.CoreWCF.Security/CoreXml.CoreWCF.Security.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.CoreWCF/CoreXml.CoreWCF.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Cryptography.Legacy/CoreXml.Cryptography.Legacy.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Cryptography.XAdES/CoreXml.Cryptography.XAdES.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Cryptography/CoreXml.Cryptography.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.DtdInfoset/CoreXml.DtdInfoset.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.EInvoicing/CoreXml.EInvoicing.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Epub/CoreXml.Epub.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Fpml/CoreXml.Fpml.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Geospatial.Gml/CoreXml.Geospatial.Gml.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Geospatial.Gpx/CoreXml.Geospatial.Gpx.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Geospatial.Kml/CoreXml.Geospatial.Kml.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Geospatial.Metadata/CoreXml.Geospatial.Metadata.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Http/CoreXml.Http.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Iso20022/CoreXml.Iso20022.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Json.AspNetCore/CoreXml.Json.AspNetCore.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Json/CoreXml.Json.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.LegalDocML/CoreXml.LegalDocML.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Linking/CoreXml.Linking.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Localization/CoreXml.Localization.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Manufacturing/CoreXml.Manufacturing.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Media.Broadcast/CoreXml.Media.Broadcast.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Media.Dash/CoreXml.Media.Dash.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Media.Imf/CoreXml.Media.Imf.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Media.TimedText/CoreXml.Media.TimedText.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Niem/CoreXml.Niem.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Packaging.Asic/CoreXml.Packaging.Asic.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Packaging.Zip/CoreXml.Packaging.Zip.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Publishing/CoreXml.Publishing.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.RelaxNg/CoreXml.RelaxNg.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.ReliableMessaging/CoreXml.ReliableMessaging.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.S1000D/CoreXml.S1000D.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Saml2/CoreXml.Saml2.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Schema/CoreXml.Schema.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Schematron/CoreXml.Schematron.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.SourceGeneration/CoreXml.SourceGeneration.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Svg.Sanitizer/CoreXml.Svg.Sanitizer.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.TaxFiling/CoreXml.TaxFiling.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Trivia/CoreXml.Trivia.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Wsdl/CoreXml.Wsdl.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.XPath/CoreXml.XPath.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.XPath2/CoreXml.XPath2.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml.Xbrl/CoreXml.Xbrl.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="src/CoreXml/CoreXml.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj" />
-    <Project Path="tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj" />
-    <Project Path="tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj" />
-    <Project Path="tests/CoreXml.As4.Tests/CoreXml.As4.Tests.csproj" />
-    <Project Path="tests/CoreXml.BuildTools.Tests/CoreXml.BuildTools.Tests.csproj" />
-    <Project Path="tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj" />
-    <Project Path="tests/CoreXml.CodeLists.Tests/CoreXml.CodeLists.Tests.csproj" />
-    <Project Path="tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj" />
-    <Project Path="tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj" />
-    <Project Path="tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj" />
-    <Project Path="tests/CoreXml.Cryptography.Legacy.Tests/CoreXml.Cryptography.Legacy.Tests.csproj" />
-    <Project Path="tests/CoreXml.Cryptography.XAdES.Tests/CoreXml.Cryptography.XAdES.Tests.csproj" />
-    <Project Path="tests/CoreXml.DtdInfoset.Tests/CoreXml.DtdInfoset.Tests.csproj" />
-    <Project Path="tests/CoreXml.EInvoicing.Tests/CoreXml.EInvoicing.Tests.csproj" />
-    <Project Path="tests/CoreXml.Epub.Tests/CoreXml.Epub.Tests.csproj" />
-    <Project Path="tests/CoreXml.Fpml.Tests/CoreXml.Fpml.Tests.csproj" />
-    <Project Path="tests/CoreXml.Geospatial.Gml.Tests/CoreXml.Geospatial.Gml.Tests.csproj" />
-    <Project Path="tests/CoreXml.Geospatial.Gpx.Tests/CoreXml.Geospatial.Gpx.Tests.csproj" />
-    <Project Path="tests/CoreXml.Geospatial.Kml.Tests/CoreXml.Geospatial.Kml.Tests.csproj" />
-    <Project Path="tests/CoreXml.Geospatial.Metadata.Tests/CoreXml.Geospatial.Metadata.Tests.csproj" />
-    <Project Path="tests/CoreXml.Iso20022.Tests/CoreXml.Iso20022.Tests.csproj" />
-    <Project Path="tests/CoreXml.LegalDocML.Tests/CoreXml.LegalDocML.Tests.csproj" />
-    <Project Path="tests/CoreXml.Manufacturing.Tests/CoreXml.Manufacturing.Tests.csproj" />
-    <Project Path="tests/CoreXml.Niem.Tests/CoreXml.Niem.Tests.csproj" />
-    <Project Path="tests/CoreXml.S1000D.Tests/CoreXml.S1000D.Tests.csproj" />
-    <Project Path="tests/CoreXml.Saml2.Tests/CoreXml.Saml2.Tests.csproj" />
-    <Project Path="tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj" />
-    <Project Path="tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj" />
-    <Project Path="tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj" />
-    <Project Path="tests/CoreXml.Json.AspNetCore.Tests/CoreXml.Json.AspNetCore.Tests.csproj" />
-    <Project Path="tests/CoreXml.Linking.Tests/CoreXml.Linking.Tests.csproj" />
-    <Project Path="tests/CoreXml.Localization.Tests/CoreXml.Localization.Tests.csproj" />
-    <Project Path="tests/CoreXml.Media.Broadcast.Tests/CoreXml.Media.Broadcast.Tests.csproj" />
-    <Project Path="tests/CoreXml.Media.Dash.Tests/CoreXml.Media.Dash.Tests.csproj" />
-    <Project Path="tests/CoreXml.Media.Imf.Tests/CoreXml.Media.Imf.Tests.csproj" />
-    <Project Path="tests/CoreXml.Media.TimedText.Tests/CoreXml.Media.TimedText.Tests.csproj" />
-    <Project Path="tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj" />
-    <Project Path="tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj" />
-    <Project Path="tests/CoreXml.Publishing.Tests/CoreXml.Publishing.Tests.csproj" />
-    <Project Path="tests/CoreXml.RelaxNg.Tests/CoreXml.RelaxNg.Tests.csproj" />
-    <Project Path="tests/CoreXml.ReliableMessaging.Tests/CoreXml.ReliableMessaging.Tests.csproj" />
-    <Project Path="tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj" />
-    <Project Path="tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj" />
-    <Project Path="tests/CoreXml.Svg.Sanitizer.Tests/CoreXml.Svg.Sanitizer.Tests.csproj" />
-    <Project Path="tests/CoreXml.TaxFiling.Tests/CoreXml.TaxFiling.Tests.csproj" />
-    <Project Path="tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj" />
-    <Project Path="tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj" />
-    <Project Path="tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj" />
-    <Project Path="tests/CoreXml.TestSupport/CoreXml.TestSupport.csproj" />
-    <Project Path="tests/CoreXml.Tests/CoreXml.Tests.csproj" />
-    <Project Path="tests/CoreXml.Trivia.Tests/CoreXml.Trivia.Tests.csproj" />
-    <Project Path="tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj" />
-    <Project Path="tests/CoreXml.XPath2.Tests/CoreXml.XPath2.Tests.csproj" />
-    <Project Path="tests/CoreXml.Wsdl.Tests/CoreXml.Wsdl.Tests.csproj" />
-    <Project Path="tests/CoreXml.Xbrl.Tests/CoreXml.Xbrl.Tests.csproj" />
+    <Project Path="tests/CoreXml.Analyzers.Tests/CoreXml.Analyzers.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.As4.Tests/CoreXml.As4.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.AspNetCore.Tests/CoreXml.AspNetCore.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.BuildTools.Tests/CoreXml.BuildTools.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Catalogs.Tests/CoreXml.Catalogs.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.CodeLists.Tests/CoreXml.CodeLists.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Compression.Tests/CoreXml.Compression.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Conformance.Tests/CoreXml.Conformance.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Corpus.Tests/CoreXml.Corpus.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Cryptography.Legacy.Tests/CoreXml.Cryptography.Legacy.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Cryptography.Tests/CoreXml.Cryptography.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Cryptography.XAdES.Tests/CoreXml.Cryptography.XAdES.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.DtdInfoset.Tests/CoreXml.DtdInfoset.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.EInvoicing.Tests/CoreXml.EInvoicing.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Epub.Tests/CoreXml.Epub.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.FSharp.Tests/CoreXml.FSharp.Tests.fsproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Fpml.Tests/CoreXml.Fpml.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Geospatial.Gml.Tests/CoreXml.Geospatial.Gml.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Geospatial.Gpx.Tests/CoreXml.Geospatial.Gpx.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Geospatial.Kml.Tests/CoreXml.Geospatial.Kml.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Geospatial.Metadata.Tests/CoreXml.Geospatial.Metadata.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Http.Tests/CoreXml.Http.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Integration.Tests/CoreXml.Integration.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Iso20022.Tests/CoreXml.Iso20022.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Json.AspNetCore.Tests/CoreXml.Json.AspNetCore.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Json.Tests/CoreXml.Json.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.LegalDocML.Tests/CoreXml.LegalDocML.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Linking.Tests/CoreXml.Linking.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Localization.Tests/CoreXml.Localization.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Manufacturing.Tests/CoreXml.Manufacturing.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Media.Broadcast.Tests/CoreXml.Media.Broadcast.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Media.Dash.Tests/CoreXml.Media.Dash.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Media.Imf.Tests/CoreXml.Media.Imf.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Media.TimedText.Tests/CoreXml.Media.TimedText.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Niem.Tests/CoreXml.Niem.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Packaging.Asic.Tests/CoreXml.Packaging.Asic.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Packaging.Zip.Tests/CoreXml.Packaging.Zip.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Publishing.Tests/CoreXml.Publishing.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.RelaxNg.Tests/CoreXml.RelaxNg.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.ReliableMessaging.Tests/CoreXml.ReliableMessaging.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.S1000D.Tests/CoreXml.S1000D.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Saml2.Tests/CoreXml.Saml2.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Schema.Tests/CoreXml.Schema.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Schematron.Tests/CoreXml.Schematron.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Serialization.Tests/CoreXml.Serialization.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.SourceGeneration.Tests/CoreXml.SourceGeneration.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Svg.Sanitizer.Tests/CoreXml.Svg.Sanitizer.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.TaxFiling.Tests/CoreXml.TaxFiling.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.TestSupport/CoreXml.TestSupport.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Tests/CoreXml.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Trivia.Tests/CoreXml.Trivia.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Wsdl.Tests/CoreXml.Wsdl.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.XPath.Tests/CoreXml.XPath.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.XPath2.Tests/CoreXml.XPath2.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tests/CoreXml.Xbrl.Tests/CoreXml.Xbrl.Tests.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/CoreXml.Healthcare.Contracts/CoreXml.Healthcare.Contracts.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
   </Folder>
   <Folder Name="/tools/">
-    <Project Path="tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj" />
-    <Project Path="tools/XmlConformance/XmlConformance.csproj" />
-    <Project Path="tools/XmlParserAudit/XmlParserAudit.csproj" />
+    <Project Path="tools/CoreXml.InternalAnalyzers/CoreXml.InternalAnalyzers.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+    </Project>
+    <Project Path="tools/XmlConformance/XmlConformance.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
+    <Project Path="tools/XmlParserAudit/XmlParserAudit.csproj">
+      <BuildType Solution="LibrariesDebug|*" Project="Debug" />
+      <BuildType Solution="LibrariesRelease|*" Project="Release" />
+      <Build Solution="LibrariesDebug|*" Project="false" />
+      <Build Solution="LibrariesRelease|*" Project="false" />
+    </Project>
   </Folder>
 </Solution>
