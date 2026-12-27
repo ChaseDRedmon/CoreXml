@@ -973,7 +973,25 @@ internal static partial class ReflectionFastRead
     private static bool TryDeserializeCharsSmall(
         ReadOnlySpan<char> xml, FastReadPlan? plan, FastRootReadEntry? rootEntry, XmlSerializerOptions options, bool allowNil, out object? value)
     {
+        if (xml.Length <= 85)
+            return TryDeserializeCharsTiny(xml, plan, rootEntry, options, allowNil, out value);
         StackBuffer2048<byte> bufStorage = default;
+        Span<byte> buf = bufStorage.AsSpan();
+        if (Utf8.FromUtf16(xml, buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
+        {
+            value = null;
+            return false;
+        }
+        return plan is not null
+            ? TryDeserializeSpanWithPlan(buf[..written], plan, options, allowNil, out value)
+            : TryDeserializeSpanWithRootEntry(buf[..written], rootEntry!, options, out value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryDeserializeCharsTiny(
+        ReadOnlySpan<char> xml, FastReadPlan? plan, FastRootReadEntry? rootEntry, XmlSerializerOptions options, bool allowNil, out object? value)
+    {
+        StackBuffer256<byte> bufStorage = default;
         Span<byte> buf = bufStorage.AsSpan();
         if (Utf8.FromUtf16(xml, buf, out _, out int written, replaceInvalidSequences: false) != OperationStatus.Done)
         {
@@ -1010,7 +1028,32 @@ internal static partial class ReflectionFastRead
     private static bool TryDeserializeSeekableStreamSmall(
         Stream xml, long startPos, int expected, FastReadPlan? plan, FastRootReadEntry? rootEntry, XmlSerializerOptions options, bool allowNil, out object? value)
     {
+        if (expected <= 256)
+            return TryDeserializeSeekableStreamTiny(xml, startPos, expected, plan, rootEntry, options, allowNil, out value);
         StackBuffer2048<byte> stackStorage = default;
+        Span<byte> stackBuf = stackStorage.AsSpan(expected);
+        try
+        {
+            int total = xml.ReadAtLeast(stackBuf, expected, throwOnEndOfStream: false);
+            bool ok = plan is not null
+                ? TryDeserializeSpanWithPlan(stackBuf[..total], plan, options, allowNil, out value)
+                : TryDeserializeSpanWithRootEntry(stackBuf[..total], rootEntry!, options, out value);
+            if (ok) return true;
+            xml.Position = startPos;
+            return false;
+        }
+        catch
+        {
+            xml.Position = startPos;
+            throw;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryDeserializeSeekableStreamTiny(
+        Stream xml, long startPos, int expected, FastReadPlan? plan, FastRootReadEntry? rootEntry, XmlSerializerOptions options, bool allowNil, out object? value)
+    {
+        StackBuffer256<byte> stackStorage = default;
         Span<byte> stackBuf = stackStorage.AsSpan(expected);
         try
         {
@@ -1201,8 +1244,41 @@ internal static partial class ReflectionFastRead
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static bool TryGetEligiblePlan(Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false) =>
-        TryGetEligiblePlanCore(Nullable.GetUnderlyingType(returnType) ?? returnType, returnType, options, rootInfo, out plan, requireCachedPlan);
+    internal static bool TryGetEligiblePlan(Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastReadPlan? plan, bool requireCachedPlan = false)
+    {
+        // Fast-cache short-circuit for already-warmed concrete reference types under simple options:
+        // avoids Nullable.GetUnderlyingType, GetCollection, FindConverter, and GetTypeInfoCore lookups.
+        if (rootInfo is null &&
+            !returnType.IsValueType &&
+            options.Converters.Count == 0 &&
+            !options.IsXml11 &&
+            !options.UseCollectionPropertyNameAsItemName &&
+            !options.PreserveInitOnlyPropertyDefaults &&
+            !options.InferClosedTypePolymorphism &&
+            !options.UsesNestedDiscriminator &&
+            !options.PropertyNameCaseInsensitive &&
+            options.UnionClassifiers.Count == 0 &&
+            options.TryGetCachedTypeInfo(returnType, out XmlTypeInfo? cachedInfo) &&
+            Volatile.Read(ref cachedInfo.FastReadPlan) is FastReadPlan cachedPlan &&
+            cachedInfo.Converter is null &&
+            cachedInfo.PolymorphicBase is null &&
+            !cachedInfo.IsUnion &&
+            !cachedInfo.HasCallbacks &&
+            !cachedInfo.HasOverflowMembers &&
+            !cachedInfo.HasMixedContent &&
+            ReflectionFastCommon.CanUseFastReadOptions(options, out bool fastDcDto, out bool fastDcEnum, out _) &&
+            IsCompatibleCachedReadPlan(cachedPlan, fastDcEnum, fastDcDto))
+        {
+            bool allowNestedFast = ReflectionFastCommon.AllowsNestedFastResolution(rootInfo: null, options, allowDataContractResolver: true);
+            if (ReflectionFastCommon.CanUseFastReadPlan(cachedPlan, options, allowNestedFast, fastDcDto, fastDcEnum))
+            {
+                plan = cachedPlan;
+                return true;
+            }
+        }
+        Type actualType = returnType.IsValueType ? (Nullable.GetUnderlyingType(returnType) ?? returnType) : returnType;
+        return TryGetEligiblePlanCore(actualType, returnType, options, rootInfo, out plan, requireCachedPlan);
+    }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]

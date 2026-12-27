@@ -522,6 +522,8 @@ public sealed partial class XmlSerializerGenerator
                 }
             }
 
+            string readEditionOpts = editionCheck.Replace("Options.", "__opts.", StringComparison.Ordinal);
+            string readInteropOpts = readInteropCheck.Replace("Options.", "__opts.", StringComparison.Ordinal);
             foreach (var m in readModels)
             {
                 if (m.TypeKind != TypeKind.Struct) continue;
@@ -529,15 +531,16 @@ public sealed partial class XmlSerializerGenerator
                 var simple = FastMethodName(m);
                 using (w.Method($"private bool __TryDeserializeTyped_{simple}(global::System.ReadOnlySpan<byte> xml, out {full} value)"))
                 {
-                    w.WriteLine($"if ({editionCheck}{readInteropCheck}{(canCaseInsensitiveFastRead ? "" : "Options.PropertyNameCaseInsensitive || ")}Options.Converters.Count != 0 || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) {{ value = default; return false; }}");
-                    w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
-                    w.WriteLine(canCaseInsensitiveFastRead ? "bool __ignoreCase = Options.PropertyNameCaseInsensitive;" : "const bool __ignoreCase = false;");
-                    w.WriteLine("bool __respectNullable = Options.RespectNullableAnnotations;");
-                    w.WriteLine(canUsePropItem ? "bool __usePropItem = Options.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
+                    w.WriteLine("var __opts = Options;");
+                    w.WriteLine($"if ({readEditionOpts}{readInteropOpts}{(canCaseInsensitiveFastRead ? "" : "__opts.PropertyNameCaseInsensitive || ")}__opts.Converters.Count != 0 || __opts.MaxDepth != 64 || xml.Length > __opts.MaxCharactersInDocument) {{ value = default; return false; }}");
+                    w.WriteLine("bool __disallowOpt = (int)__opts.UnmappedMemberHandling == 1;");
+                    w.WriteLine(canCaseInsensitiveFastRead ? "bool __ignoreCase = __opts.PropertyNameCaseInsensitive;" : "const bool __ignoreCase = false;");
+                    w.WriteLine("bool __respectNullable = __opts.RespectNullableAnnotations;");
+                    w.WriteLine(canUsePropItem ? "bool __usePropItem = __opts.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
                     if (anyReqCtor)
-                        w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = Options.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
+                        w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = __opts.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
                     if (hasPolyOrUnionRead)
-                        w.WriteLine("var __pctx = new __PolyReadCtx(Options);");
+                        w.WriteLine("var __pctx = new __PolyReadCtx(__opts);");
                     EmitRootReadModelBody(m, isNullableRoot: false, "{ value = default; return false; }");
                 }
 
@@ -545,15 +548,16 @@ public sealed partial class XmlSerializerGenerator
                 {
                     using (w.Method($"private bool __TryDeserializeTypedNull_{simple}(global::System.ReadOnlySpan<byte> xml, out {full}? value)"))
                     {
-                        w.WriteLine($"if ({editionCheck}{readInteropCheck}{(canCaseInsensitiveFastRead ? "" : "Options.PropertyNameCaseInsensitive || ")}Options.Converters.Count != 0 || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) {{ value = null; return false; }}");
-                        w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
-                        w.WriteLine(canCaseInsensitiveFastRead ? "bool __ignoreCase = Options.PropertyNameCaseInsensitive;" : "const bool __ignoreCase = false;");
-                        w.WriteLine("bool __respectNullable = Options.RespectNullableAnnotations;");
-                        w.WriteLine(canUsePropItem ? "bool __usePropItem = Options.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
+                        w.WriteLine("var __opts = Options;");
+                        w.WriteLine($"if ({readEditionOpts}{readInteropOpts}{(canCaseInsensitiveFastRead ? "" : "__opts.PropertyNameCaseInsensitive || ")}__opts.Converters.Count != 0 || __opts.MaxDepth != 64 || xml.Length > __opts.MaxCharactersInDocument) {{ value = null; return false; }}");
+                        w.WriteLine("bool __disallowOpt = (int)__opts.UnmappedMemberHandling == 1;");
+                        w.WriteLine(canCaseInsensitiveFastRead ? "bool __ignoreCase = __opts.PropertyNameCaseInsensitive;" : "const bool __ignoreCase = false;");
+                        w.WriteLine("bool __respectNullable = __opts.RespectNullableAnnotations;");
+                        w.WriteLine(canUsePropItem ? "bool __usePropItem = __opts.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
                         if (anyReqCtor)
-                            w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = Options.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
+                            w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = __opts.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
                         if (hasPolyOrUnionRead)
-                            w.WriteLine("var __pctx = new __PolyReadCtx(Options);");
+                            w.WriteLine("var __pctx = new __PolyReadCtx(__opts);");
                         EmitRootReadModelBody(m, isNullableRoot: true, "{ value = null; return false; }");
                     }
                 }
@@ -563,17 +567,18 @@ public sealed partial class XmlSerializerGenerator
                 w.WriteLine("protected override bool SupportsFastDeserialize() => true;");
             using (w.Method("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value)"))
             {
-                w.WriteLine($"if ({editionCheck}{readInteropCheck}{(canCaseInsensitiveFastRead ? "" : "Options.PropertyNameCaseInsensitive || ")}Options.Converters.Count != 0 || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) {{ value = null; return false; }}");
+                w.WriteLine("var __opts = Options;");
+                w.WriteLine($"if ({readEditionOpts}{readInteropOpts}{(canCaseInsensitiveFastRead ? "" : "__opts.PropertyNameCaseInsensitive || ")}__opts.Converters.Count != 0 || __opts.MaxDepth != 64 || xml.Length > __opts.MaxCharactersInDocument) {{ value = null; return false; }}");
                 if (readModels.Exists(m => m.TypeKind != TypeKind.Struct) || fastReadRoots.Count > 0)
                 {
-                    w.WriteLine("bool __disallowOpt = (int)Options.UnmappedMemberHandling == 1;");
-                    w.WriteLine(canCaseInsensitiveFastRead ? "bool __ignoreCase = Options.PropertyNameCaseInsensitive;" : "const bool __ignoreCase = false;");
-                    w.WriteLine("bool __respectNullable = Options.RespectNullableAnnotations;");
-                    w.WriteLine(canUsePropItem ? "bool __usePropItem = Options.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
+                    w.WriteLine("bool __disallowOpt = (int)__opts.UnmappedMemberHandling == 1;");
+                    w.WriteLine(canCaseInsensitiveFastRead ? "bool __ignoreCase = __opts.PropertyNameCaseInsensitive;" : "const bool __ignoreCase = false;");
+                    w.WriteLine("bool __respectNullable = __opts.RespectNullableAnnotations;");
+                    w.WriteLine(canUsePropItem ? "bool __usePropItem = __opts.UseCollectionPropertyNameAsItemName;" : "const bool __usePropItem = false;");
                     if (anyReqCtor)
-                        w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = Options.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
+                        w.WriteLine(canRespectReqCtor ? "bool __respectReqCtor = __opts.RespectRequiredConstructorParameters;" : "const bool __respectReqCtor = false;");
                     if (hasPolyOrUnionRead)
-                        w.WriteLine("var __pctx = new __PolyReadCtx(Options);");
+                        w.WriteLine("var __pctx = new __PolyReadCtx(__opts);");
                 }
                 foreach (var m in readModels)
                 {

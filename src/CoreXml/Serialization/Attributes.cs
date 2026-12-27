@@ -447,10 +447,11 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     internal bool TryDeserializeFast(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
-        if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(xml, Options) != Internal.XmlByteRouteKind.FastUtf8Eligible ||
-            (Options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(Options)) ||
-            Options.XopResolver is not null ||
-            (Options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
+        XmlSerializerOptions options = Options;
+        if (Internal.XmlInputRouteClassifier.ClassifyUtf8ByteHeader(xml, options) != Internal.XmlByteRouteKind.FastUtf8Eligible ||
+            (options.PreservesReferences && !Internal.ReflectionFastCommon.IsPreserveDataContractIsReference(options)) ||
+            options.XopResolver is not null ||
+            (options.TypeDiscriminatorAttribute is not null && xml.IndexOf(":nil"u8) >= 0))
         {
             value = null;
             return false;
@@ -468,6 +469,8 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             value = null;
             return false;
         }
+        if (xml.Length <= 85)
+            return TryDeserializeTinyChars(type, xml, out value);
         if (xml.Length <= 680)
             return TryDeserializeShortChars(type, xml, out value);
         int maxBytes = xml.Length <= 65536
@@ -519,6 +522,8 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             if (remaining is > 0 and <= 4 * 1024 * 1024)
             {
                 int len = (int)remaining;
+                if (len <= 256)
+                    return TryDeserializeTinyStream(type, xml, startPos, len, out value);
                 if (len <= 2048)
                     return TryDeserializeShortStream(type, xml, startPos, len, out value);
                 byte[] rented = ArrayPool<byte>.Shared.Rent(len);
@@ -540,6 +545,18 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDeserializeTinyChars(Type type, ReadOnlySpan<char> xml, out object? value)
+    {
+        StackBuffer256<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan();
+        if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+            TryDeserializeFast(type, stackBuf[..written], out value))
+            return true;
+        value = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TryDeserializeShortChars(Type type, ReadOnlySpan<char> xml, out object? value)
     {
         StackBuffer2048<byte> storage = default;
@@ -547,6 +564,19 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
             TryDeserializeFast(type, stackBuf[..written], out value))
             return true;
+        value = null;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryDeserializeTinyStream(Type type, Stream xml, long startPos, int len, out object? value)
+    {
+        StackBuffer256<byte> storage = default;
+        Span<byte> stackBuf = storage.AsSpan(len);
+        int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
+        if (read == len && TryDeserializeFast(type, stackBuf, out value))
+            return true;
+        xml.Position = startPos;
         value = null;
         return false;
     }

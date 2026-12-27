@@ -1085,6 +1085,82 @@ public ref partial struct FastXmlReader
 
     private bool ValidateAttributeRegion(out bool hasDefaultNs, out bool hasPrefixedNs, out int prefixedAttrCount)
     {
+        hasDefaultNs = false;
+        hasPrefixedNs = false;
+        prefixedAttrCount = 0;
+
+        // Fast path for a single unqualified non-namespace attribute (avoids 256-byte StackBuffer32 zeroing,
+        // bloom duplicate tracking, and an upfront "xmlns:" scan on the most common attribute shape).
+        int i = SkipWhitespace(_attrStart, _attrEnd);
+        if (i >= _attrEnd)
+            return false;
+
+        int nameEnd = SkipAttributeName(i);
+        ReadOnlySpan<byte> firstName = _bytes[i..nameEnd];
+        int eq = SkipWhitespace(nameEnd, _attrEnd);
+        if (eq < _attrEnd && _bytes[eq] == (byte)'=' &&
+            firstName.Length is > 0 and <= MaxNameBytes &&
+            !Utf8XmlLexical.IsNamespaceDeclarationName(firstName))
+        {
+            int valQuote = SkipWhitespace(eq + 1, _attrEnd);
+            if (valQuote < _attrEnd && (_bytes[valQuote] == (byte)'"' || _bytes[valQuote] == (byte)'\''))
+            {
+                byte quote = _bytes[valQuote];
+                int closeRel = _bytes[(valQuote + 1).._attrEnd].IndexOf(quote);
+                if (closeRel >= 0)
+                {
+                    int close = valQuote + 1 + closeRel;
+                    if (SkipWhitespace(close + 1, _attrEnd) >= _attrEnd)
+                    {
+                        if (!XmlNameCharacters.TryValidateUtf8QName(firstName, fourthEdition: true, out int colon))
+                        {
+                            StructuralError = true;
+                            return true;
+                        }
+                        if (colon >= 0)
+                        {
+                            ReadOnlySpan<byte> prefixBytes = firstName[..colon];
+                            if (!prefixBytes.SequenceEqual("xml"u8))
+                            {
+                                if (!IsPrefixInScope(prefixBytes)) StructuralError = true;
+                                prefixedAttrCount = 1;
+                            }
+                        }
+
+                        ReadOnlySpan<byte> valSpan = _bytes.Slice(valQuote + 1, closeRel);
+                        int firstSpecial = valSpan.IndexOfAnyExcept(Utf8XmlPrimitives.SafeAttributeAscii);
+                        if (firstSpecial < 0)
+                        {
+                            if (valSpan.IndexOf((byte)'<') >= 0)
+                                StructuralError = true;
+                        }
+                        else if (valSpan.IndexOf((byte)'<') >= 0 || !IsValidXmlUtf8(valSpan) ||
+                                 (valSpan.IndexOf((byte)'&') >= 0 && !AreAttributeReferencesValid(valSpan)))
+                        {
+                            StructuralError = true;
+                        }
+                        else if (colon == 3 && firstName.SequenceEqual("xml:space"u8) &&
+                                 !valSpan.SequenceEqual("default"u8) && !valSpan.SequenceEqual("preserve"u8))
+                        {
+                            StructuralError = true;
+                        }
+                        if (colon == 3 && firstSpecial < 0 && !StructuralError && firstName.SequenceEqual("xml:space"u8) &&
+                            !valSpan.SequenceEqual("default"u8) && !valSpan.SequenceEqual("preserve"u8))
+                        {
+                            StructuralError = true;
+                        }
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return ValidateMultiOrNamespaceAttributeRegion(out hasDefaultNs, out hasPrefixedNs, out prefixedAttrCount);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool ValidateMultiOrNamespaceAttributeRegion(out bool hasDefaultNs, out bool hasPrefixedNs, out int prefixedAttrCount)
+    {
         const int MaxAttributesPerTag = 256;
         hasDefaultNs = false;
         hasPrefixedNs = false;

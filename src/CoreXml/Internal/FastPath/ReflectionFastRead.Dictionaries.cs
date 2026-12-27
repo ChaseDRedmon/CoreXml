@@ -379,6 +379,8 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDictionaryValueStart(ref FastXmlReader r)
     {
+        if (r.TryReadSimpleDictionaryValueOpenTag())
+            return true;
         if (!r.NextTag(out ReadOnlySpan<byte> valTag))
             return false;
         if (!r.TryResolveElementTag(valTag, out ReadOnlySpan<byte> valLocal, out string? valNs))
@@ -389,6 +391,8 @@ internal static partial class ReflectionFastRead
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryReadDictionaryEntryEnd(ref FastXmlReader r)
     {
+        if (r.TryReadSimpleDictionaryEntryCloseTag())
+            return true;
         if (r.NextTag(out ReadOnlySpan<byte> endTag))
             return false;
         return endTag.Length > 0 && !r.StructuralError;
@@ -1018,28 +1022,30 @@ internal static partial class ReflectionFastRead
 
         while (true)
         {
-            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            if (!r.TryReadFastDictionaryEntryOpenTag(out string? key))
             {
-                if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
-                break;
+                if (!r.NextTag(out ReadOnlySpan<byte> tag))
+                {
+                    if (tag.Length == 0 || r.StructuralError) { result = null; return false; }
+                    break;
+                }
+                if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
+                if (!localName.SequenceEqual("Entry"u8) || !string.IsNullOrEmpty(elemNs))
+                {
+                    if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
+                    continue;
+                }
+                if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out key, r.DisallowUnmappedOptions))
+                {
+                    result = null;
+                    return false;
+                }
             }
-            if (!r.TryResolveElementTag(tag, out ReadOnlySpan<byte> localName, out string? elemNs)) { result = null; return false; }
-            if (!localName.SequenceEqual("Entry"u8) || !string.IsNullOrEmpty(elemNs))
-            {
-                if (!r.TrySkipCollectionUnknownElement(tag)) { result = null; return false; }
-                continue;
-            }
-            if (r.IsSelfClosing || !r.TryReadDictionaryEntryKey(out string? key, r.DisallowUnmappedOptions) || dict.ContainsKey(key))
+            if (!TryReadDictionaryValueStart(ref r) || !TryReadScalarValue(ref r, out TValue val) || !TryReadDictionaryEntryEnd(ref r) || !dict.TryAdd(key, val))
             {
                 result = null;
                 return false;
             }
-            if (!TryReadDictionaryValueStart(ref r) || !TryReadScalarValue(ref r, out TValue val) || !TryReadDictionaryEntryEnd(ref r))
-            {
-                result = null;
-                return false;
-            }
-            dict.Add(key, val);
         }
         result = dict;
         return true;

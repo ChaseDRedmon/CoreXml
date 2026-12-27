@@ -139,7 +139,16 @@ public ref partial struct FastXmlReader
     /// opening tag. Declines DTDs, XML 1.1, non-UTF-8/malformed declarations, and prolog comments/PIs (#409).
     /// </summary>
     /// <returns>The root element name. <see cref="HasAttributes"/> / <see cref="HasNamespacePrefix"/> / <see cref="IsSelfClosing"/> describe the root tag.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ReadOnlySpan<byte> SkipRootOpenTag()
+    {
+        if (_i == 0 && _bytes.Length >= 2 && _bytes[0] == (byte)'<' && _bytes[1] > (byte)'?')
+            return ReadOpenTag();
+        return SkipRootOpenTagSlow();
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private ReadOnlySpan<byte> SkipRootOpenTagSlow()
     {
         if (_i == 0)
         {

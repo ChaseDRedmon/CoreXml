@@ -784,6 +784,31 @@ internal sealed class CoreAssemblyCache
             return hasWriteGeneric && hasWriteNonGeneric && hasReadGeneric && hasReadNonGeneric;
         });
 
+    public bool CanEmitFastDictionaryEntryTags =>
+        GetCapability("CanEmitFastDictionaryEntryTags", static asm =>
+        {
+            var reader = Get(asm).GetType("CoreXml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            bool hasOpen = readerType.GetMembers("TryReadFastDictionaryEntryOpenTag").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod &&
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 1 &&
+                m.Parameters[0].RefKind == RefKind.Out &&
+                m.Parameters[0].Type.SpecialType == SpecialType.System_String);
+            bool hasVal = readerType.GetMembers("TryReadSimpleDictionaryValueOpenTag").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod &&
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 0);
+            bool hasClose = readerType.GetMembers("TryReadSimpleDictionaryEntryCloseTag").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && !m.IsGenericMethod &&
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 0);
+            return hasOpen && hasVal && hasClose;
+        });
+
     public bool CanEmitDictionaryEntryKeyFastRead =>
         GetCapability("CanEmitDictionaryEntryKeyFastRead", static asm =>
         {
