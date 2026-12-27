@@ -583,9 +583,7 @@ internal sealed class CollectionShape
 
     private static void WriteRawKeyPrefix(ref FastUtf8Buffer sb, string key)
     {
-#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
         ArgumentNullException.ThrowIfNull(key);
-#pragma warning restore MA0015
         sb.Write("<Entry key=\""u8);
         if (key.Length != 0)
             FastXmlEscape.WriteValidatedAttribute(ref sb, key);

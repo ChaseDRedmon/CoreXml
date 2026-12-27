@@ -231,8 +231,8 @@ internal sealed class XmlUnionMetadata
 
         (string discAttr, string discNs, bool useXsiType) = ResolveDiscriminatorAttribute(options);
         return new ResolvedUnionContract(
-            Array.Empty<XmlUnionCaseInfo>(),
-            new XmlUnionClassifierContext(UnionType, Array.Empty<XmlUnionCaseInfo>(), options),
+            [],
+            new XmlUnionClassifierContext(UnionType, [], options),
             Representation,
             activeClassifier: null,
             firstNullableCase: null,

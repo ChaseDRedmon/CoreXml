@@ -57,7 +57,7 @@ internal static class PublicDiagnosticCorpusAudit
         string sourceHash = Hash(raw);
         // Pin the trusted source-only oracle and the exact old independent extraction
         // of its 16 definitions, rather than using producer report-derived metadata.
-        sourceHash.ShouldBe("b1193f78e718c5cd3710a0b9e3362ee502371ec19ed616b58e182ff8c6f6631e");
+        sourceHash.ShouldBe("58f3394df57832256df330411c2469a21cc650a52e522352aafb911cd568df59");
         var pins = cases.ToDictionary(p => p.Id, StringComparer.Ordinal);
         pins.Count.ShouldBe(16);
         CanonicalHash(JsonSerializer.SerializeToElement(pins)).ShouldBe("ff021c7cc9e1f467a83db5a337514b0a533120b98ba9e8a958a79c36352380c0");

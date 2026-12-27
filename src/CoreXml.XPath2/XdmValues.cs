@@ -817,7 +817,7 @@ public readonly struct XdmSequence : IReadOnlyList<XdmItem>, IEquatable<XdmSeque
     public IReadOnlyList<XmlXPathNode> AsNodes()
     {
         if (_count == 0)
-            return Array.Empty<XmlXPathNode>();
+            return [];
         if (_count == 1)
             return [(_items is null ? _single : _items[0]).AsNode()];
 

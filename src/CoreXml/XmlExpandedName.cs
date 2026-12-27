@@ -45,7 +45,6 @@ public sealed record XmlExpandedName
     /// <summary>
     /// Implicitly converts an unqualified local name or Clark-notation (<c>"{namespace}local"</c>) string to an <see cref="XmlExpandedName"/>.
     /// </summary>
-    [SuppressMessage("Usage", "CA2225:Operator overloads have named alternates", Justification = "Named alternate XmlExpandedName.Get(string) is provided.")]
     [return: NotNullIfNotNull(nameof(expandedName))]
     public static implicit operator XmlExpandedName?(string? expandedName) =>
         expandedName is null ? null : Get(expandedName);

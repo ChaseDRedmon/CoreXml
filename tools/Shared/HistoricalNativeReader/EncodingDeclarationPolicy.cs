@@ -1,6 +1,6 @@
-namespace CoreXml;
+namespace XmlTools.Shared.HistoricalNativeReader;
 
-// Shared finite declaration policy; historical controls call this Core predicate through friend access.
+// Shared finite declaration policy for historical native-reader comparison controls.
 internal static class EncodingDeclarationPolicy
 {
     internal static bool ConflictsWithUtf8(ReadOnlySpan<char> name)

@@ -93,7 +93,7 @@ public sealed partial class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (typeConverter is not null && (type.IsValueType || type.IsInterface || type.IsAbstract || type.IsEnum || typeConverter is Nodes.XmlElementNodeConverter))
         {
             var converterOnlyInfo = new XmlTypeInfo(type, root?.Name ?? ResolveDefaultRootName(type),
-                null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");
+                null, [], root?.Namespace ?? "");
             return converterOnlyInfo.WithConverter(typeConverter);
         }
         if (IsGenericValueTupleType(type))

@@ -578,13 +578,13 @@ public partial class XmlTypeInfo
     }
 
     private protected XmlTypeInfo(Type type, string rootName, string namespaceUri, XmlUnionMetadata unionMetadata)
-        : this(type, rootName, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), namespaceUri)
+        : this(type, rootName, unionMetadata.DefaultValueFactory, [], namespaceUri)
     {
         UnionMetadata = unionMetadata;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, XmlUnionMetadata unionMetadata)
-        : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), definition.RootName.Namespace)
+        : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, [], definition.RootName.Namespace)
     {
         if (definition.Wildcards is not null)
             throw new InvalidOperationException("An XML wildcard cannot be composed with a union wrapper.");
@@ -1144,12 +1144,12 @@ public partial class XmlTypeInfo
     /// <summary>Scalar root creator; null for legacy zero-argument definitions.</summary>
     public Func<object?[], object>? CreateObjectWithArgs { get; }
     /// <summary>Creator argument order, associated by exact member instance rather than wire or CLR names.</summary>
-    public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
+    public IReadOnlyList<XmlPropertyInfo> ConstructorParameters { get; } = [];
     /// <summary>Shallow typed defaults for absent arguments; referenced objects are not cloned or frozen.</summary>
-    public IReadOnlyList<object?> ConstructorParameterDefaults { get; } = Array.Empty<object?>();
+    public IReadOnlyList<object?> ConstructorParameterDefaults { get; } = [];
     /// <summary>Input-only creator-argument subset checked by RespectRequiredConstructorParameters; all older overloads leave it empty.</summary>
     /// <remarks>Owner-declared logical slots, not inferred CLR parameters. Does not change property IsRequired or output omission.</remarks>
-    public IReadOnlyList<XmlPropertyInfo> RequiredConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
+    public IReadOnlyList<XmlPropertyInfo> RequiredConstructorParameters { get; } = [];
     public IReadOnlyList<XmlPropertyInfo> Properties { get; }
 }
 
