@@ -1,8 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.Json;
 using CoreXml.Serialization;
 using CoreXml.TestSupport;
 using NUnit.Framework;

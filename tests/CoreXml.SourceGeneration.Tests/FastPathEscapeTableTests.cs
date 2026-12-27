@@ -1,9 +1,5 @@
-using System.IO;
-using System.Linq;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
-using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

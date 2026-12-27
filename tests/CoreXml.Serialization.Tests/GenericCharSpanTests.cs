@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;

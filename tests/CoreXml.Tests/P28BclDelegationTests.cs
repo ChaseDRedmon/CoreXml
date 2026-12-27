@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Internal;
 using CoreXml.Internal.Reader;

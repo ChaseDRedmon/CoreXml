@@ -2,8 +2,6 @@ using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.RelaxNg;
 using CoreXml.RelaxNg.Nvdl;
 using NUnit.Framework;
 using Shouldly;

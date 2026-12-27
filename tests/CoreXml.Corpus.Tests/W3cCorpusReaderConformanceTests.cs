@@ -10,7 +10,6 @@
 
 using System.Security.Cryptography;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Conformance;
 using CoreXml.Internal.Reader;
 using System.Xml;

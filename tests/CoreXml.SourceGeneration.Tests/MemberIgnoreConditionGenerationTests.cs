@@ -5,7 +5,6 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml.Catalogs;
 using CoreXml.Schema;
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Running;

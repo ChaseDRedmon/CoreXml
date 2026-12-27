@@ -1,4 +1,3 @@
-using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
 

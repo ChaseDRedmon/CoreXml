@@ -1,4 +1,3 @@
-using CoreXml.Schema;
 using NUnit.Framework;
 using Shouldly;
 

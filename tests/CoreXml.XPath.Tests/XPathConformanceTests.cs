@@ -1,8 +1,5 @@
 using System.Globalization;
-using System.Text;
-using CoreXml;
 using CoreXml.Dom;
-using CoreXml.XPath;
 using BclXPath = System.Xml.XPath;
 using NUnit.Framework;
 using Shouldly;

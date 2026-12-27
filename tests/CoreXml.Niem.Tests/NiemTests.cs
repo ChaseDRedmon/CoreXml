@@ -1,7 +1,6 @@
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
-using CoreXml.Niem;
 using CoreXml.Packaging.Zip;
 using CoreXml.Schema;
 using NUnit.Framework;

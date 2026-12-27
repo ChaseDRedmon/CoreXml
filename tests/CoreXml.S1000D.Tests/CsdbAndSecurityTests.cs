@@ -2,7 +2,6 @@ using System.IO.Compression;
 using System.Text;
 using CoreXml.Dom;
 using CoreXml.Packaging.Zip;
-using CoreXml.S1000D;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -1,13 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Numerics;
-using System.Reflection;
 using System.Runtime.Intrinsics;
 using System.Runtime.Loader;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;

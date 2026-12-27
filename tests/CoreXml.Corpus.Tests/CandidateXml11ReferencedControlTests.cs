@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Internal.Reader;
-using CoreXml;
 using System.Xml.Linq;
 using NUnit.Framework;
 using Shouldly;

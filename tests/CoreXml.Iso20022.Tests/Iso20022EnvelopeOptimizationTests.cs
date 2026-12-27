@@ -1,7 +1,5 @@
-using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
-using CoreXml.Iso20022;
 using NUnit.Framework;
 using Shouldly;
 

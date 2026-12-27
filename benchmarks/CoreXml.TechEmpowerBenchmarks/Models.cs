@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Runtime.Serialization;
 using System.Text;
 using System.Text.Json;
-using CoreXml;
 using System.Xml;
 using BclXml = System.Xml.Serialization;
 using Stj = System.Text.Json.Serialization;

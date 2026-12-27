@@ -2,7 +2,6 @@ using System.Buffers;
 using System.IO.Pipelines;
 using System.Runtime.Intrinsics;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using System.Xml;
 using NUnit.Framework;

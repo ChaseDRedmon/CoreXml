@@ -3,7 +3,6 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
-using CoreXml.EInvoicing;
 using CoreXml.Packaging.Asic;
 using NUnit.Framework;
 using Shouldly;

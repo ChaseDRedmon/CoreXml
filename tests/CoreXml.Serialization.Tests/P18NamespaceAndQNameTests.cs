@@ -3,7 +3,6 @@ using System.IO.Pipelines;
 using CoreXml.Serialization;
 using System.Text;
 using System.Xml;
-using System.Xml.Linq;
 using BclXmlNamespaceDeclarationsAttribute = System.Xml.Serialization.XmlNamespaceDeclarationsAttribute;
 using BclXmlSerializerNamespaces = System.Xml.Serialization.XmlSerializerNamespaces;
 using NUnit.Framework;

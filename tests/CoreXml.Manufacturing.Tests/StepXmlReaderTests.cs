@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
-using CoreXml.Manufacturing;
 using CoreXml.Packaging.Zip;
 using NUnit.Framework;
 using Shouldly;

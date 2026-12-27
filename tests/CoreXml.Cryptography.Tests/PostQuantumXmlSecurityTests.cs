@@ -1,11 +1,8 @@
 #pragma warning disable CXMLPQC001, SYSLIB5006 // Exercises experimental post-quantum APIs and .NET 10/11 PQ X.509/SPKI helpers.
 
-using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

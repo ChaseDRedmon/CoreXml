@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using NUnit.Framework;

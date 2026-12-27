@@ -1,10 +1,6 @@
 using System.Globalization;
-using System.Runtime.Loader;
-using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using CoreXml.SourceGeneration;
-using CoreXml.Serialization;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using XmlConformance;
-using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.ProductionTransportAudit;
 using NUnit.Framework;

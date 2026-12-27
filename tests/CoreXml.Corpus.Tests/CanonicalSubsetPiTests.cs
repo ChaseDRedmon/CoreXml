@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using CoreXml;
 using XmlConformance;
 using NUnit.Framework;
 using Shouldly;

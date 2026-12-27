@@ -1,7 +1,6 @@
 using System.Text;
 using CoreXml.Internal.Reader;
 using System.Threading.Channels;
-using CoreXml;
 using NUnit.Framework;
 using Shouldly;
 

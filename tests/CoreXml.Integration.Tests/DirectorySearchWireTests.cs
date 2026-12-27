@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Healthcare.Contracts.Fhir;
 using CoreXml.IntegrationBenchmarks;
 using NUnit.Framework;

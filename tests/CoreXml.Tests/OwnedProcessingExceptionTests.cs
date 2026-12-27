@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Reflection;
-using CoreXml;
 using NUnit.Framework;
 using Shouldly;
 

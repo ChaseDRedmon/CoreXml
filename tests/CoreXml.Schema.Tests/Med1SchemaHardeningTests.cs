@@ -1,7 +1,5 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.Schema;
 using StxSchemaSet = CoreXml.Schema.XmlSchemaSet;
 using NUnit.Framework;
 using Shouldly;

@@ -1,5 +1,3 @@
-using CoreXml;
-
 namespace CoreXml.Tests;
 
 internal enum PullTokenKind

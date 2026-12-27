@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using XmlTools.Shared.HistoricalNativeReader;
 using S = CoreXml.XmlSerializer;
 using Failure = CoreXml.Internal.Reader.ParserFailure;

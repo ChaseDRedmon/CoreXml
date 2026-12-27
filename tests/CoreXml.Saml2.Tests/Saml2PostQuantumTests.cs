@@ -3,7 +3,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
-using CoreXml.Saml2;
 using NUnit.Framework;
 using Shouldly;
 

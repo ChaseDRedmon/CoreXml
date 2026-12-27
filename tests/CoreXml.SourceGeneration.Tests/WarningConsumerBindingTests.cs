@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using CoreXml.Serialization;
 using System.Text.Json.Nodes;
 using NUnit.Framework;
 using Shouldly;

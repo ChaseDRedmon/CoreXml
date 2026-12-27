@@ -1,4 +1,3 @@
-using CoreXml.Fpml;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

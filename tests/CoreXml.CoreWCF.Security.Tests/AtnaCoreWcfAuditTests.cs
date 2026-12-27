@@ -4,8 +4,6 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.CoreWCF;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
 using CoreXml.Healthcare.Contracts.Atna;
 using CoreXml.Healthcare.Contracts.Carequality;

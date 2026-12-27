@@ -1,4 +1,3 @@
-using CoreXml.EInvoicing;
 using NUnit.Framework;
 using Shouldly;
 

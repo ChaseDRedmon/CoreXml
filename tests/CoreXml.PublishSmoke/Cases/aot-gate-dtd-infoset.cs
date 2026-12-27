@@ -1,4 +1,3 @@
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.DtdInfoset;
 

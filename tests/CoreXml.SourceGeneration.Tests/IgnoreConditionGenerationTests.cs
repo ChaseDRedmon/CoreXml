@@ -1,5 +1,4 @@
 using System.Runtime.Loader;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;

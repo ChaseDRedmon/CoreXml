@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using CoreXml;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
 using NUnit.Framework;

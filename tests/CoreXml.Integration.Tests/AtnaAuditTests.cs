@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
 using CoreXml.Healthcare.Contracts.Atna;
 using CoreXml.Healthcare.Contracts.Carequality;
 using CoreXml.Healthcare.Contracts.Tefca;

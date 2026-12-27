@@ -1,4 +1,3 @@
-using CoreXml.Svg.Sanitizer;
 using NUnit.Framework;
 using Shouldly;
 

@@ -1,10 +1,8 @@
 using System.IO.Compression;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using CoreXml.Cryptography;
-using CoreXml.Saml2;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

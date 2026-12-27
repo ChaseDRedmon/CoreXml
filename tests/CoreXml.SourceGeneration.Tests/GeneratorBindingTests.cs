@@ -4,7 +4,6 @@ using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using XmlSerializer = CoreXml.XmlSerializer;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using CoreXml.Serialization;
 
 namespace CoreXml.Tests;

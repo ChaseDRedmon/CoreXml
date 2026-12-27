@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using Serializer = CoreXml.XmlSerializer;
 using NUnit.Framework;

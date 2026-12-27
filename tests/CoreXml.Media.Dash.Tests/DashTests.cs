@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using CoreXml.Linking;
-using CoreXml.Media.Dash;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

@@ -13,10 +13,8 @@
 //
 // The server is CoreWCF (1.9.2) + this adapter; the client is the stock WCF client.
 
-using System;
 using System.Net;
 using System.ServiceModel;
-using CoreXml.CoreWCF;
 using global::CoreWCF.Configuration;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;

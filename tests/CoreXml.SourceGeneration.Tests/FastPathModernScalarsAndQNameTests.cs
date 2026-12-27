@@ -8,7 +8,6 @@ using System.Text;
 using System.Xml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

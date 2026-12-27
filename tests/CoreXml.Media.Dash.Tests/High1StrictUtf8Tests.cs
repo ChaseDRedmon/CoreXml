@@ -1,4 +1,3 @@
-using CoreXml.Media.Dash;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

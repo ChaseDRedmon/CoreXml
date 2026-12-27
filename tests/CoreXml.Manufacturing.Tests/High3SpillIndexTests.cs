@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
-using CoreXml.Manufacturing;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

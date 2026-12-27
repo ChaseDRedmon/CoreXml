@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml.Packaging.Zip;
 using NUnit.Framework;
 using Shouldly;
 

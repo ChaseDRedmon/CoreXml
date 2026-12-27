@@ -1,12 +1,10 @@
 using System.Buffers;
 using System.IO.Pipelines;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using System.Text;
 using CoreXml.Internal;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

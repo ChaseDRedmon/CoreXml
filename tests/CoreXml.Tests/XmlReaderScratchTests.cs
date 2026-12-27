@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using NUnit.Framework;
 using Shouldly;

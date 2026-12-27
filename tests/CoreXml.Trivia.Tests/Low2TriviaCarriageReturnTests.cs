@@ -1,7 +1,5 @@
 using System.Buffers;
 using System.Text;
-using CoreXml;
-using CoreXml.Trivia;
 using NUnit.Framework;
 using Shouldly;
 

@@ -2,7 +2,6 @@ using System.Buffers;
 using System.IO.Pipelines;
 using System.Runtime.Serialization;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using CoreXml.Serialization;
 using S = CoreXml.XmlSerializer;

@@ -1,8 +1,6 @@
-using System.Buffers;
 using System.Diagnostics;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using StxSerializer = CoreXml.XmlSerializer;
 using NUnit.Framework;

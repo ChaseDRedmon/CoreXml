@@ -4,7 +4,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using CoreXml.Internal.Writer;
 using CoreXml.Serialization;

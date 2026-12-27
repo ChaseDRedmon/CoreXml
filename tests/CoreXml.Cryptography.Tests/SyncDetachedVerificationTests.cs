@@ -3,8 +3,6 @@ using System.IO.Pipelines;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.Cryptography;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

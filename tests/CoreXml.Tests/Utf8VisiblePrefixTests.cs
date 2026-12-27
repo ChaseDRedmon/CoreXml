@@ -1,9 +1,4 @@
-using System;
 using System.Buffers;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using CoreXml;
 using W = CoreXml.Utf8XmlWriter;
 using NUnit.Framework;
 using Shouldly;

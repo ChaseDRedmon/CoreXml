@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Text;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
-using CoreXml.Packaging.Asic;
 using CoreXml.Packaging.Zip;
 using CoreXml.Cryptography.XAdES.Tests;
 using NUnit.Framework;

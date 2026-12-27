@@ -5,7 +5,6 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using CoreXml.Cryptography;
 using CoreXml.Cryptography.XAdES;
-using CoreXml.Packaging.Asic;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

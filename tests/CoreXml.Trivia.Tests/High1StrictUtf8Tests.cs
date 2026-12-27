@@ -1,4 +1,3 @@
-using CoreXml.Trivia;
 using NUnit.Framework;
 using Shouldly;
 

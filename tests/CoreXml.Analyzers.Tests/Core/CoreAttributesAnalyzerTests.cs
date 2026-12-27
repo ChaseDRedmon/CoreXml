@@ -1,6 +1,5 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.CodeFixes.Core;
-using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.Core;

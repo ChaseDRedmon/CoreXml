@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml.Json;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

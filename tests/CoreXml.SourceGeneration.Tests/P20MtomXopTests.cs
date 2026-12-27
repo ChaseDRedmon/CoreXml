@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using CoreXml;
 using CoreXml.Mtom;
 using CoreXml.Serialization;
 using StxSerializer = CoreXml.XmlSerializer;

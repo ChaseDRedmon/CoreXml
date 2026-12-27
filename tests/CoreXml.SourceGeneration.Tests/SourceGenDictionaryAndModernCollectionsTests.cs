@@ -15,7 +15,6 @@ using System.Runtime.Serialization;
 using System.Text;
 using System.Xml;
 using CoreXml.Serialization;
-using CoreXml.Serialization.Metadata;
 using CoreXml.SourceGeneration;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;

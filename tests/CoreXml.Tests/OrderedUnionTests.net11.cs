@@ -1,4 +1,3 @@
-using CoreXml;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
 using NUnit.Framework;

@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using CoreXml;
 using CoreXml.Serialization;
 using S = CoreXml.XmlSerializer;
 using NUnit.Framework;

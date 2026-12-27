@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using CoreXml.Analyzers.Cryptography;
 using CoreXml.CodeFixes.Cryptography;
 using Microsoft.CodeAnalysis;

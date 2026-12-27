@@ -1,11 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using CoreXml;
-using CoreXml.AspNetCore;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;

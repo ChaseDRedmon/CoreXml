@@ -1,9 +1,5 @@
 using System.Buffers;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Writer;
 using NativeXmlReader = System.Xml.XmlReader;
 using NativeXmlWriter = System.Xml.XmlWriter;

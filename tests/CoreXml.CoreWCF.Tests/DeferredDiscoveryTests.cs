@@ -1,6 +1,5 @@
 using CoreXml.Healthcare.Contracts.Tefca;
 using System.Xml.Linq;
-using CoreWCF.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using static CoreXml.CoreWCF.Tests.XcpdWire;
 using NUnit.Framework;

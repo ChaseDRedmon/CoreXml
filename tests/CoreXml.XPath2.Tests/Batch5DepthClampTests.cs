@@ -1,4 +1,3 @@
-using CoreXml.XPath2;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

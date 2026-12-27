@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using System.Xml;
 using Serializer = CoreXml.XmlSerializer;

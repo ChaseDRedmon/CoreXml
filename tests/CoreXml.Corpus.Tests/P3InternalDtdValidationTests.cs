@@ -1,7 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using CoreXml;
-using System.Xml;
 using XmlConformance;
 using static CoreXml.Tests.DtdVerdictAssertions;
 using NUnit.Framework;

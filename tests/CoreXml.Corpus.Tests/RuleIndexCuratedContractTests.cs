@@ -3,7 +3,6 @@ using static CoreXml.Tests.CorpusEditionAuditTests;
 using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using static CoreXml.Tests.RuleIndexCoverageAudit;
 using static CoreXml.Tests.RuleIndexCuratedAudit;
-using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Tests;

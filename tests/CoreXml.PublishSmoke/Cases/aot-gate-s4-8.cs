@@ -1,4 +1,3 @@
-using System.Text;
 using CoreXml.BuildTools;
 using CoreXml.Localization;
 

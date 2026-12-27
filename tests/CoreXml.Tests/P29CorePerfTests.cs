@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
-using CoreXml;
 using CoreXml.Dom;
 using CoreXml.Mtom;
 using CoreXml.Nodes;

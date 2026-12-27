@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization.Metadata;
 using XmlTools.Shared.HistoricalNativeReader;
 using Code = CoreXml.Internal.Reader.ParserErrorCode;

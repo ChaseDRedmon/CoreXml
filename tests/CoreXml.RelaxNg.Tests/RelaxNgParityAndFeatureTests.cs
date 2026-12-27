@@ -1,7 +1,5 @@
 using System.IO.Pipelines;
 using System.Text;
-using CoreXml;
-using CoreXml.RelaxNg;
 using NUnit.Framework;
 using Shouldly;
 

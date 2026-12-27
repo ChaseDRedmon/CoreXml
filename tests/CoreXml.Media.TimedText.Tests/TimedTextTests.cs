@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Text;
-using CoreXml.Media.TimedText;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

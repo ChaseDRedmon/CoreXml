@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;

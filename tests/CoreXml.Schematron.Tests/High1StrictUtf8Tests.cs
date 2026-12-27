@@ -1,4 +1,3 @@
-using CoreXml.Schematron;
 using NUnit.Framework;
 using CoreXml.TestSupport;
 

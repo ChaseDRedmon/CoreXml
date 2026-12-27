@@ -1,7 +1,6 @@
 using CoreXml.Analyzers.Core;
 using CoreXml.Analyzers.SourceGeneration;
 using CoreXml.CodeFixes.SourceGeneration;
-using Microsoft.CodeAnalysis;
 using NUnit.Framework;
 
 namespace CoreXml.Analyzers.Tests.SourceGeneration;

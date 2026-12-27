@@ -1,6 +1,5 @@
 using CoreXml.Dom;
 using CoreXml.XPath;
-using CoreXml.XPath2;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

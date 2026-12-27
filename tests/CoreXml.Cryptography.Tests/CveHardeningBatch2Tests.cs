@@ -3,8 +3,6 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml.Serialization;
-using CoreXml.XPath;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

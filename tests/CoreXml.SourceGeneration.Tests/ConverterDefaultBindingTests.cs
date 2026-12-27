@@ -1,5 +1,4 @@
 using System.Runtime.Loader;
-using CoreXml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using NUnit.Framework;

@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using XmlTools.Shared.HistoricalNativeReader;
 using static CoreXml.Tests.DtdVerdictAssertions;

@@ -8,8 +8,6 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
-using CoreXml;
-using CoreXml.CoreWCF.Security;
 using CoreXml.Cryptography;
 using System.Xml;
 using Microsoft.AspNetCore.Builder;

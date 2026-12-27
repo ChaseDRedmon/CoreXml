@@ -1,6 +1,4 @@
 using System.Text.Json;
-using CoreXml;
-using CoreXml.Json;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using NUnit.Framework;

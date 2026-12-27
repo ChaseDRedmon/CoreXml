@@ -1,4 +1,3 @@
-using CoreXml.Geospatial.Gpx;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

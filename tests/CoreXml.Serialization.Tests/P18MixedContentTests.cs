@@ -1,6 +1,4 @@
 using System.IO.Pipelines;
-using System.Text;
-using CoreXml;
 using CoreXml.Nodes;
 using CoreXml.Serialization;
 using Serializer = CoreXml.XmlSerializer;

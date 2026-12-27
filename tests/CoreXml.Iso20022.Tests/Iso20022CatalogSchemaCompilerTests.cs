@@ -1,7 +1,6 @@
 using System.Buffers;
 using System.Text;
 using CoreXml.Catalogs;
-using CoreXml.Iso20022;
 using CoreXml.Schema;
 using NUnit.Framework;
 using Shouldly;

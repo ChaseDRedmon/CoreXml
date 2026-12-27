@@ -3,7 +3,6 @@ using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.Arm;
 using System.Runtime.Intrinsics.X86;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using NUnit.Framework;
 using Shouldly;

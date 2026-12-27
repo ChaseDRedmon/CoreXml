@@ -1,7 +1,4 @@
-using System.Buffers;
 using System.IO.Pipelines;
-using CoreXml.Dom;
-using System.Xml;
 using StxXmlDocument = CoreXml.Dom.XmlDocument;
 
 namespace CoreXml.Fuzzing.Targets;

@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using CoreXml.Dom;
-using CoreXml.Linking;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

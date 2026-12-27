@@ -1,7 +1,6 @@
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Text;
-using CoreXml;
 using CoreXml.Schema;
 using CoreXml.Serialization.Metadata;
 using CoreXml.Tests.P7FModels;

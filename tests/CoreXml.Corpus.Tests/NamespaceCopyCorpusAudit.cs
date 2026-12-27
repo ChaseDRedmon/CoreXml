@@ -6,7 +6,6 @@ using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using FrameworkReader = global::System.Xml.XmlReader;
 using FrameworkSettings = global::System.Xml.XmlReaderSettings;
 using NodeType = global::System.Xml.XmlNodeType;
-using NUnit.Framework;
 using Shouldly;
 
 namespace CoreXml.Tests;

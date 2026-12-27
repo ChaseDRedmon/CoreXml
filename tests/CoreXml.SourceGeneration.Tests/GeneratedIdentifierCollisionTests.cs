@@ -1,7 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.SourceGeneration;
 using CoreXml.TestSupport;

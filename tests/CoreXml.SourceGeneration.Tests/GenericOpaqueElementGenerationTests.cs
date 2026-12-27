@@ -1,4 +1,9 @@
-using System.Reflection;using System.Runtime.Loader;using CoreXml;using CoreXml.SourceGeneration;using Microsoft.CodeAnalysis;using Microsoft.CodeAnalysis.CSharp;using Microsoft.CodeAnalysis.CSharp.Syntax;using static CoreXml.Tests.OpaqueGeneratorReferences;
+using System.Runtime.Loader;
+using CoreXml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static CoreXml.Tests.OpaqueGeneratorReferences;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

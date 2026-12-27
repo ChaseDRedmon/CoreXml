@@ -1,4 +1,3 @@
-using CoreXml.TaxFiling;
 using NUnit.Framework;
 using Shouldly;
 

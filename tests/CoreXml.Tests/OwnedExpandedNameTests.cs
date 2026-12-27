@@ -1,6 +1,5 @@
 using System.Reflection;
 using System.Text;
-using CoreXml;
 using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using S = CoreXml.XmlSerializer;

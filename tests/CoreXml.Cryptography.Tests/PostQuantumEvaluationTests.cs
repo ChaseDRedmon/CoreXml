@@ -6,8 +6,6 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
-using CoreXml;
-using CoreXml.Cryptography;
 using StxDomDocument = CoreXml.Dom.XmlDocument;
 using StxElementView = CoreXml.Dom.XmlElementView;
 using NUnit.Framework;

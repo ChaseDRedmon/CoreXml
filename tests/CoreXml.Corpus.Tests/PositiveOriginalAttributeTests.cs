@@ -1,4 +1,3 @@
-using CoreXml;
 using XmlConformance;
 using static CoreXml.Tests.P3InternalDtdValidationTests;
 using NUnit.Framework;

@@ -1,10 +1,6 @@
-using System;
 using System.Buffers;
-using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal.Writer;
 using System.Xml;
 using NUnit.Framework;

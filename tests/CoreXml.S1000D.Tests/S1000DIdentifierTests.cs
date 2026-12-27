@@ -1,5 +1,4 @@
 using CoreXml.Dom;
-using CoreXml.S1000D;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

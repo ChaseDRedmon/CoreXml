@@ -2,7 +2,6 @@ using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
-using CoreXml;
 using System.Xml;
 using Kind = P4Performance.BenchTokenKind;
 using Token = P4Performance.BenchToken;

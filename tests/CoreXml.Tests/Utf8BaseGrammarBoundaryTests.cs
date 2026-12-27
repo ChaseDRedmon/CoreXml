@@ -1,10 +1,5 @@
-using System;
 using System.Buffers;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Text;
-using CoreXml;
 using System.Xml;
 using W = CoreXml.Utf8XmlWriter;
 using NUnit.Framework;

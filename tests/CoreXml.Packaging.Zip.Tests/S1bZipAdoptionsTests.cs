@@ -1,7 +1,5 @@
 using System.IO.Compression;
 using System.Text;
-using CoreXml;
-using CoreXml.Packaging.Zip;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

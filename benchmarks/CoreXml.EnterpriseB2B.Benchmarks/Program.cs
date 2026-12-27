@@ -1,9 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml.Catalogs;
 using CoreXml.CodeLists;
-using CoreXml.Dom;
 using CoreXml.ReliableMessaging;
 using CoreXml.Serialization;
 using CoreXml.Wsdl;

@@ -2,7 +2,6 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
-using CoreXml;
 using CoreXml.Internal;
 using NUnit.Framework;
 using Shouldly;

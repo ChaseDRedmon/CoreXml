@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using XmlConformance;
 using static CoreXml.Tests.CorpusEditionAuditTests;
-using static CoreXml.Tests.ProductionDtdCorpusAudit;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

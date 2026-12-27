@@ -1,4 +1,3 @@
-using System;
 using System.Text;
 using CoreXml.Internal;
 using NUnit.Framework;

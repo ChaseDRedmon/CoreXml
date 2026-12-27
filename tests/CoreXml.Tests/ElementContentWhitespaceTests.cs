@@ -1,5 +1,4 @@
 using System.Text;
-using CoreXml;
 using static CoreXml.Tests.DtdVerdictAssertions;
 using NUnit.Framework;
 using Shouldly;

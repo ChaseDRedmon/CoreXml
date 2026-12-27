@@ -2,7 +2,6 @@ using System.Buffers;
 using System.IO.Pipelines;
 using System.Reflection;
 using System.Text;
-using CoreXml.Json;
 using CoreXml.Serialization.Metadata;
 using System.Xml.Linq;
 using NUnit.Framework;

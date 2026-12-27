@@ -1,6 +1,4 @@
 using System.Text;
-using CoreXml;
-using CoreXml.CoreWCF;
 using CoreXml.Serialization;
 using System.Xml;
 using BclXmlElement = System.Xml.Serialization.XmlElementAttribute;
