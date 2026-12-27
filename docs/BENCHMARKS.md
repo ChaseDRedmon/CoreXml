@@ -2,6 +2,54 @@
 
 Measured on `.NET 11.0.1` and `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2). For full reproduction steps and BenchmarkDotNet harnesses, see [`benchmarks/CoreXml.Benchmarks/README.md`](../benchmarks/CoreXml.Benchmarks/README.md), the [PubMed Cross-Language Report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md), and the [TechEmpower Serialization Benchmark](../benchmarks/CoreXml.TechEmpowerBenchmarks/README.md).
 
+## `0.3.0` vs. `0.2.0` Serializer, Routing & E2E Throughput Improvements (`.NET 10.0.16`)
+
+Measured on `.NET 10.0.16` (Linux x64, AMD Ryzen 9 5900X, AVX2) comparing tagged `v0.2.0` (`fdabe124`) against `0.3.0` (`8142499e`, including Tier-1 prolog routing, polymorphic/dictionary/case-insensitive fast paths, and multi-model `[MethodImpl(NoInlining)]` read-frame extraction):
+
+### Core Serializer & Deserializer Micro-Benchmarks (`CoreXml.Benchmarks`)
+
+| Benchmark | Method | `v0.2.0` | `0.3.0` | Delta vs. `v0.2.0` | Speedup vs. `System.Xml` |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `FlatBench` | `GeneratedDefaultRead` | `244.2 ns` (`72 B`) | **`191.9 ns`** (`72 B`) | **-21.4%** | **8.2×** (`1,574.0 ns`, `4,376 B`) |
+| `FlatBench` | `GeneratedDefaultWrite` | `70.3 ns` (`96 B`) | **`71.8 ns`** (`96 B`) | +2.1% | **9.3×** (`665.8 ns`, `8,296 B`) |
+| `FlatBench` | `ReflectionRead` / `ReflectionWrite` | `286.7` / `177.6 ns` | **`207.0` / `111.2 ns`** | **-27.8% / -37.4%** | **7.6× / 6.0×** |
+| `InitRequiredBench` | `GeneratedDefaultRead` | `253.4 ns` (`72 B`) | **`201.6 ns`** (`72 B`) | **-20.4%** | **7.9×** (`1,587.8 ns`, `4,448 B`) |
+| `InitRequiredBench` | `GeneratedMetadataWrite` | `197.6 ns` (`120 B`) | **`112.4 ns`** (`120 B`) | **-43.1%** | **6.4×** (`715.7 ns`, `8,320 B`) |
+| `BorrowedFlatBench` | `GeneratedDefaultRead` | `272.5 ns` (`72 B`) | **`201.3 ns`** (`72 B`) | **-26.1%** | **7.7×** (`1,550.5 ns`, `4,288 B`) |
+| `BorrowedFlatBench` | `GeneratedDefaultWrite` | `68.4 ns` (`0 B`) | **`66.7 ns`** (`0 B`) | **-2.5%** | **9.9×** (`663.1 ns`, `7,856 B`, `100%` less alloc) |
+| `StringFlatBench` | `GeneratedDefaultRead` | `303.8 ns` (`72 B`) | **`237.4 ns`** (`72 B`) | **-21.9%** | **7.6×** (`1,797.6 ns`, `12,192 B`) |
+| `AttributeBench` | `GeneratedDefaultRead` / `Write` | `394.4` / `75.0 ns` | **`373.3` / `71.1 ns`** | **-5.4% / -5.3%** | **4.0× / 9.9×** |
+| `DictionaryBench (4)` | `GeneratedDefaultWrite` | `1,158.0 ns` (`1.99 KB`) | **`215.5 ns`** (`280 B`) | **-81.4%** | inline dictionary fast path |
+| `DictionaryBench (4)` | `GeneratedDefaultRead` | `1,927.0 ns` (`2.74 KB`) | **`468.3 ns`** (`760 B`) | **-75.7%** | inline dictionary fast path |
+| `DictionaryBench (256)` | `GeneratedDefaultRead` / `Write` | `24.53` / `12.45 µs` | **`20.09` / `11.16 µs`** | **-18.1% / -10.3%** | inline dictionary fast path |
+| `DictionaryBench (4096)` | `GeneratedDefaultRead` | `494.85 µs` | **`426.18 µs`** | **-13.9%** | inline dictionary fast path |
+| `CaseInsensitiveNestedBench` | `GeneratedDefaultRead` | `276.62 µs` (`58.7 KB`) | **`53.79 µs`** (`25.5 KB`) | **-80.6%** | Tier-1 case-insensitive read |
+
+### `0.3.0` Tier-1 Prolog, Polymorphic & Extended-Scalar Routing A/B (vs. `v0.2.0`)
+
+| Scenario | `v0.2.0` | `0.3.0` | Speedup |
+| --- | ---: | ---: | ---: |
+| `FlatStringProlog_Read_SourceGen` (`<?xml version="1.0"...?>`) | `7,340.8 ns` (`5,120 B`) | **`508.2 ns`** (`104 B`) | **14.4×** (`-98.0%` alloc) |
+| `Poly_Write_SourceGen` (`[XmlPolymorphic]` / `xsi:type`) | `1,928.6 ns` (`4,272 B`) | **`165.8 ns`** (`312 B`) | **11.6×** (`-92.7%` alloc) |
+| `FlatProlog_Read_SourceGen` (UTF-8 XML declaration) | `2,745.6 ns` (`3,448 B`) | **`375.3 ns`** (`104 B`) | **7.3×** (`-97.0%` alloc) |
+| `FlatBomProlog_Read_SourceGen` (UTF-8 BOM + declaration) | `2,675.7 ns` (`3,448 B`) | **`392.2 ns`** (`104 B`) | **6.8×** (`-97.0%` alloc) |
+| `Nested10Prolog_Read_SourceGen` (nested + declaration) | `14,654.8 ns` (`5,872 B`) | **`2,282.7 ns`** (`1,272 B`) | **6.4×** (`-78.3%` alloc) |
+| `FlatProlog_Read_Reflection` | `2,276.5 ns` (`3,264 B`) | **`527.1 ns`** (`104 B`) | **4.3×** (`-96.8%` alloc) |
+| `Poly_Read_SourceGen` | `2,460.3 ns` (`3,888 B`) | **`590.7 ns`** (`520 B`) | **4.2×** (`-86.6%` alloc) |
+| `ExtendedScalar_Write_SourceGen` | `306.8 ns` (`328 B`) | **`135.1 ns`** (`288 B`) | **2.3×** |
+
+### `0.3.0` E2E ASP.NET Core MVC & CoreWCF SOAP Throughput A/B (`.NET 10.0.16`)
+
+| Suite & Workload | Mode | `v0.2.0` | `0.3.0` | vs. `v0.2.0` | vs. Native `System.Xml` / CoreWCF |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **ASP.NET Core MVC (10 workloads, geomean)** | SourceGen | `4.74×` native | **`4.79×` native** | **+1.1%** | **4.79× faster**, **77.1%** fewer bytes |
+| ASP.NET Core `flat POST` (`c=4`) | SourceGen | `66,410.9 req/s` | **`69,753.5 req/s`** | **+5.0%** | **3.69×** (`-82.2%` alloc) |
+| ASP.NET Core `order-1mb GET` (`c=1`) | SourceGen | `884.9 req/s` | **`973.5 req/s`** | **+10.0%** | **4.30×** (`-90.5%` alloc) |
+| ASP.NET Core `flat POST` (`c=4`) | Reflection | `40,863.3 req/s` | **`44,140.0 req/s`** | **+8.0%** | **2.33×** (`-82.2%` alloc) |
+| **CoreWCF SOAP (5 workloads, geomean)** | SourceGen | `2.19×` native | **`2.23×` native** | **+1.8%** | **2.23× faster** (faster than `v0.2.0` on **5/5**) |
+| CoreWCF `flat SOAP` (`c=1` / `c=4`) | SourceGen | `14,635` / `44,931 req/s` | **`15,527` / `45,483 req/s`** | **+6.1% / +1.2%** | **3.27× / 2.59×** (`-21.3%` / `-22.4%` alloc) |
+| CoreWCF `order-10` / `order-1mb` SOAP | Reflection | `4,624` / `38.9 req/s` | **`4,916` / `52.4 req/s`** | **+6.3% / +34.7%** | **1.32× / 1.72×** |
+
 ## Cross-Language PubMed XML Benchmark (`198.79 MB`, `.NET 10.0.16` / `.NET 11.0.1`)
 
 Evaluated on an authentic `198.79 MB` NIH PubMed/MEDLINE 2026 baseline file (`pubmed26n0653.xml`, 30,000 articles, 3,662,800 elements, 1,454,880 attributes) with 100% verified count/FNV-1a parity across C#, Rust, C++, and C ([full report](../benchmarks/CoreXml.PubMedBenchmarks/results/summary.md)):
@@ -31,8 +79,8 @@ Source generation outperformed native `System.Xml` on **38/38 workloads** in bot
 
 | Area | Speedup vs. Platform | Allocation Reduction vs. Platform |
 | --- | ---: | ---: |
-| Isolated serializer write (`byte[]` / `Stream` / `string`, source gen) | **8.0×–10.0× faster** | **99%–100% fewer bytes** |
-| Isolated serializer read (`byte[]` / `Stream` / `string`, source gen) | **5.3×–6.4× faster** | **98%–99% fewer bytes** |
+| Isolated serializer write (`byte[]` / `Stream` / `string`, source gen, `0.3.0`) | **9.3×–9.9× faster** | **99%–100% fewer bytes** |
+| Isolated serializer read (`byte[]` / `Stream` / `string`, source gen, `0.3.0`) | **7.6×–8.2× faster** | **98%–99.4% fewer bytes** |
 | Long-text read / write | **14.5×** read · **4.2×** write | **78%** read · **72%** write fewer bytes |
 | Read-only `XmlDocument` DOM (1–128 elements) | **1.4×–2.6× faster** | **82%–90% fewer bytes** |
 | Streaming Exc-C14N + SHA-256 (large clinical XML) | **5.5× faster** | **>99.9% fewer GC allocs** (~**51%** lower RSS) |
