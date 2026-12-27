@@ -12,6 +12,8 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+// Tests in this fixture share mutable static LocalConditionEffects counters/faults across parallel methods.
+[NonParallelizable]
 public sealed class MemberIgnoreConditionTests
 {
     private const string Nil = "<n><v xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></n>";

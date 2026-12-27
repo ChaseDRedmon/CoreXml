@@ -170,6 +170,9 @@ public sealed class ConcurrentColdPublishDto
 [XmlSerializable(typeof(ConcurrentColdPublishChildDto))]
 public partial class ConcurrentColdPublishContext : XmlSerializerContext;
 
+// Runs multi-threaded Barrier stress loops; serialized so barrier workers do not contend with
+// timing-sensitive async tests on the shared runner.
+[NonParallelizable]
 public sealed class FastPathConcurrentCompilationTests
 {
     private const int Iterations = 24;
@@ -223,7 +226,7 @@ public sealed class FastPathConcurrentCompilationTests
             for (int w = 0; w < WorkerCount; w++)
             {
                 int workerIndex = w;
-                tasks[w] = Task.Run(() =>
+                tasks[w] = Task.Factory.StartNew(() =>
                 {
                     barrier.SignalAndWait();
                     if ((workerIndex & 1) == 0)
@@ -266,7 +269,7 @@ public sealed class FastPathConcurrentCompilationTests
                             childReadPlan.CompiledReader.ShouldNotBeNull();
                         }
                     }
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
             await Task.WhenAll(tasks);
@@ -327,7 +330,7 @@ public sealed class FastPathConcurrentCompilationTests
             for (int w = 0; w < WorkerCount; w++)
             {
                 int workerIndex = w;
-                tasks[w] = Task.Run(() =>
+                tasks[w] = Task.Factory.StartNew(() =>
                 {
                     barrier.SignalAndWait();
                     if ((workerIndex & 1) == 0)
@@ -358,7 +361,7 @@ public sealed class FastPathConcurrentCompilationTests
                         if (RuntimeFeature.IsDynamicCodeSupported)
                             betaPlan.CompiledReader.ShouldNotBeNull();
                     }
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
             await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(15));
@@ -413,7 +416,7 @@ public sealed class FastPathConcurrentCompilationTests
             for (int w = 0; w < WorkerCount; w++)
             {
                 int lane = w % 3;
-                tasks[w] = Task.Run(() =>
+                tasks[w] = Task.Factory.StartNew(() =>
                 {
                     barrier.SignalAndWait();
                     if (lane == 0)
@@ -466,7 +469,7 @@ public sealed class FastPathConcurrentCompilationTests
                             hostReadPlan.CompiledReader.ShouldNotBeNull();
                         }
                     }
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
             await Task.WhenAll(tasks);
@@ -518,7 +521,7 @@ public sealed class FastPathConcurrentCompilationTests
             for (int w = 0; w < WorkerCount; w++)
             {
                 int lane = w % 3;
-                tasks[w] = Task.Run(() =>
+                tasks[w] = Task.Factory.StartNew(() =>
                 {
                     barrier.SignalAndWait();
                     for (int call = 0; call < 3; call++)
@@ -533,7 +536,7 @@ public sealed class FastPathConcurrentCompilationTests
 
                     if (RuntimeFeature.IsDynamicCodeSupported)
                         unionWritePlan.CompiledStructRoot.ShouldNotBeNull();
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
             await Task.WhenAll(tasks);
@@ -576,7 +579,7 @@ public sealed class FastPathConcurrentCompilationTests
             var tasks = new Task[WorkerCount];
             for (int w = 0; w < WorkerCount; w++)
             {
-                tasks[w] = Task.Run(() =>
+                tasks[w] = Task.Factory.StartNew(() =>
                 {
                     barrier.SignalAndWait();
                     for (int call = 0; call < 3; call++)
@@ -589,7 +592,7 @@ public sealed class FastPathConcurrentCompilationTests
 
                     if (RuntimeFeature.IsDynamicCodeSupported)
                         writePlan.CompiledCoreWriter.ShouldNotBeNull();
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
             await Task.WhenAll(tasks);
@@ -671,7 +674,7 @@ public sealed class FastPathConcurrentCompilationTests
             for (int w = 0; w < WorkerCount; w++)
             {
                 int workerIndex = w;
-                tasks[w] = Task.Run(() =>
+                tasks[w] = Task.Factory.StartNew(() =>
                 {
                     barrier.SignalAndWait();
 
@@ -722,7 +725,7 @@ public sealed class FastPathConcurrentCompilationTests
                         swPlan!.CompiledBody.ShouldNotBeNull();
                         srPlan!.CompiledReader.ShouldNotBeNull();
                     }
-                });
+                }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             }
 
             await Task.WhenAll(tasks);
