@@ -20,7 +20,7 @@ public sealed class XmlDeclarationCaptureTests
             string fields = $"{start}{gap}\"{encoding}\" standalone = 'yes'";
             string declaration = $"<?xml {fields} \t\r\n?>";
             using var source = new MemoryStream(Encoding.ASCII.GetBytes(declaration + "<r/>"));
-            using var reader = new StandardXmlReader(source, strictUtf8Utf16: true, allowLatin1AndWindows1252: true,
+            using var reader = new Utf16ConformanceXmlReader(source, strictUtf8Utf16: true, allowLatin1AndWindows1252: true,
                 bufferSize: 7, byteBufferSize: 17);
             (await reader.ReadAsync()).ShouldBeTrue();
             source.Position.ShouldBe(declaration.Length);
@@ -46,7 +46,7 @@ public sealed class XmlDeclarationCaptureTests
     {
         const string subset = "<!ELEMENT r EMPTY>";
         using var text = new StringReader($"<?xml {fields} \t?><!DOCTYPE r [{subset}]><r/>");
-        using var reader = new StandardXmlReader(text, allowDtd: true, bufferSize: 1);
+        using var reader = new Utf16ConformanceXmlReader(text, allowDtd: true, bufferSize: 1);
         reader.Read().ShouldBeTrue();
         reader.Value.ShouldBe(fields);
         reader.Read().ShouldBeTrue();
@@ -64,7 +64,7 @@ public sealed class XmlDeclarationCaptureTests
     public void InvalidFieldsNeverExposeAPartialDeclaration(string fields)
     {
         using var text = new StringReader($"<?xml {fields}?><r/>");
-        using var reader = new StandardXmlReader(text, bufferSize: 1);
+        using var reader = new Utf16ConformanceXmlReader(text, bufferSize: 1);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
         error.Code.ShouldBe(ParserErrorCode.MalformedDocument);
         reader.Standalone.ShouldBeNull();

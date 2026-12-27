@@ -108,11 +108,11 @@ public sealed class S2ReaderDtdRegressionTests
         }
     }
 
-    // #419: StandardXmlReader.Value does not mutate _node.Attributes, and ReadValueChunk checks surrogates before CopyTo.
+    // #419: Utf16ConformanceXmlReader.Value does not mutate _node.Attributes, and ReadValueChunk checks surrogates before CopyTo.
     [Test]
     public void Candidate_attribute_remains_immutable_after_partial_chunks_and_value_read()
     {
-        using var reader = new StandardXmlReader(new StringReader("<r a='abcdef' b='1234'/>"), historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader("<r a='abcdef' b='1234'/>"), historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue();
         reader.MoveToAttribute("a").ShouldBeTrue();
         char[] buf = new char[2];
@@ -144,7 +144,7 @@ public sealed class S2ReaderDtdRegressionTests
     {
         foreach (string xml in new[] { "<r>a😀</r>", "<r a='a😀'/>" })
         {
-            using var reader = new StandardXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue();
             if (xml.Contains("a='")) reader.MoveToAttribute("a").ShouldBeTrue();
             else reader.Read().ShouldBeTrue();
@@ -171,8 +171,8 @@ public sealed class S2ReaderDtdRegressionTests
             var options = new XmlSerializerOptions { AllowDtd = true };
             options.MakeReadOnly();
             using var inner = bytes
-                ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: true)
-                : new StandardXmlReader(new StringReader(xml), allowDtd: true);
+                ? new Utf16ConformanceXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: true)
+                : new Utf16ConformanceXmlReader(new StringReader(xml), allowDtd: true);
             using var guarded = new DepthLimitedXmlReader(inner, options, normalizeParserFailures: true);
             (asynchronous ? await guarded.ReadAsync() : guarded.Read()).ShouldBeTrue(); // DocumentType
 
@@ -190,8 +190,8 @@ public sealed class S2ReaderDtdRegressionTests
             var options = new XmlSerializerOptions { MaxDepth = 1 };
             options.MakeReadOnly();
             using var inner = bytes
-                ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
-                : new StandardXmlReader(new StringReader(xml));
+                ? new Utf16ConformanceXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+                : new Utf16ConformanceXmlReader(new StringReader(xml));
             using var guarded = new DepthLimitedXmlReader(inner, options, normalizeParserFailures: true);
             (asynchronous ? await guarded.ReadAsync() : guarded.Read()).ShouldBeTrue(); // <r>
 
@@ -209,8 +209,8 @@ public sealed class S2ReaderDtdRegressionTests
             var options = new XmlSerializerOptions();
             options.MakeReadOnly();
             using var inner = bytes
-                ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
-                : new StandardXmlReader(new StringReader(xml));
+                ? new Utf16ConformanceXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
+                : new Utf16ConformanceXmlReader(new StringReader(xml));
             using var guarded = new DepthLimitedXmlReader(inner, options, normalizeParserFailures: true);
             (asynchronous ? await guarded.ReadAsync() : guarded.Read()).ShouldBeTrue(); // <r>
 
@@ -222,7 +222,7 @@ public sealed class S2ReaderDtdRegressionTests
             AssertFaultedState(guarded, inner, err.LineNumber, err.LinePosition);
         }
 
-        static void AssertFaultedState(DepthLimitedXmlReader guarded, StandardXmlReader inner, int line, int pos)
+        static void AssertFaultedState(DepthLimitedXmlReader guarded, Utf16ConformanceXmlReader inner, int line, int pos)
         {
             guarded.ReadState.ShouldBe(CoreXmlReadState.Error);
             inner.ReadState.ShouldBe(CoreXmlReadState.Error);
@@ -354,10 +354,10 @@ public sealed class S2ReaderDtdRegressionTests
         var publicErr = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => { while (publicReader.Read()) { } });
         publicErr.InnerException.ShouldBeOfType<ParserFailure>().Code.ShouldBe(ParserErrorCode.InvalidEncoding);
 
-        // Direct StandardXmlReader (both strictUtf8Utf16 = true and false)
+        // Direct Utf16ConformanceXmlReader (both strictUtf8Utf16 = true and false)
         foreach (bool strict in new[] { true, false })
         {
-            using var candidate = new StandardXmlReader(new MemoryStream(payload), strictUtf8Utf16: strict, allowLatin1AndWindows1252: false, historicalExperimentalSemantics: !strict);
+            using var candidate = new Utf16ConformanceXmlReader(new MemoryStream(payload), strictUtf8Utf16: strict, allowLatin1AndWindows1252: false, historicalExperimentalSemantics: !strict);
             var err = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (candidate.Read()) { } });
             err.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
         }
@@ -414,7 +414,7 @@ public sealed class S2ReaderDtdRegressionTests
         foreach (bool asynchronous in new[] { false, true })
         {
             using var stream = new ChunkedStream(bytes, chunk);
-            using var reader = new StandardXmlReader(stream, allowLatin1AndWindows1252: true, bufferSize: bufferSize, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(stream, allowLatin1AndWindows1252: true, bufferSize: bufferSize, historicalExperimentalSemantics: true);
             string? text = null;
             while (asynchronous ? await reader.ReadAsync() : reader.Read())
             {
@@ -450,7 +450,7 @@ public sealed class S2ReaderDtdRegressionTests
 
         foreach (int bufferSize in new[] { 1, 7, 4096 })
         {
-            using var reader = new StandardXmlReader(new MemoryStream(bytes), allowLatin1AndWindows1252: true, bufferSize: bufferSize, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(new MemoryStream(bytes), allowLatin1AndWindows1252: true, bufferSize: bufferSize, historicalExperimentalSemantics: true);
             var err = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
             err.Code.ShouldBe(ParserErrorCode.InvalidEncoding);
             err.InnerException.ShouldBeOfType<DecoderFallbackException>();
@@ -490,7 +490,7 @@ public sealed class S2ReaderDtdRegressionTests
     public void Candidate_entity_bearing_attributes_remain_immutable_after_partial_chunks_and_value()
     {
         const string xml = "<!DOCTYPE r [<!ENTITY % p ''>%p;<!ENTITY e 'cd'>]><r a='ab&e;ef' b='ab&missing;ef'/>";
-        using var reader = new StandardXmlReader(new StringReader(xml), allowDtd: true, eventObservation: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), allowDtd: true, eventObservation: true);
         while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element) { }
 
         // Expanded entity attribute 'a'
@@ -530,7 +530,7 @@ public sealed class S2ReaderDtdRegressionTests
         const string xml = "<r xmlns='urn:default' xmlns:x='urn:x'><child secret='1'/></r>";
         var options = new XmlSerializerOptions { MaxDepth = 1 };
         options.MakeReadOnly();
-        using var inner = new StandardXmlReader(new StringReader(xml));
+        using var inner = new Utf16ConformanceXmlReader(new StringReader(xml));
         using var guarded = new DepthLimitedXmlReader(inner, options, normalizeParserFailures: true);
         (await guarded.ReadAsync()).ShouldBeTrue(); // <r>
         var err = await ShouldlyTestExtensions.ShouldThrowExactAsync<XmlProcessingException>(async () => await guarded.ReadAsync());
@@ -608,7 +608,7 @@ public sealed class S2ReaderDtdRegressionTests
         byte[] bytes = [.. encoding.GetPreamble(), .. encoding.GetBytes(xml)];
 
         using var stream = new ChunkedStream(bytes, chunk: 1);
-        using var reader = new StandardXmlReader(stream, allowLatin1AndWindows1252: true, bufferSize: 1, byteBufferSize: 4, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(stream, allowLatin1AndWindows1252: true, bufferSize: 1, byteBufferSize: 4, historicalExperimentalSemantics: true);
         string? text = null;
         while (reader.Read())
             if (reader.NodeType == CoreXmlNodeType.Text) text = reader.Value;
@@ -643,7 +643,7 @@ public sealed class S2ReaderDtdRegressionTests
         byte[] bytes = [.. Encoding.UTF8.GetBytes(xml), 0xFF];
         int expectedCol = xml.Length + 1;
 
-        using var reader = new StandardXmlReader(new MemoryStream(bytes), bufferSize: 64, byteBufferSize: 4096, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new MemoryStream(bytes), bufferSize: 64, byteBufferSize: 4096, historicalExperimentalSemantics: true);
         string? seen = null;
         var err = asynchronous
             ? await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () =>

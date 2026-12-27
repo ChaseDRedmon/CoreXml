@@ -13,7 +13,7 @@ public sealed class XmlReaderSetupTests
     [TestCase(true,true)]
     public void ClearingNestedScopesKeepsOnlyImplicitBindings(bool fault, bool xml11)
     {
-        using var reader = new StandardXmlReader(new StringReader(
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(
             (xml11 ? "<?xml version='1.1'?>" : "") +
             "<r xmlns='urn:outer' xmlns:p='urn:one'><n xmlns:p='urn:two'></wrong>"), xml11: xml11);
         var table = reader.NameTable;
@@ -55,7 +55,7 @@ public sealed class XmlReaderSetupTests
     {
         const string xml = "<!DOCTYPE r [<!ENTITY a 'A'><!ENTITY b '&a;B'>]>" +
             "<r><!--first--><?p alpha?>&b;&a;<!--last--><?q beta?></r>";
-        using var reader = new StandardXmlReader(new StringReader(xml), allowDtd: true, bufferSize: cap);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), allowDtd: true, bufferSize: cap);
         var values = new List<string>();
         while (asynchronous ? await reader.ReadAsync() : reader.Read())
         {
@@ -70,10 +70,10 @@ public sealed class XmlReaderSetupTests
     [TestCase(true)]
     public async Task DeclarationMapsAndFirstBindingAreIsolated(bool asynchronous)
     {
-        using var input = new ParserInput(new StringReader(
+        using var input = new Utf16ParserInput(new StringReader(
             "<!ELEMENT r EMPTY><!ATTLIST r id CDATA 'x'><!NOTATION n SYSTEM 'urn:n'>" +
             "<!ENTITY e 'first'><!ENTITY e 'second'>"));
-        using var empty = new ParserInput(new StringReader(""));
+        using var empty = new Utf16ParserInput(new StringReader(""));
         var first = new InternalSubsetReader(input);
         var second = new InternalSubsetReader(empty);
         var model = asynchronous ? await first.ReadModelAsync() : first.ReadModel();
@@ -91,7 +91,7 @@ public sealed class XmlReaderSetupTests
     [Test]
     public void RecursiveParameterEntityFailureReleasesBothStacks()
     {
-        using var input = new ParserInput(new StringReader("doc"));
+        using var input = new Utf16ParserInput(new StringReader("doc"));
         input.EntityDepth.ShouldBe(0);
         input.InParameterEntityExpansion.ShouldBeFalse();
         var entity = new EntityDefinition("e", true, "x");

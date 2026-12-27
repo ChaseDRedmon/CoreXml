@@ -20,7 +20,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: characterBuffer,
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: characterBuffer,
                 documentLimit: Document.Length, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue();
             reader.NodeType.ShouldBe(CoreXmlNodeType.Element);
@@ -74,7 +74,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
             error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code));
             if (error.Code == ParserErrorCode.InvalidEncoding)
@@ -91,7 +91,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new StandardXmlReader(source, bufferSize: buffer,
+            using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer,
                 documentLimit: Document.Length - 1, historicalExperimentalSemantics: true);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
             error.Code.ShouldBe(ParserErrorCode.DocumentLimit);
@@ -99,7 +99,7 @@ public sealed class CandidateTextByteBoundaryTests
         }
     }
 
-    private static void AssertTerminal(StandardXmlReader reader, BoundaryStream source)
+    private static void AssertTerminal(Utf16ConformanceXmlReader reader, BoundaryStream source)
     {
         reader.ReadState.ShouldBe(CoreXmlReadState.Error);
         reader.NodeType.ShouldBe(CoreXmlNodeType.None);

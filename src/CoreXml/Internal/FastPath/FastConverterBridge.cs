@@ -362,7 +362,7 @@ public static class FastConverterBridge
 
     /// <summary>
     /// Reads a single captured leaf XML element slice via <paramref name="converter"/> using a bounded
-    /// <see cref="XmlByteReader"/> and <see cref="CoreXmlSubtreeReader"/> preserving inherited ancestor namespaces
+    /// <see cref="Utf8CoreXmlReader"/> and <see cref="CoreXmlSubtreeReader"/> preserving inherited ancestor namespaces
     /// and remaining <see cref="XmlSerializerOptions.MaxDepth"/>.
     /// </summary>
     public static object? ReadLeafWithConverter(
@@ -442,7 +442,7 @@ public static class FastConverterBridge
                     : documentLimit + wrapperOverhead;
             }
 
-            using var byteReader = new XmlByteReader(
+            using var byteReader = new Utf8CoreXmlReader(
                 rented,
                 totalLen,
                 documentLimit: documentLimit,

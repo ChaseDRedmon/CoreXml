@@ -845,7 +845,7 @@ internal static class NameEventRoundtrip
         }
     }
 
-    private static StandardXmlReader Reader(Stream stream, bool allowDtd) => new(stream, historicalExperimentalSemantics: true, allowDtd: allowDtd,
+    private static Utf16ConformanceXmlReader Reader(Stream stream, bool allowDtd) => new(stream, historicalExperimentalSemantics: true, allowDtd: allowDtd,
         documentLimit: FileLimit, entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32);
 
     private static void Capture(CoreXmlReader reader, List<Event> events, List<Witness>? witnesses)

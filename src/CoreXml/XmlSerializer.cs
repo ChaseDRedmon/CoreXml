@@ -52,7 +52,7 @@ public static partial class XmlSerializer
                 xml.Position = startPos;
                 return false;
             }
-            using var byteReader = new Internal.Reader.XmlByteReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
+            using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
             value = ReadRoot(byteReader, returnType, options, rootInfo);
             return true;
         }
@@ -488,7 +488,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -521,7 +521,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, returnType, options);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -553,7 +553,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -586,7 +586,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
             }
             finally { ArrayPool<byte>.Shared.Return(rented, clearArray: true); }

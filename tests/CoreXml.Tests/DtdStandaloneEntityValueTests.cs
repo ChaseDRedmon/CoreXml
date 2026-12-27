@@ -28,7 +28,7 @@ public sealed class DtdStandaloneEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true) : new StandardXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); reader.Standalone.ShouldBe(true); reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
             reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Whitespace); reader.Value.ShouldBe("\n");
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
@@ -50,7 +50,7 @@ public sealed class DtdStandaloneEntityValueTests
         {
             string xml = (standalone is null ? "" : "<?xml version='1.0' standalone='no'?>") + "<!DOCTYPE r [<!ENTITY owner '&target;'>" + Pe(Target(storage)) + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new StandardXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
             Drain(reader); reader.Standalone.ShouldBe(standalone is null ? (bool?)null : false);
             reader.Dtd!.Entities[("owner", false)].Text.ShouldBe("&target;"); reader.Dtd.Entities[("target", false)].Origin!.Value.IsExternalMarkupDeclaration.ShouldBeTrue();
         }
@@ -61,7 +61,7 @@ public sealed class DtdStandaloneEntityValueTests
         const string target = "<!ENTITY target 'value'>";
         string subset = "<!ENTITY owner '&target;'>" + Pe(target);
         using var source = new RecordingReader(subset + (bracket ? "]unread" : ""), 1);
-        using var input = new ParserInput(source, documentLimit: subset.Length + target.Length + (bracket ? 1 : 0), entityLimit: target.Length, bufferSize: 1, baseUri: Base);
+        using var input = new Utf16ParserInput(source, documentLimit: subset.Length + target.Length + (bracket ? 1 : 0), entityLimit: target.Length, bufferSize: 1, baseUri: Base);
         var lexer = new InternalSubsetReader(input); DtdModel? model = null;
         model = lexer.ReadModel(stopAtEndBracket: bracket);
         model.ShouldNotBeNull(); model.Entities[("owner", false)].Text.ShouldBe("&target;");
@@ -77,7 +77,7 @@ public sealed class DtdStandaloneEntityValueTests
     public void ReadAll_arity_and_default_non_yes_context_are_preserved()
     {
         string subset = "<!ENTITY owner '&target;'>" + Pe(Target("internal"));
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         new InternalSubsetReader(input).ReadAll()[("owner", false)].Text.ShouldBe("&target;");
     }
     [TestCase("forward-root")] [TestCase("missing")] [TestCase("unused-cycle")] [TestCase("root-external")]
@@ -94,7 +94,7 @@ public sealed class DtdStandaloneEntityValueTests
             "reference-in-pe" => Pe("<!ENTITY target 'value'><!ENTITY owner '&target;'>"),
             _ => "<!ENTITY % target 'not-general'><!ENTITY owner '&target;'>"
         };
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         // Historical M22 missing-name cases now publish as raw EntityValue data.
         var model = new InternalSubsetReader(input).ReadModel();
         model.Entities[("owner", false)].Text.ShouldBe(string.Equals(kind, "unused-cycle", StringComparison.Ordinal) ? "&owner;" : "&target;");
@@ -108,7 +108,7 @@ public sealed class DtdStandaloneEntityValueTests
     {
         string replacement = "<!ENTITY " + name + " '" + literal + "'>";
         string subset = "<!ENTITY owner '&" + name + ";'>" + Pe(replacement);
-        using var input = new ParserInput(new StringReader(subset), entityLimit: replacement.Length, bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), entityLimit: replacement.Length, bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         model.Entities[("owner", false)].Text.ShouldBe("&" + name + ";");
         model.Entities[(name, false)].Origin!.Value.IsFromParameterEntity.ShouldBeTrue(); input.Budget.EntityCharacters.ShouldBe(replacement.Length);
@@ -119,7 +119,7 @@ public sealed class DtdStandaloneEntityValueTests
         const string root = "<!ENTITY target 'root'>";
         string pe = Pe("<!ENTITY target 'pe'>");
         string subset = (rootFirst ? root + pe : pe + root) + "<!ENTITY % target 'separate'><!ENTITY owner '&target;'>";
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
         if (rootFirst)
         {
             var model = new InternalSubsetReader(input).ReadModel();
@@ -131,7 +131,7 @@ public sealed class DtdStandaloneEntityValueTests
     public void Unparsed_target_keeps_its_existing_diagnostic_and_reference_order_is_left_to_right(bool unparsedFirst)
     {
         string subset = "<!ENTITY owner '" + (unparsedFirst ? "&u;&target;" : "&target;&u;") + "'>" + Pe("<!ENTITY target 'value'><!ENTITY u SYSTEM 'urn:unused' NDATA n>");
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         error.Message.ShouldContain("EntityValue cannot reference unparsed entity 'u'",Shouldly.Case.Sensitive); error.Location.ShouldBe(Position(subset, "&u;"));
         error.UnresolvedReference.ShouldBeNull();
@@ -140,7 +140,7 @@ public sealed class DtdStandaloneEntityValueTests
     public void Quota_failure_during_parsing_precedes_publication_check(string quota)
     {
         const string target = "<!ENTITY target 'value'>"; string subset = "<!ENTITY owner '&target;'>" + Pe(target);
-        using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length + target.Length - (string.Equals(quota, "document", StringComparison.Ordinal) ? 1 : 0),
+        using var input = new Utf16ParserInput(new StringReader(subset), documentLimit: subset.Length + target.Length - (string.Equals(quota, "document", StringComparison.Ordinal) ? 1 : 0),
             entityLimit: target.Length - (string.Equals(quota, "entity", StringComparison.Ordinal) ? 1 : 0), bufferSize: 1);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         error.Code.ShouldBe(string.Equals(quota, "document", StringComparison.Ordinal) ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit); error.UnresolvedReference.ShouldBeNull();
@@ -151,9 +151,9 @@ public sealed class DtdStandaloneEntityValueTests
     public void Syntax_and_source_failure_before_publication_keep_precedence_and_original_exception_identity()
     {
         string subset = "<!ENTITY owner '&target;'>" + Pe(Target("internal"));
-        using var invalid = new ParserInput(new StringReader(subset + "<!ELEMENT r (a|)>"), bufferSize: 1);
+        using var invalid = new Utf16ParserInput(new StringReader(subset + "<!ELEMENT r (a|)>"), bufferSize: 1);
         var syntax = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(invalid).ReadModel()); syntax.Message.ShouldNotContain("Standalone EntityValue",Shouldly.Case.Sensitive);
-        var sentinel = new IOException("source EOF"); using var source = new FailingEofReader(subset, sentinel); using var input = new ParserInput(source, bufferSize: 1);
+        var sentinel = new IOException("source EOF"); using var source = new FailingEofReader(subset, sentinel); using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => new InternalSubsetReader(input).ReadModel()).ShouldBeSameAs(sentinel);
         input.State.ShouldBe(ParserInputState.Error); int calls = source.Calls; input.Read().ShouldBe(-1); input.Dispose(); source.Calls.ShouldBe(calls); source.IsDisposed.ShouldBeFalse();
     }
@@ -162,7 +162,7 @@ public sealed class DtdStandaloneEntityValueTests
     {
         string xml = "<?xml version='1.0' encoding='" + (unsupported ? "unknown-encoding" : "utf-16") + "' standalone='yes'?>" +
             "<!DOCTYPE r [<!ENTITY owner '&target;'>" + Pe(Target("internal")) + "]><r/>";
-        using var source = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1); using var reader = new StandardXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var source = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1); using var reader = new Utf16ConformanceXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
         error.Code.ShouldBe(unsupported ? ParserErrorCode.UnsupportedEncoding : ParserErrorCode.InvalidEncoding);
         reader.Standalone.ShouldBeNull(); reader.Dtd.ShouldBeNull(); error.Message.ShouldNotContain("Standalone EntityValue",Shouldly.Case.Sensitive); AssertTerminal(reader); source.IsDisposed.ShouldBeFalse();
@@ -171,7 +171,7 @@ public sealed class DtdStandaloneEntityValueTests
     public void Root_declared_external_reference_still_rejects_on_actual_use_without_resource_access(string standalone)
     {
         string xml = "<?xml version='1.0' standalone='" + standalone + "'?><!DOCTYPE r [<!ENTITY owner '&target;'><!ENTITY target SYSTEM 'urn:never-resolved'>]><r>&target;</r>";
-        using var reader = new StandardXmlReader(new StringReader(xml), true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), true, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => Drain(reader)); error.Code.ShouldBe(ParserErrorCode.ExternalResource); error.UnresolvedReference.ShouldBeNull(); AssertTerminal(reader);
     }
 
@@ -184,14 +184,14 @@ public sealed class DtdStandaloneEntityValueTests
         int line = source.AsSpan(0, index).Count('\n') + 1, column = index - source.LastIndexOf('\n', index);
         return new(Base, line, column, 0);
     }
-    private static void AssertTerminal(StandardXmlReader reader)
+    private static void AssertTerminal(Utf16ConformanceXmlReader reader)
     {
         var location = reader.Input.Location; long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
         reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Input.EntityDepth.ShouldBe(0);
         for (int i = 0; i < 8; i++) reader.Read().ShouldBeFalse(); reader.Close(); reader.Close();
         reader.ReadState.ShouldBe(CoreXmlReadState.Closed); reader.Input.Location.ShouldBe(location); reader.Input.Budget.DocumentCharacters.ShouldBe(document); reader.Input.Budget.EntityCharacters.ShouldBe(entity);
     }
-    private static void Drain(StandardXmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(Utf16ConformanceXmlReader reader) { while (reader.Read()) { } }
     private sealed class ChunkStream(byte[] bytes, int chunk) : MemoryStream(bytes)
     {
         internal int Calls { get; private set; }

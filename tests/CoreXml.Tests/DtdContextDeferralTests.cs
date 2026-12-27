@@ -206,7 +206,7 @@ public sealed class DtdContextDeferralTests
     public void Preloaded_fragment_metadata_is_not_whole_document_PE_or_standalone_proof()
     {
         const string replacement = "<!ENTITY owner '&missing;'>";
-        using var input = new ParserInput(new StringReader(""), entityLimit: replacement.Length, bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(""), entityLimit: replacement.Length, bufferSize: 1);
         input.PushEntity(new EntityDefinition("preloaded", true, replacement));
         var model = new InternalSubsetReader(input).ReadModel();
         model.HasParameterEntityReferences.ShouldBeFalse(); model.Entities[("owner", false)].Origin!.Value.IsFromParameterEntity.ShouldBeTrue();
@@ -214,13 +214,13 @@ public sealed class DtdContextDeferralTests
         input.State.ShouldBe(ParserInputState.EndOfInput); input.EntityDepth.ShouldBe(0);
     }
 
-    private static void Exercise(string xml, Action<StandardXmlReader> check)
+    private static void Exercise(string xml, Action<Utf16ConformanceXmlReader> check)
     {
         foreach (int buffer in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true) : new StandardXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
             check(reader); (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile).ShouldBeTrue();
             int calls = bytes ? stream.Calls : text.Requests.Count; var cursor = reader.Input.Location;
             long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
@@ -232,7 +232,7 @@ public sealed class DtdContextDeferralTests
     }
     private static string Pe(string replacement, string name = "p") => "<!ENTITY % " + name + " \"" + replacement.Replace("&", "&#38;", StringComparison.Ordinal).Replace("%", "&#37;", StringComparison.Ordinal).Replace("\"", "&#34;", StringComparison.Ordinal) + "\">%" + name + ";";
     private static string Document(string subset, string body, string? standalone) => "<?xml version='1.0'" + (standalone is null ? "" : " standalone='" + standalone + "'") + "?>\r\n<!DOCTYPE r [" + subset + "]>" + body;
-    private static void Drain(StandardXmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(Utf16ConformanceXmlReader reader) { while (reader.Read()) { } }
     private static SourceLocation At(string xml, string token, long id = 0)
     {
         int index = xml.IndexOf(token, StringComparison.Ordinal); (index >= 0).ShouldBeTrue();

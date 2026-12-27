@@ -135,7 +135,7 @@ public sealed class NativeDtdVisibilityTests
             result.Declarations.ShouldBe(0);
         }
         using var input = new StringReader(Control);
-        using var candidate = new StandardXmlReader(input, allowDtd: true, documentLimit: 2048, entityLimit: 128, historicalExperimentalSemantics: true);
+        using var candidate = new Utf16ConformanceXmlReader(input, allowDtd: true, documentLimit: 2048, entityLimit: 128, historicalExperimentalSemantics: true);
         while (candidate.Read()) { }
         var dtd = candidate.Dtd.ShouldBeOfType<DtdModel>();
         dtd.Attributes[("r", "c")].Type.ShouldBe(DtdAttributeType.CData);
@@ -467,7 +467,7 @@ public sealed class NativeDtdVisibilityTests
         using CoreXmlReader? ownedReader = route switch
         {
             "production" => bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options),
-            "candidate" => new StandardXmlReader(input, allowDtd: true,
+            "candidate" => new Utf16ConformanceXmlReader(input, allowDtd: true,
                 documentLimit: 2048, entityLimit: 128, elementDepthLimit: 8, historicalExperimentalSemantics: true),
             _ => null
         };

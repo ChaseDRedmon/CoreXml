@@ -138,9 +138,9 @@ public sealed class CandidateXml11ContentModelTests
     {
         using var stream = new UnreadStream();
         using var text = new UnreadText();
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new Utf16ConformanceXmlReader(stream, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new Utf16ConformanceXmlReader(text, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
         stream.Reads.ShouldBe(0);
         text.Reads.ShouldBe(0);
@@ -180,13 +180,13 @@ public sealed class CandidateXml11ContentModelTests
         }
     }
 
-    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, int depth = 64,
+    private static Utf16ConformanceXmlReader Open(string xml, bool bytes, int buffer = 1, int depth = 64,
         bool attributes = false, bool models = true, byte[]? original = null)
         => bytes
-            ? new StandardXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), allowDtd: false,
+            ? new Utf16ConformanceXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
                 xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true)
-            : new StandardXmlReader(new StringReader(xml), allowDtd: false,
+            : new Utf16ConformanceXmlReader(new StringReader(xml), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
                 xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true);
 }

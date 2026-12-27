@@ -3,7 +3,7 @@ using System.Xml;
 using System.Xml.Schema;
 using System.Xml.XPath;
 using XmlTools.Shared.HistoricalNativeReader;
-using RawReader = CoreXml.Internal.Reader.StandardXmlReader;
+using RawReader = CoreXml.Internal.Reader.Utf16ConformanceXmlReader;
 using NUnit.Framework;
 using Shouldly;
 using CoreXml.TestSupport;

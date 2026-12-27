@@ -113,8 +113,8 @@ receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plum
 ## Linked reader/writer package source closure
 
 `verify-packages` also retains `src/CoreXml/Internal/Reader` as `reader-source-pins.json`
-in the existing trusted source fence, also within the runtime-source membership fence. The 13 owned reader/DTD implementation files are all required regular, non-symlink files: `StandardXmlReader.cs`,
-`StandardXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `ParserContracts.cs`, `ParserInput.cs`, and
+in the existing trusted source fence, also within the runtime-source membership fence. The 13 owned reader/DTD implementation files are all required regular, non-symlink files: `Utf16ConformanceXmlReader.cs`,
+`Utf16ConformanceXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `ParserContracts.cs`, `Utf16ParserInput.cs`, and
 `XmlStreamTextReader.cs` under `src/CoreXml/Internal/Reader`, plus `DtdModel.cs`, `InternalSubsetReader.cs`,
 `InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`, `InternalSubsetReader.Entities.cs`,
 `InternalSubsetReader.Markup.cs`, and `InternalSubsetReader.Notations.cs` under `src/CoreXml/Dtd`. The relocated reader `PROVENANCE.md`, reader `DOTNET-LICENSE.txt`

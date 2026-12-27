@@ -67,7 +67,7 @@ public sealed partial class XmlElementNode : XmlNode
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
+                using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ParseFromReader(byteReader, options);
             }
             finally { System.Buffers.ArrayPool<byte>.Shared.Return(rented, clearArray: true); }
@@ -115,7 +115,7 @@ public sealed partial class XmlElementNode : XmlNode
                     int total = stream.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
                     if (XmlSerializer.IsByteReaderEligible(rented.AsSpan(0, total), options))
                     {
-                        using var byteReader = new Internal.Reader.XmlByteReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
+                        using var byteReader = new Internal.Reader.Utf8CoreXmlReader(rented, total, options, normalizeParserFailures: true, validatedUtf8: true);
                         return ParseFromReader(byteReader, options);
                     }
                     stream.Position = startPos;

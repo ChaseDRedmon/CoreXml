@@ -18,7 +18,7 @@ public sealed class XmlReaderScratchTests
     {
         string data = new('x', 2 * size + 4);
         using var text = new StringReader(data);
-        using var reader = new StandardXmlReader(text, bufferSize: size);
+        using var reader = new Utf16ConformanceXmlReader(text, bufferSize: size);
         reader.PrimeDecodedInput();
         reader.Input.BufferedCharacters.ShouldBe(size);
         reader.Input.Budget.DocumentCharacters.ShouldBe(size);
@@ -27,7 +27,7 @@ public sealed class XmlReaderScratchTests
 
         using var bytes = new MemoryStream(Encoding.UTF8.GetBytes(data));
         using var bridge = new XmlStreamTextReader(bytes, byteBufferSize: size);
-        using var input = new ParserInput(bridge);
+        using var input = new Utf16ParserInput(bridge);
         bridge.Attach(input);
         input.Read().ShouldBe('x');
         bytes.Position.ShouldBe(4);
@@ -42,7 +42,7 @@ public sealed class XmlReaderScratchTests
     public void QuotaProbeConsumesOnlyOneExcessCharacter(int size)
     {
         using var source = new StringReader("<r>" + new string('a', size - 2) + "suffix");
-        using var reader = new StandardXmlReader(source, documentLimit: size, bufferSize: size);
+        using var reader = new Utf16ConformanceXmlReader(source, documentLimit: size, bufferSize: size);
         reader.PrimeDecodedInput();
         reader.Input.BufferedCharacters.ShouldBe(size);
         reader.Read().ShouldBeTrue();
@@ -58,8 +58,8 @@ public sealed class XmlReaderScratchTests
         const string Document = "<r>payload</r>";
         using var text = new InspectText(Document);
         using var bytes = new InspectBytes(Encoding.UTF8.GetBytes(Document));
-        using var a = new StandardXmlReader(text, bufferSize: Size);
-        using var b = new StandardXmlReader(bytes, bufferSize: Size, byteBufferSize: Size);
+        using var a = new Utf16ConformanceXmlReader(text, bufferSize: Size);
+        using var b = new Utf16ConformanceXmlReader(bytes, bufferSize: Size, byteBufferSize: Size);
         foreach (var reader in new[] { a, b })
         {
             (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBeTrue();
@@ -82,7 +82,7 @@ public sealed class XmlReaderScratchTests
     {
         var gates = new P3RefillGates();
         using var stream = new P3AwaitedStream("<root/>", gates);
-        using var reader = new StandardXmlReader(stream);
+        using var reader = new Utf16ConformanceXmlReader(stream);
         Task<bool> pending = reader.ReadAsync();
         var gate = await gates.Next();
         var failure = new IOException("late");
@@ -91,7 +91,7 @@ public sealed class XmlReaderScratchTests
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(reader.Close).Code.ShouldBe(ParserErrorCode.ReentrantOperation);
             pending.IsCompleted.ShouldBeFalse();
             gates.Active.ShouldBe(1);
-            using var other = new StandardXmlReader(new StringReader("<other/>"));
+            using var other = new Utf16ConformanceXmlReader(new StringReader("<other/>"));
             other.Read().ShouldBeTrue();
             other.Name.ShouldBe("other");
             other.Read().ShouldBeFalse();
@@ -142,14 +142,14 @@ public sealed class XmlReaderScratchTests
     {
         const string Xml = "<!DOCTYPE r [<!ENTITY e '<n/>'>]><r>&e;tail</r>";
         using var source = new MemoryStream(Encoding.UTF8.GetBytes(Xml));
-        using var reader = new StandardXmlReader(source, allowDtd: true, bufferSize: 257, byteBufferSize: 257);
+        using var reader = new Utf16ConformanceXmlReader(source, allowDtd: true, bufferSize: 257, byteBufferSize: 257);
         bool nested = false, tail = false;
         while (asynchronous ? await reader.ReadAsync() : reader.Read())
         {
             if (reader.Name is "n")
             {
                 nested = true;
-                using var other = new StandardXmlReader(new MemoryStream("<other/>"u8.ToArray()),
+                using var other = new Utf16ConformanceXmlReader(new MemoryStream("<other/>"u8.ToArray()),
                     bufferSize: 257, byteBufferSize: 257);
                 other.Read().ShouldBeTrue();
                 other.Read().ShouldBeFalse();

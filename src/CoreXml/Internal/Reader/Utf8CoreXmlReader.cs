@@ -13,10 +13,10 @@ namespace CoreXml.Internal.Reader;
 /// common XML 1.0 constructs (elements, attributes, text, CDATA, comments, processing instructions,
 /// namespaces, character references). When it reaches a construct it does not support (a DTD, an entity
 /// reference, or XML 1.1) it sets <see cref="RequiresFallback"/> and throws
-/// <see cref="XmlByteReaderFallbackException"/>; the caller then re-reads the same bytes with
-/// <see cref="StandardXmlReader"/>.
+/// <see cref="Utf8CoreXmlReaderFallbackException"/>; the caller then re-reads the same bytes with
+/// <see cref="Utf16ConformanceXmlReader"/>.
 /// </summary>
-internal sealed class XmlByteReader : CoreXmlReader
+internal sealed class Utf8CoreXmlReader : CoreXmlReader
 {
     private readonly byte[] _bytes;
     private readonly int _length;
@@ -66,12 +66,12 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     public bool RequiresFallback { get; private set; }
 
-    internal XmlByteReader(byte[] bytes, XmlSerializerOptions options, bool normalizeParserFailures = false)
+    internal Utf8CoreXmlReader(byte[] bytes, XmlSerializerOptions options, bool normalizeParserFailures = false)
         : this(bytes, (bytes ?? throw new ArgumentNullException(nameof(bytes))).Length, options, normalizeParserFailures)
     {
     }
 
-    internal XmlByteReader(byte[] bytes, int length, XmlSerializerOptions options, bool normalizeParserFailures = false, bool validatedUtf8 = false)
+    internal Utf8CoreXmlReader(byte[] bytes, int length, XmlSerializerOptions options, bool normalizeParserFailures = false, bool validatedUtf8 = false)
         : this(bytes, length,
             (options ?? throw new ArgumentNullException(nameof(options))).MaxCharactersInDocument,
             options.MaxDepth,
@@ -83,7 +83,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
     }
 
-    internal XmlByteReader(byte[] bytes, long documentLimit = int.MaxValue, int maxDepth = 64,
+    internal Utf8CoreXmlReader(byte[] bytes, long documentLimit = int.MaxValue, int maxDepth = 64,
         Xml10Edition xmlEdition = Xml10Edition.Fifth, bool allowDtd = false,
         long entityLimit = 1024 * 1024, bool normalizeParserFailures = false)
         : this(bytes, (bytes ?? throw new ArgumentNullException(nameof(bytes))).Length,
@@ -91,7 +91,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
     }
 
-    internal XmlByteReader(byte[] bytes, int length, long documentLimit, int maxDepth,
+    internal Utf8CoreXmlReader(byte[] bytes, int length, long documentLimit, int maxDepth,
         Xml10Edition xmlEdition, bool allowDtd, long entityLimit, bool normalizeParserFailures, bool validatedUtf8 = false)
     {
         ArgumentNullException.ThrowIfNull(bytes);
@@ -121,7 +121,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             || (length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
             || utf8Bom;
         if (bom && !utf8Bom)
-            ThrowHelper.ThrowXmlByteReaderFallback("Non-UTF-8 byte order mark requires the candidate reader.");
+            ThrowHelper.ThrowUtf8CoreXmlReaderFallback("Non-UTF-8 byte order mark requires the candidate reader.");
 
         int startPos = utf8Bom ? 3 : 0;
         ReadOnlySpan<byte> payload = bytes.AsSpan(startPos, length - startPos);
@@ -999,7 +999,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 {
                     av ??= MaterializeRawValue(raw.ValueStart, raw.ValueLength, raw.NeedsUnescape, raw.IsAscii);
                     if (string.Equals(av, "default", StringComparison.Ordinal)) space = CoreXmlSpace.Default;
-                    else RequireFallback("xml:space requires StandardXmlReader handling.");
+                    else RequireFallback("xml:space requires Utf16ConformanceXmlReader handling.");
                 }
             }
             else if (_namespaces.LookupNamespace(ap) is { Length: > 0 } resolvedUri) au = resolvedUri;
@@ -1434,7 +1434,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (_normalizeParserFailures)
             ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedDocument, reason, Location);
         RequiresFallback = true;
-        ThrowHelper.ThrowXmlByteReaderFallback(reason);
+        ThrowHelper.ThrowUtf8CoreXmlReaderFallback(reason);
     }
 
     private void ParseDeclarationAttributes(string content)
@@ -1613,10 +1613,10 @@ internal sealed class XmlByteReader : CoreXmlReader
 }
 
 /// <exception>
-/// Thrown by <see cref="XmlByteReader"/> when it reaches a construct it does not support (a DTD,
+/// Thrown by <see cref="Utf8CoreXmlReader"/> when it reaches a construct it does not support (a DTD,
 /// an entity reference, or XML 1.1). The caller re-reads the same bytes with the candidate reader.
 /// </exception>
-internal sealed class XmlByteReaderFallbackException : Exception
+internal sealed class Utf8CoreXmlReaderFallbackException : Exception
 {
-    public XmlByteReaderFallbackException(string message) : base(message) { }
+    public Utf8CoreXmlReaderFallbackException(string message) : base(message) { }
 }

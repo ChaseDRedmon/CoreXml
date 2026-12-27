@@ -33,9 +33,9 @@ public sealed class CandidateXml11TokenizedNameTests
             foreach (int buffer in new[] { 1, 7 })
             {
                 using var reader = bytes
-                    ? new StandardXmlReader(new MemoryStream(data), xml11: true, xml11ElementDeclarations: true,
+                    ? new Utf16ConformanceXmlReader(new MemoryStream(data), xml11: true, xml11ElementDeclarations: true,
                         xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true)
-                    : new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(data)), xml11: true,
+                    : new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(data)), xml11: true,
                         xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element) { }
                 reader.Name.ShouldBe(pin.Name);

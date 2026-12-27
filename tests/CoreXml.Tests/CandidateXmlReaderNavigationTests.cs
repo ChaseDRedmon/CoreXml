@@ -212,7 +212,7 @@ public sealed class CandidateXmlReaderNavigationTests
         }
     }
 
-    private static StandardXmlReader Candidate(string xml, int buffer = 4096, bool allowDtd = false) =>
+    private static Utf16ConformanceXmlReader Candidate(string xml, int buffer = 4096, bool allowDtd = false) =>
         new(new StringReader(xml), allowDtd: allowDtd, bufferSize: buffer, historicalExperimentalSemantics: true);
 
     private static XmlReader Native(string xml) => XmlReader.Create(new StringReader(xml),

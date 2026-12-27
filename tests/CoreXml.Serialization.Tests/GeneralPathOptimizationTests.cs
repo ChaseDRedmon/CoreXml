@@ -197,7 +197,7 @@ public sealed class GeneralPathOptimizationTests
         string xml = XmlSerializer.Serialize(sample, opts);
         Encoding.UTF8.GetString(utf8).ShouldBe(xml);
 
-        // Round-trip via XmlByteReader (UTF-8 lookup + UTF-8 scalar peek) and StandardXmlReader (string)
+        // Round-trip via Utf8CoreXmlReader (UTF-8 lookup + UTF-8 scalar peek) and Utf16ConformanceXmlReader (string)
         RichScalarBase? fromBytes = XmlSerializer.Deserialize<RichScalarBase>(utf8.AsSpan(), opts);
         RichScalarBase? fromText = XmlSerializer.Deserialize<RichScalarBase>(xml, opts);
 
@@ -369,7 +369,7 @@ public sealed class GeneralPathOptimizationTests
         okStr.ShouldNotBeNull();
         okStr!.Plain.ShouldBe(55);
 
-        using (var byteReader = new Internal.Reader.XmlByteReader(validXml, validXml.Length, opts, normalizeParserFailures: true, validatedUtf8: true))
+        using (var byteReader = new Internal.Reader.Utf8CoreXmlReader(validXml, validXml.Length, opts, normalizeParserFailures: true, validatedUtf8: true))
         {
             UnicodeMemberModel? okBytes = XmlSerializer.Deserialize<UnicodeMemberModel>(byteReader, rootOverride, opts);
             okBytes.ShouldNotBeNull();
@@ -380,7 +380,7 @@ public sealed class GeneralPathOptimizationTests
         const string emptyNsChildStr = "<UnicodeMemberModel xmlns=\"urn:override-ns\"><Plain xmlns=\"\">55</Plain></UnicodeMemberModel>";
         byte[] emptyNsChild = Encoding.UTF8.GetBytes(emptyNsChildStr);
         ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<UnicodeMemberModel>(emptyNsChildStr, rootOverride, strictOpts));
-        using (var byteReader = new Internal.Reader.XmlByteReader(emptyNsChild, emptyNsChild.Length, strictOpts, normalizeParserFailures: true, validatedUtf8: true))
+        using (var byteReader = new Internal.Reader.Utf8CoreXmlReader(emptyNsChild, emptyNsChild.Length, strictOpts, normalizeParserFailures: true, validatedUtf8: true))
         {
             ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() => XmlSerializer.Deserialize<UnicodeMemberModel>(byteReader, rootOverride, strictOpts));
         }

@@ -67,7 +67,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         w.WriteStartElement("\u037F", "r", "urn:n");
         w.WriteQualifiedName("\U00010000", "urn:n"); w.WriteEndElement();
         Wire(sink, "<\u037F:r xmlns:\u037F=\"urn:n\">\u037F:\U00010000</\u037F:r>");
-        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new Utf16ConformanceXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read().ShouldBeTrue();
         reader.LookupNamespace("\u037F").ShouldBe("urn:n");
         reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.Text);

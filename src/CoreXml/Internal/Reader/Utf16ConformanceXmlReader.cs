@@ -5,7 +5,7 @@ using System.Text;
 namespace CoreXml.Internal.Reader;
 
 // Shared candidate document reader; the Core decoded public selection is staged in XmlSerializerOptions.
-internal sealed partial class StandardXmlReader
+internal sealed partial class Utf16ConformanceXmlReader
 {
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
     private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
@@ -87,7 +87,7 @@ internal sealed partial class StandardXmlReader
             FirstChildrenContentViolation = new(parent.Name, parent.Location, location, kind);
     }
 
-    private readonly ParserInput _input;
+    private readonly Utf16ParserInput _input;
     private readonly XmlStreamTextReader? _streamInput;
     private readonly ExternalResourceLoader? _externalResourceLoader;
     private readonly InternalSubsetReader _lexer;
@@ -119,7 +119,7 @@ internal sealed partial class StandardXmlReader
     private bool _attributeValue, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true;
     private ILookup<string, DtdAttributeDefinition>? _defaults;
 
-    internal StandardXmlReader(Stream source, bool allowDtd = false,
+    internal Utf16ConformanceXmlReader(Stream source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
@@ -136,7 +136,7 @@ internal sealed partial class StandardXmlReader
             historicalExperimentalSemantics, strictUtf8Utf16, allowLatin1AndWindows1252, allowAdditionalEncodings, encodingProvider,
             externalDtdResolver, externalDtdLimits, maxAttributes, maxNameLength) { }
 
-    internal StandardXmlReader(TextReader source, bool allowDtd = false,
+    internal Utf16ConformanceXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
@@ -159,7 +159,7 @@ internal sealed partial class StandardXmlReader
             throw new ArgumentException("XML 1.1 element declarations require xml11:true and allowDtd:false.", nameof(xml11ElementDeclarations));
         if (allowDtd && xml11 && historicalExperimentalSemantics) throw new ArgumentException("The experimental XML 1.1 profile prohibits DTDs.", nameof(allowDtd));
         if (elementDepthLimit is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(elementDepthLimit));
-        _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11, fourthEdition);
+        _input = new Utf16ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11, fourthEdition);
         _streamInput = source as XmlStreamTextReader;
         _streamInput?.Attach(_input);
         _namespaces = new ReaderNamespaceContext(_nameTable);
@@ -207,7 +207,7 @@ internal sealed partial class StandardXmlReader
     internal void ObserveDtdProcessingInstructions(Action<string, string, SourceLocation> observer) =>
         _lexer.ProcessingInstructionObserver = observer;
 
-    internal ParserInput Input => _input;
+    internal Utf16ParserInput Input => _input;
     internal string? EncodingName => _streamInput?.EncodingName;
     // Physical declaration and encoding commit, retained even after a later reader failure.
     internal bool Xml11VersionEstablished => _input.Xml11 && _input.Xml11DeclarationComplete;
@@ -236,7 +236,7 @@ internal sealed partial class StandardXmlReader
         finally { EndRead(); }
     }
 
-    public override bool Read() => ParserInput.Complete(ReadCoreAsync(false, default));
+    public override bool Read() => Utf16ParserInput.Complete(ReadCoreAsync(false, default));
 
     public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
 

@@ -41,7 +41,7 @@ public sealed class XmlDeclarationDecoderTests
             using var source = new MemoryStream(bytes);
             using var decoder = new XmlStreamTextReader(source, strictUtf8Utf16: true,
                 allowLatin1AndWindows1252: true, byteBufferSize: size);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] chars = new char[32];
             foreach (char expected in prefix)
@@ -75,7 +75,7 @@ public sealed class XmlDeclarationDecoderTests
         {
             using var source = new MemoryStream(bytes);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: size);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] one = new char[1];
             for (int i = 0; i < xml.Length; i++)
@@ -98,7 +98,7 @@ public sealed class XmlDeclarationDecoderTests
         {
             using var source = new MemoryStream(bytes);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: size);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] chars = new char[16];
             foreach (char c in "<?xy")
@@ -126,7 +126,7 @@ public sealed class XmlDeclarationDecoderTests
             byte[] marker = bom ? encoding.GetPreamble() : [];
             using var source = new SplitInput([.. marker, .. encoding.GetBytes(prefix + payload)]);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: 5);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             char[] chars = ['#', '#', '#'];
             for (int i = 0; i < prefix.Length; i++)
@@ -170,7 +170,7 @@ public sealed class XmlDeclarationDecoderTests
 
             using var source = new SplitInput([.. encoding.GetPreamble(), .. encoding.GetBytes("<?x"), .. tail]);
             using var decoder = new XmlStreamTextReader(source, byteBufferSize: 5);
-            using var parser = new ParserInput(decoder);
+            using var parser = new Utf16ParserInput(decoder);
             decoder.Attach(parser);
             foreach (char c in "<?x")
             {

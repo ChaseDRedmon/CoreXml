@@ -79,7 +79,7 @@ public sealed class CandidateXml11TextEntityTests
     [Test]
     public void Validated_frame_proof_is_identity_bound_and_ends_at_pop()
     {
-        using var input = new ParserInput(new StringReader("<!ENTITY e '&#1;'>]"), xml11: true);
+        using var input = new Utf16ParserInput(new StringReader("<!ENTITY e '&#1;'>]"), xml11: true);
         var subset = new InternalSubsetReader(input, xml11ElementDeclarations: true, xml11TextEntities: true);
         var entity = subset.ReadModel(stopAtEndBracket: true).Entities[("e", false)];
         input.PushEntity(entity, subset);
@@ -96,7 +96,7 @@ public sealed class CandidateXml11TextEntityTests
     [Test]
     public void Unchecked_frames_do_not_inherit_numeric_origin()
     {
-        using var input = new ParserInput(new StringReader("<!ENTITY e '&#1;'>]"), xml11: true);
+        using var input = new Utf16ParserInput(new StringReader("<!ENTITY e '&#1;'>]"), xml11: true);
         var subset = new InternalSubsetReader(input, xml11ElementDeclarations: true, xml11TextEntities: true);
         var entity = subset.ReadModel(stopAtEndBracket: true).Entities[("e", false)];
         input.PushEntity(entity); // Even an admitted definition needs an explicitly proven frame.
@@ -146,9 +146,9 @@ public sealed class CandidateXml11TextEntityTests
     {
         using var stream = new UnreadStream();
         using var text = new UnreadText();
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new Utf16ConformanceXmlReader(stream, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true, historicalExperimentalSemantics: true));
-        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
+        ShouldlyTestExtensions.ShouldThrowExact<ArgumentException>(() => new Utf16ConformanceXmlReader(text, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true, historicalExperimentalSemantics: true));
         stream.Reads.ShouldBe(0);
         text.Reads.ShouldBe(0);
@@ -217,9 +217,9 @@ public sealed class CandidateXml11TextEntityTests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
             using (var reader = bytes
-                ? new StandardXmlReader(stream, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
+                ? new Utf16ConformanceXmlReader(stream, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
                     documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
+                : new Utf16ConformanceXmlReader(text, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
                     documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer, historicalExperimentalSemantics: true))
             {
                 if (limits.Error is { } code)
@@ -246,9 +246,9 @@ public sealed class CandidateXml11TextEntityTests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
             using var reader = bytes
-                ? new StandardXmlReader(stream, xml11: true, xml11ElementDeclarations: true,
+                ? new Utf16ConformanceXmlReader(stream, xml11: true, xml11ElementDeclarations: true,
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, xml11: true, xml11ElementDeclarations: true,
+                : new Utf16ConformanceXmlReader(text, xml11: true, xml11ElementDeclarations: true,
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer, historicalExperimentalSemantics: true);
             ReadContent(reader).ShouldBe("abc");
             reader.Dtd.ShouldNotBeNull();
@@ -289,7 +289,7 @@ public sealed class CandidateXml11TextEntityTests
         => Declaration + "<!DOCTYPE r [" + subset + "]>" + body;
 
     // Capture only document-element content, never prolog/trailing whitespace.
-    private static string ReadContent(StandardXmlReader reader, string? attribute = null)
+    private static string ReadContent(Utf16ConformanceXmlReader reader, string? attribute = null)
     {
         var value = new StringBuilder();
         bool inside = false, root = false;
@@ -308,13 +308,13 @@ public sealed class CandidateXml11TextEntityTests
         return value.ToString();
     }
 
-    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
+    private static Utf16ConformanceXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
         bool models = false, bool entities = true, byte[]? original = null)
         => bytes
-            ? new StandardXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), xml11: true,
+            ? new Utf16ConformanceXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), xml11: true,
                 xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
                 xml11ContentModels: models, bufferSize: buffer, historicalExperimentalSemantics: true)
-            : new StandardXmlReader(new StringReader(xml), xml11: true,
+            : new Utf16ConformanceXmlReader(new StringReader(xml), xml11: true,
                 xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
                 xml11ContentModels: models, bufferSize: buffer, historicalExperimentalSemantics: true);
 

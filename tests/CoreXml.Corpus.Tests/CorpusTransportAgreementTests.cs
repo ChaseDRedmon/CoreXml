@@ -93,7 +93,7 @@ public sealed class CorpusTransportAgreementTests
             {
                 var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
                 {
-                    using var reader = new StandardXmlReader(candidateStream, allowDtd: false,
+                    using var reader = new Utf16ConformanceXmlReader(candidateStream, allowDtd: false,
                         documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
                     while (reader.Read()) { }
                 });
@@ -102,7 +102,7 @@ public sealed class CorpusTransportAgreementTests
             }
             else
             {
-                string candidate = Observe(() => new StandardXmlReader(candidateStream, allowDtd: false,
+                string candidate = Observe(() => new Utf16ConformanceXmlReader(candidateStream, allowDtd: false,
                     documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true));
                 Report(pin, "candidate Stream", candidate);
                 candidate.ShouldBe("reject");
@@ -118,7 +118,7 @@ public sealed class CorpusTransportAgreementTests
             Report(pin, "production decoded TextReader", decodedProduction);
             decodedProduction.ShouldBe("reject");
             using var candidateText = new StringReader(text);
-            string decodedCandidate = Observe(() => new StandardXmlReader(candidateText, allowDtd: false,
+            string decodedCandidate = Observe(() => new Utf16ConformanceXmlReader(candidateText, allowDtd: false,
                 documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true));
             Report(pin, "candidate decoded TextReader", decodedCandidate);
             decodedCandidate.ShouldBe("reject");
@@ -171,9 +171,9 @@ public sealed class CorpusTransportAgreementTests
         using var candidateText = new StringReader(text);
         using var ns = HistoricalNativeReaderFactory.CreateReader(nativeStream, SecureOptions());
         using var nt = HistoricalNativeReaderFactory.CreateReader(nativeText, SecureOptions());
-        using var cs = new StandardXmlReader(candidateStream, allowDtd: false,
+        using var cs = new Utf16ConformanceXmlReader(candidateStream, allowDtd: false,
             documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
-        using var ct = new StandardXmlReader(candidateText, allowDtd: false,
+        using var ct = new Utf16ConformanceXmlReader(candidateText, allowDtd: false,
             documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
         foreach (var reader in new CoreXmlReader[] { ns, nt, cs, ct })
             StructuralEvents(reader).ShouldBe(expected);

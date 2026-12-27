@@ -16,8 +16,8 @@ public sealed class CandidateValueChunkSecurityTests
         {
             using var text = new RecordingReader(xml, 1);
             using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, true, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(text, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             reader.CanReadValueChunk.ShouldBeTrue();
             reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue();
             reader.NodeType.ShouldBe(CoreXmlNodeType.Text);
@@ -46,8 +46,8 @@ public sealed class CandidateValueChunkSecurityTests
         {
             using var text = new RecordingReader(xml, 1);
             using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new StandardXmlReader(stream, bufferSize: buffer, baseUri: "source []", historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, bufferSize: buffer, baseUri: "source []", historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, bufferSize: buffer, baseUri: "source []", historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(text, bufferSize: buffer, baseUri: "source []", historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); reader.Read().ShouldBeTrue();
             reader.ReadValueChunk(new char[2], 0, 2).ShouldBe(1);
             int calls = bytes ? stream.Calls : text.Requests.Count;
@@ -73,11 +73,11 @@ public sealed class CandidateValueChunkSecurityTests
     {
         using var text = new RecordingReader("<r>value</r>", 1);
         using var stream = new TrackingStream(Encoding.UTF8.GetBytes("<r>value</r>"));
-        StandardXmlReader? reader = null;
+        Utf16ConformanceXmlReader? reader = null;
         Action callback = () => reader!.ReadValueChunk(Array.Empty<char>(), 0, 0);
         text.BeforeRead = callback; text.SwallowCallbackError = swallow;
         stream.BeforeRead = callback; stream.SwallowCallbackError = swallow;
-        using (reader = bytes ? new StandardXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true) : new StandardXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true))
+        using (reader = bytes ? new Utf16ConformanceXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true))
         {
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
             error.Code.ShouldBe(ParserErrorCode.ReentrantOperation);

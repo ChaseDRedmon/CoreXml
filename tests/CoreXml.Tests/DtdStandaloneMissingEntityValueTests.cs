@@ -29,8 +29,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration); reader.Standalone.ShouldBe(true);
             if (string.Equals(history, "none", StringComparison.Ordinal))
             {
@@ -65,7 +65,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             string subset = (string.Equals(history, "prior", StringComparison.Ordinal) ? Pe(Comment) : "") + "<!ENTITY owner '&missing;'>" + (string.Equals(history, "after", StringComparison.Ordinal) ? Pe(Comment) : "");
             string xml = "<?xml version='1.0'" + (standalone is null ? "" : " standalone='no'") + "?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new StandardXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
             while (reader.Read()) { }
             reader.Dtd!.Entities[("owner", false)].Text.ShouldBe("&missing;");
             reader.Dtd.Entities.ContainsKey(("missing", false)).ShouldBeFalse();
@@ -78,7 +78,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     {
         string subset = "<!ENTITY owner '&missing;'>" + Pe(Comment);
         using var source = new RecordingReader(subset + (bracket ? "]unread" : ""), 1);
-        using var input = new ParserInput(source, documentLimit: subset.Length + Comment.Length + (bracket ? 1 : 0), entityLimit: Comment.Length, bufferSize: 1, baseUri: Base);
+        using var input = new Utf16ParserInput(source, documentLimit: subset.Length + Comment.Length + (bracket ? 1 : 0), entityLimit: Comment.Length, bufferSize: 1, baseUri: Base);
         var lexer = new InternalSubsetReader(input); DtdModel? model = null;
         model = lexer.ReadModel(stopAtEndBracket: bracket);
         model.ShouldNotBeNull(); model.Entities[("owner", false)].Text.ShouldBe("&missing;"); input.EntityDepth.ShouldBe(0);
@@ -93,7 +93,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     [Test]
     public void ReadAll_default_context_rejects_missing_targets_without_PE_references()
     {
-        using var input = new ParserInput(new StringReader("<!ENTITY owner '&missing;'>"), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader("<!ENTITY owner '&missing;'>"), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadAll();
         model[("owner", false)].Text.ShouldBe("&missing;");
     }
@@ -101,7 +101,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     public void Predefined_names_need_no_explicit_binding(string name)
     {
         string subset = "<!ENTITY owner '&" + name + ";'>";
-        using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length, bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), documentLimit: subset.Length, bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         (model.Entities).ShouldHaveSingleItem(); model.Entities.ContainsKey((name, false)).ShouldBeFalse(); model.Entities[("owner", false)].Text.ShouldBe("&" + name + ";");
         input.Budget.EntityCharacters.ShouldBe(0);
@@ -112,7 +112,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         foreach (bool duplicate in new[] { false, true })
         {
             string replacement = (duplicate ? "<!ENTITY " + (parameter ? "% " : "") + "owner 'kept'>" : "") + "<!ENTITY " + (parameter ? "% " : "") + "owner '&missing;'>";
-            using var input = new ParserInput(new StringReader(Pe(replacement)), entityLimit: replacement.Length, bufferSize: 1);
+            using var input = new Utf16ParserInput(new StringReader(Pe(replacement)), entityLimit: replacement.Length, bufferSize: 1);
             var model = new InternalSubsetReader(input).ReadModel();
             model.Entities[("owner", parameter)].Text.ShouldBe(duplicate ? "kept" : "&missing;");
             model.Entities[("owner", parameter)].Origin!.Value.IsFromParameterEntity.ShouldBeTrue(); model.HasParameterEntityReferences.ShouldBeTrue();
@@ -122,7 +122,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     [TestCase("&#38;missing;")] [TestCase("&#x26;missing;")]
     public void CharRef_produced_ampersands_are_not_rescanned(string literal)
     {
-        using var input = new ParserInput(new StringReader("<!ENTITY owner '" + literal + "'>"), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader("<!ENTITY owner '" + literal + "'>"), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         model.Entities[("owner", false)].Text.ShouldBe("&missing;"); (model.Entities).ShouldHaveSingleItem();
     }
@@ -136,7 +136,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             "pi" => "<?pi &missing;?>",
             _ => "<!ENTITY external SYSTEM '&missing;'><!NOTATION n SYSTEM '&missing;'>"
         };
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         model.Entities.ContainsKey(("owner", false)).ShouldBeFalse(); model.Entities.ContainsKey(("missing", false)).ShouldBeFalse();
         if (string.Equals(kind, "unused-pe", StringComparison.Ordinal)) model.Entities[("p", true)].Text.ShouldBe("<!ENTITY owner '&missing;'>");
@@ -151,7 +151,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         {
             string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true) : new StandardXmlReader(text, true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true) : new Utf16ConformanceXmlReader(text, true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reader.Read());
             error.Code.ShouldBe(ParserErrorCode.MalformedSubset); error.UnresolvedReference.ShouldBeNull(); reader.Dtd.ShouldBeNull();
             error.Message.ShouldContain($"EntityValue references undeclared entity '{missing}'.",Shouldly.Case.Sensitive);
@@ -164,7 +164,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         bool missingFirst = order.StartsWith("missing", StringComparison.Ordinal), unparsed = order.Contains("unparsed", StringComparison.Ordinal);
         string subset = "<!ENTITY owner '" + (missingFirst ? "&missing;&target;" : "&target;&missing;") + "'>" +
             (unparsed ? "<!ENTITY target SYSTEM 'urn:unused' NDATA n>" : Pe("<!ENTITY target 'known'>"));
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1, baseUri: Base);
         if (!unparsed) { var model = new InternalSubsetReader(input).ReadModel(); model.Entities[("owner", false)].Text.ShouldBe(missingFirst ? "&missing;&target;" : "&target;&missing;"); return; }
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         {
@@ -176,7 +176,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
     public void Parsing_limits_precede_pending_missing_reference_diagnostics(string kind)
     {
         string subset = "<!ENTITY owner '&missing;'>" + (string.Equals(kind, "depth", StringComparison.Ordinal) ? Pe(Pe(Comment, "inner"), "outer") : Pe(Comment));
-        using var input = new ParserInput(new StringReader(subset), documentLimit: string.Equals(kind, "document", StringComparison.Ordinal) ? subset.Length + Comment.Length - 1 : 10_000,
+        using var input = new Utf16ParserInput(new StringReader(subset), documentLimit: string.Equals(kind, "document", StringComparison.Ordinal) ? subset.Length + Comment.Length - 1 : 10_000,
             entityLimit: string.Equals(kind, "entity", StringComparison.Ordinal) ? Comment.Length - 1 : 10_000, entityDepthLimit: string.Equals(kind, "depth", StringComparison.Ordinal) ? 1 : 64, bufferSize: 1);
         var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
         error.Code.ShouldBe(string.Equals(kind, "document", StringComparison.Ordinal) ? ParserErrorCode.DocumentLimit : string.Equals(kind, "entity", StringComparison.Ordinal) ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit);
@@ -187,10 +187,10 @@ public sealed class DtdStandaloneMissingEntityValueTests
     public void Earlier_source_failure_and_swallowed_callback_reentry_do_not_publish_pending_missing_references()
     {
         string subset = "<!ENTITY owner '&missing;'>" + Pe(Comment);
-        var sentinel = new IOException("EOF source failure"); using var source = new FailingEofReader(subset, sentinel); using var input = new ParserInput(source, bufferSize: 1);
+        var sentinel = new IOException("EOF source failure"); using var source = new FailingEofReader(subset, sentinel); using var input = new Utf16ParserInput(source, bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => new InternalSubsetReader(input).ReadModel()).ShouldBeSameAs(sentinel);
         input.State.ShouldBe(ParserInputState.Error); int calls = source.Calls; input.Read().ShouldBe(-1); input.Dispose(); source.Calls.ShouldBe(calls); source.IsDisposed.ShouldBeFalse();
-        using var callbackSource = new RecordingReader(subset, 1); using var callbackInput = new ParserInput(callbackSource, bufferSize: 1);
+        using var callbackSource = new RecordingReader(subset, 1); using var callbackInput = new Utf16ParserInput(callbackSource, bufferSize: 1);
         ParserFailure? observed = null; int callbacks = 0;
         var lexer = new InternalSubsetReader(callbackInput, (_, _) => { callbacks++; try { callbackInput.Read(); } catch (ParserFailure error) { observed = error; } });
         var failure = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => lexer.ReadModel());
@@ -208,8 +208,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             reader.Read().ShouldBeTrue(); reader.NodeType.ShouldBe(CoreXmlNodeType.XmlDeclaration);
             if (pe)
             {
@@ -296,19 +296,19 @@ public sealed class DtdStandaloneMissingEntityValueTests
         // No final publication scan may outrank a late source failure or acquire the borrowed source.
         var sentinel = new IOException("closing source failure");
         using (var source = new FailingEofReader(Document("<!ENTITY owner '&missing;'>", "]"), sentinel))
-        using (var reader = new StandardXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true))
+        using (var reader = new Utf16ConformanceXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true))
         {
             ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => { while (reader.Read()) { } }).ShouldBeSameAs(sentinel); reader.Dtd.ShouldBeNull();
             int calls = source.Calls; reader.Read().ShouldBeFalse(); reader.Close(); source.Calls.ShouldBe(calls); source.IsDisposed.ShouldBeFalse();
         }
-        void Check(string xml, Action<StandardXmlReader> check)
+        void Check(string xml, Action<Utf16ConformanceXmlReader> check)
         {
             foreach (int buffer in new[] { 1, 7, 64 })
             foreach (bool bytes in new[] { false, true })
             {
                 using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
-                using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true)
-                    : new StandardXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
+                using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true)
+                    : new Utf16ConformanceXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
                 check(reader); (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile).ShouldBeTrue();
                 int calls = bytes ? stream.Calls : text.Requests.Count; long position = stream.Position;
                 var snapshot = (reader.Input.Location, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters, reader.Input.EntityDepth);

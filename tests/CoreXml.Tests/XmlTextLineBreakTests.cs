@@ -16,7 +16,7 @@ public sealed class XmlTextLineBreakTests
     [TestCase("\n\r",2,true,1)]
     public void NormalizesOnlyWhenTheWholeBreakIsKnown(string raw, int size, bool recognized, int consumed)
     {
-        using var input = new ParserInput(new StringReader(raw + "<"), bufferSize: size);
+        using var input = new Utf16ParserInput(new StringReader(raw + "<"), bufferSize: size);
         input.Peek().ShouldBe(raw[0]);
         int available = input.BufferedCharacters;
         input.TryReadBufferedTextCharacter(out char value).ShouldBe(recognized);
@@ -30,7 +30,7 @@ public sealed class XmlTextLineBreakTests
     [Test]
     public void CaptureAndEntityInputStayWithTheLexer()
     {
-        using var captured = new ParserInput(new StringReader("\r\n!"));
+        using var captured = new Utf16ParserInput(new StringReader("\r\n!"));
         captured.BeginCapture();
         captured.Peek().ShouldBe('\r');
         captured.TryReadBufferedTextCharacter(out _).ShouldBeFalse();
@@ -38,12 +38,12 @@ public sealed class XmlTextLineBreakTests
         captured.Read().ShouldBe('\n');
         captured.EndCapture().ShouldBe("\n");
 
-        using var nested = new ParserInput(new StringReader("text"));
+        using var nested = new Utf16ParserInput(new StringReader("text"));
         nested.PushEntity(new EntityDefinition("e", false, "\r\n", Line: int.MaxValue));
         nested.Peek().ShouldBe('\r');
         nested.TryReadBufferedTextCharacter(out _).ShouldBeFalse();
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => nested.Read()).Code.ShouldBe(ParserErrorCode.LocationLimit);
-        using var input11 = new ParserInput(new StringReader("\r\u0085"), xml11: true);
+        using var input11 = new Utf16ParserInput(new StringReader("\r\u0085"), xml11: true);
         input11.Peek().ShouldBe('\n');
         input11.TryReadBufferedTextCharacter(out _).ShouldBeFalse();
     }
@@ -62,9 +62,9 @@ public sealed class XmlTextLineBreakTests
         string xml = "<r>" + raw + "<tail/>\r\n\r\n</r>";
         foreach (bool fourth in new[] { false, true })
         {
-            using var reference = new StandardXmlReader(new StringReader(xml), bufferSize: 1,
+            using var reference = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1,
                 allowDtd: true, fourthEdition: fourth);
-            using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: cap,
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: cap,
                 documentLimit: xml.Length, fourthEdition: fourth);
             int textCount = 0;
             while (true)
@@ -90,12 +90,12 @@ public sealed class XmlTextLineBreakTests
     public async Task FaultsAfterPhysicalBreaksKeepTheirLocation(string suffix)
     {
         string xml = "<r>" + string.Concat(Enumerable.Repeat("ok\r\n", 128)) + suffix + "</r>";
-        using var reference = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
+        using var reference = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1);
         reference.Read().ShouldBeTrue();
         var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => reference.Read());
         foreach (int size in new[] { 2, 13, 57, 1024 })
         {
-            using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: size);
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: size);
             (await reader.ReadAsync()).ShouldBeTrue();
             var actual = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () => { await reader.ReadAsync(); });
             ((actual.Code, actual.Location, actual.Message)).ShouldBe((expected.Code, expected.Location, expected.Message));
@@ -108,7 +108,7 @@ public sealed class XmlTextLineBreakTests
     public async Task SplitCarriageReturnWaitsForThePendingRead(string tail, bool cancel)
     {
         using var source = new SplitReader();
-        using var reader = new StandardXmlReader(source);
+        using var reader = new Utf16ConformanceXmlReader(source);
         using var cancellation = new CancellationTokenSource();
         (await reader.ReadAsync()).ShouldBeTrue();
         var pending = reader.ReadAsync(cancellation.Token).AsTask();

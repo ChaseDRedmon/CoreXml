@@ -82,7 +82,7 @@ public sealed class CandidateXml11SubsetMiscTests
     [Test]
     public void Comment_and_pi_callbacks_receive_normalized_eols()
     {
-        using var input = new ParserInput(new StringReader("<!--a\r\nb\r\u0085c\u0085d\u2028e--><?p a\r\nb\r\u0085c\u0085d\u2028e?>"), xml11: true, bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader("<!--a\r\nb\r\u0085c\u0085d\u2028e--><?p a\r\nb\r\u0085c\u0085d\u2028e?>"), xml11: true, bufferSize: 1);
         // Isolated subset scanner starts after the enclosing document declaration.
         input.Xml11DeclarationComplete = true;
         var comments = new List<string>();
@@ -126,8 +126,8 @@ public sealed class CandidateXml11SubsetMiscTests
         {
             string xml = Document("<!--ok--><?p?><!ELEMENT r EMPTY>");
             using var reader = bytes
-                ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(new StringReader(xml), xml11: true, historicalExperimentalSemantics: true);
+                ? new Utf16ConformanceXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(new StringReader(xml), xml11: true, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() =>
             {
                 while (reader.Read()) reader.NodeType.ShouldNotBe(CoreXmlNodeType.DocumentType);
@@ -146,7 +146,7 @@ public sealed class CandidateXml11SubsetMiscTests
         Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant().ShouldBe("d6fc7082792a3b2e7f89c3bf07397ebe0d2618616e2b58e233c93f2454e90590");
         Encoding.UTF8.GetString(original).ShouldNotContain("&data;",Shouldly.Case.Sensitive);
         foreach (int buffer in new[] { 1, 7 })
-        using (var reader = new StandardXmlReader(new MemoryStream(original), xml11: true,
+        using (var reader = new Utf16ConformanceXmlReader(new MemoryStream(original), xml11: true,
             xml11ElementDeclarations: true, xml11TextEntities: true, bufferSize: buffer, entityLimit: 1, historicalExperimentalSemantics: true))
         {
             while (reader.Read())
@@ -157,13 +157,13 @@ public sealed class CandidateXml11SubsetMiscTests
         }
     }
 
-    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
+    private static Utf16ConformanceXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
         bool models = false, bool entities = false, long documentLimit = 16 * 1024 * 1024)
         => bytes
-            ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true,
+            ? new Utf16ConformanceXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true,
                 xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, xml11ContentModels: models,
                 xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1, historicalExperimentalSemantics: true)
-            : new StandardXmlReader(new StringReader(xml), xml11: true,
+            : new Utf16ConformanceXmlReader(new StringReader(xml), xml11: true,
                 xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, xml11ContentModels: models,
                 xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1, historicalExperimentalSemantics: true);
 }

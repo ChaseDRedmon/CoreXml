@@ -24,7 +24,7 @@ public static partial class XmlSerializer
             case DepthLimitedXmlReader candidate:
                 candidate.ThrowIfFailed();
                 break;
-            case Internal.Reader.XmlByteReader byteReader:
+            case Internal.Reader.Utf8CoreXmlReader byteReader:
                 byteReader.ThrowIfFailed();
                 break;
             default:
@@ -37,9 +37,9 @@ public static partial class XmlSerializer
     }
 
     // O(n) SIMD pre-screen for the synchronous byte reader (#490): avoids a full second XML
-    // tokenization pass while guaranteeing that any valid XML document requiring StandardXmlReader
+    // tokenization pass while guaranteeing that any valid XML document requiring Utf16ConformanceXmlReader
     // (non-UTF-8 BOM/encoding, XML 1.1, DTDs, xml:space, or MaxCharactersInDocument) is routed to
-    // StandardXmlReader before any user constructors, setters, converters, or callbacks execute.
+    // Utf16ConformanceXmlReader before any user constructors, setters, converters, or callbacks execute.
     internal static bool IsByteReaderEligible(ReadOnlySpan<byte> bytes, XmlSerializerOptions options) =>
         ByteReaderEligible(bytes, options);
 
@@ -49,7 +49,7 @@ public static partial class XmlSerializer
         bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         if (!utf8Bom)
         {
-            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to StandardXmlReader.
+            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to Utf16ConformanceXmlReader.
             if (bytes[0] is 0x00 or 0x4C ||
                 (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
                                        (bytes[0] == 0xFE && bytes[1] == 0xFF) ||
@@ -61,15 +61,15 @@ public static partial class XmlSerializer
         if (payload.IsEmpty || (options.MaxCharactersInDocument < int.MaxValue && payload.Length > options.MaxCharactersInDocument * 3L))
             return false;
 
-        // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
-        // so invalid UTF-8 defers to StandardXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
+        // Validate UTF-8 once via SIMD (Utf8CoreXmlReader skips repeating Utf8.IsValid via validatedUtf8: true)
+        // so invalid UTF-8 defers to Utf16ConformanceXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
         if (!System.Text.Unicode.Utf8.IsValid(payload))
             return false;
         if (payload.Length > options.MaxCharactersInDocument &&
             XmlEncoding.CountUtf16Chars(payload) > options.MaxCharactersInDocument)
             return false;
 
-        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to StandardXmlReader.
+        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to Utf16ConformanceXmlReader.
         if (payload.IndexOf("<!D"u8) >= 0 || payload.IndexOf("xml:space"u8) >= 0)
             return false;
 
@@ -541,7 +541,7 @@ public static partial class XmlSerializer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryLookupAttribute(
         Utf8MemberLookup? utf8Lookup,
-        XmlByteReader? byteReader,
+        Utf8CoreXmlReader? byteReader,
         Dictionary<(string, string, XmlMemberKind), int> lookup,
         CoreXmlReader reader,
         out int index)
@@ -559,7 +559,7 @@ public static partial class XmlSerializer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool TryLookupElementFast(
         Utf8MemberLookup? utf8Lookup,
-        XmlByteReader? byteReader,
+        Utf8CoreXmlReader? byteReader,
         Dictionary<(string, string, XmlMemberKind), int> lookup,
         CoreXmlReader reader,
         string? defaultElementNamespace,
@@ -646,7 +646,7 @@ public static partial class XmlSerializer
                     ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
         }
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
-        var byteReader = reader as XmlByteReader;
+        var byteReader = reader as Utf8CoreXmlReader;
         Utf8MemberLookup? utf8Lookup = byteReader is not null
             ? info.GetUtf8MemberLookup(options.PropertyNameCaseInsensitive)
             : null;
@@ -1491,7 +1491,7 @@ public static partial class XmlSerializer
             (shape.ItemType != typeof(byte[]) || (options.XopResolver is null && reader.XopResolver is null));
         if (canUseFastStringDictReader &&
             shape.ReadRawStringKeyedDictionaryEntries is { } rawDictReader &&
-            reader is XmlByteReader rawByteReader &&
+            reader is Utf8CoreXmlReader rawByteReader &&
             rawByteReader.CanReadRawUnqualifiedDictionaryEntries)
         {
             rawDictReader(rawByteReader, target);
@@ -1706,7 +1706,7 @@ public static partial class XmlSerializer
         if (elementDepth >= maxDepth)
             ThrowDepthExceeded(reader, maxDepth);
         if ((reader is DepthLimitedXmlReader dlr && dlr.ConfiguredMaxDepth <= maxDepth && reader.Depth >= elementDepth) ||
-            (reader is Internal.Reader.XmlByteReader xbr && xbr.ConfiguredMaxDepth <= maxDepth && reader.Depth >= elementDepth))
+            (reader is Internal.Reader.Utf8CoreXmlReader xbr && xbr.ConfiguredMaxDepth <= maxDepth && reader.Depth >= elementDepth))
         {
             reader.Skip();
             ThrowIfReaderFailed(reader);

@@ -22,7 +22,7 @@ public sealed class XmlTextStorageTests
         string escaped = string.Concat(Enumerable.Repeat("&#x20;", 1025));
         string xml = $"<r>{first}\r\n&amp;{second}😀]{escaped}{last}&#xD;<e/>ok</r>";
         using var source = new StringReader(xml);
-        using var reader = new StandardXmlReader(source, bufferSize: buffer, documentLimit: xml.Length);
+        using var reader = new Utf16ConformanceXmlReader(source, bufferSize: buffer, documentLimit: xml.Length);
         async Task Next(CoreXmlNodeType type)
         {
             (asynchronous ? await reader.ReadAsync() : reader.Read()).ShouldBeTrue();
@@ -55,7 +55,7 @@ public sealed class XmlTextStorageTests
         {
             string pad = new(' ', length);
             using var source = new StringReader(tag + pad + "<e/>" + pad + "x</r>");
-            using var reader = new StandardXmlReader(source);
+            using var reader = new Utf16ConformanceXmlReader(source);
             (await reader.ReadAsync()).ShouldBeTrue();
             (await reader.ReadAsync()).ShouldBeTrue();
             reader.NodeType.ShouldBe(preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace);
@@ -82,7 +82,7 @@ public sealed class XmlTextStorageTests
         async Task<ParserFailure> Fail(bool observe)
         {
             using var source = new StringReader(xml);
-            using var reader = new StandardXmlReader(source, documentLimit: limit, eventObservation: observe);
+            using var reader = new Utf16ConformanceXmlReader(source, documentLimit: limit, eventObservation: observe);
             var error = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () =>
             {
                 while (await reader.ReadAsync()) { }
@@ -104,7 +104,7 @@ public sealed class XmlTextStorageTests
     public async Task CancellationWaitsForAnOutstandingRefillAndPreservesItsFailure(bool fault)
     {
         using var source = new DelayedRefill();
-        using var reader = new StandardXmlReader(source);
+        using var reader = new Utf16ConformanceXmlReader(source);
         using var cancellation = new CancellationTokenSource();
         (await reader.ReadAsync(cancellation.Token)).ShouldBeTrue();
         var pending = reader.ReadAsync(cancellation.Token).AsTask();

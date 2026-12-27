@@ -869,7 +869,7 @@ public static partial class XmlSerializer
                 {
                     rented = ArrayPool<byte>.Shared.Rent(utf8.Length);
                     utf8.CopyTo(rented);
-                    itemReader = new Internal.Reader.XmlByteReader(rented, utf8.Length, _options, normalizeParserFailures: true, validatedUtf8: true);
+                    itemReader = new Internal.Reader.Utf8CoreXmlReader(rented, utf8.Length, _options, normalizeParserFailures: true, validatedUtf8: true);
                 }
                 else
                 {

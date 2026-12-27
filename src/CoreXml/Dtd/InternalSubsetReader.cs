@@ -8,13 +8,13 @@ namespace CoreXml.Internal.Reader;
 
 // Grammar profile adapted from the pinned runtime DtdParser routines for whitespace,
 // entity declarations, names, and parameter-entity references; deliberately not a full DTD parser.
-internal sealed partial class InternalSubsetReader(ParserInput input,
+internal sealed partial class InternalSubsetReader(Utf16ParserInput input,
     Action<string, SourceLocation>? onComment = null,
     Action<string, string, SourceLocation>? onProcessingInstruction = null,
     int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
     ExternalResourceLoader? externalResourceLoader = null)
 {
-    private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
+    private readonly Utf16ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly ExternalResourceLoader? _externalResourceLoader = externalResourceLoader;
     private System.Text.StringBuilder? _nameScratch;
     private readonly Action<string, SourceLocation>? _onComment = onComment;
@@ -59,20 +59,20 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     internal bool EnforceStandaloneEntityOrigins { get; set; }
 
     // Identity, not record equality: copied/preloaded definitions have no validation proof.
-    internal bool IsValidatedTextEntity(ParserInput input, EntityDefinition entity) =>
+    internal bool IsValidatedTextEntity(Utf16ParserInput input, EntityDefinition entity) =>
         ReferenceEquals(input, _input) && _xml11TextEntities && !entity.IsParameter &&
         EntityDeclarations.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
 
-    internal bool IsValidatedEntity(ParserInput input, EntityDefinition entity) =>
+    internal bool IsValidatedEntity(Utf16ParserInput input, EntityDefinition entity) =>
         ReferenceEquals(input, _input) && !entity.IsParameter &&
         EntityDeclarations.TryGetValue((entity.Name, false), out var admitted) && ReferenceEquals(admitted, entity);
 
     internal IReadOnlyDictionary<(string Name, bool IsParameter), EntityDefinition> ReadAll() => ReadModel().Entities;
 
     // Nonvalidating declaration model only, not standalone/document acceptance.
-    // Preloaded ParserInput fragments do not establish whole-document PE history.
+    // Preloaded Utf16ParserInput fragments do not establish whole-document PE history.
     internal DtdModel ReadModel(bool stopAtEndBracket = false, bool retainEntityValueReferences = false, bool deferPublish = false) =>
-        ParserInput.Complete(ReadModelCoreAsync(stopAtEndBracket, retainEntityValueReferences, deferPublish, false, default));
+        Utf16ParserInput.Complete(ReadModelCoreAsync(stopAtEndBracket, retainEntityValueReferences, deferPublish, false, default));
 
     internal async ValueTask<DtdModel> ReadModelAsync(bool stopAtEndBracket = false, bool retainEntityValueReferences = false,
         bool deferPublish = false, CancellationToken cancellationToken = default)
@@ -83,7 +83,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     }
 
     internal DtdModel ReadExternalSubset(bool retainEntityValueReferences = false) =>
-        ParserInput.Complete(ReadExternalSubsetCoreAsync(retainEntityValueReferences, false, default));
+        Utf16ParserInput.Complete(ReadExternalSubsetCoreAsync(retainEntityValueReferences, false, default));
 
     internal async ValueTask<DtdModel> ReadExternalSubsetAsync(bool retainEntityValueReferences = false,
         CancellationToken cancellationToken = default)
@@ -216,7 +216,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         finally { EntityValueReferences.Clear(); }
     }
 
-    private void SkipWhitespace() => ParserInput.Complete(SkipWhitespaceAsync(false, default));
+    private void SkipWhitespace() => Utf16ParserInput.Complete(SkipWhitespaceAsync(false, default));
 
     private async ValueTask SkipWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
@@ -479,7 +479,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
     // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now; bypass general refs in EntityValue.
     internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder? value, EntityReferenceContext context = EntityReferenceContext.EntityValue) =>
-        ParserInput.Complete(ReadValueReferenceCoreAsync(value, context, false, default));
+        Utf16ParserInput.Complete(ReadValueReferenceCoreAsync(value, context, false, default));
 
     internal async ValueTask<UnresolvedEntityReference?> ReadValueReferenceAsync(System.Text.StringBuilder? value,
         EntityReferenceContext context = EntityReferenceContext.EntityValue, CancellationToken cancellationToken = default)
@@ -669,7 +669,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     }
 
     internal void ReadXmlCharacter(System.Text.StringBuilder? value) =>
-        ParserInput.Complete(ReadXmlCharacterAsync(value, false, default));
+        Utf16ParserInput.Complete(ReadXmlCharacterAsync(value, false, default));
 
     internal async ValueTask ReadXmlCharacterAsync(System.Text.StringBuilder? value,
         bool asynchronous, CancellationToken cancellationToken)
@@ -762,7 +762,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private enum NameTokenContext { Ordinary, ProcessingInstructionTarget, Declaration, NDataNotation, NotationAttributeMember, GeneralEntityReference }
 
     private string ReadNameToken(bool nmtoken, NameTokenContext context = NameTokenContext.Ordinary) =>
-        ParserInput.Complete(ReadNameTokenAsync(nmtoken, context, false, default));
+        Utf16ParserInput.Complete(ReadNameTokenAsync(nmtoken, context, false, default));
 
     private async ValueTask<string> ReadNameTokenAsync(bool nmtoken, NameTokenContext context,
         bool asynchronous, CancellationToken cancellationToken, bool bufferedContinuation = false)
@@ -848,7 +848,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (value is { Capacity: <= 256 }) _nameScratch = value;
     }
 
-    private void RequireWhitespace() => ParserInput.Complete(RequireWhitespaceAsync(false, default));
+    private void RequireWhitespace() => Utf16ParserInput.Complete(RequireWhitespaceAsync(false, default));
 
     private async ValueTask RequireWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
@@ -864,7 +864,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         }
     }
 
-    private void Expect(char expected) => ParserInput.Complete(ExpectAsync(expected, false, default));
+    private void Expect(char expected) => Utf16ParserInput.Complete(ExpectAsync(expected, false, default));
 
     private async ValueTask ExpectAsync(char expected, bool asynchronous, CancellationToken cancellationToken)
     {
@@ -876,7 +876,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     }
 
     private void RejectContentModelParameterReference() =>
-        ParserInput.Complete(RejectContentModelParameterReferenceAsync(false, default));
+        Utf16ParserInput.Complete(RejectContentModelParameterReferenceAsync(false, default));
 
     private async ValueTask RejectContentModelParameterReferenceAsync(bool asynchronous, CancellationToken cancellationToken)
     {

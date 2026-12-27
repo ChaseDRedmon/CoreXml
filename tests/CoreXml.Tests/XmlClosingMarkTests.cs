@@ -47,7 +47,7 @@ public sealed class XmlClosingMarkTests
     public void APreviousBracketOrCapturedInputPreventsSkippingClosingMarks()
     {
         const string raw = ">]plain<x/>";
-        using var input = new ParserInput(new StringReader(raw));
+        using var input = new Utf16ParserInput(new StringReader(raw));
         input.Peek().ShouldBe((int)'>');
         var start = input.Location;
         input.TryReadBufferedPrintableText(false, out _, out _).ShouldBeFalse();
@@ -63,7 +63,7 @@ public sealed class XmlClosingMarkTests
 
         foreach (string isolated in new[] { "]\txyz", "]<n/>", "]&amp;", ">\nxyz", "><n/>", ">&amp;", ">😀x", ">]x" })
         {
-            using var single = new ParserInput(new StringReader(isolated));
+            using var single = new Utf16ParserInput(new StringReader(isolated));
             single.Peek().ShouldBe((int)isolated[0]);
             var origin = single.Location;
             single.TryReadBufferedPrintableText(true, out _, out _).ShouldBeFalse();
@@ -81,9 +81,9 @@ public sealed class XmlClosingMarkTests
         foreach (bool fourth in new[] { false, true })
         foreach (int cap in new[] { 1, 2, 3, 7, 16, 31, 57, 511, 512, 513, 4096 })
         {
-            using var source = new StandardXmlReader(new StringReader(xml), bufferSize: 1,
+            using var source = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1,
                 allowDtd: true, fourthEdition: fourth);
-            using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: cap,
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: cap,
                 documentLimit: xml.Length, fourthEdition: fourth);
             int nodes = 0;
             while (true)
@@ -111,12 +111,12 @@ public sealed class XmlClosingMarkTests
         {
             string prefix = "<r>line\r\n" + new string('>', n);
             string xml = prefix + suffix + "]>more text</r>";
-            using var source = new StandardXmlReader(new StringReader(xml), bufferSize: 1);
+            using var source = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: 1);
             source.Read().ShouldBeTrue();
             var expected = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => source.Read());
             foreach (int cap in new[] { prefix.Length, prefix.Length + 1, prefix.Length + 2, xml.Length })
             {
-                using var reader = new StandardXmlReader(new StringReader(xml), bufferSize: cap);
+                using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), bufferSize: cap);
                 (await reader.ReadAsync()).ShouldBeTrue();
                 var actual = await ShouldlyTestExtensions.ShouldThrowExactAsync<ParserFailure>(async () => { await reader.ReadAsync(); });
                 ((actual.Code, actual.Location, actual.Message)).ShouldBe((expected.Code, expected.Location, expected.Message));

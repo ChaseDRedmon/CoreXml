@@ -40,7 +40,7 @@ public sealed class DtdExternalEntitySecurityTests
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
             using var source = new RecordingReader(subset, 1);
-            using var input = new ParserInput(source, bufferSize: buffer);
+            using var input = new Utf16ParserInput(source, bufferSize: buffer);
             var code = subset switch
             {
                 "<!ENTITY e SYSTEM 's' NDATA n:bad>" or "<!ENTITY e SYSTEM 's' NDATA :bad>" => ParserErrorCode.ColonInNDataNotationName,
@@ -61,7 +61,7 @@ public sealed class DtdExternalEntitySecurityTests
     public void External_tokens_cannot_join_parent_entity_frames(string fragment, string tail)
     {
         using var source = new RecordingReader(tail, 1);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         input.PushEntity(new EntityDefinition("fragment", true, fragment));
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.TruncatedToken);
         source.Requests.ShouldBeEmpty();
@@ -87,8 +87,8 @@ public sealed class DtdExternalEntitySecurityTests
         {
             using var source = new RecordingReader(document, 1);
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
-            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new StandardXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new Utf16ConformanceXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             // A raw alias EntityValue is checked before instance use; direct unparsed use is a WFC.
             var code = unparsed ? (subset.Contains("<!ENTITY alias", StringComparison.Ordinal)
                     ? ParserErrorCode.UnparsedEntityInEntityValue : ParserErrorCode.UnparsedEntityReference)
@@ -115,10 +115,10 @@ public sealed class DtdExternalEntitySecurityTests
         foreach (string prefix in new[] { "", $"<!ENTITY {name} '{valid}'>" })
         foreach (string identifier in new[] { "SYSTEM 's'", "PUBLIC 'p' 's'", "SYSTEM 's' NDATA n" })
         {
-            using var input = new ParserInput(new StringReader(prefix + $"<!ENTITY {name} {identifier}>"), bufferSize: 1);
+            using var input = new Utf16ParserInput(new StringReader(prefix + $"<!ENTITY {name} {identifier}>"), bufferSize: 1);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
         }
-        using var parameter = new ParserInput(new StringReader($"<!ENTITY % {name} SYSTEM 's'>"));
+        using var parameter = new Utf16ParserInput(new StringReader($"<!ENTITY % {name} SYSTEM 's'>"));
         new InternalSubsetReader(parameter).ReadModel().Entities[(name, true)].IsExternal.ShouldBeTrue();
     }
     [TestCase(0,false)]
@@ -130,7 +130,7 @@ public sealed class DtdExternalEntitySecurityTests
     public void Shared_push_guard_precedes_recursion_depth_budget_and_frame_admission(int kind, bool sameName)
     {
         using var source = new RecordingReader("parent", 1);
-        using var input = new ParserInput(source, documentLimit: 1, entityLimit: 1, entityDepthLimit: 1);
+        using var input = new Utf16ParserInput(source, documentLimit: 1, entityLimit: 1, entityDepthLimit: 1);
         input.PushEntity(new("active", false, "x"));
         var before = input.Location;
         var external = new EntityDefinition(sameName ? "active" : "other", false, "must never be admitted",
@@ -146,7 +146,7 @@ public sealed class DtdExternalEntitySecurityTests
     [TestCase("<!ENTITY e SYSTEM 'first' NDATA n>","<!ENTITY e SYSTEM 's#fragment'>")]
     public void Ignored_duplicates_still_parse_the_entire_external_declaration(string first, string duplicate)
     {
-        using var input = new ParserInput(new StringReader(first + duplicate), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(first + duplicate), bufferSize: 1);
         ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(string.Equals(duplicate, "<!ENTITY e SYSTEM 's#fragment'>", StringComparison.Ordinal) ? ParserErrorCode.SystemIdentifierFragment : ParserErrorCode.MalformedSubset);
     }
     [TestCase(0xD800)]
@@ -157,7 +157,7 @@ public sealed class DtdExternalEntitySecurityTests
     {
         foreach (int buffer in new[] { 1, 7, 64 })
         {
-            using var input = new ParserInput(new StringReader("<!ENTITY e SYSTEM '" + (char)codeUnit + "'>"), bufferSize: buffer);
+            using var input = new Utf16ParserInput(new StringReader("<!ENTITY e SYSTEM '" + (char)codeUnit + "'>"), bufferSize: buffer);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code.ShouldBe(ParserErrorCode.MalformedSubset);
         }
     }
@@ -171,17 +171,17 @@ public sealed class DtdExternalEntitySecurityTests
         int expanded = parameter ? declaration.Length : 0;
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
-            using var exact = new ParserInput(new StringReader(subset), documentLimit: subset.Length + expanded,
+            using var exact = new Utf16ParserInput(new StringReader(subset), documentLimit: subset.Length + expanded,
                 entityLimit: Math.Max(1, expanded), bufferSize: buffer);
             var entity = new InternalSubsetReader(exact).ReadModel().Entities[("e", false)];
             entity.SystemId.ShouldBe("s%23&literal;"); entity.PublicId.ShouldBe("  p  ");
             exact.Budget.DocumentCharacters.ShouldBe(subset.Length + expanded);
             exact.Budget.EntityCharacters.ShouldBe(expanded);
-            using var shortInput = new ParserInput(new StringReader(subset), documentLimit: subset.Length + expanded - 1, bufferSize: buffer);
+            using var shortInput = new Utf16ParserInput(new StringReader(subset), documentLimit: subset.Length + expanded - 1, bufferSize: buffer);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(shortInput).ReadModel()).Code.ShouldBe(ParserErrorCode.DocumentLimit);
             if (parameter)
             {
-                using var entityShort = new ParserInput(new StringReader(subset), entityLimit: expanded - 1, bufferSize: buffer);
+                using var entityShort = new Utf16ParserInput(new StringReader(subset), entityLimit: expanded - 1, bufferSize: buffer);
                 ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(entityShort).ReadModel()).Code.ShouldBe(ParserErrorCode.EntityLimit);
             }
         }
@@ -191,7 +191,7 @@ public sealed class DtdExternalEntitySecurityTests
     public void External_identifier_Eol_and_CharRef_layers_remain_distinct()
     {
         const string subset = "<!ENTITY root SYSTEM 'a\r\nb\rc'><!ENTITY % p \"<!ENTITY nested SYSTEM 'a&#13;b&#13;&#10;c'>\">%p;";
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         model.Entities[("root", false)].SystemId.ShouldBe("a\nb\nc");
         model.Entities[("nested", false)].SystemId.ShouldBe("a\rb\r\nc");
@@ -203,7 +203,7 @@ public sealed class DtdExternalEntitySecurityTests
     {
         var failure = new IOException("literal source");
         using var source = new FailingLiteralReader("<!ENTITY e SYSTEM 'unfinished", failure);
-        using var input = new ParserInput(source, bufferSize: 1);
+        using var input = new Utf16ParserInput(source, bufferSize: 1);
         DtdModel? model = null;
         ShouldlyTestExtensions.ShouldThrowExact<IOException>(() => model = new InternalSubsetReader(input).ReadModel()).ShouldBeSameAs(failure);
         model.ShouldBeNull(); input.State.ShouldBe(ParserInputState.Error);
@@ -213,7 +213,7 @@ public sealed class DtdExternalEntitySecurityTests
     }
 
     private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
-    private static void AssertInputTerminal(ParserInput input, RecordingReader source)
+    private static void AssertInputTerminal(Utf16ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;
         input.State.ShouldBe(ParserInputState.Error); input.EntityDepth.ShouldBe(0);

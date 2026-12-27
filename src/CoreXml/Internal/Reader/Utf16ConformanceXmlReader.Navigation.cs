@@ -5,7 +5,7 @@ namespace CoreXml.Internal.Reader;
 
 // Intentional ABI migration: owned primitives replace framework reader/line/resolver types.
 // Generic QName results are XmlExpandedName (or vectors), not framework QName shapes.
-internal sealed partial class StandardXmlReader : global::CoreXml.CoreXmlReader
+internal sealed partial class Utf16ConformanceXmlReader : global::CoreXml.CoreXmlReader
 {
     private Node? _attributeValueNode;
     private string? _chunkedRemainder;

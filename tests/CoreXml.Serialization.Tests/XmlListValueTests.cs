@@ -130,7 +130,7 @@ public sealed class XmlListValueTests
     [TestCase(true)]
     public void QNameListsResolveInSourceOrderAndStopAtTheFirstInvalidToken(bool invalid)
     {
-        using var reader = new StandardXmlReader(new StringReader("<r/>"));
+        using var reader = new Utf16ConformanceXmlReader(new StringReader("<r/>"));
         var resolver = new Resolver();
         string gap = "\t\r\n" + new string(' ', 513);
         string value = "p:alpha" + gap + "local" + gap + (invalid ? "p:bad:more" : "ns:given") + gap + "q:last";
@@ -156,7 +156,7 @@ public sealed class XmlListValueTests
     {
         string value = input.Replace(" ", "\t\r\n" + new string(' ', 513), StringComparison.Ordinal);
         var bytes = System.Text.Encoding.UTF8.GetBytes($"<r xmlns:p='urn:parent'><v>{value}</v><after/></r>");
-        using var reader = new XmlByteReader(bytes);
+        using var reader = new Utf8CoreXmlReader(bytes);
         reader.Read().ShouldBeTrue();
         reader.Read().ShouldBeTrue();
         var resolver = new Resolver();

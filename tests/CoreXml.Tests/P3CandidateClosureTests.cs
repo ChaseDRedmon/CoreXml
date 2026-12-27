@@ -169,7 +169,7 @@ public sealed class P3CandidateClosureTests
     public void Losing_element_models_parse_but_do_not_replace_first_binding(string first, string later)
     {
         string subset = "<!ELEMENT r " + first + "><!ELEMENT r " + later + ">";
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input).ReadModel();
         var element = (model.Elements).ShouldHaveSingleItem().Value;
         element.ContentModel.ShouldBe(first);
@@ -184,7 +184,7 @@ public sealed class P3CandidateClosureTests
     {
         foreach (string prefix in new[] { "", "<!ELEMENT r EMPTY>" })
         {
-            using var input = new ParserInput(new StringReader(prefix + "<!ELEMENT r " + model + ">"), bufferSize: 1);
+            using var input = new Utf16ParserInput(new StringReader(prefix + "<!ELEMENT r " + model + ">"), bufferSize: 1);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
             error.Code.ShouldBe(ParserErrorCode.MalformedSubset); input.State.ShouldBe(ParserInputState.Error);
         }
@@ -195,7 +195,7 @@ public sealed class P3CandidateClosureTests
     [TestCase("PUBLIC \"-'()+,./:=?;!*#@$_%\" 'system'","-'()+,./:=?;!*#@$_%","-'()+,./:=?;!*#@$_%","system")]
     public void Notation_metadata_keeps_literal_and_normalized_PublicId_separate(string identifier, string? literal, string? normalized, string? system)
     {
-        using var input = new ParserInput(new StringReader("<!NOTATION n " + identifier + "><!NOTATION n SYSTEM 'ignored'>"), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader("<!NOTATION n " + identifier + "><!NOTATION n SYSTEM 'ignored'>"), bufferSize: 1);
         var notation = new InternalSubsetReader(input).ReadModel().Notations["n"];
         notation.PublicId.ShouldBe(literal); notation.NormalizedPublicId.ShouldBe(normalized);
         notation.SystemId.ShouldBe(system); notation.Origin.Location.ShouldBe(new SourceLocation("", 1, 1, 0));
@@ -206,7 +206,7 @@ public sealed class P3CandidateClosureTests
     {
         const string declaration = "<!ENTITY e PUBLIC '  A  B  ' ' untouched  system ' >";
         string subset = parameter ? "<!ENTITY % p \"" + declaration + "\">%p;" : declaration;
-        using var input = new ParserInput(new StringReader(subset + "<!ENTITY e 'ignored'>"), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset + "<!ENTITY e 'ignored'>"), bufferSize: 1);
         var entity = new InternalSubsetReader(input).ReadModel().Entities[("e", false)];
         entity.PublicId.ShouldBe("  A  B  "); entity.NormalizedPublicId.ShouldBe("A B");
         entity.SystemId.ShouldBe(" untouched  system "); entity.IsExternal.ShouldBeTrue();
@@ -219,7 +219,7 @@ public sealed class P3CandidateClosureTests
         const string subset = "<!--a\r\n𐀀--><?pi a\r\nb??><!ELEMENT r EMPTY>";
         var comments = new List<(string, SourceLocation)>();
         var instructions = new List<(string, string, SourceLocation)>();
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var model = new InternalSubsetReader(input,
             capture ? (value, origin) => comments.Add((value, origin)) : null,
             capture ? (target, value, origin) => instructions.Add((target, value, origin)) : null).ReadModel();
@@ -237,7 +237,7 @@ public sealed class P3CandidateClosureTests
     public void PI_observer_changes_apply_to_the_next_dispatch_and_raw_subset_stays_complete()
     {
         const string subset = "<?one a?><?two b?><?three c?>";
-        using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader(subset), bufferSize: 1);
         var calls = new List<string>();
         var lexer = new InternalSubsetReader(input);
         lexer.ProcessingInstructionObserver = (target, _, _) =>
@@ -289,7 +289,7 @@ public sealed class P3CandidateClosureTests
         {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
-            using var reader = bytes ? new StandardXmlReader(stream, bufferSize: 1) : new StandardXmlReader(text, bufferSize: 1);
+            using var reader = bytes ? new Utf16ConformanceXmlReader(stream, bufferSize: 1) : new Utf16ConformanceXmlReader(text, bufferSize: 1);
             var error = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } });
             error.Code.ShouldBe(Enum.Parse<ParserErrorCode>(code)); reader.HasExternalSubset.ShouldBeNull(); reader.Dtd.ShouldBeNull();
             reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse();
@@ -332,7 +332,7 @@ public sealed class P3CandidateClosureTests
             error.UnresolvedReference.ShouldBeNull(); reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse();
         }
         // Colons remain legal in the distinct Nmtoken grammar, even in a losing type.
-        using var input = new ParserInput(new StringReader("<!ATTLIST r a CDATA 'first'><!ATTLIST r a (" + name + ") #IMPLIED>"), bufferSize: 1);
+        using var input = new Utf16ParserInput(new StringReader("<!ATTLIST r a CDATA 'first'><!ATTLIST r a (" + name + ") #IMPLIED>"), bufferSize: 1);
         new InternalSubsetReader(input).ReadModel().Attributes[("r", "a")].DefaultValue.ShouldBe("first");
     }
 
@@ -349,7 +349,7 @@ public sealed class P3CandidateClosureTests
         reader.ReadState.ShouldBe(CoreXmlReadState.Error); reader.Read().ShouldBeFalse();
     }
 
-    private static StandardXmlReader Open(string xml, int buffer, bool dtd = false) => new(new StringReader(xml), dtd, bufferSize: buffer);
+    private static Utf16ConformanceXmlReader Open(string xml, int buffer, bool dtd = false) => new(new StringReader(xml), dtd, bufferSize: buffer);
 
     private sealed class Resolver(Func<string, string?> lookup) : ICoreXmlNamespaceResolver
     {

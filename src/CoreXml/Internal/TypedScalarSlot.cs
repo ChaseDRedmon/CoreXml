@@ -581,7 +581,7 @@ internal abstract class TypedScalarSlot
 
     private static TValue ReadUnboxedAttributeValue<TValue>(CoreXmlReader reader) where TValue : struct
     {
-        if (reader is XmlByteReader byteReader && byteReader.TryGetAttributeValueAsciiUtf8(out ReadOnlySpan<byte> rawUtf8))
+        if (reader is Utf8CoreXmlReader byteReader && byteReader.TryGetAttributeValueAsciiUtf8(out ReadOnlySpan<byte> rawUtf8))
         {
             if (typeof(TValue).IsEnum)
             {
@@ -613,7 +613,7 @@ internal abstract class TypedScalarSlot
         }
 
         if (!typeof(TValue).IsEnum &&
-            reader is XmlByteReader byteReader &&
+            reader is Utf8CoreXmlReader byteReader &&
             byteReader.TryPeekSimpleScalarElementUtf8(out ReadOnlySpan<byte> trimmed, out int closeTagEndPos) &&
             TryParseScalarUtf8(trimmed, out value))
         {
@@ -736,7 +736,7 @@ internal abstract class TypedScalarSlot
                 XmlSerializer.ValidateScalarElementAttributes(reader, options);
             }
 
-            if (reader is XmlByteReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastStr))
+            if (reader is Utf8CoreXmlReader byteReader && byteReader.TryReadSimpleStringElementUtf8(out string fastStr))
             {
                 XmlSerializer.ThrowIfReaderFailed(reader);
                 setter(owner, fastStr);
@@ -865,7 +865,7 @@ internal abstract class TypedScalarSlot
                 XmlSerializer.ValidateScalarElementAttributes(reader, options);
             }
 
-            if (reader is XmlByteReader byteReader &&
+            if (reader is Utf8CoreXmlReader byteReader &&
                 byteReader.TryPeekSimpleScalarElementUtf8(out ReadOnlySpan<byte> trimmed, out int closeTagEndPos) &&
                 FastXmlReader.TryDecodeCompactBase64Utf8(trimmed, out byte[] fastBytes))
             {

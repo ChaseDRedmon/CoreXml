@@ -4,7 +4,7 @@ using CoreXml.Serialization;
 using CoreXml.Serialization.Metadata;
 using System.Xml;
 using Serializer = CoreXml.XmlSerializer;
-using ShippingCandidateXmlReader = CoreXml.Internal.Reader.StandardXmlReader;
+using ShippingCandidateXmlReader = CoreXml.Internal.Reader.Utf16ConformanceXmlReader;
 using ShippingParserErrorCode = CoreXml.Internal.Reader.ParserErrorCode;
 using ShippingParserFailure = CoreXml.Internal.Reader.ParserFailure;
 using ShippingUnresolvedEntityReference = CoreXml.Internal.Reader.UnresolvedEntityReference;
@@ -86,7 +86,7 @@ public sealed class UnresolvedValueConsumerTests
         foreach (string name in new[] { "xmlns", "xml:lang", "xml:space" })
         {
             string xml = "<!DOCTYPE r [<!ENTITY % p ''>%p;]><r " + name + "='&missing;'/>";
-            using var reader = new StandardXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+            using var reader = new Utf16ConformanceXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (reader.Read()) { } }).Code.ShouldBe(ParserErrorCode.UnsupportedDtdProfile);
             using var rootReader = new ShippingCandidateXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1);
             var rootOptions = new XmlSerializerOptions { AllowDtd = true };
@@ -114,7 +114,7 @@ public sealed class UnresolvedValueConsumerTests
         // Existing Admission_quota_failure_precedes_a_possible_unresolved_replacement covers document/entity/depth quotas
         // in DtdUnresolvedReferenceTests; ConverterTerminalFailureTests retains production reader-guard quota checks.
         // Separate parser/profile failure: it is not misreported as the consumer guard.
-        var unsupported = new StandardXmlReader(new StringReader("<!DOCTYPE r [<!ENTITY % p SYSTEM 'urn:blocked'>%p;]><r/>"), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        var unsupported = new Utf16ConformanceXmlReader(new StringReader("<!DOCTYPE r [<!ENTITY % p SYSTEM 'urn:blocked'>%p;]><r/>"), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         var parserError = ShouldlyTestExtensions.ShouldThrowExact<ParserFailure>(() => { while (unsupported.Read()) { } });
         parserError.Code.ShouldBe(ParserErrorCode.ExternalResource);
         parserError.Message.ShouldNotContain("Unexpanded XML entity references cannot be consumed as complete values.",Shouldly.Case.Sensitive);
