@@ -167,13 +167,16 @@ public sealed class ReliableMessagingTests
             WsRmDeliveryResult res = manager.RecordInboundMessage("concurrent-seq", (ulong)num);
             if (res.DeliveredMessages.Count > 0)
             {
+                for (int i = 1; i < res.DeliveredMessages.Count; i++)
+                    res.DeliveredMessages[i].ShouldBe(res.DeliveredMessages[i - 1] + 1);
                 lock (gate)
                     delivered.AddRange(res.DeliveredMessages);
             }
             return ValueTask.CompletedTask;
         });
 
-        delivered.ShouldBe(Enumerable.Range(1, count).Select(i => (ulong)i));
+        delivered.Count.ShouldBe(count);
+        delivered.Order().ShouldBe(Enumerable.Range(1, count).Select(i => (ulong)i));
         manager.GetSnapshot("concurrent-seq").HighestContiguous.ShouldBe((ulong)count);
     }
 

@@ -14,6 +14,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class GeneratedOptionsConstructorTests
 {
     private static readonly System.Collections.Immutable.ImmutableArray<MetadataReference> References = CoreXml.TestSupport.RoslynTestReferences.Full;

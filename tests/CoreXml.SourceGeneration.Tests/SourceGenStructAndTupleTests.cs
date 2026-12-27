@@ -695,6 +695,7 @@ public partial class SgDcStructMetadataContext : XmlSerializerContext;
 
 #endregion
 
+[NonParallelizable]
 public sealed class SourceGenStructAndTupleTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

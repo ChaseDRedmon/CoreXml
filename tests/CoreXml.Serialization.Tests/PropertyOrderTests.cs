@@ -9,6 +9,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class PropertyOrderTests
 {
     [TestCase(int.MinValue)] [TestCase(-1)] [TestCase(0)] [TestCase(1)] [TestCase(int.MaxValue)]

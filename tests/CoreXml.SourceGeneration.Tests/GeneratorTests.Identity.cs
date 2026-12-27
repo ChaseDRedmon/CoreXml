@@ -8,6 +8,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed partial class GeneratorTests
 {
     [Test]

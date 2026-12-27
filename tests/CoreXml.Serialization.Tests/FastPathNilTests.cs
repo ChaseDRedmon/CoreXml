@@ -82,6 +82,7 @@ public class NilInitModel
 [XmlSerializable(typeof(NilAttrModel))]
 public partial class NilContext : XmlSerializerContext;
 
+[NonParallelizable]
 public sealed class FastPathNilTests
 {
     private static readonly XmlSerializerOptions Options = new();

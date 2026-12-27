@@ -19,6 +19,7 @@ using Shouldly;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class ZeroPrefixInitGenerationTests
 {
     private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };

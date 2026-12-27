@@ -7,6 +7,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class ReflectionFastPathTests
 {
     public sealed class FastScalarDto

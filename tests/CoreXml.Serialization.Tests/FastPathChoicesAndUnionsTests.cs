@@ -853,6 +853,7 @@ public sealed class FpValueTypeSingleChoiceDto
 // Test Suite: Direct Fast-Path Engagement & Byte-for-Byte Oracle Parity (#1353)
 // -----------------------------------------------------------------------------
 
+[NonParallelizable]
 public sealed class FastPathChoicesAndUnionsTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

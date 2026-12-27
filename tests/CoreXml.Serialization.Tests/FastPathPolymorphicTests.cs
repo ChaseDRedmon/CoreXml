@@ -616,6 +616,7 @@ public sealed class FpReg7Root
     public FpShape? Child { get; set; }
 }
 
+[NonParallelizable]
 public sealed class FastPathPolymorphicTests
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";

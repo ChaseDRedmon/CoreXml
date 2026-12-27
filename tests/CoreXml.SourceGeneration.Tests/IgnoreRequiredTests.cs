@@ -8,6 +8,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class IgnoreRequiredTests
 {
     private const string Conflict = "Conflicting XmlIgnore and XmlRequired on property 'Value'.";

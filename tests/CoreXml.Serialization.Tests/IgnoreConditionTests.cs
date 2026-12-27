@@ -10,6 +10,7 @@ using CoreXml.TestSupport;
 
 namespace CoreXml.Tests;
 
+[NonParallelizable]
 public sealed class IgnoreConditionTests
 {
     private static XmlSerializerOptions Options(XmlIgnoreCondition condition = XmlIgnoreCondition.WhenWritingDefault) => new() { DefaultIgnoreCondition = condition };

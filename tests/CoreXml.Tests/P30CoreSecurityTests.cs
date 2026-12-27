@@ -167,20 +167,22 @@ public sealed class P30CoreSecurityTests
     [Test]
     public async Task H02_DeserializeAsync_Exceeding65536ActiveNamespaceBindings_ThrowsMaxNamespaceDeclarationsExceeded()
     {
-        // 260 nested elements x 256 xmlns = 66,560 active bindings > 65,536 cap.
-        var sb = new StringBuilder(260 * 256 * 18);
-        for (int d = 0; d < 260; d++)
+        // 33 nested elements x 2,048 xmlns = 67,584 active bindings > 65,536 cap.
+        // Shallow depth (33 < default MaxDepth 64) exercises multi-level cumulative namespace tracking
+        // without risking OS thread stack overflow on smaller Windows/macOS worker thread stacks.
+        var sb = new StringBuilder(33 * 2048 * 20);
+        for (int d = 0; d < 33; d++)
         {
             sb.Append("<P30CoreDeepNode");
-            for (int i = 0; i < 256; i++)
+            for (int i = 0; i < 2048; i++)
                 sb.Append(" xmlns:p").Append(d).Append('_').Append(i).Append("=\"u").Append(i).Append('"');
             sb.Append('>');
         }
-        for (int d = 0; d < 260; d++)
+        for (int d = 0; d < 33; d++)
             sb.Append("</P30CoreDeepNode>");
 
         byte[] payload = Encoding.UTF8.GetBytes(sb.ToString());
-        var deepOptions = new XmlSerializerOptions { MaxDepth = 300 };
+        var deepOptions = new XmlSerializerOptions { MaxDepth = 64 };
 
         // Sync span path (FastXmlReader -> Utf8CoreXmlReader fallback) must enforce the same 65,536 active binding cap.
         XmlProcessingException syncEx = ShouldlyTestExtensions.ShouldThrowExact<XmlProcessingException>(() =>
